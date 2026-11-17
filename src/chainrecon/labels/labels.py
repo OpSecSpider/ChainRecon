@@ -15,7 +15,8 @@ Two layers:
      eth-labels' EVM account labels (scraped from Etherscan-family explorers,
      stored as weak: strength 1), and wallet-attribution's rows from upstreams
      not imported directly (DefiLlama CEX, cex-list, Etherscan dumps…), each
-     keeping its upstream.
+     keeping its upstream, and Ransomwhere's crowdsourced ransomware payment
+     addresses (weak, each naming its ransomware family).
 The seed set takes priority on conflicts, so its richer names win. Older
 versions kept imported labels in imported_labels.json; that file is migrated
 into the database once and renamed to imported_labels.json.migrated.
@@ -147,6 +148,27 @@ SOURCES: List[dict] = [
         "strength": 0,
         "kind": "attribution",
     },
+    {
+        "name": "Ransomwhere — crowdsourced ransomware payment addresses (BTC, weak)",
+        # Zenodo record 13999026, version 1.1.0 (2024-10-27): the latest, and
+        # the same data as api.ransomwhe.re/export, with the licence stated
+        "url": "https://zenodo.org/api/records/13999026/files/ransomwhere.json/content",
+        "format": "ransomwhere-json",
+        "label": "",
+        "type": "scam",
+        "source": ("Ransomwhere: A Crowdsourced Ransomware Payment Dataset (Zenodo 13999026, "
+                   "ransomwhere.json); addresses reported by victims and researchers at "
+                   "ransomwhe.re, each with its ransomware family"),
+        "source_kind": "community",
+        "dataset": "ransomwhere",
+        "chain": "btc",
+        "category": "ransomware",
+        "licence": "CC BY 4.0",
+        "upstream": "ransomwhe.re crowdsourced reports",
+        "confidence": "",
+        "strength": 1,
+        "kind": "attribution",
+    },
 ]
 
 # GraphSense confidence (graphsense-lib tagpack/db/confidence.csv) → ChainRecon
@@ -231,8 +253,7 @@ ETHLABELS_TYPES = {
 # itself. A row is skipped when any of its sources (merged rows join them with
 # "+") is a dataset in SOURCES: its category and source_url may come from that
 # part, so it is the same evidence again, not a second source (design.md
-# decision 4). Ransomwhere and Forta rows are kept until they are imported
-# directly (tasks 2.7, 4.1).
+# decision 4). Forta rows are kept until Forta is imported directly (task 4.1).
 WA_DIRECT = {"graphsense": "graphsense-tagpacks", "eth-labels": "eth-labels",
              "ofac-sdn": "ofac-0xb10c", "ransomwhere": "ransomwhere", "forta": "forta"}
 # wallet-attribution network → ChainRecon chain; other networks are counted and skipped.
@@ -738,8 +759,82 @@ def _fetch_wa(src: dict, today: str, timeout: int) -> tuple:
     return rows, note, None
 
 
+# Ransomwhere `blockchain` → ChainRecon chain; every record is Bitcoin today.
+RW_CHAINS = {"bitcoin": "btc"}
+
+
+def _ransomwhere_rows(text: str, src: dict, today: str) -> tuple:
+    """Ransomwhere's JSON (a list of {address, blockchain, family, updatedAt,
+    transactions…}) → (rows, note).
+
+    The family is kept verbatim as `ransomware: <family>` (design.md decision
+    11), `Unlabeled` included: it is not guessed. The type is `scam` until the
+    risk engine adds a ransomware type (task 4.8). Payment amounts and
+    transactions are not stored: they are on-chain facts ChainRecon reads itself.
+    """
+    data = json.loads(text)
+    if isinstance(data, dict):                     # api.ransomwhe.re/export wraps it
+        data = data.get("result")
+    if not isinstance(data, list):
+        raise ValueError("expected a JSON list of addresses")
+    families: Dict[str, dict] = {}
+    untraced: Dict[str, int] = {}
+    invalid = 0
+    for r in data:
+        if not isinstance(r, dict):
+            invalid += 1
+            continue
+        network = str(r.get("blockchain") or "").strip().lower()
+        chain = RW_CHAINS.get(network)
+        if chain is None:
+            untraced[network or "?"] = untraced.get(network or "?", 0) + 1
+            continue
+        addr = str(r.get("address") or "").strip()
+        if not addresses.validate(addr, chain)[0]:
+            invalid += 1
+            continue
+        family = str(r.get("family") or "").strip() or "Unlabeled"
+        g = families.setdefault(addr.lower(), {"chain": chain, "families": set(), "lastmod": ""})
+        g["families"].add(family)
+        g["lastmod"] = max(g["lastmod"], str(r.get("updatedAt") or "")[:10])
+    rows = []
+    for addr, g in families.items():
+        # a labelled family says more than `Unlabeled` about the same address
+        fams = sorted(g["families"] - {"Unlabeled"}) or ["Unlabeled"]
+        fam = ", ".join(fams)
+        rows.append({"key": addr, "chain": g["chain"], "name": f"Ransomware: {fam}",
+                     "type": src["type"], "category": f"ransomware: {fam}",
+                     "upstream": src["upstream"], "licence": src["licence"],
+                     "imported_at": today, "lastmod": g["lastmod"],
+                     "confidence": src["confidence"], "strength": src["strength"],
+                     "kind": src["kind"], "actor": ""})
+    parts = []
+    unlabeled = sum(r["category"] == "ransomware: Unlabeled" for r in rows)
+    if unlabeled:
+        parts.append(f"{unlabeled} with family Unlabeled")
+    if untraced:
+        parts.append(f"skipped {sum(untraced.values())} on chains ChainRecon does not trace ("
+                     + ", ".join(f"{c} {n}" for c, n in sorted(untraced.items(),
+                                                                key=lambda kv: -kv[1])) + ")")
+    if invalid:
+        parts.append(f"skipped {invalid} that are not valid addresses")
+    return rows, "; ".join(parts)
+
+
+def _fetch_ransomwhere(src: dict, today: str, timeout: int) -> tuple:
+    """Ransomwhere's JSON from Zenodo → (rows, note, error); a failure keeps the previous copy."""
+    try:
+        resp = requests.get(src["url"], timeout=timeout)
+        resp.raise_for_status()
+        rows, note = _ransomwhere_rows(resp.text, src, today)
+    except (requests.RequestException, ValueError) as e:
+        return [], "", f"{e}; kept the previous copy"
+    return rows, note, None
+
+
 FETCHERS = {"ofac-tickers": _fetch_ofac, "tagpacks": _fetch_tagpacks,
-            "eth-labels-csv": _fetch_ethlabels, "wallet-attribution-csv": _fetch_wa}
+            "eth-labels-csv": _fetch_ethlabels, "wallet-attribution-csv": _fetch_wa,
+            "ransomwhere-json": _fetch_ransomwhere}
 
 
 def update(timeout: int = 30) -> List[tuple]:

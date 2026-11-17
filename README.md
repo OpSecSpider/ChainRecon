@@ -604,13 +604,19 @@ in `~/.chainrecon/`:
   for this data are not yet checked; it is downloaded, never shipped (~12 MB).
 - **wallet-attribution** (github.com/prettydeath/wallet-attribution; code MIT,
   each row keeps its upstream's licence) — an aggregator. Only its rows from
-  upstreams ChainRecon does not import itself are kept (about 15,000: DefiLlama
-  exchange proof-of-reserves wallets, Ransomwhere, Forta, older Etherscan
-  dumps, cex-list); a row citing GraphSense, eth-labels or OFAC, even merged
+  upstreams ChainRecon does not import itself are kept (about 11,000: DefiLlama
+  exchange proof-of-reserves wallets, Forta, older Etherscan
+  dumps, cex-list); a row citing GraphSense, eth-labels, OFAC or Ransomwhere, even merged
   with another source, is skipped, so the same evidence is never counted
   twice. Each label names its upstream; `high` rows are strength 2, `medium`
   strength 1. Stablecoin freezes are skipped (a freeze is not a label), and a
   `sanctioned` category never makes an address `sanctioned`. ~17 MB download.
+- **Ransomwhere** (CC BY 4.0; Zenodo record 13999026, ransomwhe.re) — about
+  11,000 Bitcoin addresses that received ransomware payments, reported by
+  victims and researchers, each with its ransomware family (`Ransomware:
+  Locky`; `Unlabeled` when nobody named it). Crowdsourced, so **weak**
+  (strength 1), type `scam` for now. The dataset has not changed since
+  October 2024. ~6 MB download from zenodo.org.
 
 Each download replaces that list's previous copy, so an address taken off a
 list loses its label too. The lists are fetched on your machine rather than

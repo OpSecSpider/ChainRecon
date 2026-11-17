@@ -1,6 +1,6 @@
 # Handoff — add-open-attribution-sources
 
-State on 2026-11-17 (after task 2.4), for continuing in a new session.
+State on 2026-11-17 (after task 2.7), for continuing in a new session.
 
 ## Where things are
 
@@ -10,9 +10,9 @@ State on 2026-11-17 (after task 2.4), for continuing in a new session.
 - The change: `openspec/changes/add-open-attribution-sources/`
   - `proposal.md` — why, the 32 candidate sources, target architecture, affected commands.
   - `design.md` — four source surveys (licences, formats, freshness, verdicts), provenance model, confidence → strength/kind mapping, **decisions 1–14**.
-  - `tasks.md` — the work list. Phase 0 (0.1–0.4) done; 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit "labels: wallet-attribution (task 2.4)"). Progress 10/41.
+  - `tasks.md` — the work list. Phase 0 (0.1–0.4) done; 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit "labels: Ransomwhere (task 2.7)"). Progress 11/41.
   - `specs/address-labels/spec.md` — delta: "Imported labels keep provenance", "Attributions and heuristics stay apart".
-- `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1, 2.2, 2.3, 2.4 done.
+- `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 2.7 done.
 
 ## Next step
 
@@ -26,17 +26,19 @@ Task 2.3 (eth-labels) is done: fourth entry in `labels.SOURCES` (format `eth-lab
 
 Task 2.4 (wallet-attribution) is done: fifth entry in `labels.SOURCES` (format `wallet-attribution-csv`, dataset `wallet-attribution`, `data/_all.csv.gz`). `labels._wa_rows` skips a row when any `+`-joined source maps through `WA_DIRECT` to a dataset in `SOURCES` (so Ransomwhere rows vanish automatically once 2.7 adds dataset `ransomwhere`), skips `frozen`, maps network via `WA_NETWORKS`, category via `WA_TYPES`, `high`/`medium` → strength 2/1; upstream `<source> (<source_url>)`. Details and live numbers: design.md decision 4. selftest section 42; sections 31/39/40/41 stub `WA_URL` as unreachable.
 
-Next: **task 2.7** (Ransomwhere, dataset name must be `ransomwhere` to match `WA_DIRECT`), then 2.8 → 2.5. Every new source with a live URL needs a stub in sections 31/39/40/41/42 (their `requests.get` stubs raise KeyError on unknown URLs); section 42's "Ransomwhere rows are kept" check must change in 2.7 to "skipped". For 2.8, GraphSense `tornado_cash.yaml` already gives Tornado pools type `mixer` (authority_data, upstream the 2022 Treasury notice) and `sanction` rows give type `unknown`; the "not on the current list" text is still to do. For 2.5, `update()` already returns a note per list; add the licence there.
+Task 2.7 (Ransomwhere) is done: sixth entry in `labels.SOURCES` (format `ransomwhere-json`, dataset `ransomwhere`, `source_kind` community, strength 1, CC BY 4.0), URL `zenodo.org/api/records/13999026/files/ransomwhere.json/content` (v1.1.0, still the latest on 2026-11-17). `labels._ransomwhere_rows` keeps the family as `ransomware: <family>` (Unlabeled not guessed; a named family wins over Unlabeled for the same address), `lastmod` from `updatedAt`, no transactions stored; accepts the `{"result": …}` export shape. wallet-attribution's `ransomwhere` rows are now skipped through `WA_DIRECT`. Details and live numbers: design.md decision 11. selftest section 43; sections 31/39/40/41/42 stub `RW_URL` as unreachable.
+
+Next: **task 2.8**, then 2.5. Every new source with a live URL needs a stub in sections 31/39/40/41/42/43 (their `requests.get` stubs raise KeyError on unknown URLs). For 2.8, GraphSense `tornado_cash.yaml` already gives Tornado pools type `mixer` (authority_data, upstream the 2022 Treasury notice) and `sanction` rows give type `unknown`; the "not on the current list" text is still to do. For 2.5, `update()` already returns a note per list; add the licence there.
 
 ## How to start a new session
 
 - Open the Claude session in **`chainrecon/`** (not the parent `ChainRecon/`): the `/opsx:*` commands and `openspec-*` skills live in `chainrecon/.claude/`, and `openspec` finds its root from there.
-- First message: `Прочитай openspec/changes/add-open-attribution-sources/HANDOFF.md і продовжуй з задачі 2.7 через /opsx:apply`.
+- First message: `Прочитай openspec/changes/add-open-attribution-sources/HANDOFF.md і продовжуй з задачі 2.8 через /opsx:apply`.
 
 ## Environment
 
 - There is no `python` on PATH, only `python3` (3.12), and the package is not installed system-wide. For `selftest.py`, make a throwaway venv outside the repo: `python3 -m venv <tmp>/venv && <tmp>/venv/bin/pip install -e ".[web,pdf]"`, then `<tmp>/venv/bin/python selftest.py`. The `pdf` extra is needed for section 36, `labels` (PyYAML) for section 40.
-- After task 2.4: **318 passed, 0 failed**.
+- After task 2.7: **328 passed, 0 failed**.
 
 Use `/opsx:apply` (skill `openspec-apply-change`) to work through tasks.md.
 

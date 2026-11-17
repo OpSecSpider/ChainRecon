@@ -1435,6 +1435,8 @@ EL_URL = next(s for s in labels.SOURCES if s["format"] == "eth-labels-csv")["url
 answers31[EL_URL] = labels.requests.ConnectionError("not in this section")
 WA_URL = next(s for s in labels.SOURCES if s["format"] == "wallet-attribution-csv")["url"]
 answers31[WA_URL] = labels.requests.ConnectionError("not in this section")
+RW_URL = next(s for s in labels.SOURCES if s["format"] == "ransomwhere-json")["url"]
+answers31[RW_URL] = labels.requests.ConnectionError("not in this section")
 OLD_PHISH = "0x" + "ab" * 20
 try:
     # an older version's file: a sourced ScamSniffer entry, an OFAC entry with
@@ -1615,6 +1617,7 @@ answers39.update({
     TP_URL: labels.requests.ConnectionError("not in this section"),
     EL_URL: labels.requests.ConnectionError("not in this section"),
     WA_URL: labels.requests.ConnectionError("not in this section"),
+    RW_URL: labels.requests.ConnectionError("not in this section"),
 })
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers39[url]) if isinstance(answers39.get(url), Exception) else Resp31(answers39[url]))
@@ -1798,7 +1801,8 @@ answers40 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers40.update({labels.SOURCES[0]["url"]: "[]", labels.ofac_url("TRX"): f"{SANC40}\n",
                   TP40["url"]: zip40_of(PACKS40),
                   EL_URL: labels.requests.ConnectionError("not in this section"),
-                  WA_URL: labels.requests.ConnectionError("not in this section")})
+                  WA_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section")})
 asked40 = []
 
 
@@ -1927,6 +1931,7 @@ answers41 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers41.update({labels.SOURCES[0]["url"]: f'["{SS41}"]',
                   TP_URL: labels.requests.ConnectionError("not in this section"),
                   WA_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"),
                   EL41["url"]: CSV41})
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers41[url]) if isinstance(answers41.get(url), Exception) else Resp31(answers41[url]))
@@ -2011,6 +2016,7 @@ answers42 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers42.update({labels.SOURCES[0]["url"]: "[]",
                   TP_URL: labels.requests.ConnectionError("not in this section"),
                   EL_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"),
                   WA42["url"]: gzip42.compress(CSV42.encode())})
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers42[url]) if isinstance(answers42.get(url), Exception) else Resp40(answers42[url]))
@@ -2018,8 +2024,9 @@ try:
     res42 = {n: (c, e, note) for n, c, e, note in labels.update()}[WA42["name"]]
     labels._KNOWN.clear()
     check("wallet-attribution is stored as its own dataset; what was skipped is counted",
-          res42[1] is None and res42[0] == 5
-          and "skipped 2 rows citing a source imported directly (graphsense 2)" in res42[2]
+          res42[1] is None and res42[0] == 4
+          and "skipped 3 rows citing a source imported directly (graphsense 2, ransomwhere 1)"
+          in res42[2]
           and "skipped 1 stablecoin freezes" in res42[2] and "(avalanche 1)" in res42[2]
           and "skipped 1 that are not valid addresses" in res42[2], str(res42))
     check("a graphsense row and a row merged with graphsense are skipped (one piece of evidence)",
@@ -2042,9 +2049,8 @@ try:
     check("an address on two networks keeps the riskier row",
           (multi42.get("chain"), multi42.get("type"), multi42.get("name"))
           == ("polygon", "scam", "Fake_Phishing42"), str(multi42))
-    check("Ransomwhere rows are kept until Ransomwhere is imported directly",
-          labels.type_of(RANSOM42) == "scam"
-          and labels.lookup(RANSOM42)["upstream"].startswith("ransomwhere"))
+    check("Ransomwhere rows are skipped: Ransomwhere is imported directly (task 2.7)",
+          not bulk31.imported_rows(RANSOM42))
     from chainrecon.labels import audit as audit42
     ev42 = audit42.evidence(CEX42)
     check("`labels why` names wallet-attribution and the upstream it cites",
@@ -2052,7 +2058,7 @@ try:
           str(ev42))
     run42 = " ".join(CliRunner().invoke(cli39.app, ["update-labels"]).output.split())
     check("update-labels prints the wallet-attribution count and what was skipped",
-          "wallet-attribution" in run42 and "5 addresses" in run42 and "graphsense 2" in run42, run42)
+          "wallet-attribution" in run42 and "4 addresses" in run42 and "graphsense 2" in run42, run42)
     # a file with other columns, a corrupt archive or a failed download keeps the previous copy
     answers42[WA42["url"]] = gzip42.compress(b"addr,chain\n0x00,1\n")
     bad42 = {n: e for n, _, e, _ in labels.update()}[WA42["name"]]
@@ -2067,6 +2073,96 @@ try:
           f"{bad42} | {broken42} | {down42}")
 finally:
     labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get42, real_imported42, real_db42
+    bulk31._reset()
+    labels._KNOWN.clear()
+
+
+section("43. Ransomwhere: crowdsourced ransomware payment addresses, family kept, weak")
+dir43 = Path(tempfile.mkdtemp())
+real_get43, real_imported43, real_db43 = labels.requests.get, labels._IMPORTED, bulk31.DB_PATH
+labels._IMPORTED = dir43 / "imported_labels.json"
+bulk31.DB_PATH = dir43 / "bulk_labels.sqlite"
+bulk31._reset()
+RW43 = next(s for s in labels.SOURCES if s["format"] == "ransomwhere-json")
+# real Bitcoin address shapes; what the fixture says about them is invented
+LOCKY43, UNL43, BOTH43, SEG43 = ("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+                                 "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+                                 "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+TX43 = [{"hash": "ab" * 32, "time": 1587839053, "amount": 43577930, "amountUSD": 3298.8}]
+JSON43 = json.dumps([
+    {"address": LOCKY43, "blockchain": "bitcoin", "family": "Locky", "transactions": TX43,
+     "createdAt": "2021-07-08T06:43:08.978Z", "updatedAt": "2021-09-22T20:53:57.424Z"},
+    {"address": UNL43, "blockchain": "bitcoin", "family": "Unlabeled", "transactions": [],
+     "updatedAt": "2024-10-27T19:06:11.403Z"},
+    {"address": BOTH43, "blockchain": "bitcoin", "family": "Unlabeled", "updatedAt": "2022-01-01T00:00:00Z"},
+    {"address": BOTH43, "blockchain": "bitcoin", "family": "Conti", "updatedAt": "2023-05-05T00:00:00Z"},
+    {"address": SEG43, "blockchain": "bitcoin", "family": "Fixture <b>Locker</b>"},
+    {"address": "0x" + "43" * 20, "blockchain": "ethereum", "family": "Fixture"},
+    {"address": "1notabitcoinaddress", "blockchain": "bitcoin", "family": "Locky"},
+])
+answers43 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
+answers43.update({labels.SOURCES[0]["url"]: "[]",
+                  TP_URL: labels.requests.ConnectionError("not in this section"),
+                  EL_URL: labels.requests.ConnectionError("not in this section"),
+                  WA_URL: labels.requests.ConnectionError("not in this section"),
+                  RW43["url"]: JSON43})
+labels.requests.get = lambda url, timeout=30: (
+    (_ for _ in ()).throw(answers43[url]) if isinstance(answers43.get(url), Exception) else Resp40(answers43[url]))
+try:
+    res43 = {n: (c, e, note) for n, c, e, note in labels.update()}[RW43["name"]]
+    labels._KNOWN.clear()
+    check("Ransomwhere is stored as its own dataset; what was skipped is counted",
+          res43[1] is None and res43[0] == 4 and "1 with family Unlabeled" in res43[2]
+          and "skipped 1 on chains ChainRecon does not trace (ethereum 1)" in res43[2]
+          and "skipped 1 that are not valid addresses" in res43[2], str(res43))
+    lk43 = labels.lookup(LOCKY43) or {}
+    lkrow43 = next(iter(bulk31.imported_rows(LOCKY43)), {})
+    check("the family is the category; type scam, strength 1, CC BY 4.0, lastmod from updatedAt",
+          (lk43.get("name"), lk43.get("type"), lk43.get("category"), lk43.get("chain"),
+           lk43.get("dataset"), lk43.get("strength"), lk43.get("kind"), lk43.get("licence"),
+           lkrow43.get("lastmod"), lk43.get("upstream"))
+          == ("Ransomware: Locky", "scam", "ransomware: Locky", "btc", "ransomwhere", 1,
+              "attribution", "CC BY 4.0", "2021-09-22", "ransomwhe.re crowdsourced reports"),
+          str(lk43))
+    check("an Unlabeled family stays Unlabeled, not guessed",
+          (labels.lookup(UNL43) or {}).get("category") == "ransomware: Unlabeled"
+          and labels.type_of(UNL43) == "scam")
+    both43 = next(iter(bulk31.imported_rows(BOTH43)), {})
+    check("an address reported twice keeps the named family and the latest date",
+          (both43.get("category"), both43.get("lastmod")) == ("ransomware: Conti", "2023-05-05"),
+          str(both43))
+    check("a family name is stored as given (escaped where it is shown)",
+          labels.label_of(SEG43) == "Ransomware: Fixture <b>Locker</b>")
+    check("transactions and amounts are not stored", "transactions" not in json.dumps(lk43)
+          and "43577930" not in json.dumps(bulk31.imported_rows(LOCKY43)))
+    from chainrecon.labels import audit as audit43
+    ev43 = audit43.evidence(LOCKY43)
+    check("`labels why` names Ransomwhere as a weak source",
+          ev43["known"] and ev43["strength"] == 1 and "Ransomwhere" in ev43["source"], str(ev43))
+    run43 = " ".join(CliRunner().invoke(cli39.app, ["update-labels"]).output.split())
+    check("update-labels prints the Ransomwhere count and the Unlabeled count",
+          "Ransomwhere" in run43 and "4 addresses" in run43 and "1 with family Unlabeled" in run43,
+          run43)
+    # the API export wraps the list in {"result": …}; it is read the same way
+    answers43[RW43["url"]] = json.dumps({"result": json.loads(JSON43)[:1]})
+    wrapped43 = {n: c for n, c, _, _ in labels.update()}[RW43["name"]]
+    check("the api.ransomwhe.re/export shape is read too", wrapped43 == 1, str(wrapped43))
+    # a JSON object of another shape, broken JSON or a failed download keeps the previous copy
+    answers43[RW43["url"]] = json.dumps(json.loads(JSON43))
+    labels.update()
+    answers43[RW43["url"]] = json.dumps({"addresses": []})
+    bad43 = {n: e for n, _, e, _ in labels.update()}[RW43["name"]]
+    answers43[RW43["url"]] = "[{\"address\": "
+    broken43 = {n: e for n, _, e, _ in labels.update()}[RW43["name"]]
+    answers43[RW43["url"]] = labels.requests.ConnectionError("down")
+    down43 = {n: e for n, _, e, _ in labels.update()}[RW43["name"]]
+    labels._KNOWN.clear()
+    check("another shape, broken JSON or a failed download keep the previous copy",
+          "expected a JSON list" in (bad43 or "") and "kept the previous copy" in (broken43 or "")
+          and "kept the previous copy" in (down43 or "") and labels.type_of(UNL43) == "scam",
+          f"{bad43} | {broken43} | {down43}")
+finally:
+    labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get43, real_imported43, real_db43
     bulk31._reset()
     labels._KNOWN.clear()
 
