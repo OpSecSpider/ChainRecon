@@ -20,12 +20,12 @@ Load first (phase 1): 1, 2, 3, 6, 8.
 | 6 | [0xB10C/ofac-sanctioned-digital-currency-addresses](https://github.com/0xB10C/ofac-sanctioned-digital-currency-addresses) | Sanctioned addresses — already imported for ETH; extend to every chain in the list |
 | 7 | [DefiLlama-Adapters `cex/`](https://github.com/DefiLlama/DefiLlama-Adapters/tree/master/cex) | Exchange wallets (proof-of-reserves adapters) |
 | 8 | [git-disl/EllipticPlusPlus](https://github.com/git-disl/EllipticPlusPlus) | 822k BTC addresses and transaction graph — benchmark for algorithms, not a label source |
-| 9 | [git-disl/Elliptic2](https://github.com/git-disl/Elliptic2) | Subgraph-level laundering benchmark |
+| 9 | [MITIBMxGraph/Elliptic2](https://github.com/MITIBMxGraph/Elliptic2) | Subgraph-level laundering benchmark (the git-disl link does not exist) |
 | 10 | [Kaggle: Elliptic data set](https://www.kaggle.com/datasets/ellipticco/elliptic-data-set) | Original Elliptic benchmark (needs a Kaggle account) |
 | 11 | [HF: ai-decisions/ofac-sdn-crypto-addresses](https://huggingface.co/datasets/ai-decisions/ofac-sdn-crypto-addresses) | Cross-check for the OFAC list |
-| 12 | [Bitquery address labels](https://www.bitquery.io/datastore/datasets/address-labels) | Address labels (check access terms) |
+| 12 | [Bitquery address labels](https://www.bitquery.io/datastore/datasets/address-labels) | **Dropped**: paid ($12,000), only a free sample |
 | 13 | [OpenSanctions](https://www.opensanctions.org/) | Entities, sanctions, PEPs; links addresses to named entities |
-| 14 | [stephenrodrick17-cloud/chaintracer](https://github.com/stephenrodrick17-cloud/chaintracer) | Reference project |
+| 14 | [stephenrodrick17-cloud/chaintracer](https://github.com/stephenrodrick17-cloud/chaintracer) | **Dropped**: a supply-chain project, not crypto tracing |
 | 15 | [GraphSense](https://github.com/graphsense) | Reference architecture for open blockchain analytics |
 
 Also to study: [ChainQuery Sources](https://chainquery.com/sources) (catalogue of attribution sources, including GraphSense and WalletExplorer) and [Chain Screener](https://github.com/lopezpalacios/chain-screener) (open wallet screening and fund-flow tracing).
@@ -45,7 +45,7 @@ Confirmed attributions and heuristic clusters are kept apart everywhere: in stor
 
 ## What Changes
 
-- `chainrecon update-labels` gains importers for the phase-1 label sources (wallet-attribution, GraphSense TagPacks, eth-labels) and imports every chain from the 0xB10C OFAC list, not only ETH.
+- `chainrecon update-labels` gains importers for the phase-1 label sources (GraphSense TagPacks, eth-labels, wallet-attribution for the upstreams not imported directly) and imports every supported chain from the 0xB10C OFAC list, not only ETH. Phase 0 findings and decisions: design.md.
 - Every imported label records its dataset, the upstream source/reference it cites, the dataset's licence, the import date, and a confidence.
 - `chainrecon labels why ADDRESS` shows all sources that know an address (not only the winning one) and marks heuristic results as heuristic.
 - Elliptic++ is added as an offline benchmark for clustering and risk heuristics, not as a label source.
@@ -53,7 +53,7 @@ Confirmed attributions and heuristic clusters are kept apart everywhere: in stor
 
 Affected CLI commands: `update-labels`, `label`, `labels why`, `labels audit`, and every command that shows labels (`investigate`, `profile`, `trace`, `report`, `check`, `assess`, `cluster`). Affected web routes: `/api/*` routes that return labels. Affected output files: case files (`*.html`, `*.json`, `*.md`), evidence packs.
 
-New network hosts: `raw.githubusercontent.com` / `codeload.github.com` for the GitHub-hosted datasets — only during `update-labels`, never during an analysis; nothing about the user's investigation is sent. No new API key in phase 1. New files under `~/.chainrecon`: the imported label tables (in the existing labels database). Dependencies: possibly a YAML parser for TagPacks (PyYAML) — to be decided in design.md.
+New network hosts: `raw.githubusercontent.com` / `codeload.github.com` for the GitHub-hosted datasets — only during `update-labels`, never during an analysis; nothing about the user's investigation is sent. No new API key in phase 1. New files under `~/.chainrecon`: none — imported labels move into the existing labels SQLite database, and `imported_labels.json` is migrated once. Dependencies: PyYAML as an optional extra `[labels]` for TagPacks, used only with `yaml.safe_load` (design.md, decision 6).
 
 ## Capabilities
 

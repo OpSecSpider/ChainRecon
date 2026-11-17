@@ -2,40 +2,46 @@
 
 ## 0. Research and design
 
-- [ ] 0.1 For each source in proposal.md, record in design.md: licence, format, size, chains covered, update frequency, whether each label cites its own source, and whether ChainRecon may redistribute it or the user must download it.
-- [ ] 0.2 Study GraphSense (TagPack schema, confidence levels, actor/entity model) and ChainQuery Sources; decide the provenance fields ChainRecon stores (dataset, upstream source URL, licence, import date, confidence, kind: confirmed / heuristic).
-- [ ] 0.3 Study Chain Screener and chaintracer for screening and fund-flow ideas worth borrowing; note what not to copy.
-- [ ] 0.4 Decide how many sources may know one address (store all, show all in `labels why`, keep the existing priority for the single label shown).
+- [x] 0.1 For each source in proposal.md, record in design.md: licence, format, size, chains covered, update frequency, whether each label cites its own source, and whether ChainRecon may redistribute it or the user must download it.
+- [x] 0.2 Study GraphSense (TagPack schema, confidence levels, actor/entity model) and ChainQuery Sources; decide the provenance fields ChainRecon stores (dataset, upstream source URL, licence, import date, confidence, kind: confirmed / heuristic).
+- [x] 0.3 Study Chain Screener and chaintracer for screening and fund-flow ideas worth borrowing; note what not to copy.
+- [x] 0.4 Decide how many sources may know one address (store all, show all in `labels why`, keep the existing priority for the single label shown).
+- [ ] 0.5 Open questions from design.md: Etherscan terms for scraped label data; Elliptic++ / Elliptic2 data terms and whether Elliptic++ ids are real BTC addresses.
 
-## 1. Phase 1 importers (load first: 1, 2, 3, 6, 8)
+## 1. Storage
 
-- [ ] 1.1 OFAC (0xB10C): import every chain in the list, not only ETH. Verify in `selftest.py` with a fixture containing BTC, ETH and TRX addresses.
-- [ ] 1.2 wallet-attribution importer with provenance. Verify with a fixture file.
-- [ ] 1.3 GraphSense TagPacks importer: keep per-tag source, confidence and category; map categories to ChainRecon types. Verify with a fixture TagPack.
-- [ ] 1.4 eth-labels importer. Verify with a fixture file.
-- [ ] 1.5 A failed or empty download keeps the previous copy; `update-labels` prints a count or error per list (existing rule, extend to new lists).
-- [ ] 1.6 Elliptic++: script under `tools/` that loads the dataset from a user-given path and benchmarks clustering / risk heuristics; nothing shipped in the package.
+- [ ] 1.1 Move imported labels into the labels SQLite database with an `(address, dataset)` key and the provenance fields from design.md §2; migrate `imported_labels.json` once. Verify in `selftest.py`: an old JSON file is migrated, ScamSniffer and OFAC ETH labels still answer `chainrecon label`, and one address can hold two datasets.
+- [ ] 1.2 Lookup picks the shown label by the priority in design.md decision 2; heuristic rows are never shown as the label. Verify with fixture rows of each strength.
 
-## 2. Provenance and separation
+## 2. Phase 1 importers
 
-- [ ] 2.1 `labels why ADDRESS` lists every source that knows the address with dataset, upstream source, licence, date and confidence.
-- [ ] 2.2 Heuristic results (gas clusters, funder links, etc.) are shown as heuristic and never stored or presented as labels.
-- [ ] 2.3 Case files (HTML/JSON/MD) and evidence packs carry the provenance of every label they show.
-- [ ] 2.4 Imported names and categories are untrusted text: escaped in HTML, neutralised in CSV.
+- [ ] 2.1 OFAC (0xB10C): every ticker; keep addresses that validate for a supported chain, count and skip the rest. Verify in `selftest.py` with a fixture containing BTC, ETH, TRX, USDT (0x and T…) and XMR addresses.
+- [ ] 2.2 GraphSense TagPacks (optional `[labels]` extra, `yaml.safe_load`): per-tag source, confidence, category/abuse, actor, lastmod; confidence → strength/kind per design.md §2; OFAC entity names from `aidecisions_ofac`. Verify with a fixture TagPack covering header-level and tag-level fields, a `heuristic` tag, and a missing PyYAML.
+- [ ] 2.3 eth-labels (`data/csv/accounts.csv`): chainId → chain, strength 1, upstream "Etherscan-family label cloud". Verify with a fixture CSV.
+- [ ] 2.4 wallet-attribution: import rows whose `source` is not imported directly (decision 4), keep `source`/`source_url` as upstream. Verify with a fixture that includes a `graphsense` row (skipped) and a `defillama-cex` row (kept).
+- [ ] 2.5 A failed or empty download keeps the previous copy; `update-labels` prints count, skipped count, licence or error per list.
+- [ ] 2.6 Elliptic++: script under `tools/` that reads the dataset from a user-given folder and benchmarks clustering / risk heuristics; nothing downloaded or shipped.
 
-## 3. Later phases (separate OpenSpec changes)
+## 3. Provenance and separation
 
-- [ ] 3.1 Forta labelled datasets (scam, phishing, exploits).
-- [ ] 3.2 DefiLlama `cex/` adapters as exchange-wallet source.
-- [ ] 3.3 OpenSanctions: entities, sanctions, PEPs linked to addresses.
-- [ ] 3.4 Extra sources: ImMike labels, HF OFAC cross-check, Bitquery (check terms), Kaggle Elliptic, Elliptic2.
-- [ ] 3.5 Entity model: address → service → entity (attribution engine).
-- [ ] 3.6 Clustering engine with method and confidence per cluster.
-- [ ] 3.7 Investigation graph over transactions, addresses, entities, exchanges, mixers.
-- [ ] 3.8 Risk engine: sanctions, scam, darknet, ransomware, hacks.
-- [ ] 3.9 Chains not yet supported: BSC, Polygon, Arbitrum, Optimism, Base, XRP (check `chains.py` for current coverage first).
+- [ ] 3.1 `labels why ADDRESS` lists every source that knows the address with dataset, upstream, licence, dates, confidence, strength and kind.
+- [ ] 3.2 Heuristic results (gas clusters, funder links, cluster-derived tags) are shown as heuristic and never stored or presented as labels.
+- [ ] 3.3 Case files (HTML/JSON/MD) and evidence packs carry the provenance of every label they show, and mark strength-1 labels as weak.
+- [ ] 3.4 Imported names, categories and URLs are untrusted text: escaped in HTML, neutralised in CSV. Verify with a fixture label containing `<script>` and `=HYPERLINK(`.
 
-## 4. Checks and docs
+## 4. Later phases (separate OpenSpec changes)
 
-- [ ] 4.1 Run `python selftest.py` (offline, no API keys) and `openspec validate add-open-attribution-sources --strict`.
-- [ ] 4.2 Update `openspec/docs/architecture.md` (new data under `~/.chainrecon`) and `openspec/docs/security.md` (new hosts, untrusted label text); record user-visible changes in `ЛОКАЛЬНІ-ЗМІНИ.md`; add third-party licence notices if any data is shipped.
+- [ ] 4.1 Forta labelled datasets (stale since 2023; already inside wallet-attribution).
+- [ ] 4.2 Exchange proof-of-reserves importers like OKX (Binance, Bybit, BitMEX…) instead of parsing DefiLlama JS.
+- [ ] 4.3 OpenSanctions (CC BY-NC 4.0): entities, EU/UK/UN sanctions, PEPs linked to addresses.
+- [ ] 4.4 Benchmarks: Elliptic2 (MITIBMxGraph), Kaggle Elliptic (CC BY-NC-ND 4.0).
+- [ ] 4.5 Entity model: address → service → entity (attribution engine), using GraphSense actors.
+- [ ] 4.6 Clustering engine with method and confidence per cluster.
+- [ ] 4.7 Investigation graph over transactions, addresses, entities, exchanges, mixers.
+- [ ] 4.8 Risk engine: sanctions (fail-closed), scam, darknet, ransomware, hacks; new label types.
+- [ ] 4.9 Chains not yet supported: XRP and others from the target list (check `chains.py` first).
+
+## 5. Checks and docs
+
+- [ ] 5.1 Run `python selftest.py` (offline, no API keys) and `openspec validate add-open-attribution-sources --strict`.
+- [ ] 5.2 Update `openspec/docs/architecture.md` (labels database) and `openspec/docs/security.md` (untrusted label text, raw.githubusercontent.com during `update-labels` only); record user-visible changes in `ЛОКАЛЬНІ-ЗМІНИ.md`.

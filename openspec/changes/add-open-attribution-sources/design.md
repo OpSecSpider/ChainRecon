@@ -1,0 +1,105 @@
+# Design
+
+Phase 0 research, done on 2026-11-16 from each project's repository, README, licence file and sample data. Facts below were read from those files on that date; anything not confirmed is marked **to verify**.
+
+## Context
+
+Today (see `src/chainrecon/labels/`):
+
+- `known.json` — curated, shipped, one entry per address with `source` and `source_kind`.
+- `imported_labels.json` in `~/.chainrecon` — ScamSniffer + OFAC ETH, **one label per address**; a later list overwrites an earlier one.
+- `bulk.py` — SQLite (`labels(key PRIMARY KEY, chain, set_name)` + `sets`) for the OKX proof-of-reserves set; also one set per address.
+- `audit.py` — source strength by `source_kind`: self-published / official-list 3, explorer-tag / research 2, community 1, none 0.
+- Label types: sanctioned 100, mixer 90, scam 85, bridge 40, exchange 20, dex / service / unknown 0.
+- Policy already in the code: third-party lists are **downloaded on the user's machine, not shipped** (ScamSniffer is GPL).
+
+The new sources hold ~0.5–1M addresses each, several sources per address, so the one-label JSON file does not scale and cannot show provenance from more than one source.
+
+## 1. Source survey (task 0.1)
+
+| # | Source | Data licence | Format, size | Chains | Updated | Per-label source? | Verdict |
+|---|---|---|---|---|---|---|---|
+| 1 | prettydeath/wallet-attribution | Code MIT; **data keeps each upstream's licence** (stated in LICENSE) | CSV/JSON per chain, 9 columns `address,network,entity,label,category,source,source_url,confidence,last_updated`; `_all.csv.gz` 17 MB, ~635k addresses | 48 | 2026-10-01, rebuilt from upstream | Upstream name + URL, confidence high/medium/low | **Phase 1**, only for its upstreams we do not import directly |
+| 2 | graphsense/graphsense-tagpacks | MIT | 87 YAML TagPacks, ~30 MB; ActorPack 1.5 MB | BTC mostly, also ETH, TRX, BCH, LTC, ZEC, XRP… | daily (2026-11-16) | **Yes**: `source` URL per tag/pack, `confidence` from a 14-level taxonomy, `category`/`abuse`, `actor`, `lastmod` | **Phase 1**, primary source |
+| 3 | dawsbot/eth-labels | MIT (repo) | `data/csv/accounts.csv` 12 MB (`address,chainId,label,nameTag`), tokens.csv 7.7 MB | 9 EVM | 2026-09-25 | **No** — scraped from Etherscan-family label clouds | **Phase 1**, weak (explorer-tag); see Etherscan note |
+| 4 | ImMike/crypto-wallet-address-labels | MIT (repo) | 7 small folders re-packaging other repos (219–6,700 rows each) | ETH, BSC, SOL, BTC | 2026-03 | Points to upstream repos | **Skip** — mostly duplicates of Forta/Etherscan data; take upstreams directly if needed |
+| 5 | forta-network/labelled-datasets | MIT | 4 CSVs, ~1.4 MB (phishing, malicious contracts + deployer, exploit/heist) | ETH, Optimism | **2023-01, stale** | Column `source`; tags come from Etherscan/Luabase | Phase 3; already inside wallet-attribution |
+| 6 | 0xB10C/ofac-sanctioned-digital-currency-addresses | MIT; data is US government public record | `lists` branch: one TXT/JSON per ticker (XBT, ETH, TRX, USDT, USDC, LTC, BCH, SOL, ARB, BSC, XRP, XMR, ZEC, DASH, ETC, BSV, BTG, XVG) | 18 tickers | nightly | Treasury SDN; **no entity names** | **Phase 1**, extend from ETH to all tickers |
+| 7 | DefiLlama-Adapters `cex/` | **No LICENSE file** in the repo | JavaScript adapters; many fetch the address list live from the exchange (e.g. Bybit PoR CSV) | many | daily | Exchange's own PoR page | **Do not parse JS**. Use wallet-attribution's extracted `defillama-cex` rows, or add exchange PoR importers like the existing OKX one |
+| 8 | git-disl/EllipticPlusPlus | **No licence** in the repo (all rights reserved by default) | Data on Google Drive (repo CSVs are Git-LFS pointers); actors 822,942 addresses, classes illicit 14,266 / licit 251,088 / unknown 557,588, 56 features; 49 time steps (2017–2019 era, **to verify**) | BTC | 2023-11 | No — class only, no entity | **Benchmark only**, user downloads; never imported as labels |
+| 9 | Elliptic2 — correct repo is **MITIBMxGraph/Elliptic2** (git-disl/Elliptic2 does not exist) | Code Apache-2.0; data from elliptic.co/elliptic2, terms **to verify** | `nodes.csv`, `background_nodes.csv`, subgraph labels | BTC | — | No | Phase 3 benchmark |
+| 10 | Kaggle ellipticco/elliptic-data-set | **CC BY-NC-ND 4.0** | ~700 MB, 203,769 transactions with anonymised ids (**to verify**) | BTC | 2019-07 | No | Phase 3 benchmark only, needs Kaggle account; never redistributed |
+| 11 | HF ai-decisions/ofac-sdn-crypto-addresses | Apache-2.0 | parquet + TagPack YAML | multi | 2026-09 | Treasury SDN URL, entity name | Same data as GraphSense pack `aidecisions_ofac.yaml` (1,005 tags with SDN entity names) — take it from GraphSense |
+| 12 | Bitquery address labels | **Commercial: $12,000** one-time; free sample only | Parquet ~4.9 GB, 192.6M rows, 38 chains | 38 | 2026-10 | — | **Not a free source.** Drop from the backlog; the sample may be used to check the schema |
+| 13 | OpenSanctions | **CC BY-NC 4.0**; commercial use needs a licence | FollowTheMoney JSON / CSV, `default` dataset ~3.9M entities; crypto wallets as their own entities (**to verify** schema) | multi | daily | Per-entity source datasets | Phase 3: entity names, EU/UK/UN lists beyond OFAC; show the NC licence to the user |
+| 14 | stephenrodrick17-cloud/chaintracer | none | — | — | 2026-06 | — | **Not relevant**: a supply-chain transparency project, not crypto tracing. Drop |
+| 15 | GraphSense org | MIT (graphsense-lib) | — | — | active | — | Reference: TagPack schema, confidence taxonomy, actor model |
+
+### Etherscan-derived data
+
+eth-labels, Forta, the GraphSense `etherscan-*` packs and wallet-attribution's `etherscan-labels` rows all come from scraping Etherscan-family label pages. Their quality is uneven: GraphSense's `etherscan-wordcloud-exchange.yaml` types ordinary token contracts ("2GT_token", "A2A Token") as `exchange`. Etherscan's own terms of use for its label data are **to verify** before any of this is shipped. Decision: never ship it; the user downloads it with `update-labels`, as with ScamSniffer.
+
+### Duplication
+
+wallet-attribution already contains eth-labels, GraphSense, Forta, OFAC (0xB10C) and DefiLlama CEX. Two rows from it and from its own upstream are **one** piece of evidence, not two. ChainRecon must never present that as agreement between sources.
+
+## 2. Provenance model (task 0.2)
+
+Every imported label row stores:
+
+| Field | Example |
+|---|---|
+| `dataset` | `graphsense-tagpacks`, `ofac-0xb10c`, `wallet-attribution`, `eth-labels` |
+| `upstream` | the source the dataset itself cites: a URL (TagPack `source`), or a name (`defillama-cex`); empty when none |
+| `licence` | SPDX id or text, e.g. `MIT`, `US-Gov public record`, `CC-BY-NC-4.0`, `upstream licences` |
+| `imported_at` | download date |
+| `lastmod` | the upstream's own date for the tag, when given |
+| `confidence` | the upstream's value verbatim (`authority_data`, `web_crawl`, `medium`…) |
+| `strength` | ChainRecon's 0–3 scale, mapped below |
+| `kind` | `attribution` or `heuristic` |
+| `category` | upstream category verbatim (`ransomware`, `coinjoin`, `mining_pool`…) and the ChainRecon `type` it maps to |
+| `name`, `actor` | label text and the GraphSense actor id when present |
+
+Confidence → strength / kind (the GraphSense taxonomy is used as the reference vocabulary):
+
+| Upstream confidence | strength | kind |
+|---|---|---|
+| `ownership`, `override`, `ledger_immanent`, `manual_transaction`; exchange's own PoR | 3 | attribution |
+| `authority_data` (OFAC etc.) | 3 | attribution |
+| `service_api`, `forensic_investigation`, `service_data`, `trusted_provider`, `forensic`; wallet-attribution `high` | 2 | attribution |
+| `untrusted_transaction`, `web_crawl`; wallet-attribution `medium`; eth-labels | 1 | attribution (weak) |
+| `heuristic`, `unknown`; WalletExplorer-style cluster expansion; CoinJoin output addresses | 0 | **heuristic** |
+
+`is_cluster_definer` is stored but never used to spread a label to other addresses.
+
+## 3. Reference projects (task 0.3)
+
+- **GraphSense**: adopt the TagPack confidence taxonomy and the idea of an actor separate from a tag; do not adopt its cluster-wide tag propagation in phase 1.
+- **ChainQuery Sources**: assigns its own confidence per source, separate from the source's claim — the same approach as `strength` above. It lists WalletExplorer (38M rows, scraped, clustering-based) as its largest source; for ChainRecon that would be `heuristic`.
+- **Chain Screener** (a plan, 0 stars, not production code): ideas worth borrowing for the later risk engine: a sanctions check is fail-closed (missing data never reads as clear); a small (dust) amount never erases a sanctions hit; screening never declares an address "clean". Already ChainRecon's stance ("unknown, risk 0" is not a clearance).
+- **wallet-attribution**: its "honest limitations" match ours: Bitcoin exchange tags are mostly cluster-derived and historical (2013–2020); CoinJoin outputs show coins were mixed, not that the owner is a mixer; per-user exchange deposit addresses are not in public lists.
+
+## 4. Decisions (task 0.4)
+
+1. **Storage**: move imported labels into the existing SQLite database (`bulk.py`), with a `(address, dataset)` key so one address can carry many sources. `imported_labels.json` is migrated once and then retired. OKX stays as it is.
+2. **Lookup**: keep the current priority for the one label shown: `known.json` → official lists → self-published sets → other attribution by strength → explorer tags. Heuristic rows are never chosen as the label. `labels why` lists every row.
+3. **Risk**: `sanctioned` comes only from strength-3 official lists. Risk follows the shown label's type; a strength-1 label is shown with a "weak source" marker. New upstream categories (ransomware, darknet, hack, gambling, mining) map to existing types in phase 1 (`scam`, `service`…) with the original category kept; new risk types belong to the risk-engine change.
+4. **Independence**: rows from wallet-attribution whose `source` is a dataset ChainRecon imports directly (graphsense, eth-labels, ofac, forta) are skipped; the rest are stored with `dataset = wallet-attribution` and `upstream = <its source>`.
+5. **OFAC**: import every ticker; keep only addresses that validate for a chain ChainRecon supports (XMR, ZEC, DASH, XVG, BTG, BSV, ETC are counted and skipped). Entity names come from GraphSense's `aidecisions_ofac` pack when it has the address; the sanctioned flag comes from the 0xB10C list.
+6. **YAML**: TagPacks need a YAML parser. Add PyYAML as an optional extra (`pip install -e ".[labels]"`), always with `yaml.safe_load`; without it `update-labels` skips GraphSense and says how to enable it.
+7. **Shipping**: no dataset is shipped. Everything is downloaded by `update-labels` from `raw.githubusercontent.com` (GitHub-hosted lists) — no address under investigation is sent anywhere. Non-commercial licences (OpenSanctions, Kaggle Elliptic) are shown in `update-labels` output and `labels why`.
+8. **Benchmarks**: Elliptic++ / Elliptic2 / Kaggle Elliptic are read from a folder the user points to (`tools/`), never downloaded by ChainRecon and never turned into labels.
+9. **Untrusted text**: all imported names, categories and URLs are attacker-influenced (anyone can open a PR to these repos): escape in HTML, neutralise in CSV, show URLs as text.
+
+## Risks
+
+- False positives become accusations: a weak "exchange" tag on a token contract, or a CoinJoin output typed `mixer`. Mitigated by strength markers and the heuristic kind.
+- Stale data: Forta (2023) and much of the BTC tagging (2013–2020). `lastmod` is shown.
+- Licence drift: upstreams can change licence; `update-labels` records the licence at import time.
+- Size: ~1.5M rows in SQLite is fine; first import may take tens of seconds.
+
+## Open questions
+
+- Etherscan terms for scraped label data.
+- Elliptic2 and Elliptic++ data terms; whether Elliptic++ address ids are real BTC addresses.
+- OpenSanctions crypto wallet schema and whether the free bulk download is acceptable for this project's use.
