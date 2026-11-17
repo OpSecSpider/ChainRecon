@@ -66,6 +66,27 @@ Notes:
 - Elliptic2 (paper arXiv 2404.19109): 122k labelled subgraphs in a background graph of 49M clusters and 196M transactions — the most relevant benchmark for laundering shapes. Data terms still **to verify** (task 0.5).
 - OpenSanctions: the count of 14,049 crypto addresses comes from that conversation, not from OpenSanctions data — **to verify** when the importer is written.
 
+### Mixers (third survey, 2026-11-16)
+
+Most mixer material is **methods**, not labels: it belongs to the clustering engine (task 4.6) and its output is `heuristic`, never a label.
+
+| # | Source | Licence | What it is | Updated | Verdict |
+|---|---|---|---|---|---|
+| 26 | Dune Spellbook `tornado_cash.deposits` / `tornado_cash.withdraws` | Dune terms; needs a Dune account / API key | All Tornado Cash deposits and withdrawals on Ethereum, BSC, Avalanche, Arbitrum, Optimism, Gnosis | live | Later: input for deposit↔withdrawal linking. A new host and an API key → own change with its own reason. Alternative without a key: read pool events through the Etherscan key ChainRecon already uses |
+| 27 | Tutela ([pareto-xyz/tutela-app](https://github.com/pareto-xyz/tutela-app); `TutelaLabs/tutela-app` redirects) | **no licence** (all rights reserved) | 2 general Ethereum + 5 Tornado-specific heuristics linking deposits to withdrawals; data from BigQuery | 2024-01 | Use the **published heuristics** (arXiv 2201.06811) as a reference; do not copy code |
+| 28 | UZH, "Clustering Deposit and Withdrawal Activity in Tornado Cash" (arXiv 2510.09433, 2025) | paper | Address reuse, transactional linkage and a FIFO time-matching rule across Ethereum, BSC, Polygon | 2025 | Reference for the same linking feature |
+| 29 | [blocksecteam/bitcoinmixing](https://github.com/blocksecteam/bitcoinmixing) (WWW'21) | **no licence** | 2.1 MB JSON: ChipMixer mixing transactions, ShapeShift crawl, Wasabi transactions | 2021-04 | Research reference and test data for detectors only; not imported as labels (no licence, historical) |
+| 30 | "Unmixing the Mix" (DFRWS EU 2025) | paper | Identifies depositors, withdrawers and internal mixer addresses by wallet fingerprints | 2025 | Reference for custodial-mixer clustering |
+| 31 | [crocs-muni/coinjoin-analysis](https://github.com/crocs-muni/coinjoin-analysis) (PETS 2026) | **MIT** | Scripts over CoinJoins extracted by the Dumplings tool (Wasabi 1.x/2.x, Whirlpool, JoinMarket); ships per-protocol `false_cjtxs.json` lists | 2026-11, active | Phase 3: its false-positive lists are useful test data for a CoinJoin detector |
+| 32 | CoinJoin detection papers (Stütz et al., arXiv 2109.10229; Schnoering & Vazirgiannis, arXiv 2311.12491) | papers | Rules with >99% precision; Whirlpool = 5 inputs / 5 equal outputs | — | Phase 3: implement a CoinJoin transaction detector in BTC tracing |
+| — | Blender, Sinbad, ChipMixer, Bitcoin Fog | — | No open dataset; only the few addresses in OFAC / court documents | — | Seeds only; expanding them is clustering (heuristic) |
+
+Context that affects labels:
+
+- **Tornado Cash was removed from the SDN list on 2025-03-21.** Verified: none of the four Tornado Cash addresses in `known.json` are in the current 0xB10C ETH list, and `known.json` types them `mixer`, not `sanctioned`. But aggregators keep old copies: a 2022 GraphSense or wallet-attribution row can still say "OFAC sanctioned". See decision 12.
+- CoinJoin coordinators changed in June 2024 (zkSNACKs Wasabi and Samourai Whirlpool shut down; independent Wasabi 2.x coordinators since). A CoinJoin transaction shows coins were mixed, not that a participant is a mixer operator or a criminal.
+- Gaps: no open data for Railgun, Privacy Pools, mixers on Tron and Solana, or instant-swap services used as mixers.
+
 ## 2. Provenance model (task 0.2)
 
 Every imported label row stores:
@@ -115,6 +136,8 @@ Confidence → strength / kind (the GraphSense taxonomy is used as the reference
 9. **Untrusted text**: all imported names, categories and URLs are attacker-influenced (anyone can open a PR to these repos): escape in HTML, neutralise in CSV, show URLs as text.
 10. **Stablecoin freezes**: an address blacklisted by Tether or Circle is shown as a fact ("blacklisted by Tether", with the date when known), not as a label type with risk. Issuers freeze on law-enforcement requests, but also victims' and exchanges' own addresses. Only a source naming the wrongdoing sets a risk type.
 11. **Ransomware**: Ransomwhere's `family` is stored as the category (`ransomware: Locky`); in phase 1 it maps to type `scam`, and to its own type in the risk-engine change. `Unlabeled` family stays as such, not guessed.
+12. **Sanctions are current, not historical**: type `sanctioned` comes only from the latest download of the official list (0xB10C OFAC; later OpenSanctions). A sanctions tag from any other dataset (GraphSense, wallet-attribution, HF) gives only the entity name; if the address is not on the current list, it is shown as "listed by OFAC per <dataset>, <date>; not on the current list". This is what keeps delisted Tornado Cash addresses `mixer` (risk 90), not `sanctioned`.
+13. **Mixer methods are heuristics**: CoinJoin detection, Tornado Cash deposit↔withdrawal linking and custodial-mixer clustering go into the clustering-engine change, output `kind = heuristic` with the method named, and never create labels (spec: "Attributions and heuristics stay apart"). Linking a withdrawal to a deposit is a probability about a person's privacy; reports say so.
 
 ## Risks
 

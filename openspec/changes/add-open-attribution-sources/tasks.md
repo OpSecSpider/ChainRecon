@@ -20,6 +20,7 @@
 - [ ] 2.3 eth-labels (`data/csv/accounts.csv`): chainId → chain, strength 1, upstream "Etherscan-family label cloud". Verify with a fixture CSV.
 - [ ] 2.4 wallet-attribution: import rows whose `source` is not imported directly (decision 4), keep `source`/`source_url` as upstream. Verify with a fixture that includes a `graphsense` row (skipped) and a `defillama-cex` row (kept).
 - [ ] 2.7 Ransomwhere from Zenodo (`ransomwhere.json`, CC BY 4.0): address, family as category, type `scam` (design.md decision 11), strength 1; wallet-attribution's `ransomwhere` rows skipped. Verify with a fixture including an `Unlabeled` family.
+- [ ] 2.8 Sanctions only from the current official list (design.md decision 12). Verify in `selftest.py`: a fixture GraphSense/wallet-attribution row tagging a Tornado Cash pool as OFAC-sanctioned, with that address absent from the OFAC fixture, leaves the address `mixer` and `labels why` shows "not on the current list".
 - [ ] 2.5 A failed or empty download keeps the previous copy; `update-labels` prints count, skipped count, licence or error per list.
 - [ ] 2.6 Elliptic++: script under `tools/` that reads the dataset from a user-given folder and benchmarks clustering / risk heuristics; nothing downloaded or shipped.
 
@@ -42,6 +43,9 @@
 - [ ] 4.8 Risk engine: sanctions (fail-closed), scam, darknet, ransomware, hacks; new label types.
 - [ ] 4.10 More sources from the second survey: BitcoinHeist (UCI), XBlock (terms first), mempool mining pools, RolodETH (check overlap), IBM AML-Data for pattern-detector tests.
 - [ ] 4.11 Stablecoin freeze facts in reports ("blacklisted by Tether") from wallet-attribution rows, per design.md decision 10.
+- [ ] 4.12 CoinJoin detector in BTC tracing (Whirlpool 5×5 equal outputs, Wasabi, JoinMarket rules from the papers in design.md); marks the trail as obscured, `heuristic`. Test against crocs-muni `false_cjtxs.json` and BlockSec Wasabi transactions.
+- [ ] 4.13 Tornado Cash deposit↔withdrawal linking (Tutela heuristics from the paper, UZH FIFO rule), `heuristic` with method and confidence; decide the data source (Etherscan logs vs Dune, which adds a host and a key).
+- [ ] 4.14 Custodial mixers (ChipMixer, Blender, Sinbad, Bitcoin Fog): OFAC and court-document addresses as seeds, expansion only as `heuristic` clusters.
 - [ ] 4.9 Chains not yet supported: XRP and others from the target list (check `chains.py` first).
 
 ## 5. Checks and docs
