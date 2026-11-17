@@ -10,7 +10,7 @@ State on 2026-11-17 (after tasks 3.1, 0.5, 2.9, 2.6 and 3.2), for continuing in 
 - The change: `openspec/changes/add-open-attribution-sources/`
   - `proposal.md` — why, the 32 candidate sources, target architecture, affected commands.
   - `design.md` — four source surveys (licences, formats, freshness, verdicts), provenance model, confidence → strength/kind mapping, **decisions 1–14**.
-  - `tasks.md` — the work list. Phase 0 (0.1–0.5) done (0.5: commit `2d8b5d2`); 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit `7fe8cbe`); 2.9 done (commit `5ae4b4f`); 2.6 done (commit `2a3dc7a`); 3.2 done (commit pending). Progress 18/42.
+  - `tasks.md` — the work list. Phase 0 (0.1–0.5) done (0.5: commit `2d8b5d2`); 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit `7fe8cbe`); 2.9 done (commit `5ae4b4f`); 2.6 done (commit `2a3dc7a`); 3.2 done (commit `a073e2a`). Progress 18/42.
   - `specs/address-labels/spec.md` — delta: "Imported labels keep provenance", "Attributions and heuristics stay apart".
 - `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1–2.9, 3.1, 3.2 done (phase 2 complete).
 
