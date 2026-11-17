@@ -1431,6 +1431,8 @@ SS_URL, OFAC_URL = labels.SOURCES[0]["url"], labels.ofac_url("ETH")
 answers31.update({labels.ofac_url(t): "" for t in labels.OFAC_TICKERS})   # other tickers: empty
 TP_URL = next(s for s in labels.SOURCES if s["format"] == "tagpacks")["url"]
 answers31[TP_URL] = labels.requests.ConnectionError("not in this section")
+EL_URL = next(s for s in labels.SOURCES if s["format"] == "eth-labels-csv")["url"]
+answers31[EL_URL] = labels.requests.ConnectionError("not in this section")
 OLD_PHISH = "0x" + "ab" * 20
 try:
     # an older version's file: a sourced ScamSniffer entry, an OFAC entry with
@@ -1609,6 +1611,7 @@ answers39.update({
     labels.ofac_url("XMR"): "\n".join(XMR39) + "\n",
     labels.ofac_url("ZEC"): labels.requests.ConnectionError("down"),
     TP_URL: labels.requests.ConnectionError("not in this section"),
+    EL_URL: labels.requests.ConnectionError("not in this section"),
 })
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers39[url]) if isinstance(answers39.get(url), Exception) else Resp31(answers39[url]))
@@ -1790,7 +1793,8 @@ class Resp40:
 
 answers40 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers40.update({labels.SOURCES[0]["url"]: "[]", labels.ofac_url("TRX"): f"{SANC40}\n",
-                  TP40["url"]: zip40_of(PACKS40)})
+                  TP40["url"]: zip40_of(PACKS40),
+                  EL_URL: labels.requests.ConnectionError("not in this section")})
 asked40 = []
 
 
@@ -1890,6 +1894,86 @@ finally:
     labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get40, real_imported40, real_db40
     bulk31._reset()
     labels._KNOWN.clear()
+
+# ---------------------------------------------------------------- eth-labels
+section("41. eth-labels: EVM account labels from Etherscan-family label clouds, weak")
+dir41 = Path(tempfile.mkdtemp())
+real_get41, real_imported41, real_db41 = labels.requests.get, labels._IMPORTED, bulk31.DB_PATH
+labels._IMPORTED = dir41 / "imported_labels.json"
+bulk31.DB_PATH = dir41 / "bulk_labels.sqlite"
+bulk31._reset()
+EL41 = next(s for s in labels.SOURCES if s["format"] == "eth-labels-csv")
+# what the fixture says about these addresses is invented
+PH41, MULTI41, CB41, AVAX41, TC41, BYB41, SS41 = ("0x" + h * 20 for h in
+                                                  ("a1", "b2", "c3", "d4", "e5", "f6", "17"))
+CSV41 = f"""address,chainId,label,nameTag
+"{PH41}",1,"phish-hack","Fake_Phishing1"
+"{MULTI41}",1,"token-contract","Fixture Token"
+"{MULTI41}",56,"phish-hack","Fake_Phishing9"
+"{CB41}",8453,"exchange","null"
+"{CB41}",8453,"coinbase","Coinbase 1"
+"{AVAX41}",43114,"exchange","Avalanche Exchange"
+"0x1985EA6E...2Fdb25c87",1,"phish-hack","Truncated"
+"{TC41}",1,"ofac-sanctions-lists","Tornado.Cash: 100 ETH"
+"{TC41}",1,"tornado-cash","Tornado.Cash: 100 ETH"
+"{BYB41}",1,"bybit-exploit","Bybit Exploiter 7"
+"{SS41}",1,"exchange","Fixture Exchange 2"
+"""
+answers41 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
+answers41.update({labels.SOURCES[0]["url"]: f'["{SS41}"]',
+                  TP_URL: labels.requests.ConnectionError("not in this section"),
+                  EL41["url"]: CSV41})
+labels.requests.get = lambda url, timeout=30: (
+    (_ for _ in ()).throw(answers41[url]) if isinstance(answers41.get(url), Exception) else Resp31(answers41[url]))
+try:
+    res41 = {n: (c, e, note) for n, c, e, note in labels.update()}[EL41["name"]]
+    labels._KNOWN.clear()
+    check("eth-labels is stored as its own dataset; untraced chains and invalid rows are counted",
+          res41[1] is None and res41[0] == 6 and "(avalanche 1)" in res41[2]
+          and "skipped 1 that are not valid addresses" in res41[2], str(res41))
+    ph41 = labels.lookup(PH41) or {}
+    check("a row keeps chainId → chain, strength 1, upstream naming the explorer's label cloud",
+          (ph41.get("name"), ph41.get("type"), ph41.get("chain"), ph41.get("dataset"),
+           ph41.get("strength"), ph41.get("kind"), ph41.get("upstream"), ph41.get("category"))
+          == ("Fake_Phishing1", "scam", "eth", "eth-labels", 1, "attribution",
+              "Etherscan-family label cloud (etherscan.io)", "phish-hack"), str(ph41))
+    multi41 = labels.lookup(MULTI41) or {}
+    check("an address on two chains keeps the riskier chain's tag and that chain's slugs",
+          (multi41.get("chain"), multi41.get("type"), multi41.get("name"), multi41.get("category"))
+          == ("bsc", "scam", "Fake_Phishing9", "phish-hack"), str(multi41))
+    cb41 = labels.lookup(CB41) or {}
+    check("a 'null' name tag falls back to another tag of the address",
+          (cb41.get("chain"), cb41.get("type"), cb41.get("name"))
+          == ("base", "exchange", "Coinbase 1"), str(cb41))
+    check("an address only on a chain ChainRecon does not trace is not stored",
+          not bulk31.imported_rows(AVAX41))
+    check("an OFAC slug never makes an address sanctioned; Tornado Cash stays mixer",
+          labels.type_of(TC41) == "mixer" and "ofac-sanctions-lists" in labels.lookup(TC41)["category"])
+    check("an '<name>-exploit' slug is a scam label", labels.type_of(BYB41) == "scam")
+    check("a stronger source wins over eth-labels: ScamSniffer's phishing label is shown",
+          labels.lookup(SS41)["dataset"] == "scamsniffer"
+          and {r["dataset"] for r in bulk31.imported_rows(SS41)} == {"scamsniffer", "eth-labels"})
+    from chainrecon.labels import audit as audit41
+    ev41 = audit41.evidence(PH41)
+    check("`labels why` reports the eth-labels label as strength 1",
+          ev41["known"] and ev41["strength"] == 1 and "eth-labels" in ev41["source"], str(ev41))
+    run41 = " ".join(CliRunner().invoke(cli39.app, ["update-labels"]).output.split())
+    check("update-labels prints the eth-labels count and what was skipped",
+          "eth-labels" in run41 and "6 addresses" in run41 and "avalanche 1" in run41, run41)
+    # a broken file or a failed download keeps the previous copy
+    answers41[EL41["url"]] = "addr,chain\n0x00,1\n"
+    bad41 = {n: e for n, _, e, _ in labels.update()}[EL41["name"]]
+    answers41[EL41["url"]] = labels.requests.ConnectionError("down")
+    down41 = {n: e for n, _, e, _ in labels.update()}[EL41["name"]]
+    labels._KNOWN.clear()
+    check("a file with other columns or a failed download keeps the previous copy",
+          "unexpected columns" in (bad41 or "") and "kept the previous copy" in (down41 or "")
+          and labels.type_of(PH41) == "scam", f"{bad41} | {down41}")
+finally:
+    labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get41, real_imported41, real_db41
+    bulk31._reset()
+    labels._KNOWN.clear()
+
 
 # ---------------------------------------------------------------- Litecoin, Dogecoin
 section("33. Litecoin and Dogecoin; outputs and change on UTXO chains")

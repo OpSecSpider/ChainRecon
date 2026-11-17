@@ -593,6 +593,15 @@ in `~/.chainrecon/`:
   Low-confidence tags and CoinJoin participants are stored as heuristics and
   never shown as labels; a sanctions tag here never makes an address
   `sanctioned` (only the current OFAC list does) but names the SDN entity.
+- **eth-labels** (MIT repository; github.com/dawsbot/eth-labels) — about
+  100,000 EVM account labels on Ethereum, BNB Chain, Arbitrum, Optimism and
+  Base, scraped from the label clouds of Etherscan-family explorers. Each
+  label carries no source of its own, so all are **weak** (strength 1): any
+  stronger source wins, and `labels why` shows the strength. Only slugs that
+  name a category set a type (phishing/hacks/exploits → `scam`, Tornado Cash →
+  `mixer`, exchange, DEX, bridge); service names stay `unknown` with their
+  name, and OFAC tags never make an address `sanctioned`. Etherscan's terms
+  for this data are not yet checked; it is downloaded, never shipped (~12 MB).
 
 Each download replaces that list's previous copy, so an address taken off a
 list loses its label too. The lists are fetched on your machine rather than

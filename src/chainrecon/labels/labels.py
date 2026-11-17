@@ -11,11 +11,14 @@ Two layers:
      SQLite database (bulk.py), one row per (address, dataset) with provenance.
      They are fetched on the user's machine rather than shipped: ScamSniffer's
      list is GPL-licensed, and both change daily. GraphSense's public TagPacks
-     are imported too when PyYAML is installed (`pip install -e ".[labels]"`).
+     are imported too when PyYAML is installed (`pip install -e ".[labels]"`), and
+     eth-labels' EVM account labels (scraped from Etherscan-family explorers,
+     stored as weak: strength 1).
 The seed set takes priority on conflicts, so its richer names win. Older
 versions kept imported labels in imported_labels.json; that file is migrated
 into the database once and renamed to imported_labels.json.migrated.
 """
+import csv
 import datetime as dt
 import io
 import json
@@ -101,6 +104,25 @@ SOURCES: List[dict] = [
         "strength": 0,
         "kind": "attribution",
     },
+    {
+        "name": "eth-labels — EVM account labels scraped from Etherscan-family explorers (weak)",
+        # the repository's default branch is v1, not master
+        "url": "https://raw.githubusercontent.com/dawsbot/eth-labels/v1/data/csv/accounts.csv",
+        "format": "eth-labels-csv",
+        "label": "",
+        "type": "unknown",
+        "source": ("eth-labels (github.com/dawsbot/eth-labels, data/csv/accounts.csv): label "
+                   "clouds scraped from Etherscan-family explorers; no per-label source"),
+        "source_kind": "explorer-tag",
+        "dataset": "eth-labels",
+        "chain": "",
+        "category": "",
+        "licence": "MIT (repository); Etherscan label data, terms unverified",
+        "upstream": "Etherscan-family label cloud",
+        "confidence": "",
+        "strength": 1,
+        "kind": "attribution",
+    },
 ]
 
 # GraphSense confidence (graphsense-lib tagpack/db/confidence.csv) → ChainRecon
@@ -158,6 +180,33 @@ OFAC_TICKERS: Dict[str, tuple] = {
 # tried against every traced chain before it is skipped: a sanctions list
 # should fail closed.
 OFAC_ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton")
+
+# eth-labels chainId → (ChainRecon chain, the explorer whose label cloud it is),
+# in the order an address on several chains picks its row. Other chainIds are
+# counted and skipped, named when known.
+ETHLABELS_CHAINS: Dict[int, tuple] = {
+    1: ("eth", "etherscan.io"), 56: ("bsc", "bscscan.com"), 137: ("polygon", "polygonscan.com"),
+    42161: ("arbitrum", "arbiscan.io"), 10: ("optimism", "optimistic.etherscan.io"),
+    8453: ("base", "basescan.org"),
+}
+ETHLABELS_UNTRACED = {43114: "avalanche", 480: "worldchain", 42220: "celo", 100: "gnosis"}
+# Etherscan label slug → ChainRecon type. Only slugs that name a category map;
+# the hundreds of service names (bitget, deribit, 0x-protocol…) stay `unknown`
+# with their name: most of their rows are deposit addresses without the
+# `exchange` slug, and a scraped tag is too weak to type them. OFAC slugs never
+# make an address sanctioned (design.md decision 12).
+ETHLABELS_TYPES = {
+    "phish-hack": "scam", "scam": "scam", "heist": "scam", "exploit": "scam",
+    "tornado-cash": "mixer", "mixer": "mixer", "ethereum-mixer": "mixer",
+    "exchange": "exchange", "dex": "dex", "dex-ag": "dex", "bridge": "bridge",
+    "gambling": "service", "mining": "service",
+}
+
+
+def _ethlabels_type(slug: str) -> str:
+    if slug in ETHLABELS_TYPES:
+        return ETHLABELS_TYPES[slug]
+    return "scam" if slug.endswith("-exploit") else "unknown"     # bybit-exploit, wazirx-exploit…
 
 
 def ofac_url(ticker: str) -> str:
@@ -473,6 +522,87 @@ def _fetch_tagpacks(src: dict, today: str, timeout: int) -> tuple:
     return rows, f"{len(packs)} packs" + (f"; {note}" if note else ""), None
 
 
+def _ethlabels_rows(text: str, src: dict, today: str) -> tuple:
+    """eth-labels accounts.csv (address,chainId,label,nameTag) → (rows, note).
+
+    One address can carry several label slugs and appear on several chains. Its
+    slugs are grouped per chain; the chain whose slugs give the riskiest type
+    wins (a phishing tag on BSC is not hidden by a token tag on Ethereum), ties
+    in ETHLABELS_CHAINS order. That chain's slugs are kept in `category`.
+    """
+    reader = csv.DictReader(io.StringIO(text))
+    if not {"address", "chainId", "label"} <= set(reader.fieldnames or ()):
+        raise ValueError(f"unexpected columns {reader.fieldnames}")
+    order = {cid: i for i, cid in enumerate(ETHLABELS_CHAINS)}
+    groups: Dict[str, Dict[int, dict]] = {}
+    skipped: Dict[str, int] = {}
+    invalid = 0
+    for r in reader:
+        addr = (r.get("address") or "").strip()
+        try:
+            cid = int(r.get("chainId") or "")
+        except ValueError:
+            cid = -1
+        if cid not in ETHLABELS_CHAINS:
+            name = ETHLABELS_UNTRACED.get(cid, f"chainId {r.get('chainId') or '?'}")
+            skipped[name] = skipped.get(name, 0) + 1
+            continue
+        chain = ETHLABELS_CHAINS[cid][0]
+        if not addresses.validate(addr, chain)[0]:
+            invalid += 1                      # e.g. truncated "0x1985EA6E...2Fdb25c87"
+            continue
+        slug = (r.get("label") or "").strip()
+        tag = (r.get("nameTag") or "").strip()
+        g = groups.setdefault(addr.lower(), {}).setdefault(cid, {"slugs": {}, "tags": []})
+        if slug:
+            g["slugs"].setdefault(slug, tag if tag.lower() != "null" else "")
+            if tag and tag.lower() != "null" and not g["slugs"][slug]:
+                g["slugs"][slug] = tag
+        if tag and tag.lower() != "null":
+            g["tags"].append(tag)
+    rows = []
+    for addr, by_chain in groups.items():
+        def rank(item):
+            cid, g = item
+            return (-max((RISK.get(_ethlabels_type(s), 0) for s in g["slugs"]), default=0),
+                    order[cid])
+        cid, g = min(by_chain.items(), key=rank)
+        slug = max(sorted(g["slugs"]), key=lambda s: RISK.get(_ethlabels_type(s), 0), default="")
+        name = g["slugs"].get(slug) or next(iter(g["tags"]), "") or slug
+        if not name:
+            invalid += 1
+            continue
+        chain, host = ETHLABELS_CHAINS[cid]
+        rows.append({"key": addr, "chain": chain, "name": name, "type": _ethlabels_type(slug),
+                     "category": ", ".join(sorted(g["slugs"])),
+                     "upstream": f"{src['upstream']} ({host})", "licence": src["licence"],
+                     "imported_at": today, "lastmod": "", "confidence": src["confidence"],
+                     "strength": src["strength"], "kind": src["kind"], "actor": ""})
+    parts = []
+    if skipped:
+        top = sorted(skipped.items(), key=lambda kv: -kv[1])
+        parts.append(f"skipped {sum(skipped.values())} rows on chains ChainRecon does not trace ("
+                     + ", ".join(f"{c} {n}" for c, n in top) + ")")
+    if invalid:
+        parts.append(f"skipped {invalid} that are not valid addresses")
+    return rows, "; ".join(parts)
+
+
+def _fetch_ethlabels(src: dict, today: str, timeout: int) -> tuple:
+    """eth-labels' accounts.csv → (rows, note, error); a failure keeps the previous copy."""
+    try:
+        resp = requests.get(src["url"], timeout=timeout)
+        resp.raise_for_status()
+        rows, note = _ethlabels_rows(resp.text, src, today)
+    except (requests.RequestException, ValueError, csv.Error) as e:
+        return [], "", f"{e}; kept the previous copy"
+    return rows, note, None
+
+
+FETCHERS = {"ofac-tickers": _fetch_ofac, "tagpacks": _fetch_tagpacks,
+            "eth-labels-csv": _fetch_ethlabels}
+
+
 def update(timeout: int = 30) -> List[tuple]:
     """Fetch every source and store each as its own dataset in the labels database.
 
@@ -484,9 +614,8 @@ def update(timeout: int = 30) -> List[tuple]:
     results = []
     for src in SOURCES:
         note = ""
-        if src["format"] in ("ofac-tickers", "tagpacks"):
-            fetch = _fetch_ofac if src["format"] == "ofac-tickers" else _fetch_tagpacks
-            fresh, note, err = fetch(src, today, timeout)
+        if src["format"] in FETCHERS:
+            fresh, note, err = FETCHERS[src["format"]](src, today, timeout)
             if err:
                 results.append((src["name"], 0, err, ""))
                 continue
