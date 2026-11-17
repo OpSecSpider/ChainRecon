@@ -1,0 +1,72 @@
+# Proposal
+
+## Why
+
+ChainRecon's labels today come from a small curated `labels/known.json`, two imported lists (ScamSniffer phishing, OFAC sanctioned ETH addresses from 0xB10C), OKX proof-of-reserves, and cached tonapi/Tronscan tags. That is far from the coverage that Chainalysis or Elliptic give investigators. Several open datasets already publish address attributions (exchanges, services, scams, exploits, sanctions) for many chains, with sources. Importing them would make ChainRecon useful as an open alternative for researchers, journalists and compliance analysts — but only if every imported label keeps its provenance and confirmed attributions are never mixed with heuristic clusters.
+
+This change is the backlog and plan for that work. It is split into phases; each phase can be implemented and reviewed on its own.
+
+## Candidate sources
+
+Load first (phase 1): 1, 2, 3, 6, 8.
+
+| # | Source | Use |
+|---|---|---|
+| 1 | [prettydeath/wallet-attribution](https://github.com/prettydeath/wallet-attribution) | Ready labels for many networks |
+| 2 | [graphsense/graphsense-tagpacks](https://github.com/graphsense/graphsense-tagpacks) | Entity attribution, BTC clusters; TagPack format with source and confidence per tag |
+| 3 | [dawsbot/eth-labels](https://github.com/dawsbot/eth-labels) | EVM address labels |
+| 4 | [ImMike/crypto-wallet-address-labels](https://github.com/ImMike/crypto-wallet-address-labels) | Extra multi-chain labels |
+| 5 | [forta-network/labelled-datasets](https://github.com/forta-network/labelled-datasets) | Scam, phishing, exploit addresses |
+| 6 | [0xB10C/ofac-sanctioned-digital-currency-addresses](https://github.com/0xB10C/ofac-sanctioned-digital-currency-addresses) | Sanctioned addresses — already imported for ETH; extend to every chain in the list |
+| 7 | [DefiLlama-Adapters `cex/`](https://github.com/DefiLlama/DefiLlama-Adapters/tree/master/cex) | Exchange wallets (proof-of-reserves adapters) |
+| 8 | [git-disl/EllipticPlusPlus](https://github.com/git-disl/EllipticPlusPlus) | 822k BTC addresses and transaction graph — benchmark for algorithms, not a label source |
+| 9 | [git-disl/Elliptic2](https://github.com/git-disl/Elliptic2) | Subgraph-level laundering benchmark |
+| 10 | [Kaggle: Elliptic data set](https://www.kaggle.com/datasets/ellipticco/elliptic-data-set) | Original Elliptic benchmark (needs a Kaggle account) |
+| 11 | [HF: ai-decisions/ofac-sdn-crypto-addresses](https://huggingface.co/datasets/ai-decisions/ofac-sdn-crypto-addresses) | Cross-check for the OFAC list |
+| 12 | [Bitquery address labels](https://www.bitquery.io/datastore/datasets/address-labels) | Address labels (check access terms) |
+| 13 | [OpenSanctions](https://www.opensanctions.org/) | Entities, sanctions, PEPs; links addresses to named entities |
+| 14 | [stephenrodrick17-cloud/chaintracer](https://github.com/stephenrodrick17-cloud/chaintracer) | Reference project |
+| 15 | [GraphSense](https://github.com/graphsense) | Reference architecture for open blockchain analytics |
+
+Also to study: [ChainQuery Sources](https://chainquery.com/sources) (catalogue of attribution sources, including GraphSense and WalletExplorer) and [Chain Screener](https://github.com/lopezpalacios/chain-screener) (open wallet screening and fund-flow tracing).
+
+Principle: base attribution on GraphSense TagPacks + wallet-attribution; use Elliptic++ only to test algorithms. Do not just copy other people's labels — keep the source, link, date and confidence of every attribution.
+
+## Target architecture (long term)
+
+- **Attribution engine** — address → service → entity.
+- **Clustering engine** — groups addresses, recording the method and its confidence.
+- **Investigation graph** — transactions, addresses, entities, exchanges, mixers.
+- **Risk engine** — sanctions, scam, darknet, ransomware, hacks.
+- **Evidence & provenance** — source, link, date and confidence for every label.
+- **Multi-chain** — BTC, ETH, TRON, BSC, SOL, Polygon, Arbitrum, TON, Optimism, LTC, Base, XRP.
+
+Confirmed attributions and heuristic clusters are kept apart everywhere: in storage, in `labels why`, in reports. A cluster never turns into a label.
+
+## What Changes
+
+- `chainrecon update-labels` gains importers for the phase-1 label sources (wallet-attribution, GraphSense TagPacks, eth-labels) and imports every chain from the 0xB10C OFAC list, not only ETH.
+- Every imported label records its dataset, the upstream source/reference it cites, the dataset's licence, the import date, and a confidence.
+- `chainrecon labels why ADDRESS` shows all sources that know an address (not only the winning one) and marks heuristic results as heuristic.
+- Elliptic++ is added as an offline benchmark for clustering and risk heuristics, not as a label source.
+- Later phases (separate changes): Forta, DefiLlama CEX, OpenSanctions entities, entity model, clustering engine, new chains.
+
+Affected CLI commands: `update-labels`, `label`, `labels why`, `labels audit`, and every command that shows labels (`investigate`, `profile`, `trace`, `report`, `check`, `assess`, `cluster`). Affected web routes: `/api/*` routes that return labels. Affected output files: case files (`*.html`, `*.json`, `*.md`), evidence packs.
+
+New network hosts: `raw.githubusercontent.com` / `codeload.github.com` for the GitHub-hosted datasets — only during `update-labels`, never during an analysis; nothing about the user's investigation is sent. No new API key in phase 1. New files under `~/.chainrecon`: the imported label tables (in the existing labels database). Dependencies: possibly a YAML parser for TagPacks (PyYAML) — to be decided in design.md.
+
+## Capabilities
+
+### New Capabilities
+
+None in phase 1 (entity, clustering and risk engines will be proposed as their own changes).
+
+### Modified Capabilities
+
+- `address-labels`: adds "Imported labels keep provenance" and "Attributions and heuristics stay apart".
+
+## Impact
+
+- Code: `src/chainrecon/labels/` (new importers, provenance fields, lookup over many sources), `labels/audit.py` (`labels why`), CLI and report rendering of label sources.
+- Licences: each dataset's licence must be checked before it is imported or redistributed; datasets with non-commercial or no-derivatives terms are downloaded by the user, never shipped in the package.
+- Tests: `selftest.py` checks with small local fixture files; no live downloads.
