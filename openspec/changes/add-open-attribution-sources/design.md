@@ -169,7 +169,7 @@ Confidence → strength / kind (the GraphSense taxonomy is used as the reference
    - OFAC entity names: when the shown label is the official list's `sanctioned` row, a `sanction` row from another dataset supplies the entity name ("OFAC SDN (sanctioned): <entity>").
    - `is_cluster_definer` is not stored yet (§2 says it is never used); it is added with the clustering engine (task 4.6).
    - Live run 2026-11-16: 87 packs, 499,651 addresses (btc 483,438, eth 15,767, tron 361, ltc 59, bsc 15, sol 5, doge 5, polygon 1); 37,223 heuristic; 211 on untraced chains, 774 blacklist tags, 29 invalid skipped; ~14 s; the database grows by ~150 MB.
-7. **Shipping**: no dataset is shipped. Everything is downloaded by `update-labels` from `raw.githubusercontent.com` (GitHub-hosted lists) — no address under investigation is sent anywhere. Non-commercial licences (OpenSanctions, Kaggle Elliptic) are shown in `update-labels` output and `labels why`.
+7. **Shipping**: no dataset is shipped. Everything is downloaded by `update-labels` from `raw.githubusercontent.com` (GitHub-hosted lists) — no address under investigation is sent anywhere. Non-commercial licences (OpenSanctions, Kaggle Elliptic) are shown in `update-labels` output and `labels why`. Implemented for `update-labels` in task 2.5 (2026-11-17): each stored list prints its count, then `licence: <licence>` and what was skipped and why; a failed, empty or unreadable download, or a database error, stores nothing (each dataset is replaced in one transaction) and the error ends with "kept the previous copy (N addresses, imported <date>)" or "no previous copy to keep". The fetchers no longer word this themselves; `labels._kept()` does it once. The plain-list importer (ScamSniffer) counts entries that are not valid addresses as skipped.
 8. **Benchmarks**: Elliptic++ / Elliptic2 / Kaggle Elliptic are read from a folder the user points to (`tools/`), never downloaded by ChainRecon and never turned into labels.
 9. **Untrusted text**: all imported names, categories and URLs are attacker-influenced (anyone can open a PR to these repos): escape in HTML, neutralise in CSV, show URLs as text.
 10. **Stablecoin freezes**: an address blacklisted by Tether or Circle is shown as a fact ("blacklisted by Tether", with the date when known), not as a label type with risk. Issuers freeze on law-enforcement requests, but also victims' and exchanges' own addresses. Only a source naming the wrongdoing sets a risk type.
@@ -185,7 +185,7 @@ Confidence → strength / kind (the GraphSense taxonomy is used as the reference
 
 - False positives become accusations: a weak "exchange" tag on a token contract, or a CoinJoin output typed `mixer`. Mitigated by strength markers and the heuristic kind.
 - Stale data: Forta (2023) and much of the BTC tagging (2013–2020). `lastmod` is shown.
-- Licence drift: upstreams can change licence; `update-labels` records the licence at import time.
+- Licence drift: upstreams can change licence; `update-labels` records the licence at import time and prints it for every list stored (task 2.5).
 - Size: ~1.5M rows in SQLite is fine; first import may take tens of seconds.
 
 ## Open questions

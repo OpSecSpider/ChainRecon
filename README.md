@@ -619,7 +619,10 @@ in `~/.chainrecon/`:
   October 2024. ~6 MB download from zenodo.org.
 
 Each download replaces that list's previous copy, so an address taken off a
-list loses its label too. The lists are fetched on your machine rather than
+list loses its label too. A download that fails, comes back empty or cannot
+be read stores nothing: the previous copy stays, and `update-labels` says how
+many addresses it holds and when it was imported. For every list it prints the
+count, the licence and how many entries were skipped and why, or the error. The lists are fetched on your machine rather than
 shipped with ChainRecon (ScamSniffer's is GPL-licensed, and both change
 daily); run `update-labels` now and then. The curated seed wins on conflicts,
 so richer names survive. Add sources in `labels/labels.py` → `SOURCES`.

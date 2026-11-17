@@ -2294,6 +2294,63 @@ finally:
     labels._KNOWN.clear()
 
 
+# ---------------------------------------------------------------- update-labels report
+section("45. update-labels: count, skipped, licence or error per list; failures keep the old copy")
+dir45 = Path(tempfile.mkdtemp())
+real_get45, real_imported45, real_db45 = labels.requests.get, labels._IMPORTED, bulk31.DB_PATH
+labels._IMPORTED = dir45 / "imported_labels.json"
+bulk31.DB_PATH = dir45 / "bulk_labels.sqlite"
+bulk31._reset()
+SS45, OFAC45 = labels.SOURCES[0], next(s for s in labels.SOURCES if s["format"] == "ofac-tickers")
+PH45, SANC45 = "0x" + "45" * 20, "0x" + "4a" * 20          # invented
+DOWN45 = labels.requests.ConnectionError("down")
+answers45 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
+answers45.update({SS45["url"]: json.dumps([PH45, PH45.upper().replace("0X", "0x"), "0x123", ""]),
+                  labels.ofac_url("ETH"): SANC45 + "\n",
+                  TP_URL: DOWN45, EL_URL: DOWN45, WA_URL: DOWN45, RW_URL: DOWN45})
+labels.requests.get = lambda url, timeout=30: (
+    (_ for _ in ()).throw(answers45[url]) if isinstance(answers45.get(url), Exception) else Resp40(answers45[url]))
+try:
+    res45 = {n: (c, e, note) for n, c, e, note in labels.update()}
+    ss45, of45, el45 = res45[SS45["name"]], res45[OFAC45["name"]], res45[next(
+        s for s in labels.SOURCES if s["url"] == EL_URL)["name"]]
+    check("a stored list reports its count and licence; an invalid entry is counted as skipped",
+          ss45[0] == 1 and ss45[1] is None and ss45[2].startswith(f"licence: {SS45['licence']}")
+          and "skipped 1 that are not valid addresses" in ss45[2], str(ss45))
+    check("every stored list names its licence",
+          all(note.startswith(f"licence: {s['licence']}") for s in labels.SOURCES
+              for c, e, note in [res45[s["name"]]] if e is None), str(res45))
+    check("a first download that fails says there is no previous copy",
+          el45[0] == 0 and "down" in el45[1] and "no previous copy to keep" in el45[1], str(el45))
+    today45 = __import__("datetime").date.today().isoformat()
+    answers45[SS45["url"]] = "[]"
+    answers45[labels.ofac_url("ETH")] = DOWN45
+    res45b = {n: (c, e) for n, c, e, _ in labels.update()}
+    labels._KNOWN.clear()
+    check("an empty list keeps the previous copy and says how big and how old it is",
+          res45b[SS45["name"]][1] == f"the list came back empty; kept the previous copy "
+                                     f"(1 addresses, imported {today45})"
+          and labels.type_of(PH45) == "scam", str(res45b[SS45["name"]]))
+    check("a failed OFAC download keeps the previous sanctions list",
+          "kept the previous copy (1 addresses" in (res45b[OFAC45["name"]][1] or "")
+          and labels.type_of(SANC45) == "sanctioned", str(res45b[OFAC45["name"]]))
+    answers45[SS45["url"]] = "{not json"
+    bad45 = {n: e for n, _, e, _ in labels.update()}[SS45["name"]]
+    check("a broken download keeps the previous copy", "kept the previous copy" in (bad45 or "")
+          and labels.type_of(PH45) == "scam", str(bad45))
+    answers45[SS45["url"]] = json.dumps([PH45, "0x123"])
+    run45 = " ".join(CliRunner().invoke(cli39.app, ["update-labels"]).output.split())
+    check("update-labels prints count, licence and skipped count, or the error and what was kept",
+          "1 addresses" in run45 and f"licence: {SS45['licence']}" in run45
+          and "skipped 1 that are not valid addresses" in run45
+          and "kept the previous copy (1 addresses" in run45
+          and "no previous copy to keep" in run45, run45)
+finally:
+    labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get45, real_imported45, real_db45
+    bulk31._reset()
+    labels._KNOWN.clear()
+
+
 # ---------------------------------------------------------------- Litecoin, Dogecoin
 section("33. Litecoin and Dogecoin; outputs and change on UTXO chains")
 LTC_L, LTC_M = "LXTras9zXwkUvmsAF15hUu86by2UdNLSWk", "MQSs17ECe51kqhkFPQY98wiyPvGuK5iCB6"   # Binance PoR

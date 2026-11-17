@@ -471,7 +471,7 @@ def _fetch_ofac(src: dict, today: str, timeout: int) -> tuple:
             lines = resp.text.splitlines()
         except requests.RequestException as e:
             if chains:
-                return [], "", f"{ticker} list: {e}; kept the previous one"
+                return [], "", f"{ticker} list: {e}"
             unreachable.append(ticker)
             continue
         for line in lines:
@@ -607,7 +607,7 @@ def _fetch_tagpacks(src: dict, today: str, timeout: int) -> tuple:
     yaml = _yaml()
     if yaml is None:
         return [], "", ("PyYAML is not installed; to import GraphSense TagPacks run "
-                        "pip install -e \".[labels]\" (or pip install pyyaml); kept the previous copy")
+                        "pip install -e \".[labels]\" (or pip install pyyaml)")
     try:
         resp = requests.get(src["url"], timeout=timeout)
         resp.raise_for_status()
@@ -616,7 +616,7 @@ def _fetch_tagpacks(src: dict, today: str, timeout: int) -> tuple:
                      for n in z.namelist()
                      if "/packs/" in n and n.endswith((".yaml", ".yml"))}
     except (requests.RequestException, zipfile.BadZipFile, UnicodeDecodeError, OSError) as e:
-        return [], "", f"{e}; kept the previous copy"
+        return [], "", f"{e}"
     rows, note = _tagpack_rows(packs, src, today, yaml)
     return rows, f"{len(packs)} packs" + (f"; {note}" if note else ""), None
 
@@ -699,7 +699,7 @@ def _fetch_ethlabels(src: dict, today: str, timeout: int) -> tuple:
         resp.raise_for_status()
         rows, note = _ethlabels_rows(resp.text, src, today)
     except (requests.RequestException, ValueError, csv.Error) as e:
-        return [], "", f"{e}; kept the previous copy"
+        return [], "", f"{e}"
     return rows, note, None
 
 
@@ -797,7 +797,7 @@ def _fetch_wa(src: dict, today: str, timeout: int) -> tuple:
         rows, note = _wa_rows(text, src, today)
     except (requests.RequestException, OSError, EOFError, UnicodeDecodeError, ValueError,
             csv.Error) as e:
-        return [], "", f"{e}; kept the previous copy"
+        return [], "", f"{e}"
     return rows, note, None
 
 
@@ -870,7 +870,7 @@ def _fetch_ransomwhere(src: dict, today: str, timeout: int) -> tuple:
         resp.raise_for_status()
         rows, note = _ransomwhere_rows(resp.text, src, today)
     except (requests.RequestException, ValueError) as e:
-        return [], "", f"{e}; kept the previous copy"
+        return [], "", f"{e}"
     return rows, note, None
 
 
@@ -879,11 +879,25 @@ FETCHERS = {"ofac-tickers": _fetch_ofac, "tagpacks": _fetch_tagpacks,
             "ransomwhere-json": _fetch_ransomwhere}
 
 
+def _kept(src: dict) -> str:
+    """What a failed or empty download leaves in place for this source."""
+    try:
+        prev = bulk.datasets().get(src["dataset"])
+    except sqlite3.Error:
+        prev = None
+    if prev and prev.get("count"):
+        return (f"kept the previous copy ({prev['count']} addresses, "
+                f"imported {prev.get('imported_at') or 'on an unknown date'})")
+    return "no previous copy to keep"
+
+
 def update(timeout: int = 30) -> List[tuple]:
     """Fetch every source and store each as its own dataset in the labels database.
 
-    Returns a list of (source_name, count, error, note) tuples for reporting;
-    the note says what was skipped and why.
+    Returns a list of (source_name, count, error, note) tuples for reporting.
+    On success the note gives the licence, then what was skipped and why. A
+    failed or empty download stores nothing: the error says so and what
+    previous copy stays in use.
     """
     migrate()
     today = dt.date.today().isoformat()
@@ -893,7 +907,7 @@ def update(timeout: int = 30) -> List[tuple]:
         if src["format"] in FETCHERS:
             fresh, note, err = FETCHERS[src["format"]](src, today, timeout)
             if err:
-                results.append((src["name"], 0, err, ""))
+                results.append((src["name"], 0, f"{err}; {_kept(src)}", ""))
                 continue
         else:
             try:
@@ -904,21 +918,24 @@ def update(timeout: int = 30) -> List[tuple]:
                 else:
                     raw = resp.text.splitlines()
             except (requests.RequestException, ValueError) as e:
-                results.append((src["name"], 0, str(e), ""))
+                results.append((src["name"], 0, f"{e}; {_kept(src)}", ""))
                 continue
-            fresh = [_row(src, a, today) for a in
-                     dict.fromkeys(line.strip().lower() for line in raw) if _valid(a)]
+            listed = [a for a in dict.fromkeys(line.strip().lower() for line in raw) if a]
+            fresh = [_row(src, a, today) for a in listed if _valid(a)]
+            if len(listed) > len(fresh):
+                note = f"skipped {len(listed) - len(fresh)} that are not valid addresses"
         if not fresh:
-            results.append((src["name"], 0, "the list came back empty; kept the previous one", note))
+            results.append((src["name"], 0, f"the list came back empty; {_kept(src)}", note))
             continue
         # the list replaces its previous copy: an address taken off it (a false
         # positive corrected) loses the label here too
         try:
             n = bulk.replace_dataset(_dataset_meta(src, today), fresh)
         except sqlite3.Error as e:
-            results.append((src["name"], 0, f"could not store the list: {e}", note))
+            results.append((src["name"], 0, f"could not store the list: {e}; {_kept(src)}", note))
             continue
-        results.append((src["name"], n, None, note))
+        results.append((src["name"], n, None,
+                        f"licence: {src['licence']}" + (f"; {note}" if note else "")))
     return results
 
 

@@ -1,6 +1,6 @@
 # Handoff — add-open-attribution-sources
 
-State on 2026-11-17 (after task 2.8), for continuing in a new session.
+State on 2026-11-17 (after task 2.5), for continuing in a new session.
 
 ## Where things are
 
@@ -10,9 +10,9 @@ State on 2026-11-17 (after task 2.8), for continuing in a new session.
 - The change: `openspec/changes/add-open-attribution-sources/`
   - `proposal.md` — why, the 32 candidate sources, target architecture, affected commands.
   - `design.md` — four source surveys (licences, formats, freshness, verdicts), provenance model, confidence → strength/kind mapping, **decisions 1–14**.
-  - `tasks.md` — the work list. Phase 0 (0.1–0.4) done; 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`). Progress 12/41.
+  - `tasks.md` — the work list. Phase 0 (0.1–0.4) done; 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `COMMIT25`). Progress 13/41.
   - `specs/address-labels/spec.md` — delta: "Imported labels keep provenance", "Attributions and heuristics stay apart".
-- `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 2.7, 2.8 done.
+- `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.7, 2.8 done.
 
 ## Next step
 
@@ -30,17 +30,19 @@ Task 2.7 (Ransomwhere) is done: sixth entry in `labels.SOURCES` (format `ransomw
 
 Task 2.8 (sanctions only from the current list) is done: importers store another dataset's sanctions tag as the row's claim (`imported.sanction`, JSON; `_upgrade()` adds the column to older databases); a sanctions tag never beats a typed tag (`labels._tag_rank`, wallet-attribution rank), so Tornado pools stay `mixer`. `bulk.sanction_claims(rows)` / `bulk.sanctions_notes(address)` give "listed by OFAC per <dataset>, <date> (as <name>); not on the current list (downloaded <date>)"; `audit.evidence()["sanctions"]`, printed by `labels why`. Details: design.md decision 12. selftest section 44. Note: YAML reads an unquoted `0x…` as an int, so TagPack fixtures quote EVM addresses.
 
-Next: **task 2.5**. Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44 (their `requests.get` stubs raise KeyError on unknown URLs). For 2.5, `update()` already returns a note per list; add the licence there. Showing the sanctions note in HTML/MD case files belongs to task 3.3.
+Task 2.5 (update-labels report) is done: on success `update()` returns the note `licence: <licence>; <what was skipped>`; on a failed, empty or unreadable download or a database error it stores nothing and the error ends with `labels._kept(src)`: "kept the previous copy (N addresses, imported <date>)" or "no previous copy to keep". Fetchers return the bare error (no "kept…" suffix). ScamSniffer (plain `json-list`) counts invalid entries as skipped. selftest section 45.
+
+Next: **task 2.6** (Elliptic++ benchmark script under `tools/`, reads a user-given folder; its data terms are still an open question in 0.5 — check before writing) or, if that waits on 0.5, **task 3.1** (`labels why` lists every source with full provenance). Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44/45 (their `requests.get` stubs raise KeyError on unknown URLs). Showing the sanctions note in HTML/MD case files belongs to task 3.3.
 
 ## How to start a new session
 
 - Open the Claude session in **`chainrecon/`** (not the parent `ChainRecon/`): the `/opsx:*` commands and `openspec-*` skills live in `chainrecon/.claude/`, and `openspec` finds its root from there.
-- First message: `Прочитай openspec/changes/add-open-attribution-sources/HANDOFF.md і продовжуй з задачі 2.5 через /opsx:apply`.
+- First message: `Прочитай openspec/changes/add-open-attribution-sources/HANDOFF.md і продовжуй з задачі 2.6 через /opsx:apply`.
 
 ## Environment
 
 - There is no `python` on PATH, only `python3` (3.12), and the package is not installed system-wide. For `selftest.py`, make a throwaway venv outside the repo: `python3 -m venv <tmp>/venv && <tmp>/venv/bin/pip install -e ".[web,pdf]"`, then `<tmp>/venv/bin/python selftest.py`. The `pdf` extra is needed for section 36, `labels` (PyYAML) for section 40.
-- After task 2.8: **338 passed, 0 failed**.
+- After task 2.5: **345 passed, 0 failed**.
 
 Use `/opsx:apply` (skill `openspec-apply-change`) to work through tasks.md.
 
