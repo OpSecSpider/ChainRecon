@@ -30,22 +30,28 @@
 - [ ] 3.2 Heuristic results (gas clusters, funder links, cluster-derived tags) are shown as heuristic and never stored or presented as labels.
 - [ ] 3.3 Case files (HTML/JSON/MD) and evidence packs carry the provenance of every label they show, and mark strength-1 labels as weak.
 - [ ] 3.4 Imported names, categories and URLs are untrusted text: escaped in HTML, neutralised in CSV. Verify with a fixture label containing `<script>` and `=HYPERLINK(`.
+- [ ] 3.5 Usage policy and wrong-label procedure (design.md decision 14): README section, issue template, `disputed` flag in `known.json` honoured by lookup and reports, local hide list for imported labels. Verify in `selftest.py` that a disputed label is shown as disputed and does not set risk.
 
 ## 4. Later phases (separate OpenSpec changes)
 
 - [ ] 4.1 Forta labelled datasets (stale since 2023; already inside wallet-attribution).
-- [ ] 4.2 Exchange proof-of-reserves importers like OKX (Binance, Bybit, BitMEX…) instead of parsing DefiLlama JS.
-- [ ] 4.3 OpenSanctions (CC BY-NC 4.0): entities, EU/UK/UN sanctions, PEPs linked to addresses.
+- [ ] 4.2 More exchange proof-of-reserves sources: extend `tools/refresh_por.py` (Binance, HTX, MEXC, Bybit today) and the OKX import to more exchanges, instead of parsing DefiLlama JS or using Dune `cex.flows`.
+- [ ] 4.3 OpenSanctions (CC BY-NC 4.0): entities, EU/UK/UN sanctions, PEPs linked to addresses, including `us_fbi_lazarus_crypto` (33 FBI-attributed Lazarus wallets); names of sanctioned exchanges/OTC (Garantex, Grinex) through it.
 - [ ] 4.4 Benchmarks: Elliptic2 (MITIBMxGraph), Kaggle Elliptic (CC BY-NC-ND 4.0).
-- [ ] 4.5 Entity model: address → service → entity (attribution engine), using GraphSense actors.
+- [ ] 4.5 Entity model: address → service → entity (attribution engine), using FollowTheMoney schema names (`CryptoWallet`, `Organization`, ownership) and GraphSense actors.
 - [ ] 4.6 Clustering engine with method and confidence per cluster.
 - [ ] 4.7 Investigation graph over transactions, addresses, entities, exchanges, mixers.
-- [ ] 4.8 Risk engine: sanctions (fail-closed), scam, darknet, ransomware, hacks; new label types.
+- [ ] 4.8 Risk engine: sanctions (fail-closed), scam, darknet, ransomware, hacks, DPRK/Lazarus, high-risk exchanges/OTC; new label types.
 - [ ] 4.10 More sources from the second survey: BitcoinHeist (UCI), XBlock (terms first), mempool mining pools, RolodETH (check overlap), IBM AML-Data for pattern-detector tests.
 - [ ] 4.11 Stablecoin freeze facts in reports ("blacklisted by Tether") from wallet-attribution rows, per design.md decision 10.
 - [ ] 4.12 CoinJoin detector in BTC tracing (Whirlpool 5×5 equal outputs, Wasabi, JoinMarket rules from the papers in design.md); marks the trail as obscured, `heuristic`. Test against crocs-muni `false_cjtxs.json` and BlockSec Wasabi transactions.
 - [ ] 4.13 Tornado Cash deposit↔withdrawal linking (Tutela heuristics from the paper, UZH FIFO rule), `heuristic` with method and confidence; decide the data source (Etherscan logs vs Dune, which adds a host and a key).
 - [ ] 4.14 Custodial mixers (ChipMixer, Blender, Sinbad, Bitcoin Fog): OFAC and court-document addresses as seeds, expansion only as `heuristic` clusters.
+- [ ] 4.15 Hacks catalogue (DefiLlama `api.llama.fi/hacks`, terms to verify) for case context; attacker addresses only from cited post-mortems.
+- [ ] 4.16 THORChain via the keyless Midgard API: follow swaps across chains as explicit links.
+- [ ] 4.17 Trace marks dead ends (Lightning channel open, swap to Monero) instead of showing them as unknown.
+- [ ] 4.18 Reference cases (Ronin, Bybit, DMM): freeze their chain data as offline fixtures and add regression checks for trace heuristics to `selftest.py`.
+- [ ] 4.19 Chainabuse reports as `community` labels (needs an API key; terms first).
 - [ ] 4.9 Chains not yet supported: XRP and others from the target list (check `chains.py` first).
 
 ## 5. Checks and docs

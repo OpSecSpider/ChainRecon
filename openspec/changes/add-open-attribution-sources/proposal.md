@@ -38,6 +38,7 @@ Load first (phase 1): 1, 2, 3, 6, 8, and 16 (Ransomwhere), added after the secon
 | 24 | PyG `EllipticBitcoinDataset` | Loader for the Elliptic benchmark |
 | 25 | [mempool/mining-pools](https://github.com/mempool/mining-pools) | BTC mining-pool addresses (MIT) |
 | 26–32 | Mixers: Dune `tornado_cash.*`, Tutela, UZH Tornado clustering (arXiv 2510.09433), BlockSec bitcoinmixing, "Unmixing the Mix", crocs-muni/coinjoin-analysis, CoinJoin detection papers | Methods for the clustering engine, not label sources — see design.md "Mixers" |
+| — | Beyond labels: Dune `cex.flows`, Garantex/Grinex/Huione, DefiLlama hacks, OpenSanctions `us_fbi_lazarus_crypto`, Chainabuse, THORChain Midgard, FollowTheMoney, reference cases, usage policy | Checked against existing features — see design.md "Beyond labels" |
 
 Also to study: [ChainQuery Sources](https://chainquery.com/sources) (catalogue of attribution sources, including GraphSense and WalletExplorer) and [Chain Screener](https://github.com/lopezpalacios/chain-screener) (open wallet screening and fund-flow tracing).
 

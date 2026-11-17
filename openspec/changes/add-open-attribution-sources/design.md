@@ -87,6 +87,25 @@ Context that affects labels:
 - CoinJoin coordinators changed in June 2024 (zkSNACKs Wasabi and Samourai Whirlpool shut down; independent Wasabi 2.x coordinators since). A CoinJoin transaction shows coins were mixed, not that a participant is a mixer operator or a criminal.
 - Gaps: no open data for Railgun, Privacy Pools, mixers on Tron and Solana, or instant-swap services used as mixers.
 
+### Beyond labels (fourth survey, 2026-11-16)
+
+Suggestions checked against what ChainRecon already does:
+
+| Suggestion | Already in ChainRecon | Finding | Verdict |
+|---|---|---|---|
+| Exchange exit points | `offramp.py` finds per-user deposit addresses by behaviour; `known.json` has 295 EVM, 172 BTC, 116 Tron, 103 Solana exchange labels; `tools/refresh_por.py` refreshes Binance, HTX, MEXC, Bybit PoR wallets; OKX PoR import | Dune `cex.flows` / `labels` need a Dune account and API key, and Dune's terms apply | Skip Dune. Grow the PoR importers (task 4.2) and wallet-attribution's `defillama-cex` rows |
+| Risky exchanges / OTC (Garantex, Grinex, Huione) | — | Their addresses come only through sanctions lists; Huione was named under FinCEN section 311, which is **not** an address list (**to verify** whether any list carries its addresses) | Via OFAC/OpenSanctions entity names (decisions 5, 12); a "high-risk service" type belongs to the risk engine |
+| Tron and USDT | Tron fetcher, TRC-20 transfers, `chainrecon freeze` (live USDT/USDC blacklist check), Tronscan red tags | Bulk USDT blacklist is in wallet-attribution (events replayed, unfreezes applied) | Covered by decision 10 and task 4.11; no new module |
+| Hacks database | — | DefiLlama `api.llama.fi/hacks`: 1,358 incidents (104 bridge hacks) with date, amount, chain, technique — **no addresses and an empty `source` field**; latest entry 2026-11-15; data terms **to verify**. SlowMist Hacked and rekt.news are websites without a download | Phase 3: incident catalogue for case context only; attacker addresses must be taken from post-mortems with a citation, as `known.json` does (e.g. Ronin Bridge Exploiter) |
+| DPRK / Lazarus | `known.json`: Ronin Bridge Exploiter (Lazarus), from OFAC | OpenSanctions `us_fbi_lazarus_crypto`: 33 wallets + 1 organisation, all from the FBI note on the $41M Stake.com theft; updated 2026-11-11; OpenSanctions licence (CC BY-NC 4.0) | Part of the OpenSanctions change (task 4.3); a DPRK risk category belongs to the risk engine |
+| Victim scam reports | ScamSniffer imported; `investigate` already advises reporting to chainabuse.com | Chainabuse API answers 401 without a key | Phase 3 at most, `community` strength 1; needs a key and its terms checked |
+| THORChain | `bridges.py` matches same-address transfers across chains | Midgard API is public and keyless; its hosts did not answer from this machine (**to verify**) | Later cross-chain change: follow THORChain swaps (ETH→BTC after hacks) as an explicit link, not a heuristic |
+| Lightning, Monero | — | — | Small task: trace marks the point where the trail ends (Lightning channel open, swap to XMR) instead of showing it as unknown |
+| Solana labels | 103 exchange labels in `known.json` | wallet-attribution and eth-labels add little for Solana | Gap remains; note in README |
+| FollowTheMoney entity model | — | MIT, active (2026-11-11); has `CryptoWallet` (`publicKey`, `currency`), `Organization`, ownership links | Use its schema names for the entity-model change (task 4.5) so OpenSanctions data needs no conversion and exports open in Aleph; no dependency required |
+| Reference cases as regression tests | `cases/coldcard-2026`, `cases/fragment-api-ton-2026` | `selftest.py` must not call live APIs | Freeze the chain data of 3–5 public cases (Ronin, Bybit, DMM) as offline fixtures once, then assert trace results |
+| Usage policy and appeal | README ends with "an investigative aid, not evidence of wrongdoing"; Contributing says "a wrong label is worse than no label" | No way to report a wrong label | Decision 14 |
+
 ## 2. Provenance model (task 0.2)
 
 Every imported label row stores:
@@ -138,6 +157,7 @@ Confidence → strength / kind (the GraphSense taxonomy is used as the reference
 11. **Ransomware**: Ransomwhere's `family` is stored as the category (`ransomware: Locky`); in phase 1 it maps to type `scam`, and to its own type in the risk-engine change. `Unlabeled` family stays as such, not guessed.
 12. **Sanctions are current, not historical**: type `sanctioned` comes only from the latest download of the official list (0xB10C OFAC; later OpenSanctions). A sanctions tag from any other dataset (GraphSense, wallet-attribution, HF) gives only the entity name; if the address is not on the current list, it is shown as "listed by OFAC per <dataset>, <date>; not on the current list". This is what keeps delisted Tornado Cash addresses `mixer` (risk 90), not `sanctioned`.
 13. **Mixer methods are heuristics**: CoinJoin detection, Tornado Cash deposit↔withdrawal linking and custodial-mixer clustering go into the clustering-engine change, output `kind = heuristic` with the method named, and never create labels (spec: "Attributions and heuristics stay apart"). Linking a withdrawal to a deposit is a probability about a person's privacy; reports say so.
+14. **Wrong labels can be reported**: README gets a usage policy (what a label claims, that it is not evidence of wrongdoing) and a procedure to dispute a label: an issue template naming the address, the label and the counter-evidence; a disputed label in `known.json` is marked as disputed until reviewed; an imported label is disputed upstream, and ChainRecon can hide it locally. Labels name what the source says ("on OFAC SDN", "reported as phishing by ScamSniffer"), never "criminal".
 
 ## Risks
 
