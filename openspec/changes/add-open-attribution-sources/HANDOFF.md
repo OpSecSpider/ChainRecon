@@ -10,7 +10,7 @@ State on 2026-11-17 (after tasks 3.1 and 0.5), for continuing in a new session.
 - The change: `openspec/changes/add-open-attribution-sources/`
   - `proposal.md` — why, the 32 candidate sources, target architecture, affected commands.
   - `design.md` — four source surveys (licences, formats, freshness, verdicts), provenance model, confidence → strength/kind mapping, **decisions 1–14**.
-  - `tasks.md` — the work list. Phase 0 (0.1–0.5) done (0.5: commit pending, see `git log`); 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit `7fe8cbe`). Progress 15/41.
+  - `tasks.md` — the work list. Phase 0 (0.1–0.5) done (0.5: commit `2d8b5d2`); 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit `7fe8cbe`). Progress 15/41.
   - `specs/address-labels/spec.md` — delta: "Imported labels keep provenance", "Attributions and heuristics stay apart".
 - `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.7, 2.8, 3.1 done.
 
