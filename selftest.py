@@ -1427,7 +1427,8 @@ dir31 = Path(tempfile.mkdtemp())
 labels._IMPORTED = dir31 / "imported_labels.json"
 bulk31.DB_PATH = dir31 / "bulk_labels.sqlite"
 bulk31._reset()
-SS_URL, OFAC_URL = (s["url"] for s in labels.SOURCES)
+SS_URL, OFAC_URL = labels.SOURCES[0]["url"], labels.ofac_url("ETH")
+answers31.update({labels.ofac_url(t): "" for t in labels.OFAC_TICKERS})   # other tickers: empty
 OLD_PHISH = "0x" + "ab" * 20
 try:
     # an older version's file: a sourced ScamSniffer entry, an OFAC entry with
@@ -1453,7 +1454,7 @@ try:
           labels.type_of("0x" + "f" * 40) == "sanctioned"
           and labels.lookup("0x" + "f" * 40)["dataset"] == "ofac-0xb10c")
     answers31.update({SS_URL: json.dumps([PHISH, BOTH, "not-an-address"]), OFAC_URL: f"# list\n{BOTH}\n{SANC}\n"})
-    res31 = dict((n, c) for n, c, e in labels.update())
+    res31 = dict((n, c) for n, c, e, _ in labels.update())
     labels._KNOWN.clear()
     check("ScamSniffer's JSON list and OFAC's text list are both read",
           list(res31.values()) == [2, 2], str(res31))
@@ -1574,6 +1575,91 @@ try:
           == ["Official", "Self", "OKX deposit address", "Research"])
 finally:
     labels._IMPORTED, bulk31.DB_PATH, labels.tronscan.lookup = real_imported38, real_db38, real_ts38
+    bulk31._reset()
+    labels._KNOWN.clear()
+
+# ---------------------------------------------------------------- OFAC, every ticker
+section("39. OFAC: every ticker, addresses on chains ChainRecon traces")
+import chainrecon.cli as cli39
+dir39 = Path(tempfile.mkdtemp())
+real_get39, real_imported39, real_db39 = labels.requests.get, labels._IMPORTED, bulk31.DB_PATH
+labels._IMPORTED = dir39 / "imported_labels.json"
+bulk31.DB_PATH = dir39 / "bulk_labels.sqlite"
+bulk31._reset()
+# real entries from the 0xB10C lists (US-Gov public record), one per shape
+BTC39, ETH39, TRX39 = ("123WBUDmSJv4GctdVEz6Qq6z8nXSKrJ4KX", "0x175d44451403Edf28469dF03A9280c1197ADb92c",
+                       "TA3rH2A7iHnm6pKH8gr9cK1EZnShnmZdFg")
+USDT_E39, USDT_T39, USDT_O39 = ("0x19aa5fe80d33a56d56c78e82ea5e50e5d80b4dff", "TA3941uFAvmVibSkQ6fMJXxmaSNovX86mz",
+                                "16iWn2J1McqjToYLHSsAyS6En3QA8YQ91H")
+LTC39, SOL39 = "LNf2JDiuunBz7GMDKFYHN4rq5meXWxiwfb", "42RLPACwZPx3vYYmxSueqsogfynBDqXK298EDsNoyoHi"
+XMR39 = ["44dZUJ7w1T3fKAvFW8XyXUVoAGSbFvXef2wcbnsjNKGWYorpLJBjth5VKSFhLGkpYKJb2J341tdZHBnbpv72WL7e8zuxfR2",
+         "45ezvPejNsKYntjhyyeb7fbfzi1sxYQozc5Ffseh8jPGW4JZQQVXykNTfK5uGFiij7Hp3qPv3T5HCR7F3Fnmz2mzE1aKQwo"]
+MIS39 = "TUCsTq7TofTCJRRoHk6RvhMoS2mJLm5Yzq"       # a Tron address filed under XBT in the SDN
+BADBTC39 = BTC39[:-1] + ("Y" if BTC39[-1] != "Y" else "Z")     # checksum broken
+answers39 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
+answers39.update({
+    labels.SOURCES[0]["url"]: "[]",
+    labels.ofac_url("XBT"): f"{BTC39}\n{BADBTC39}\n{MIS39}\n",
+    labels.ofac_url("ETH"): f"{ETH39}\n",
+    labels.ofac_url("TRX"): f"{TRX39}\n",
+    labels.ofac_url("USDT"): f"{ETH39}\n{USDT_E39}\n{USDT_O39}\n{USDT_T39}\n",
+    labels.ofac_url("LTC"): f"{LTC39}\n", labels.ofac_url("SOL"): f"{SOL39}\n",
+    labels.ofac_url("XMR"): "\n".join(XMR39) + "\n",
+    labels.ofac_url("ZEC"): labels.requests.ConnectionError("down"),
+})
+labels.requests.get = lambda url, timeout=30: (
+    (_ for _ in ()).throw(answers39[url]) if isinstance(answers39.get(url), Exception) else Resp31(answers39[url]))
+try:
+    res39 = {n: (c, e, note) for n, c, e, note in labels.update()}
+    ofac39 = res39[labels.SOURCES[1]["name"]]
+    labels._KNOWN.clear()
+    chain39 = {a: (labels.lookup(a) or {}).get("chain") for a in
+               (BTC39, ETH39, TRX39, USDT_E39, USDT_T39, USDT_O39, LTC39, SOL39)}
+    check("every ticker is read: BTC, ETH, TRX, USDT, LTC and SOL addresses are stored",
+          ofac39[0] == 9 and ofac39[1] is None, str(ofac39))
+    check("an address filed under the wrong ticker is kept with the chain it validates for",
+          (labels.lookup(MIS39) or {}).get("chain") == "tron"
+          and "kept 1 listed under another ticker's name" in ofac39[2], ofac39[2])
+    check("each address gets the chain it validates for; USDT mixes 0x, T… and Omni (BTC)",
+          chain39 == {BTC39: "btc", ETH39: "eth", TRX39: "tron", USDT_E39: "eth", USDT_T39: "tron",
+                      USDT_O39: "btc", LTC39: "ltc", SOL39: "sol"}, str(chain39))
+    check("XMR addresses are counted and skipped, not stored",
+          "skipped 2 on chains ChainRecon does not trace (XMR 2)" in ofac39[2]
+          and all(labels.lookup(a) is None for a in XMR39), ofac39[2])
+    check("an address with a broken checksum is counted and skipped",
+          "skipped 1 that are not valid addresses" in ofac39[2] and labels.lookup(BADBTC39) is None, ofac39[2])
+    check("a skipped ticker that cannot be fetched is only mentioned", "could not count ZEC" in ofac39[2],
+          ofac39[2])
+    check("a Tron and a Bitcoin address on the list are sanctioned, with OFAC as source",
+          labels.type_of(TRX39) == "sanctioned" and labels.type_of(BTC39) == "sanctioned"
+          and labels.lookup(TRX39)["dataset"] == "ofac-0xb10c"
+          and labels.lookup(TRX39)["upstream"] == "US Treasury OFAC SDN list")
+    run39 = CliRunner().invoke(cli39.app, ["update-labels"])
+    check("update-labels prints the count and what was skipped",
+          "9 addresses" in run39.output and "XMR 2" in run39.output, run39.output)
+    out39 = CliRunner().invoke(cli39.app, ["label", USDT_T39]).output
+    check("`chainrecon label` answers for a sanctioned Tron USDT address",
+          "OFAC SDN (sanctioned)" in out39 and "risk: 100/100" in out39, out39)
+    # TRX cannot be fetched: the whole list keeps its previous copy, ETH included
+    answers39[labels.ofac_url("TRX")] = labels.requests.ConnectionError("down")
+    answers39[labels.ofac_url("ETH")] = ""
+    res39b = {n: (c, e) for n, c, e, _ in labels.update()}
+    labels._KNOWN.clear()
+    check("a traced ticker that cannot be fetched keeps the previous copy of every ticker",
+          "TRX" in (res39b[labels.SOURCES[1]["name"]][1] or "")
+          and labels.type_of(ETH39) == "sanctioned" and labels.type_of(TRX39) == "sanctioned",
+          str(res39b))
+    # an older version's entry under the old OFAC list name joins the OFAC dataset
+    labels._IMPORTED.write_text(json.dumps({"0x" + "e1" * 20: {
+        "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+        "source": "OFAC, downloaded 2026-01-03", "list": "OFAC SDN — sanctioned ETH addresses"}}))
+    bulk31.DB_PATH = dir39 / "fresh.sqlite"
+    bulk31._reset()
+    labels.migrate()
+    check("an old file's entry under the former OFAC list name is migrated into ofac-0xb10c",
+          (bulk31.lookup_imported("0x" + "e1" * 20) or {}).get("dataset") == "ofac-0xb10c")
+finally:
+    labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get39, real_imported39, real_db39
     bulk31._reset()
     labels._KNOWN.clear()
 

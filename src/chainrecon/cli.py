@@ -591,11 +591,13 @@ def update_labels(
     """Download the latest label lists (OFAC sanctions, etc.) into the local DB."""
     from chainrecon.labels import bulk
     console.print("Updating label database…")
-    for name, cnt, err in labels.update():
+    for name, cnt, err, note in labels.update():
         if err:
             console.print(f"  [red]✗[/red] {name}: {err}")
         else:
             console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] addresses")
+        if note:
+            console.print(f"    [dim]{note}[/dim]")
     if okx or okx_file:
         try:
             n, snap = bulk.import_okx(str(okx_file) if okx_file else None,

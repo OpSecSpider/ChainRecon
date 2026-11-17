@@ -6,7 +6,8 @@ anonymous hex string into "Binance hot wallet" or "Tornado Cash".
 Two layers:
   1. known.json  — the curated seed set shipped with the tool (rich names).
   2. imported labels — downloaded by `chainrecon update-labels` from public
-     sources (OFAC sanctions, ScamSniffer's phishing blacklist) into the labels
+     sources (OFAC sanctions on every chain ChainRecon traces, ScamSniffer's
+     phishing blacklist) into the labels
      SQLite database (bulk.py), one row per (address, dataset) with provenance.
      They are fetched on the user's machine rather than shipped: ScamSniffer's
      list is GPL-licensed, and both change daily.
@@ -61,11 +62,11 @@ SOURCES: List[dict] = [
         "kind": "attribution",
     },
     {
-        "name": "OFAC SDN — sanctioned ETH addresses",
+        "name": "OFAC SDN — sanctioned addresses (every ticker)",
+        "former_names": ["OFAC SDN — sanctioned ETH addresses"],
         "url": ("https://raw.githubusercontent.com/0xB10C/"
-                "ofac-sanctioned-digital-currency-addresses/lists/"
-                "sanctioned_addresses_ETH.txt"),
-        "format": "lines",
+                "ofac-sanctioned-digital-currency-addresses/lists/"),
+        "format": "ofac-tickers",
         "label": "OFAC SDN (sanctioned)",
         "type": "sanctioned",
         "source": ("US Treasury OFAC SDN list, digital-currency addresses as extracted by "
@@ -81,6 +82,30 @@ SOURCES: List[dict] = [
         "kind": "attribution",
     },
 ]
+
+# 0xB10C publishes one list per ticker (lists/sanctioned_addresses_<TICKER>.txt).
+# Each ticker maps to the chains ChainRecon traces whose address format it may
+# use, tried in order; a token list (USDT, USDC) mixes chains, so each address
+# takes the first chain it validates for. Tickers with no chain here (XMR, ZEC,
+# DASH, XVG, BTG, BSV, ETC, BCH, XRP) are downloaded only to be counted as
+# skipped. Order matters: an address on two lists keeps the first ticker's chain.
+OFAC_TICKERS: Dict[str, tuple] = {
+    "XBT": ("btc",), "ETH": ("eth",), "TRX": ("tron",), "LTC": ("ltc",), "SOL": ("sol",),
+    "ARB": ("arbitrum",), "BSC": ("bsc",),
+    "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"),
+    "XMR": (), "ZEC": (), "DASH": (), "XVG": (), "BTG": (), "BSV": (), "ETC": (),
+    "BCH": (), "XRP": (),
+}
+# An SDN entry is sometimes filed under the wrong ticker (a Tron "T…" address
+# under XBT). For a traced ticker, an address that fits none of its chains is
+# tried against every traced chain before it is skipped: a sanctions list
+# should fail closed.
+OFAC_ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton")
+
+
+def ofac_url(ticker: str) -> str:
+    base = next(s["url"] for s in SOURCES if s["format"] == "ofac-tickers")
+    return f"{base}sanctioned_addresses_{ticker}.txt"
 
 
 def _valid(addr: str) -> bool:
@@ -159,14 +184,20 @@ def _list_of(entry: dict) -> str:
     return next((s["name"] for s in SOURCES if s["label"] == entry.get("name")), "")
 
 
+def _source_named(name: str) -> Optional[dict]:
+    """A source by its current name or one it had in an older version."""
+    return next((s for s in SOURCES if name == s["name"] or name in s.get("former_names", ())),
+                None)
+
+
 def _dataset_meta(src: dict, imported_at: str) -> dict:
     return {"dataset": src["dataset"], "title": src["name"], "source": src["source"],
             "source_kind": src["source_kind"], "url": src["url"], "licence": src["licence"],
             "imported_at": imported_at}
 
 
-def _row(src: dict, addr: str, imported_at: str) -> dict:
-    return {"key": addr, "chain": src["chain"], "name": src["label"], "type": src["type"],
+def _row(src: dict, addr: str, imported_at: str, chain: str = "") -> dict:
+    return {"key": addr, "chain": chain or src["chain"], "name": src["label"], "type": src["type"],
             "category": src["category"], "upstream": src["upstream"], "licence": src["licence"],
             "imported_at": imported_at, "lastmod": "", "confidence": src["confidence"],
             "strength": src["strength"], "kind": src["kind"], "actor": ""}
@@ -202,7 +233,7 @@ def migrate() -> int:
             continue
         when = re.search(r"downloaded (\d{4}-\d{2}-\d{2})", v.get("source", ""))
         when = when[1] if when else fallback
-        src = next((s for s in SOURCES if s["name"] == _list_of(v)), None)
+        src = _source_named(_list_of(v))
         if src:
             meta = _dataset_meta(src, when)
             row = _row(src, addr, when)
@@ -227,39 +258,97 @@ def migrate() -> int:
     return moved
 
 
+def _fetch_ofac(src: dict, today: str, timeout: int) -> tuple:
+    """Every 0xB10C ticker list → (rows, note, error).
+
+    An address is kept when it validates for one of its ticker's chains, or,
+    filed under the wrong ticker, for another chain ChainRecon traces; the rest
+    are counted as skipped. A ticker ChainRecon traces that cannot be
+    fetched fails the whole import, so the previous copy stays: a partial
+    sanctions list would silently drop labels. A skipped ticker that cannot be
+    fetched is only mentioned.
+    """
+    rows: Dict[str, dict] = {}
+    skipped: Dict[str, int] = {}
+    invalid, misfiled, unreachable = 0, 0, []
+    for ticker, chains in OFAC_TICKERS.items():
+        try:
+            resp = requests.get(ofac_url(ticker), timeout=timeout)
+            resp.raise_for_status()
+            lines = resp.text.splitlines()
+        except requests.RequestException as e:
+            if chains:
+                return [], "", f"{ticker} list: {e}; kept the previous one"
+            unreachable.append(ticker)
+            continue
+        for line in lines:
+            a = line.strip()
+            if not a or a.startswith("#"):
+                continue
+            if not chains:
+                skipped[ticker] = skipped.get(ticker, 0) + 1
+                continue
+            chain = next((c for c in chains if addresses.validate(a, c)[0]), None)
+            if chain is None:
+                chain = next((c for c in OFAC_ANY_CHAIN if addresses.validate(a, c)[0]), None)
+                misfiled += chain is not None
+            if chain is None:
+                invalid += 1
+            elif a.lower() not in rows:
+                rows[a.lower()] = _row(src, a.lower(), today, chain)
+    parts = []
+    if skipped:
+        parts.append(f"skipped {sum(skipped.values())} on chains ChainRecon does not trace ("
+                     + ", ".join(f"{t} {n}" for t, n in skipped.items()) + ")")
+    if invalid:
+        parts.append(f"skipped {invalid} that are not valid addresses")
+    if misfiled:
+        parts.append(f"kept {misfiled} listed under another ticker's name")
+    if unreachable:
+        parts.append("could not count " + ", ".join(unreachable))
+    return list(rows.values()), "; ".join(parts), None
+
+
 def update(timeout: int = 30) -> List[tuple]:
     """Fetch every source and store each as its own dataset in the labels database.
 
-    Returns a list of (source_name, count, error) tuples for reporting.
+    Returns a list of (source_name, count, error, note) tuples for reporting;
+    the note says what was skipped and why.
     """
     migrate()
     today = dt.date.today().isoformat()
     results = []
     for src in SOURCES:
-        try:
-            resp = requests.get(src["url"], timeout=timeout)
-            resp.raise_for_status()
-            if src["format"] == "json-list":
-                raw = [str(a) for a in resp.json()]
-            else:
-                raw = resp.text.splitlines()
-        except (requests.RequestException, ValueError) as e:
-            results.append((src["name"], 0, str(e)))
-            continue
-
-        fresh = [_row(src, a, today) for a in
-                 dict.fromkeys(line.strip().lower() for line in raw) if _valid(a)]
+        note = ""
+        if src["format"] == "ofac-tickers":
+            fresh, note, err = _fetch_ofac(src, today, timeout)
+            if err:
+                results.append((src["name"], 0, err, ""))
+                continue
+        else:
+            try:
+                resp = requests.get(src["url"], timeout=timeout)
+                resp.raise_for_status()
+                if src["format"] == "json-list":
+                    raw = [str(a) for a in resp.json()]
+                else:
+                    raw = resp.text.splitlines()
+            except (requests.RequestException, ValueError) as e:
+                results.append((src["name"], 0, str(e), ""))
+                continue
+            fresh = [_row(src, a, today) for a in
+                     dict.fromkeys(line.strip().lower() for line in raw) if _valid(a)]
         if not fresh:
-            results.append((src["name"], 0, "the list came back empty; kept the previous one"))
+            results.append((src["name"], 0, "the list came back empty; kept the previous one", note))
             continue
         # the list replaces its previous copy: an address taken off it (a false
         # positive corrected) loses the label here too
         try:
             n = bulk.replace_dataset(_dataset_meta(src, today), fresh)
         except sqlite3.Error as e:
-            results.append((src["name"], 0, f"could not store the list: {e}"))
+            results.append((src["name"], 0, f"could not store the list: {e}", note))
             continue
-        results.append((src["name"], n, None))
+        results.append((src["name"], n, None, note))
     return results
 
 

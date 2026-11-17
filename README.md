@@ -581,8 +581,10 @@ in `~/.chainrecon/`:
   phishing sites and wallet drainers, kept by a security team whose lists
   wallets such as Rabby and Phantom use. Updated daily, published with a
   7-day delay. Labelled `scam`.
-- **The OFAC SDN list** — sanctioned addresses. Labelled `sanctioned`; it wins
-  where both lists name an address.
+- **The OFAC SDN list** — sanctioned addresses on every chain ChainRecon
+  traces (Bitcoin, Ethereum and EVM chains, Tron, Litecoin, Solana, USDT/USDC
+  on any of them); addresses on other chains (Monero, Zcash, …) are counted
+  and skipped. Labelled `sanctioned`; it wins where both lists name an address.
 
 Each download replaces that list's previous copy, so an address taken off a
 list loses its label too. The lists are fetched on your machine rather than
