@@ -1433,6 +1433,8 @@ TP_URL = next(s for s in labels.SOURCES if s["format"] == "tagpacks")["url"]
 answers31[TP_URL] = labels.requests.ConnectionError("not in this section")
 EL_URL = next(s for s in labels.SOURCES if s["format"] == "eth-labels-csv")["url"]
 answers31[EL_URL] = labels.requests.ConnectionError("not in this section")
+WA_URL = next(s for s in labels.SOURCES if s["format"] == "wallet-attribution-csv")["url"]
+answers31[WA_URL] = labels.requests.ConnectionError("not in this section")
 OLD_PHISH = "0x" + "ab" * 20
 try:
     # an older version's file: a sourced ScamSniffer entry, an OFAC entry with
@@ -1612,6 +1614,7 @@ answers39.update({
     labels.ofac_url("ZEC"): labels.requests.ConnectionError("down"),
     TP_URL: labels.requests.ConnectionError("not in this section"),
     EL_URL: labels.requests.ConnectionError("not in this section"),
+    WA_URL: labels.requests.ConnectionError("not in this section"),
 })
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers39[url]) if isinstance(answers39.get(url), Exception) else Resp31(answers39[url]))
@@ -1794,7 +1797,8 @@ class Resp40:
 answers40 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers40.update({labels.SOURCES[0]["url"]: "[]", labels.ofac_url("TRX"): f"{SANC40}\n",
                   TP40["url"]: zip40_of(PACKS40),
-                  EL_URL: labels.requests.ConnectionError("not in this section")})
+                  EL_URL: labels.requests.ConnectionError("not in this section"),
+                  WA_URL: labels.requests.ConnectionError("not in this section")})
 asked40 = []
 
 
@@ -1922,6 +1926,7 @@ CSV41 = f"""address,chainId,label,nameTag
 answers41 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers41.update({labels.SOURCES[0]["url"]: f'["{SS41}"]',
                   TP_URL: labels.requests.ConnectionError("not in this section"),
+                  WA_URL: labels.requests.ConnectionError("not in this section"),
                   EL41["url"]: CSV41})
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers41[url]) if isinstance(answers41.get(url), Exception) else Resp31(answers41[url]))
@@ -1971,6 +1976,97 @@ try:
           and labels.type_of(PH41) == "scam", f"{bad41} | {down41}")
 finally:
     labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get41, real_imported41, real_db41
+    bulk31._reset()
+    labels._KNOWN.clear()
+
+
+# ---------------------------------------------------------------- wallet-attribution
+section("42. wallet-attribution: only rows from upstreams not imported directly")
+import gzip as gzip42
+dir42 = Path(tempfile.mkdtemp())
+real_get42, real_imported42, real_db42 = labels.requests.get, labels._IMPORTED, bulk31.DB_PATH
+labels._IMPORTED = dir42 / "imported_labels.json"
+bulk31.DB_PATH = dir42 / "bulk_labels.sqlite"
+bulk31._reset()
+WA42 = next(s for s in labels.SOURCES if s["format"] == "wallet-attribution-csv")
+# what the fixture says about these addresses is invented
+GS42, MERGED42, HACK42, FROZEN42, AVAX42, SANC42, MULTI42 = ("0x" + h * 20 for h in
+                                                             ("a2", "b3", "c4", "d5", "e6", "f7", "18"))
+CEX42, RANSOM42 = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+DL42 = "https://github.com/DefiLlama/DefiLlama-Adapters"
+CSV42 = f"""address,network,entity,label,category,source,source_url,confidence,last_updated
+{GS42},ethereum,Fixture,Fixture Exchange 1,exchange,graphsense,https://github.com/graphsense/graphsense-tagpacks,high,2026-10-01
+{MERGED42},ethereum,Fixture,Fixture Exchange 2,exchange,graphsense+defillama-cex,https://github.com/graphsense/graphsense-tagpacks,high,2026-10-01
+{CEX42},bitcoin,FixtureCEX,FixtureCEX (proof-of-reserves),exchange,defillama-cex,{DL42},high,2026-10-01
+{HACK42},ethereum,Fixture Exploiter,Fixture Exploiter 1,hack,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
+{FROZEN42},tron,,Blacklisted by Tether,frozen,tether-blacklist,https://tronscan.org/,high,2026-10-01
+{AVAX42},avalanche,Fixture,Fixture Avalanche,exchange,defillama-cex,{DL42},high,2026-10-01
+0x1985EA6E...2Fdb25c87,ethereum,Fixture,Truncated,scam,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
+{SANC42},ethereum,OFAC SDN,OFAC Blocked: Fixture,sanctioned,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
+{MULTI42},ethereum,Fixture,Fixture Exchange 3,exchange,defillama-cex,{DL42},high,2026-10-01
+{MULTI42},polygon,Fixture,Fake_Phishing42,scam,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
+{RANSOM42},bitcoin,,Ransomware: Fixture,ransomware,ransomwhere,https://ransomwhe.re,high,2026-10-01
+"""
+answers42 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
+answers42.update({labels.SOURCES[0]["url"]: "[]",
+                  TP_URL: labels.requests.ConnectionError("not in this section"),
+                  EL_URL: labels.requests.ConnectionError("not in this section"),
+                  WA42["url"]: gzip42.compress(CSV42.encode())})
+labels.requests.get = lambda url, timeout=30: (
+    (_ for _ in ()).throw(answers42[url]) if isinstance(answers42.get(url), Exception) else Resp40(answers42[url]))
+try:
+    res42 = {n: (c, e, note) for n, c, e, note in labels.update()}[WA42["name"]]
+    labels._KNOWN.clear()
+    check("wallet-attribution is stored as its own dataset; what was skipped is counted",
+          res42[1] is None and res42[0] == 5
+          and "skipped 2 rows citing a source imported directly (graphsense 2)" in res42[2]
+          and "skipped 1 stablecoin freezes" in res42[2] and "(avalanche 1)" in res42[2]
+          and "skipped 1 that are not valid addresses" in res42[2], str(res42))
+    check("a graphsense row and a row merged with graphsense are skipped (one piece of evidence)",
+          not bulk31.imported_rows(GS42) and not bulk31.imported_rows(MERGED42))
+    cex42 = labels.lookup(CEX42) or {}
+    check("a defillama-cex row is kept with source/source_url as upstream, confidence high → strength 2",
+          (cex42.get("name"), cex42.get("type"), cex42.get("chain"), cex42.get("dataset"),
+           cex42.get("strength"), cex42.get("kind"), cex42.get("upstream"), cex42.get("confidence"))
+          == ("FixtureCEX (proof-of-reserves)", "exchange", "btc", "wallet-attribution", 2,
+              "attribution", f"defillama-cex ({DL42})", "high"), str(cex42))
+    hack42 = labels.lookup(HACK42) or {}
+    check("a medium etherscan-labels 'hack' row is a weak scam label",
+          (hack42.get("type"), hack42.get("strength"), hack42.get("category"))
+          == ("scam", 1, "hack"), str(hack42))
+    check("a stablecoin freeze is not stored as a label (decision 10)",
+          not bulk31.imported_rows(FROZEN42))
+    check("a 'sanctioned' category never makes an address sanctioned (decision 12)",
+          labels.type_of(SANC42) == "unknown" and labels.lookup(SANC42)["category"] == "sanctioned")
+    multi42 = labels.lookup(MULTI42) or {}
+    check("an address on two networks keeps the riskier row",
+          (multi42.get("chain"), multi42.get("type"), multi42.get("name"))
+          == ("polygon", "scam", "Fake_Phishing42"), str(multi42))
+    check("Ransomwhere rows are kept until Ransomwhere is imported directly",
+          labels.type_of(RANSOM42) == "scam"
+          and labels.lookup(RANSOM42)["upstream"].startswith("ransomwhere"))
+    from chainrecon.labels import audit as audit42
+    ev42 = audit42.evidence(CEX42)
+    check("`labels why` names wallet-attribution and the upstream it cites",
+          ev42["known"] and "wallet-attribution" in ev42["source"] and "defillama-cex" in ev42["source"],
+          str(ev42))
+    run42 = " ".join(CliRunner().invoke(cli39.app, ["update-labels"]).output.split())
+    check("update-labels prints the wallet-attribution count and what was skipped",
+          "wallet-attribution" in run42 and "5 addresses" in run42 and "graphsense 2" in run42, run42)
+    # a file with other columns, a corrupt archive or a failed download keeps the previous copy
+    answers42[WA42["url"]] = gzip42.compress(b"addr,chain\n0x00,1\n")
+    bad42 = {n: e for n, _, e, _ in labels.update()}[WA42["name"]]
+    answers42[WA42["url"]] = b"\x1f\x8b\x08\x00broken"
+    broken42 = {n: e for n, _, e, _ in labels.update()}[WA42["name"]]
+    answers42[WA42["url"]] = labels.requests.ConnectionError("down")
+    down42 = {n: e for n, _, e, _ in labels.update()}[WA42["name"]]
+    labels._KNOWN.clear()
+    check("other columns, a corrupt archive or a failed download keep the previous copy",
+          "unexpected columns" in (bad42 or "") and "kept the previous copy" in (broken42 or "")
+          and "kept the previous copy" in (down42 or "") and labels.type_of(CEX42) == "exchange",
+          f"{bad42} | {broken42} | {down42}")
+finally:
+    labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get42, real_imported42, real_db42
     bulk31._reset()
     labels._KNOWN.clear()
 

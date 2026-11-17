@@ -13,13 +13,16 @@ Two layers:
      list is GPL-licensed, and both change daily. GraphSense's public TagPacks
      are imported too when PyYAML is installed (`pip install -e ".[labels]"`), and
      eth-labels' EVM account labels (scraped from Etherscan-family explorers,
-     stored as weak: strength 1).
+     stored as weak: strength 1), and wallet-attribution's rows from upstreams
+     not imported directly (DefiLlama CEX, cex-list, Etherscan dumps…), each
+     keeping its upstream.
 The seed set takes priority on conflicts, so its richer names win. Older
 versions kept imported labels in imported_labels.json; that file is migrated
 into the database once and renamed to imported_labels.json.migrated.
 """
 import csv
 import datetime as dt
+import gzip
 import io
 import json
 import re
@@ -123,6 +126,27 @@ SOURCES: List[dict] = [
         "strength": 1,
         "kind": "attribution",
     },
+    {
+        "name": ("wallet-attribution — aggregated labels, only rows from upstreams "
+                 "not imported directly"),
+        "url": ("https://raw.githubusercontent.com/prettydeath/wallet-attribution/"
+                "main/data/_all.csv.gz"),
+        "format": "wallet-attribution-csv",
+        "label": "",
+        "type": "unknown",
+        "source": ("wallet-attribution (github.com/prettydeath/wallet-attribution, "
+                   "data/_all.csv.gz): labels merged from public datasets, each row naming "
+                   "its upstream"),
+        "source_kind": "research",
+        "dataset": "wallet-attribution",
+        "chain": "",
+        "category": "",
+        "licence": "upstream licences (repository code MIT; each row keeps its upstream's licence)",
+        "upstream": "",
+        "confidence": "",
+        "strength": 0,
+        "kind": "attribution",
+    },
 ]
 
 # GraphSense confidence (graphsense-lib tagpack/db/confidence.csv) → ChainRecon
@@ -201,6 +225,29 @@ ETHLABELS_TYPES = {
     "exchange": "exchange", "dex": "dex", "dex-ag": "dex", "bridge": "bridge",
     "gambling": "service", "mining": "service",
 }
+
+
+# wallet-attribution `source` names that are datasets ChainRecon can import
+# itself. A row is skipped when any of its sources (merged rows join them with
+# "+") is a dataset in SOURCES: its category and source_url may come from that
+# part, so it is the same evidence again, not a second source (design.md
+# decision 4). Ransomwhere and Forta rows are kept until they are imported
+# directly (tasks 2.7, 4.1).
+WA_DIRECT = {"graphsense": "graphsense-tagpacks", "eth-labels": "eth-labels",
+             "ofac-sdn": "ofac-0xb10c", "ransomwhere": "ransomwhere", "forta": "forta"}
+# wallet-attribution network → ChainRecon chain; other networks are counted and skipped.
+WA_NETWORKS = {"ethereum": "eth", "bsc": "bsc", "polygon": "polygon", "arbitrum": "arbitrum",
+               "optimism": "optimism", "base": "base", "tron": "tron", "bitcoin": "btc",
+               "litecoin": "ltc", "dogecoin": "doge", "solana": "sol", "ton": "ton"}
+# wallet-attribution category → ChainRecon type. `sanctioned` never makes an
+# address sanctioned (decision 12); darknet, terrorism, extremism, mev and
+# entity keep their name with type unknown until the risk engine adds types.
+WA_TYPES = {"scam": "scam", "hack": "scam", "ransomware": "scam", "exchange": "exchange",
+            "mixer": "mixer", "bridge": "bridge", "defi": "service", "gambling": "service",
+            "mining": "service", "service": "service"}
+# A stablecoin freeze is a fact, not a label (decision 10, task 4.11).
+WA_SKIP = {"frozen"}
+WA_CONFIDENCE = {"high": 2, "medium": 1}
 
 
 def _ethlabels_type(slug: str) -> str:
@@ -599,8 +646,100 @@ def _fetch_ethlabels(src: dict, today: str, timeout: int) -> tuple:
     return rows, note, None
 
 
+def _wa_rows(text: str, src: dict, today: str) -> tuple:
+    """wallet-attribution's CSV (address,network,entity,label,category,source,
+    source_url,confidence,last_updated) → (rows, note).
+
+    Rows with a source ChainRecon imports directly are skipped (WA_DIRECT), and
+    so are stablecoin freezes and networks ChainRecon does not trace. The row's
+    `source` and `source_url` become the upstream. One row per address: when it
+    is listed on several networks, the riskiest type wins, then the higher
+    confidence, then WA_NETWORKS order.
+    """
+    reader = csv.DictReader(io.StringIO(text))
+    need = {"address", "network", "label", "category", "source", "source_url", "confidence"}
+    if not need <= set(reader.fieldnames or ()):
+        raise ValueError(f"unexpected columns {reader.fieldnames}")
+    direct = {s["dataset"] for s in SOURCES}
+    order = {n: i for i, n in enumerate(WA_NETWORKS)}
+    rows: Dict[str, tuple] = {}
+    untraced: Dict[str, int] = {}
+    dup: Dict[str, int] = {}
+    frozen = invalid = repeated = 0
+    for r in reader:
+        parts = [p.strip() for p in (r.get("source") or "").split("+") if p.strip()]
+        again = sorted({p for p in parts if WA_DIRECT.get(p) in direct})
+        if again:
+            repeated += 1
+            for p in again:
+                dup[p] = dup.get(p, 0) + 1
+            continue
+        category = (r.get("category") or "").strip()
+        if category in WA_SKIP:
+            frozen += 1
+            continue
+        network = (r.get("network") or "").strip()
+        chain = WA_NETWORKS.get(network)
+        if chain is None:
+            untraced[network or "?"] = untraced.get(network or "?", 0) + 1
+            continue
+        addr = (r.get("address") or "").strip()
+        if not addresses.validate(addr, chain)[0]:
+            invalid += 1
+            continue
+        if chain == "ton":
+            addr = addresses.ton_friendly(addr) or addr
+        name = (r.get("label") or "").strip() or (r.get("entity") or "").strip()
+        if not name:
+            invalid += 1
+            continue
+        confidence = (r.get("confidence") or "").strip()
+        strength = WA_CONFIDENCE.get(confidence, 0)
+        typ = WA_TYPES.get(category, "unknown")
+        url = (r.get("source_url") or "").strip()
+        upstream = "+".join(parts) + (f" ({url})" if url else "")
+        row = {"key": addr.lower(), "chain": chain, "name": name, "type": typ,
+               "category": category, "upstream": upstream, "licence": src["licence"],
+               "imported_at": today, "lastmod": (r.get("last_updated") or "").strip(),
+               "confidence": confidence, "strength": strength,
+               "kind": "attribution" if strength > 0 else "heuristic", "actor": ""}
+        rank = (-RISK.get(typ, 0), -strength, order[network])
+        old = rows.get(row["key"])
+        if old is None or rank < old[0]:
+            rows[row["key"]] = (rank, row)
+    parts_note = []
+    if dup:
+        parts_note.append(f"skipped {repeated} rows citing a source imported directly ("
+                          + ", ".join(f"{p} {n}" for p, n in sorted(dup.items(), key=lambda kv: -kv[1]))
+                          + ")")
+    if frozen:
+        parts_note.append(f"skipped {frozen} stablecoin freezes (a freeze is not a label)")
+    if untraced:
+        top = sorted(untraced.items(), key=lambda kv: -kv[1])
+        parts_note.append(f"skipped {sum(untraced.values())} on chains ChainRecon does not trace ("
+                          + ", ".join(f"{c} {n}" for c, n in top[:8])
+                          + (", …" if len(top) > 8 else "") + ")")
+    if invalid:
+        parts_note.append(f"skipped {invalid} that are not valid addresses")
+    return [row for _, row in rows.values()], "; ".join(parts_note)
+
+
+def _fetch_wa(src: dict, today: str, timeout: int) -> tuple:
+    """wallet-attribution's gzipped CSV → (rows, note, error); a failure keeps the previous copy."""
+    try:
+        resp = requests.get(src["url"], timeout=timeout)
+        resp.raise_for_status()
+        body = resp.content
+        text = (gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body).decode("utf-8")
+        rows, note = _wa_rows(text, src, today)
+    except (requests.RequestException, OSError, EOFError, UnicodeDecodeError, ValueError,
+            csv.Error) as e:
+        return [], "", f"{e}; kept the previous copy"
+    return rows, note, None
+
+
 FETCHERS = {"ofac-tickers": _fetch_ofac, "tagpacks": _fetch_tagpacks,
-            "eth-labels-csv": _fetch_ethlabels}
+            "eth-labels-csv": _fetch_ethlabels, "wallet-attribution-csv": _fetch_wa}
 
 
 def update(timeout: int = 30) -> List[tuple]:

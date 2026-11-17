@@ -602,6 +602,15 @@ in `~/.chainrecon/`:
   `mixer`, exchange, DEX, bridge); service names stay `unknown` with their
   name, and OFAC tags never make an address `sanctioned`. Etherscan's terms
   for this data are not yet checked; it is downloaded, never shipped (~12 MB).
+- **wallet-attribution** (github.com/prettydeath/wallet-attribution; code MIT,
+  each row keeps its upstream's licence) — an aggregator. Only its rows from
+  upstreams ChainRecon does not import itself are kept (about 15,000: DefiLlama
+  exchange proof-of-reserves wallets, Ransomwhere, Forta, older Etherscan
+  dumps, cex-list); a row citing GraphSense, eth-labels or OFAC, even merged
+  with another source, is skipped, so the same evidence is never counted
+  twice. Each label names its upstream; `high` rows are strength 2, `medium`
+  strength 1. Stablecoin freezes are skipped (a freeze is not a label), and a
+  `sanctioned` category never makes an address `sanctioned`. ~17 MB download.
 
 Each download replaces that list's previous copy, so an address taken off a
 list loses its label too. The lists are fetched on your machine rather than
