@@ -121,11 +121,14 @@ SOURCES: List[dict] = [
         "dataset": "eth-labels",
         "chain": "",
         "category": "",
-        "licence": "MIT (repository); Etherscan label data, terms unverified",
+        "licence": ("MIT (repository); Etherscan label data — Etherscan's terms forbid "
+                    "reproducing its name tags"),
         "upstream": "Etherscan-family label cloud",
         "confidence": "",
         "strength": 1,
         "kind": "attribution",
+        # the whole list is copied from Etherscan: only with --etherscan-derived
+        "etherscan_derived": True,
     },
     {
         "name": ("wallet-attribution — aggregated labels, only rows from upstreams "
@@ -256,6 +259,28 @@ ETHLABELS_TYPES = {
 # decision 4). Forta rows are kept until Forta is imported directly (task 4.1).
 WA_DIRECT = {"graphsense": "graphsense-tagpacks", "eth-labels": "eth-labels",
              "ofac-sdn": "ofac-0xb10c", "ransomwhere": "ransomwhere", "forta": "forta"}
+# Labels copied from Etherscan-family label clouds (design.md decision 15).
+# Etherscan's terms (etherscan.io/terms, last updated 2026-08-13) forbid
+# reproducing its public labels and name tags and scraping its pages, so these
+# are imported only when the user asks for them (`update-labels
+# --etherscan-derived`). Forta's rows are partly Etherscan-derived too, but
+# wallet-attribution does not say which, so they are kept.
+ETHERSCAN_TERMS = ("Etherscan's terms (etherscan.io/terms, last updated 13 August 2026) forbid "
+                   "reproducing its public labels and name tags without its consent and "
+                   "scraping its pages; these lists are copies made by third parties")
+ETHERSCAN_OPT_IN = "Etherscan-derived; run update-labels --etherscan-derived to include it"
+WA_ETHERSCAN = {"etherscan-labels"}
+_ETHERSCAN_LABEL_PAGE = re.compile(
+    r"(?:etherscan\.io|bscscan\.com|polygonscan\.com|arbiscan\.io|basescan\.org|"
+    r"ftmscan\.com|snowtrace\.io)/(?:accounts/label|labelcloud|tokens/label)", re.I)
+
+
+def _etherscan_tag(pack_name: str, source: str) -> bool:
+    """A GraphSense tag copied from an Etherscan-family label cloud: the
+    `etherscan-*` packs, or a tag citing a label-cloud page as its source."""
+    return pack_name.lower().startswith("etherscan") or bool(_ETHERSCAN_LABEL_PAGE.search(source))
+
+
 # wallet-attribution network → ChainRecon chain; other networks are counted and skipped.
 WA_NETWORKS = {"ethereum": "eth", "bsc": "bsc", "polygon": "polygon", "arbitrum": "arbitrum",
                "optimism": "optimism", "base": "base", "tron": "tron", "bitcoin": "btc",
@@ -517,7 +542,8 @@ def _tag_rank(row: dict) -> tuple:
     return (not _is_sanction(row["category"]), row["kind"] == "attribution", row["strength"])
 
 
-def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml) -> tuple:
+def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml,
+                  etherscan: bool = False) -> tuple:
     """TagPack files (name → YAML text) → (rows, note).
 
     Each tag inherits the pack header's fields it does not set itself. Only the
@@ -528,7 +554,7 @@ def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml) -> tuple:
     rows: Dict[str, dict] = {}
     claims: Dict[str, str] = {}
     skipped: Dict[str, int] = {}
-    invalid, frozen, unreadable = 0, 0, []
+    invalid, frozen, copied, unreadable = 0, 0, 0, []
     for name, text in sorted(packs.items()):
         try:
             pack = yaml.load(text, Loader=loader)
@@ -544,6 +570,9 @@ def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml) -> tuple:
                 invalid += 1
                 continue
             t = {**header, **tag}
+            if not etherscan and _etherscan_tag(name, str(t.get("source") or "")):
+                copied += 1
+                continue
             addr = str(t.get("address") or "").strip()
             concept = str(t.get("abuse") or t.get("category") or "")
             if concept in TAGPACK_SKIP or str(t.get("category") or "") in TAGPACK_SKIP:
@@ -588,6 +617,9 @@ def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml) -> tuple:
                      + (", …" if len(top) > 8 else "") + ")")
     if frozen:
         parts.append(f"skipped {frozen} stablecoin-blacklist tags (a freeze is not a label)")
+    if copied:
+        parts.append(f"skipped {copied} tags copied from Etherscan label clouds "
+                     "(run update-labels --etherscan-derived to include them)")
     if invalid:
         parts.append(f"skipped {invalid} that are not valid addresses")
     heuristic = sum(r["kind"] == "heuristic" for r in rows.values())
@@ -598,7 +630,7 @@ def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml) -> tuple:
     return list(rows.values()), "; ".join(parts)
 
 
-def _fetch_tagpacks(src: dict, today: str, timeout: int) -> tuple:
+def _fetch_tagpacks(src: dict, today: str, timeout: int, etherscan: bool = False) -> tuple:
     """GraphSense's TagPack repository as one zip → (rows, note, error).
 
     The archive is one consistent snapshot of every pack. Without PyYAML nothing
@@ -617,7 +649,7 @@ def _fetch_tagpacks(src: dict, today: str, timeout: int) -> tuple:
                      if "/packs/" in n and n.endswith((".yaml", ".yml"))}
     except (requests.RequestException, zipfile.BadZipFile, UnicodeDecodeError, OSError) as e:
         return [], "", f"{e}"
-    rows, note = _tagpack_rows(packs, src, today, yaml)
+    rows, note = _tagpack_rows(packs, src, today, yaml, etherscan)
     return rows, f"{len(packs)} packs" + (f"; {note}" if note else ""), None
 
 
@@ -703,7 +735,7 @@ def _fetch_ethlabels(src: dict, today: str, timeout: int) -> tuple:
     return rows, note, None
 
 
-def _wa_rows(text: str, src: dict, today: str) -> tuple:
+def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple:
     """wallet-attribution's CSV (address,network,entity,label,category,source,
     source_url,confidence,last_updated) → (rows, note).
 
@@ -723,9 +755,12 @@ def _wa_rows(text: str, src: dict, today: str) -> tuple:
     claims: Dict[str, str] = {}
     untraced: Dict[str, int] = {}
     dup: Dict[str, int] = {}
-    frozen = invalid = repeated = 0
+    frozen = invalid = repeated = copied = 0
     for r in reader:
         parts = [p.strip() for p in (r.get("source") or "").split("+") if p.strip()]
+        if not etherscan and WA_ETHERSCAN & set(parts):
+            copied += 1
+            continue
         again = sorted({p for p in parts if WA_DIRECT.get(p) in direct})
         if again:
             repeated += 1
@@ -773,6 +808,9 @@ def _wa_rows(text: str, src: dict, today: str) -> tuple:
         parts_note.append(f"skipped {repeated} rows citing a source imported directly ("
                           + ", ".join(f"{p} {n}" for p, n in sorted(dup.items(), key=lambda kv: -kv[1]))
                           + ")")
+    if copied:
+        parts_note.append(f"skipped {copied} rows copied from Etherscan label pages "
+                          "(run update-labels --etherscan-derived to include them)")
     if frozen:
         parts_note.append(f"skipped {frozen} stablecoin freezes (a freeze is not a label)")
     if untraced:
@@ -787,14 +825,14 @@ def _wa_rows(text: str, src: dict, today: str) -> tuple:
     return [row for _, row in rows.values()], "; ".join(parts_note)
 
 
-def _fetch_wa(src: dict, today: str, timeout: int) -> tuple:
+def _fetch_wa(src: dict, today: str, timeout: int, etherscan: bool = False) -> tuple:
     """wallet-attribution's gzipped CSV → (rows, note, error); a failure keeps the previous copy."""
     try:
         resp = requests.get(src["url"], timeout=timeout)
         resp.raise_for_status()
         body = resp.content
         text = (gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body).decode("utf-8")
-        rows, note = _wa_rows(text, src, today)
+        rows, note = _wa_rows(text, src, today, etherscan)
     except (requests.RequestException, OSError, EOFError, UnicodeDecodeError, ValueError,
             csv.Error) as e:
         return [], "", f"{e}"
@@ -877,6 +915,8 @@ def _fetch_ransomwhere(src: dict, today: str, timeout: int) -> tuple:
 FETCHERS = {"ofac-tickers": _fetch_ofac, "tagpacks": _fetch_tagpacks,
             "eth-labels-csv": _fetch_ethlabels, "wallet-attribution-csv": _fetch_wa,
             "ransomwhere-json": _fetch_ransomwhere}
+# fetchers whose sources mix Etherscan-derived rows with others
+ETHERSCAN_MIXED = {"tagpacks", "wallet-attribution-csv"}
 
 
 def _kept(src: dict) -> str:
@@ -891,21 +931,35 @@ def _kept(src: dict) -> str:
     return "no previous copy to keep"
 
 
-def update(timeout: int = 30) -> List[tuple]:
+def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
     """Fetch every source and store each as its own dataset in the labels database.
 
     Returns a list of (source_name, count, error, note) tuples for reporting.
     On success the note gives the licence, then what was skipped and why. A
     failed or empty download stores nothing: the error says so and what
     previous copy stays in use.
+
+    Etherscan-derived lists and rows (decision 15) are left out unless
+    `etherscan_derived` is set; a list left out has count None, and a copy
+    stored earlier is removed so it no longer answers lookups.
     """
     migrate()
     today = dt.date.today().isoformat()
     results = []
     for src in SOURCES:
         note = ""
+        if src.get("etherscan_derived") and not etherscan_derived:
+            try:
+                gone = bulk.drop_dataset(src["dataset"])
+            except sqlite3.Error:
+                gone = 0
+            results.append((src["name"], None, None, f"not downloaded: {ETHERSCAN_OPT_IN}"
+                            + (f"; removed the copy stored earlier ({gone} addresses)"
+                               if gone else "")))
+            continue
         if src["format"] in FETCHERS:
-            fresh, note, err = FETCHERS[src["format"]](src, today, timeout)
+            extra = {"etherscan": etherscan_derived} if src["format"] in ETHERSCAN_MIXED else {}
+            fresh, note, err = FETCHERS[src["format"]](src, today, timeout, **extra)
             if err:
                 results.append((src["name"], 0, f"{err}; {_kept(src)}", ""))
                 continue

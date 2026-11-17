@@ -296,6 +296,9 @@ chainrecon update-labels
 # …and add OKX's ~300k signed deposit addresses (downloads ~80 MB once)
 chainrecon update-labels --okx
 
+# …and labels copied from Etherscan's label clouds (off by default, see below)
+chainrecon update-labels --etherscan-derived
+
 # Launch the web UI / list chains
 chainrecon serve
 chainrecon chains
@@ -593,15 +596,16 @@ in `~/.chainrecon/`:
   Low-confidence tags and CoinJoin participants are stored as heuristics and
   never shown as labels; a sanctions tag here never makes an address
   `sanctioned` (only the current OFAC list does) but names the SDN entity.
-- **eth-labels** (MIT repository; github.com/dawsbot/eth-labels) — about
+- **eth-labels** (MIT repository; github.com/dawsbot/eth-labels; **only with
+  `--etherscan-derived`**, see below) — about
   100,000 EVM account labels on Ethereum, BNB Chain, Arbitrum, Optimism and
   Base, scraped from the label clouds of Etherscan-family explorers. Each
   label carries no source of its own, so all are **weak** (strength 1): any
   stronger source wins, and `labels why` shows the strength. Only slugs that
   name a category set a type (phishing/hacks/exploits → `scam`, Tornado Cash →
   `mixer`, exchange, DEX, bridge); service names stay `unknown` with their
-  name, and OFAC tags never make an address `sanctioned`. Etherscan's terms
-  for this data are not yet checked; it is downloaded, never shipped (~12 MB).
+  name, and OFAC tags never make an address `sanctioned`. Downloaded,
+  never shipped (~12 MB).
 - **wallet-attribution** (github.com/prettydeath/wallet-attribution; code MIT,
   each row keeps its upstream's licence) — an aggregator. Only its rows from
   upstreams ChainRecon does not import itself are kept (about 11,000: DefiLlama
@@ -633,6 +637,18 @@ copies of sanctions tags (Tornado Cash left the SDN list on 21 March 2025);
 such a tag never sets the type or the risk, and `labels why` shows it as a
 note: "listed by OFAC per graphsense-tagpacks, 2022-08-08; not on the current
 list". A Tornado Cash pool stays a mixer.
+
+Labels copied from Etherscan are opt-in. Etherscan's terms (etherscan.io/terms,
+last updated 13 August 2026) forbid reproducing its public labels and name tags
+without its consent and scraping its pages, and eth-labels, GraphSense's
+`etherscan-*` packs and wallet-attribution's `etherscan-labels` rows are copies
+of exactly that. By default `update-labels` leaves them out: eth-labels is not
+downloaded (a copy stored earlier is removed), and GraphSense and
+wallet-attribution skip those tags and rows and say how many (about 9,400 and
+7,000 in November 2026). `chainrecon update-labels --etherscan-derived` imports
+them, after quoting the terms; they stay on your machine — do not
+redistribute them. Forta rows inside wallet-attribution are partly
+Etherscan-derived too, but the aggregator does not say which, so they are kept.
 
 One address can be known to several lists. The label shown comes from the
 strongest source (curated seed, then the official list, then self-published

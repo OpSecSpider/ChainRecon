@@ -623,12 +623,23 @@ def update_labels(
     okx_file: Optional[Path] = typer.Option(None, "--okx-file",
                                             help="Import an OKX proof-of-reserves zip you "
                                                  "already downloaded, instead of fetching it"),
+    etherscan_derived: bool = typer.Option(
+        False, "--etherscan-derived",
+        help="Also import labels copied from Etherscan-family label clouds (eth-labels, "
+             "GraphSense etherscan-* packs, wallet-attribution etherscan-labels rows). "
+             "Etherscan's terms forbid reproducing its name tags; off by default"),
 ):
     """Download the latest label lists (OFAC sanctions, etc.) into the local DB."""
     from chainrecon.labels import bulk
     console.print("Updating label database…")
-    for name, cnt, err, note in labels.update():
-        if err:
+    if etherscan_derived:
+        console.print(f"  [yellow]Including Etherscan-derived labels.[/yellow] "
+                      f"{labels.ETHERSCAN_TERMS}. They stay on this machine; "
+                      "do not redistribute them.")
+    for name, cnt, err, note in labels.update(etherscan_derived=etherscan_derived):
+        if cnt is None:
+            console.print(f"  [dim]–[/dim] {name}")
+        elif err:
             console.print(f"  [red]✗[/red] {name}: {err}")
         else:
             console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] addresses")

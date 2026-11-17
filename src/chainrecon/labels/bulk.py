@@ -134,6 +134,24 @@ def replace_dataset(meta: dict, rows: Iterable[dict]) -> int:
     return len(fresh)
 
 
+def drop_dataset(name: str) -> int:
+    """Remove one dataset's rows; returns how many addresses it held."""
+    if not DB_PATH.exists():
+        return 0
+    c = sqlite3.connect(DB_PATH)
+    try:
+        if not _has_table(c, "imported"):
+            return 0
+        with c:
+            gone = c.execute("DELETE FROM imported WHERE dataset = ?", (name,)).rowcount
+            if _has_table(c, "datasets"):
+                c.execute("DELETE FROM datasets WHERE dataset = ?", (name,))
+    finally:
+        c.close()
+    _reset()
+    return gone
+
+
 def datasets() -> Dict[str, dict]:
     """Imported datasets with their licence, count and import date."""
     c = _db()

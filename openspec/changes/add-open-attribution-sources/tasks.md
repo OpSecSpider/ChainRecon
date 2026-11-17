@@ -21,6 +21,7 @@
 - [x] 2.4 wallet-attribution: import rows whose `source` is not imported directly (decision 4), keep `source`/`source_url` as upstream. Verify with a fixture that includes a `graphsense` row (skipped) and a `defillama-cex` row (kept).
 - [x] 2.7 Ransomwhere from Zenodo (`ransomwhere.json`, CC BY 4.0): address, family as category, type `scam` (design.md decision 11), strength 1; wallet-attribution's `ransomwhere` rows skipped. Verify with a fixture including an `Unlabeled` family.
 - [x] 2.8 Sanctions only from the current official list (design.md decision 12). Verify in `selftest.py`: a fixture GraphSense/wallet-attribution row tagging a Tornado Cash pool as OFAC-sanctioned, with that address absent from the OFAC fixture, leaves the address `mixer` and `labels why` shows "not on the current list".
+- [x] 2.9 Etherscan-derived labels only with `update-labels --etherscan-derived` (design.md decision 15): eth-labels not downloaded and its stored copy removed by default; GraphSense `etherscan-*` packs / label-cloud tags and wallet-attribution `etherscan-labels` rows skipped and counted; the flag quotes Etherscan's terms. Verify in `selftest.py` with fixtures for all three sources.
 - [x] 2.5 A failed or empty download keeps the previous copy; `update-labels` prints count, skipped count, licence or error per list.
 - [ ] 2.6 Elliptic++: script under `tools/` that reads the dataset from a user-given folder and benchmarks clustering / risk heuristics; nothing downloaded or shipped.
 

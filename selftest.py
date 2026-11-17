@@ -1936,7 +1936,7 @@ answers41.update({labels.SOURCES[0]["url"]: f'["{SS41}"]',
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers41[url]) if isinstance(answers41.get(url), Exception) else Resp31(answers41[url]))
 try:
-    res41 = {n: (c, e, note) for n, c, e, note in labels.update()}[EL41["name"]]
+    res41 = {n: (c, e, note) for n, c, e, note in labels.update(etherscan_derived=True)}[EL41["name"]]
     labels._KNOWN.clear()
     check("eth-labels is stored as its own dataset; untraced chains and invalid rows are counted",
           res41[1] is None and res41[0] == 6 and "(avalanche 1)" in res41[2]
@@ -1967,14 +1967,14 @@ try:
     ev41 = audit41.evidence(PH41)
     check("`labels why` reports the eth-labels label as strength 1",
           ev41["known"] and ev41["strength"] == 1 and "eth-labels" in ev41["source"], str(ev41))
-    run41 = " ".join(CliRunner().invoke(cli39.app, ["update-labels"]).output.split())
+    run41 = " ".join(CliRunner().invoke(cli39.app, ["update-labels", "--etherscan-derived"]).output.split())
     check("update-labels prints the eth-labels count and what was skipped",
           "eth-labels" in run41 and "6 addresses" in run41 and "avalanche 1" in run41, run41)
     # a broken file or a failed download keeps the previous copy
     answers41[EL41["url"]] = "addr,chain\n0x00,1\n"
-    bad41 = {n: e for n, _, e, _ in labels.update()}[EL41["name"]]
+    bad41 = {n: e for n, _, e, _ in labels.update(etherscan_derived=True)}[EL41["name"]]
     answers41[EL41["url"]] = labels.requests.ConnectionError("down")
-    down41 = {n: e for n, _, e, _ in labels.update()}[EL41["name"]]
+    down41 = {n: e for n, _, e, _ in labels.update(etherscan_derived=True)}[EL41["name"]]
     labels._KNOWN.clear()
     check("a file with other columns or a failed download keeps the previous copy",
           "unexpected columns" in (bad41 or "") and "kept the previous copy" in (down41 or "")
@@ -2021,7 +2021,7 @@ answers42.update({labels.SOURCES[0]["url"]: "[]",
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers42[url]) if isinstance(answers42.get(url), Exception) else Resp40(answers42[url]))
 try:
-    res42 = {n: (c, e, note) for n, c, e, note in labels.update()}[WA42["name"]]
+    res42 = {n: (c, e, note) for n, c, e, note in labels.update(etherscan_derived=True)}[WA42["name"]]
     labels._KNOWN.clear()
     check("wallet-attribution is stored as its own dataset; what was skipped is counted",
           res42[1] is None and res42[0] == 4
@@ -2056,16 +2056,16 @@ try:
     check("`labels why` names wallet-attribution and the upstream it cites",
           ev42["known"] and "wallet-attribution" in ev42["source"] and "defillama-cex" in ev42["source"],
           str(ev42))
-    run42 = " ".join(CliRunner().invoke(cli39.app, ["update-labels"]).output.split())
+    run42 = " ".join(CliRunner().invoke(cli39.app, ["update-labels", "--etherscan-derived"]).output.split())
     check("update-labels prints the wallet-attribution count and what was skipped",
           "wallet-attribution" in run42 and "4 addresses" in run42 and "graphsense 2" in run42, run42)
     # a file with other columns, a corrupt archive or a failed download keeps the previous copy
     answers42[WA42["url"]] = gzip42.compress(b"addr,chain\n0x00,1\n")
-    bad42 = {n: e for n, _, e, _ in labels.update()}[WA42["name"]]
+    bad42 = {n: e for n, _, e, _ in labels.update(etherscan_derived=True)}[WA42["name"]]
     answers42[WA42["url"]] = b"\x1f\x8b\x08\x00broken"
-    broken42 = {n: e for n, _, e, _ in labels.update()}[WA42["name"]]
+    broken42 = {n: e for n, _, e, _ in labels.update(etherscan_derived=True)}[WA42["name"]]
     answers42[WA42["url"]] = labels.requests.ConnectionError("down")
-    down42 = {n: e for n, _, e, _ in labels.update()}[WA42["name"]]
+    down42 = {n: e for n, _, e, _ in labels.update(etherscan_derived=True)}[WA42["name"]]
     labels._KNOWN.clear()
     check("other columns, a corrupt archive or a failed download keep the previous copy",
           "unexpected columns" in (bad42 or "") and "kept the previous copy" in (broken42 or "")
@@ -2224,14 +2224,14 @@ labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers44[url]) if isinstance(answers44.get(url), Exception) else Resp40(answers44[url]))
 try:
     gs44 = labels._yaml() is not None
-    labels.update()                       # OFAC unreachable: no official list yet
+    labels.update(etherscan_derived=True)                       # OFAC unreachable: no official list yet
     labels._KNOWN.clear()
     check("without the official list, an old sanctions tag says the list is missing",
           any("has not been downloaded" in n for n in bulk31.sanctions_notes(WA44))
           and labels.type_of(WA44) == "mixer", str(bulk31.sanctions_notes(WA44)))
     answers44.update({labels.ofac_url(t): "" for t in labels.OFAC_TICKERS})
     answers44[labels.ofac_url("ETH")] = CUR44 + "\n"
-    labels.update()
+    labels.update(etherscan_derived=True)
     labels._KNOWN.clear()
     ev44 = None
     from chainrecon.labels import audit as audit44
@@ -2312,16 +2312,16 @@ labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers45[url]) if isinstance(answers45.get(url), Exception) else Resp40(answers45[url]))
 try:
     res45 = {n: (c, e, note) for n, c, e, note in labels.update()}
-    ss45, of45, el45 = res45[SS45["name"]], res45[OFAC45["name"]], res45[next(
-        s for s in labels.SOURCES if s["url"] == EL_URL)["name"]]
+    ss45, of45, wa45 = res45[SS45["name"]], res45[OFAC45["name"]], res45[next(
+        s for s in labels.SOURCES if s["url"] == WA_URL)["name"]]
     check("a stored list reports its count and licence; an invalid entry is counted as skipped",
           ss45[0] == 1 and ss45[1] is None and ss45[2].startswith(f"licence: {SS45['licence']}")
           and "skipped 1 that are not valid addresses" in ss45[2], str(ss45))
     check("every stored list names its licence",
           all(note.startswith(f"licence: {s['licence']}") for s in labels.SOURCES
-              for c, e, note in [res45[s["name"]]] if e is None), str(res45))
+              for c, e, note in [res45[s["name"]]] if e is None and c is not None), str(res45))
     check("a first download that fails says there is no previous copy",
-          el45[0] == 0 and "down" in el45[1] and "no previous copy to keep" in el45[1], str(el45))
+          wa45[0] == 0 and "down" in wa45[1] and "no previous copy to keep" in wa45[1], str(wa45))
     today45 = __import__("datetime").date.today().isoformat()
     answers45[SS45["url"]] = "[]"
     answers45[labels.ofac_url("ETH")] = DOWN45
@@ -2425,6 +2425,105 @@ try:
           == [("known.json", True), ("eth-labels", False)], str(kev46["sources"]))
 finally:
     labels._IMPORTED, bulk31.DB_PATH = real_imported46, real_db46
+    bulk31._reset()
+    labels._KNOWN.clear()
+
+
+# ---------------------------------------------------------------- Etherscan-derived: opt-in
+section("47. Etherscan-derived labels only with update-labels --etherscan-derived")
+dir47 = Path(tempfile.mkdtemp())
+real_get47, real_imported47, real_db47 = labels.requests.get, labels._IMPORTED, bulk31.DB_PATH
+labels._IMPORTED = dir47 / "imported_labels.json"
+bulk31.DB_PATH = dir47 / "bulk_labels.sqlite"
+bulk31._reset()
+EL47, WAES47, WADL47, GSES47, GSCLOUD47, GSHACK47 = ("0x" + c * 40 for c in "abcdef")  # invented
+PACKS47 = {
+    "etherscan-wordcloud-exchange.yaml": f"""title: Etherscan exchange
+creator: selftest
+category: exchange
+source: https://etherscan.io/accounts/label/exchange
+confidence: web_crawl
+currency: ETH
+tags:
+- address: '{GSES47}'
+  label: Copied Exchange
+""",
+    "fixture_hacks.yaml": f"""title: Hacks (fixture)
+creator: selftest
+category: exchange
+confidence: forensic
+currency: ETH
+lastmod: '2025-01-01'
+tags:
+- address: '{GSCLOUD47}'
+  label: Cloud Exchange
+  source: https://bscscan.com/accounts/label/exchange
+- address: '{GSHACK47}'
+  label: Fixture Exploiter
+  abuse: service_hack
+  source: https://etherscan.io/tx/0x1234
+""",
+}
+EL47CSV = f"""address,chainId,label,nameTag
+"{EL47}",1,"phish-hack","Fake_Phishing47"
+"""
+WA47 = f"""address,network,entity,label,category,source,source_url,confidence,last_updated
+{WAES47},ethereum,Fixture,Fixture Hacker,hack,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
+{WADL47},ethereum,Fixture CEX,Fixture CEX hot wallet,exchange,defillama-cex,https://defillama.com/cexs,high,2026-10-01
+"""
+answers47 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
+answers47.update({labels.SOURCES[0]["url"]: "[]", TP_URL: zip40_of(PACKS47), EL_URL: EL47CSV,
+                  WA_URL: gzip42.compress(WA47.encode()),
+                  RW_URL: labels.requests.ConnectionError("not in this section")})
+asked47 = []
+def get47(url, timeout=30):
+    asked47.append(url)
+    a = answers47[url]
+    if isinstance(a, Exception):
+        raise a
+    return Resp40(a)
+labels.requests.get = get47
+try:
+    EL47SRC = next(s for s in labels.SOURCES if s["url"] == EL_URL)
+    WA47SRC = next(s for s in labels.SOURCES if s["url"] == WA_URL)
+    TP47SRC = next(s for s in labels.SOURCES if s["url"] == TP_URL)
+    on47 = {n: (c, e, note) for n, c, e, note in labels.update(etherscan_derived=True)}
+    labels._KNOWN.clear()
+    check("with --etherscan-derived, eth-labels and wallet-attribution's etherscan-labels rows are imported",
+          on47[EL47SRC["name"]][0] == 1 and labels.type_of(EL47) == "scam"
+          and labels.type_of(WAES47) == "scam", str(on47[EL47SRC["name"]]))
+    asked47.clear()
+    off47 = {n: (c, e, note) for n, c, e, note in labels.update()}
+    labels._KNOWN.clear()
+    el47 = off47[EL47SRC["name"]]
+    check("by default eth-labels is not downloaded and the copy stored earlier is removed",
+          el47[0] is None and el47[1] is None and EL_URL not in asked47
+          and "--etherscan-derived" in el47[2]
+          and "removed the copy stored earlier (1 addresses)" in el47[2]
+          and labels.type_of(EL47) == "unknown" and not bulk31.imported_rows(EL47), str(el47))
+    wa47 = off47[WA47SRC["name"]]
+    check("by default wallet-attribution skips etherscan-labels rows and keeps the others",
+          wa47[0] == 1 and "skipped 1 rows copied from Etherscan label pages" in wa47[2]
+          and labels.type_of(WAES47) == "unknown" and labels.type_of(WADL47) == "exchange", str(wa47))
+    if labels._yaml() is not None:
+        tp47 = off47[TP47SRC["name"]]
+        check("by default GraphSense skips etherscan-* packs and tags citing a label cloud",
+              "skipped 2 tags copied from Etherscan label clouds" in tp47[2]
+              and not bulk31.imported_rows(GSES47) and not bulk31.imported_rows(GSCLOUD47), str(tp47))
+        check("a GraphSense tag citing an Etherscan transaction page is not a copied label",
+              labels.type_of(GSHACK47) == "scam", labels.type_of(GSHACK47))
+    else:
+        check("PyYAML missing: GraphSense part of section 47 skipped", True)
+    run47 = " ".join(CliRunner().invoke(cli39.app, ["update-labels"]).output.split())
+    check("update-labels without the flag shows eth-labels as not downloaded, how to include it",
+          f"– {EL47SRC['name']} not downloaded: Etherscan-derived; run update-labels "
+          "--etherscan-derived to include it" in run47 and "Etherscan's terms" not in run47, run47)
+    run47b = " ".join(CliRunner().invoke(cli39.app, ["update-labels", "--etherscan-derived"]).output.split())
+    check("with the flag, update-labels quotes Etherscan's terms before importing",
+          "Including Etherscan-derived labels." in run47b and "etherscan.io/terms" in run47b
+          and "do not redistribute them" in run47b and "1 addresses" in run47b, run47b)
+finally:
+    labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get47, real_imported47, real_db47
     bulk31._reset()
     labels._KNOWN.clear()
 
