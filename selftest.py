@@ -2351,6 +2351,84 @@ finally:
     labels._KNOWN.clear()
 
 
+# ---------------------------------------------------------------- labels why: every source
+section("46. labels why: every source that knows an address, with its provenance")
+dir46 = Path(tempfile.mkdtemp())
+real_imported46, real_db46 = labels._IMPORTED, bulk31.DB_PATH
+labels._IMPORTED = dir46 / "imported_labels.json"
+bulk31.DB_PATH = dir46 / "bulk_labels.sqlite"
+bulk31._reset()
+BOTH46, HEUR46, KN46 = "0x" + "46" * 20, "0x" + "47" * 20, "0x" + "48" * 20     # invented
+FIX46 = {"graphsense-tagpacks": ("GraphSense TagPacks", "research", "MIT", [
+             {"key": BOTH46, "name": "Fixture Exchange <b>", "type": "exchange", "category": "exchange",
+              "upstream": "https://example.org/proof", "lastmod": "2025-01-02",
+              "confidence": "service_data", "strength": 2, "kind": "attribution", "actor": "fixture_ex"},
+             {"key": HEUR46, "name": "CoinJoin output", "type": "mixer", "category": "coinjoin",
+              "upstream": "", "lastmod": "", "confidence": "heuristic", "strength": 0,
+              "kind": "heuristic", "actor": ""}]),
+         "eth-labels": ("eth-labels", "explorer-tag", "MIT", [
+             {"key": BOTH46, "name": "Fixture Ex 3", "type": "exchange", "category": "exchange",
+              "upstream": "", "lastmod": "", "confidence": "", "strength": 1,
+              "kind": "attribution", "actor": ""},
+             {"key": KN46, "name": "Fixture tag", "type": "scam", "category": "phish-hack",
+              "upstream": "", "lastmod": "", "confidence": "", "strength": 1,
+              "kind": "attribution", "actor": ""}])}
+try:
+    for ds46, (title46, sk46, lic46, rows46) in FIX46.items():
+        bulk31.replace_dataset(
+            {"dataset": ds46, "title": title46, "source": f"{title46} fixture", "source_kind": sk46,
+             "url": "", "licence": lic46, "imported_at": "2026-11-16"},
+            [dict(r, chain="eth", licence=lic46, imported_at="2026-11-16") for r in rows46])
+    labels._KNOWN.clear()
+    labels._load()
+    from chainrecon.labels import audit as audit46
+    ev46 = audit46.evidence(BOTH46)
+    src46 = {r["dataset"]: r for r in ev46["sources"]}
+    check("an address known to GraphSense and eth-labels lists both sources",
+          set(src46) == {"graphsense-tagpacks", "eth-labels"}, str(ev46["sources"]))
+    gs46, el46 = src46.get("graphsense-tagpacks", {}), src46.get("eth-labels", {})
+    check("each source carries dataset, upstream, licence, dates, confidence, strength and kind",
+          (gs46.get("upstream"), gs46.get("licence"), gs46.get("imported_at"), gs46.get("lastmod"),
+           gs46.get("confidence"), gs46.get("strength"), gs46.get("kind"))
+          == ("https://example.org/proof", "MIT", "2026-11-16", "2025-01-02", "service_data", 2,
+              "attribution"), str(gs46))
+    check("the stronger source is marked as the one shown; the other is listed, not shown",
+          gs46.get("shown") and not el46.get("shown") and ev46["name"] == "Fixture Exchange <b>",
+          str(ev46["sources"]))
+    why46 = " ".join(CliRunner().invoke(cli39.app, ["labels", "why", BOTH46]).output.split())
+    check("the CLI prints both sources with their provenance",
+          "graphsense-tagpacks" in why46 and "eth-labels" in why46
+          and "https://example.org/proof" in why46 and "licence : MIT" in why46
+          and "service_data → strength 2/3, attribution" in why46
+          and "upstream date 2025-01-02" in why46 and "actor : fixture_ex" in why46, why46)
+    check("a dataset without an upstream says 'no upstream source cited'; strength 1 is weak",
+          "no upstream source cited" in why46 and "strength 1/3, attribution, explorer-tag weak" in why46,
+          why46)
+    check("imported text is printed literally, not as markup", "Fixture Exchange <b>" in why46, why46)
+    hev46 = audit46.evidence(HEUR46)
+    hwhy46 = " ".join(CliRunner().invoke(cli39.app, ["labels", "why", HEUR46]).output.split())
+    check("a heuristic row is listed as heuristic, never as the label",
+          not hev46["known"] and [r["kind"] for r in hev46["sources"]] == ["heuristic"]
+          and not hev46["sources"][0]["shown"]
+          and "No label" in hwhy46 and "heuristic — not a label" in hwhy46, hwhy46)
+    (dir46 / "known.json").write_text(json.dumps({KN46: {
+        "name": "Curated", "type": "exchange", "source": "known.json fixture",
+        "source_kind": "research", "added": "2026-01-01"}}), encoding="utf-8")
+    real_here46 = audit46._HERE
+    audit46._HERE = dir46
+    try:
+        kev46 = audit46.evidence(KN46)
+    finally:
+        audit46._HERE = real_here46
+    check("a curated label is shown and the imported tag on the same address is still listed",
+          [(r["dataset"], r["shown"]) for r in kev46["sources"]]
+          == [("known.json", True), ("eth-labels", False)], str(kev46["sources"]))
+finally:
+    labels._IMPORTED, bulk31.DB_PATH = real_imported46, real_db46
+    bulk31._reset()
+    labels._KNOWN.clear()
+
+
 # ---------------------------------------------------------------- Litecoin, Dogecoin
 section("33. Litecoin and Dogecoin; outputs and change on UTXO chains")
 LTC_L, LTC_M = "LXTras9zXwkUvmsAF15hUu86by2UdNLSWk", "MQSs17ECe51kqhkFPQY98wiyPvGuK5iCB6"   # Binance PoR

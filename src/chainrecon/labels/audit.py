@@ -14,7 +14,7 @@ inherited.
 """
 import json
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from chainrecon import addresses
 
@@ -92,6 +92,7 @@ def evidence(address: str) -> Dict:
     # Tron/Solana keys keep their case (it carries the checksum), but callers
     # often pass addresses already lower-cased by the label layer.
     meta = raw.get(address) or {k.lower(): v for k, v in raw.items()}.get(address.lower())
+    raw_meta = meta
     from chainrecon.labels import bulk, labels
     if not meta:
         # imported lists and large downloaded sets (OKX, …), in the order lookup uses
@@ -99,8 +100,10 @@ def evidence(address: str) -> Dict:
     # another dataset's sanctions tag for an address the current official list
     # does not carry: shown, but it never sets the type (design.md decision 12)
     sanctions = bulk.sanctions_notes(address)
+    sources = _sources(address, known=raw_meta, shown=meta)
     if not meta:
-        return {"address": address, "known": False, "sanctions": sanctions}
+        return {"address": address, "known": False, "sanctions": sanctions,
+                "sources": sources}
     strength = meta.get("strength")
     return {
         "address": address, "known": True,
@@ -111,4 +114,47 @@ def evidence(address: str) -> Dict:
         else SOURCE_RANK.get(meta.get("source_kind", ""), 0),
         "added": meta.get("added", ""),
         "sanctions": sanctions,
+        "sources": sources,
     }
+
+
+NO_UPSTREAM = "no upstream source cited"
+
+
+def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List[dict]:
+    """Every source that knows the address, with its provenance (design.md §2,
+    decision 2): the curated entry, each imported row (heuristic ones too, marked
+    as such) and a downloaded exchange set. `shown` marks the one whose label is
+    shown; the others are listed, not ranked away."""
+    from chainrecon.labels import bulk
+    out: List[dict] = []
+    if known:
+        kind = known.get("source_kind", "")
+        out.append({"dataset": "known.json", "name": known.get("name", ""),
+                    "type": known.get("type", ""), "category": "",
+                    "upstream": known.get("source", ""), "licence": "",
+                    "imported_at": known.get("added", ""), "lastmod": "", "confidence": "",
+                    "strength": known.get("strength", SOURCE_RANK.get(kind, 0)),
+                    "kind": "attribution", "source_kind": kind, "actor": "",
+                    "shown": shown is known})
+    shown_ds = (shown or {}).get("dataset") if shown is not known else None
+    for r in bulk.imported_rows(address):
+        out.append({"dataset": r["dataset"], "name": r["name"] or "", "type": r["type"] or "",
+                    "category": r["category"] or "", "upstream": r["upstream"] or "",
+                    "licence": r["licence"] or "", "imported_at": r["imported_at"] or "",
+                    "lastmod": r["lastmod"] or "", "confidence": r["confidence"] or "",
+                    "strength": r["strength"] or 0, "kind": r["kind"] or "attribution",
+                    "source_kind": r["source_kind"] or "", "actor": r["actor"] or "",
+                    "shown": r["dataset"] == shown_ds and r["kind"] != "heuristic"})
+    held = bulk.lookup(address)
+    if held:
+        out.append({"dataset": held.get("dataset", ""), "name": held.get("name", ""),
+                    "type": held.get("type", ""), "category": held.get("role", ""),
+                    "upstream": " ".join(x for x in (held.get("source", ""),
+                                                      f"({held['url']})" if held.get("url") else "")
+                                          if x), "licence": "",
+                    "imported_at": held.get("added", ""), "lastmod": "", "confidence": "",
+                    "strength": SOURCE_RANK.get(held.get("source_kind", ""), 0),
+                    "kind": "attribution", "source_kind": held.get("source_kind", ""),
+                    "actor": "", "shown": held.get("dataset") == shown_ds})
+    return out

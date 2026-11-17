@@ -634,6 +634,14 @@ such a tag never sets the type or the risk, and `labels why` shows it as a
 note: "listed by OFAC per graphsense-tagpacks, 2022-08-08; not on the current
 list". A Tornado Cash pool stays a mixer.
 
+One address can be known to several lists. The label shown comes from the
+strongest source (curated seed, then the official list, then self-published
+sets, then the rest by strength); `chainrecon labels why ADDRESS` lists every
+source that knows it, the shown one first, each with its dataset, the upstream
+it cites (or "no upstream source cited"), licence, import and upstream dates,
+confidence, strength and kind. Weak (strength 1) sources are marked, and
+heuristic rows are listed as "heuristic — not a label".
+
 With the phishing list in place, `check` also names any payment the wallet
 made to a listed address. A fake site or a signed token approval takes money
 in a single transfer, so there is no burst for the drain check to find.

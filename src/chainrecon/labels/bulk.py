@@ -256,14 +256,16 @@ def lookup(address: str) -> Optional[dict]:
     c = _db()
     if c is None:
         return None
-    row = c.execute("SELECT s.name, s.type, s.role, s.source, s.source_kind, s.snapshot, l.chain "
+    row = c.execute("SELECT s.name, s.type, s.role, s.source, s.source_kind, s.snapshot, l.chain, "
+                    "s.set_name, s.url "
                     "FROM labels l JOIN sets s USING (set_name) WHERE l.key = ?",
                     (address.strip().lower(),)).fetchone()
     if not row:
         return None
-    name, typ, role, source, kind, snapshot, chain = row
+    name, typ, role, source, kind, snapshot, chain, set_name, url = row
     return {"name": name, "type": typ, "role": role, "source": source,
-            "source_kind": kind, "added": snapshot, "chain": chain}
+            "source_kind": kind, "added": snapshot, "chain": chain, "dataset": set_name,
+            "url": url or ""}
 
 
 def sets() -> Dict[str, dict]:

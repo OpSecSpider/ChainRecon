@@ -553,10 +553,37 @@ def labels_why(
         # imported text: printed literally, never as rich markup
         for note in e.get("sanctions") or []:
             console.print(f"  sanctions: [yellow]{escape(note)}[/yellow]")
+    def sources():
+        # every source that knows the address, the shown one first; imported text
+        # is printed literally, never as rich markup
+        rows = sorted(e.get("sources") or [], key=lambda r: not r["shown"])
+        if not rows:
+            return
+        console.print(f"\n  [bold]sources that know this address ({len(rows)})[/bold]")
+        for r in rows:
+            mark = ("[green]shown[/green]" if r["shown"]
+                    else "[magenta]heuristic — not a label[/magenta]" if r["kind"] == "heuristic"
+                    else "[dim]not shown[/dim]")
+            what = escape(f"{r['name'] or '—'} ({r['type'] or '?'}"
+                          + (f", {r['category']}" if r["category"] else "") + ")")
+            console.print(f"  • {escape(r['dataset'])} — {what}  {mark}")
+            console.print(f"      upstream  : {escape(r['upstream']) if r['upstream'] else audit_mod.NO_UPSTREAM}")
+            console.print(f"      licence   : {escape(r['licence']) if r['licence'] else 'not recorded'}")
+            dates = f"imported {r['imported_at'] or '—'}"
+            if r["lastmod"]:
+                dates += f", upstream date {r['lastmod']}"
+            console.print(f"      dates     : {escape(dates)}")
+            weak = "  [yellow]weak[/yellow]" if r["strength"] == 1 and r["kind"] != "heuristic" else ""
+            console.print(f"      confidence: {escape(r['confidence'] or '—')} → strength "
+                          f"{r['strength']}/3, {r['kind']}"
+                          + (f", {escape(r['source_kind'])}" if r["source_kind"] else "") + weak)
+            if r["actor"]:
+                console.print(f"      actor     : {escape(r['actor'])}")
     if not e["known"]:
         console.print("[dim]No label for this address — the tool makes no claim about it.[/dim]")
         console.print("[dim]Unlabelled does not mean innocent; it means unknown.[/dim]")
         sanctions_notes()
+        sources()
         raise typer.Exit()
     console.print(f"  claim   : [bold]{e['name']}[/bold] ({e['type']})")
     console.print(f"  source  : {e['source'] or '[yellow]none recorded[/yellow]'}")
@@ -564,6 +591,7 @@ def labels_why(
     if e.get("added"):
         console.print(f"  added   : {e['added']}")
     sanctions_notes()
+    sources()
     if not e["source"]:
         console.print("\n  [yellow]This claim is not evidenced in the database.[/yellow] "
                       "Verify it independently before acting on it.")

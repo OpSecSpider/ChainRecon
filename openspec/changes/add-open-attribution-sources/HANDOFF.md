@@ -1,6 +1,6 @@
 # Handoff — add-open-attribution-sources
 
-State on 2026-11-17 (after task 2.5), for continuing in a new session.
+State on 2026-11-17 (after task 3.1), for continuing in a new session.
 
 ## Where things are
 
@@ -10,9 +10,9 @@ State on 2026-11-17 (after task 2.5), for continuing in a new session.
 - The change: `openspec/changes/add-open-attribution-sources/`
   - `proposal.md` — why, the 32 candidate sources, target architecture, affected commands.
   - `design.md` — four source surveys (licences, formats, freshness, verdicts), provenance model, confidence → strength/kind mapping, **decisions 1–14**.
-  - `tasks.md` — the work list. Phase 0 (0.1–0.4) done; 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`). Progress 13/41.
+  - `tasks.md` — the work list. Phase 0 (0.1–0.4) done; 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit pending, see `git log`). Progress 14/41.
   - `specs/address-labels/spec.md` — delta: "Imported labels keep provenance", "Attributions and heuristics stay apart".
-- `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.7, 2.8 done.
+- `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.7, 2.8, 3.1 done.
 
 ## Next step
 
@@ -32,7 +32,9 @@ Task 2.8 (sanctions only from the current list) is done: importers store another
 
 Task 2.5 (update-labels report) is done: on success `update()` returns the note `licence: <licence>; <what was skipped>`; on a failed, empty or unreadable download or a database error it stores nothing and the error ends with `labels._kept(src)`: "kept the previous copy (N addresses, imported <date>)" or "no previous copy to keep". Fetchers return the bare error (no "kept…" suffix). ScamSniffer (plain `json-list`) counts invalid entries as skipped. selftest section 45.
 
-Next: **task 2.6** (Elliptic++ benchmark script under `tools/`, reads a user-given folder; its data terms are still an open question in 0.5 — check before writing) or, if that waits on 0.5, **task 3.1** (`labels why` lists every source with full provenance). Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44/45 (their `requests.get` stubs raise KeyError on unknown URLs). Showing the sanctions note in HTML/MD case files belongs to task 3.3.
+Task 3.1 (`labels why` lists every source) is done: `audit.evidence()` returns `sources` — the `known.json` entry, every imported row (heuristic ones marked, never `shown`) and the OKX-style downloaded set (`bulk.lookup()` now also returns `dataset` = set name and `url`) — each with dataset, upstream, licence, imported/lastmod dates, confidence, strength, kind, source_kind, actor and `shown`. `labels why` prints them all, shown first; missing upstream → `audit.NO_UPSTREAM` ("no upstream source cited"); strength 1 → "weak"; imported text escaped for rich. Printed also when the address has no label (heuristic rows only). selftest section 46.
+
+Next: **task 2.6** (Elliptic++ benchmark script under `tools/`, reads a user-given folder; its data terms are still an open question in 0.5 — check before writing) or, if that waits on 0.5, **task 3.2** (heuristic results shown as heuristic, never stored or presented as labels). Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44/45 (their `requests.get` stubs raise KeyError on unknown URLs). Showing the sanctions note in HTML/MD case files belongs to task 3.3.
 
 ## How to start a new session
 
@@ -42,7 +44,7 @@ Next: **task 2.6** (Elliptic++ benchmark script under `tools/`, reads a user-giv
 ## Environment
 
 - There is no `python` on PATH, only `python3` (3.12), and the package is not installed system-wide. For `selftest.py`, make a throwaway venv outside the repo: `python3 -m venv <tmp>/venv && <tmp>/venv/bin/pip install -e ".[web,pdf]"`, then `<tmp>/venv/bin/python selftest.py`. The `pdf` extra is needed for section 36, `labels` (PyYAML) for section 40.
-- After task 2.5: **345 passed, 0 failed**.
+- After task 3.1: **353 passed, 0 failed**.
 
 Use `/opsx:apply` (skill `openspec-apply-change`) to work through tasks.md.
 
