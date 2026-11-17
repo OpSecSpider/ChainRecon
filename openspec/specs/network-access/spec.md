@@ -1,0 +1,118 @@
+# network-access Specification
+
+## Purpose
+
+ChainRecon reads public blockchain data from third-party APIs. Which hosts it contacts, what it sends them, how it treats their limits and errors, and when it stays local decide both the user's privacy and whether a result can be trusted: a failed request must never pass for an empty wallet.
+
+## Requirements
+
+### Requirement: Known hosts only
+ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md` ("Chains and their sources"): the chain APIs, api.coingecko.com, the explorer-tag services and the freeze-check RPC during analysis, and raw.githubusercontent.com, okx.com and api.telegram.org only on the commands that need them. A host set in `CHAINRECON_SOLANA_RPC` or `CHAINRECON_ETH_RPC` SHALL replace the default for that purpose.
+
+#### Scenario: Label lists only on request
+- **WHEN** the user runs any command other than `update-labels`
+- **THEN** raw.githubusercontent.com and okx.com are not contacted
+
+#### Scenario: Tracing a Bitcoin address
+- **WHEN** the user runs `chainrecon trace bc1q… --chain btc`
+- **THEN** history comes from mempool.space and prices from api.coingecko.com, and no other host is contacted
+
+#### Scenario: Own Solana endpoint
+- **WHEN** `CHAINRECON_SOLANA_RPC` is set
+- **THEN** Solana requests go to that URL instead of api.mainnet-beta.solana.com
+
+### Requirement: API keys go only to their own service
+Each API key SHALL be sent only to the service that issued it: `ETHERSCAN_API_KEY` to api.etherscan.io, `TRONGRID_API_KEY` to api.trongrid.io, `TONCENTER_API_KEY` to toncenter.com, `TONAPI_KEY` to tonapi.io, `TRONSCAN_API_KEY` to apilist.tronscanapi.com, and the Telegram bot token to api.telegram.org. Keys SHALL NOT appear in cache keys or in case files written by `chainrecon case`.
+
+#### Scenario: Cached Etherscan answer
+- **WHEN** an Etherscan response is stored in `cache.sqlite`
+- **THEN** its cache key holds the chain and query parameters without the API key
+
+#### Scenario: Missing Etherscan key
+- **WHEN** an EVM chain is queried without `ETHERSCAN_API_KEY`
+- **THEN** the command stops with a message explaining where to get a free key, and no request is sent
+
+### Requirement: Secrets never appear in error output
+When a request fails, the error ChainRecon shows or saves SHALL NOT contain an API key or the secret parts of a user-supplied endpoint URL (`CHAINRECON_SOLANA_RPC`, `CHAINRECON_ETH_RPC`): its path and query. Each secret SHALL be replaced with `***`. The error SHALL still name the service and keep the status code or cause. This SHALL hold in the terminal, `/api/*` JSON, case files and evidence packs.
+
+#### Scenario: Etherscan answers with an HTTP error
+- **GIVEN** `ETHERSCAN_API_KEY` is set
+- **WHEN** Etherscan answers HTTP 502 while `chainrecon profile 0x… --chain eth` runs
+- **THEN** the error shown names Etherscan and the 502 status
+- **AND** the key does not appear in it; the URL shows `apikey=***`
+
+#### Scenario: No connection to Etherscan
+- **GIVEN** `ETHERSCAN_API_KEY` is set
+- **WHEN** the connection to api.etherscan.io fails (no network, DNS failure or timeout)
+- **THEN** the error says the Etherscan request failed and does not contain the key
+
+#### Scenario: Private Solana endpoint with the key in the query
+- **GIVEN** `CHAINRECON_SOLANA_RPC` is `https://rpc.example/?api-key=SECRET`
+- **WHEN** a request to it fails
+- **THEN** the error says the Solana RPC request failed and does not contain `SECRET`
+
+#### Scenario: Private Ethereum endpoint with the key in the path
+- **GIVEN** `CHAINRECON_ETH_RPC` is `https://mainnet.example/v3/SECRET`
+- **WHEN** a freeze check cannot reach it
+- **THEN** the freeze entry's error does not contain `SECRET`
+
+#### Scenario: Case file after a failed request
+- **GIVEN** `ETHERSCAN_API_KEY` is set and Etherscan cannot be reached
+- **WHEN** the user runs `chainrecon report 0x… --chain eth`
+- **THEN** neither the HTML nor the JSON case file contains the key, including the "Parts that could not be read" section
+
+#### Scenario: Web API error
+- **GIVEN** `ETHERSCAN_API_KEY` is set and Etherscan answers HTTP 502
+- **WHEN** the page requests `/api/profile?address=0x…&chain=eth`
+- **THEN** the response is 400 and its `error` text does not contain the key
+
+#### Scenario: Public endpoints stay readable
+- **WHEN** a request to mempool.space fails
+- **THEN** the error still shows the host and the failing path, since they hold no secret
+
+### Requirement: Telegram only on request
+Alerts SHALL be sent to Telegram only when `chainrecon watch run` is given `--telegram` and both `CHAINRECON_TG_TOKEN` and `CHAINRECON_TG_CHAT` are set, and only for `high` and `move` alerts.
+
+#### Scenario: Flag without credentials
+- **WHEN** the user runs `chainrecon watch run --telegram` without `CHAINRECON_TG_CHAT`
+- **THEN** alerts are shown in the terminal and nothing is sent to api.telegram.org
+
+### Requirement: Errors are not empty results
+A request that fails, is refused, or is rate-limited SHALL be reported as an error naming the service and, where known, the remedy; it SHALL NOT be shown as an address with no history, and error answers SHALL NOT be cached. Etherscan's refusal of a chain outside the free plan SHALL be reported as needing a paid plan.
+
+#### Scenario: Free Etherscan plan on Base
+- **WHEN** the user traces an address with `--chain base` on a free Etherscan key
+- **THEN** the error says Base needs a paid Etherscan plan and that the wallet is not shown as empty
+
+#### Scenario: Rate limit that does not clear
+- **WHEN** a host keeps answering HTTP 429 after the retries
+- **THEN** the command reports that the host's rate limit was reached and suggests waiting, lowering `--depth`/`--branching`, or setting an API key
+
+### Requirement: Polite request pacing
+Requests SHALL be spaced per host (for example 0.25 s for mempool.space, 1.1 s for the public Solana endpoint and for keyless toncenter and tonapi, 0.22 s for Etherscan). On HTTP 429 the request SHALL be retried up to 3 times with doubling delay, honouring `Retry-After`. Every request SHALL have a timeout.
+
+#### Scenario: Server asks to wait
+- **WHEN** a host answers 429 with `Retry-After: 5`
+- **THEN** the next attempt waits at least 5 seconds
+
+### Requirement: Cached and stored data
+Successful API answers SHALL be cached for one hour, and normalised transfers SHALL be kept in `transfers.sqlite` and reused for 24 hours, so repeating an analysis does not repeat its requests. `--fresh` SHALL bypass both and store what it fetches. `watch` and `case refresh` SHALL always read fresh data.
+
+#### Scenario: Second look at the same address
+- **WHEN** the user runs `chainrecon profile ADDRESS` twice within an hour
+- **THEN** the second run makes no request for that address's history
+
+#### Scenario: Forcing fresh data
+- **WHEN** the user runs `chainrecon --fresh trace ADDRESS`
+- **THEN** history is fetched from the network even if it is cached or stored
+
+### Requirement: Offline mode for transfer history
+With `--offline`, transfer histories SHALL be answered only from `transfers.sqlite`, an address with nothing stored SHALL yield no transfers rather than a request, and stablecoin freeze checks SHALL report "not checked: working offline". Balances, prices and explorer-tag enrichment are not covered by this mode and MAY still contact the network.
+
+#### Scenario: Re-analysis without network
+- **WHEN** an address was traced earlier and the user runs `chainrecon --offline timeline ADDRESS`
+- **THEN** the timeline is built from stored transfers
+
+#### Scenario: Freeze check offline
+- **WHEN** the user runs a report with `--offline`
+- **THEN** the USDT/USDC freeze entries say "not checked: working offline"

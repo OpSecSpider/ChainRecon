@@ -1,0 +1,39 @@
+schema: spec-driven
+
+context: |
+  ChainRecon is a local, read-only OSINT tool for tracing crypto funds: a Typer CLI
+  (`chainrecon`) and a Flask web UI on 127.0.0.1, Python 3.10+, package src/chainrecon/.
+  It is based on crypttrace 0.35.1 (MIT); keep the original copyright notice in LICENSE
+  and the attribution in README.md. It is not published on PyPI: never tell users to
+  `pip install chainrecon` from an index, only `pip install -e .` from the folder.
+
+  The tool never signs, sends, or holds funds and never asks for keys or seed phrases.
+  Everything read from a blockchain or an explorer (memos, token symbols and names,
+  explorer tags, labels) is attacker-controlled text: escape it in HTML, neutralise it
+  in CSV, never execute or interpret it.
+
+  Read openspec/docs/architecture.md when a change adds a module, a CLI command, a web
+  route, a chain, or a data file under ~/.chainrecon.
+  Read openspec/docs/security.md when a change touches the network, the web server,
+  HTML/CSV/PDF output, label sources, API keys, or dependencies.
+
+  Specs are written in English. Requirement and scenario keywords (SHALL, MUST,
+  WHEN/THEN/AND) stay in English so `openspec validate` recognises them.
+
+rules:
+  proposal:
+    - State which CLI commands, web routes, and output files the change affects.
+    - Say whether the change adds a network host, an API key, a dependency, or a file under ~/.chainrecon; each needs a reason.
+  specs:
+    - Describe observable behaviour (command output, HTTP status and JSON, file contents), not internal functions.
+    - Cover untrusted chain data where it reaches output, and the offline (--offline) and fresh (--fresh) modes where relevant.
+  design:
+    - For a new network host, list what is sent to it (addresses, keys) and why it is needed.
+  tasks:
+    - Run `python selftest.py` (offline, no API keys) and `openspec validate --strict`; add selftest checks for new behaviour instead of a new test framework.
+    - Do not call live blockchain APIs in tests; stub fetchers the way selftest.py already does.
+
+operations:
+  apply:
+    guidance:
+      - Record user-visible changes in ЛОКАЛЬНІ-ЗМІНИ.md; leave CHANGELOG.md as crypttrace's history.
