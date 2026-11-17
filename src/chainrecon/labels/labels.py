@@ -3,16 +3,21 @@
 Labels are the single most valuable part of a forensics tool: they turn an
 anonymous hex string into "Binance hot wallet" or "Tornado Cash".
 
-Two layers are merged:
+Two layers:
   1. known.json  — the curated seed set shipped with the tool (rich names).
   2. imported labels — downloaded by `chainrecon update-labels` from public
-     sources (OFAC sanctions, ScamSniffer's phishing blacklist), cached in the
-     user's data dir. They are fetched on the user's machine rather than
-     shipped: ScamSniffer's list is GPL-licensed, and both change daily.
-The seed set takes priority on conflicts, so its richer names win.
+     sources (OFAC sanctions, ScamSniffer's phishing blacklist) into the labels
+     SQLite database (bulk.py), one row per (address, dataset) with provenance.
+     They are fetched on the user's machine rather than shipped: ScamSniffer's
+     list is GPL-licensed, and both change daily.
+The seed set takes priority on conflicts, so its richer names win. Older
+versions kept imported labels in imported_labels.json; that file is migrated
+into the database once and renamed to imported_labels.json.migrated.
 """
+import datetime as dt
 import json
 import re
+import sqlite3
 from pathlib import Path
 from typing import Optional, Dict, List
 
@@ -27,10 +32,14 @@ _KNOWN: Dict[str, dict] = {}
 _PARTIAL: List[dict] = []
 
 
-# Public label sources. Each is fetched and merged on `update-labels`; a later
-# source wins where two list the same address (sanctions over phishing).
+# Public label sources. Each is fetched on `update-labels` and stored as its own
+# dataset; where two list the same address the stronger source's label is shown
+# (sanctions over phishing) and `labels why` can list both.
 # "lines" format = one address per line (comments/blank lines skipped);
 # "json-list" = a JSON array of addresses.
+# Provenance per source: dataset id, licence, upstream (what the dataset itself
+# cites; empty when it cites nothing), the upstream's confidence verbatim (empty
+# when it gives none), ChainRecon's strength 0-3 and the kind.
 SOURCES: List[dict] = [
     {
         "name": "ScamSniffer — phishing and drainer addresses (EVM)",
@@ -42,6 +51,14 @@ SOURCES: List[dict] = [
         "source": ("ScamSniffer phishing address blacklist (github.com/scamsniffer/scam-database, "
                    "blacklist/address.json; published with a 7-day delay)"),
         "source_kind": "research",
+        "dataset": "scamsniffer",
+        "chain": "evm",
+        "category": "phishing",
+        "licence": "GPL-3.0",
+        "upstream": "",
+        "confidence": "",
+        "strength": 2,
+        "kind": "attribution",
     },
     {
         "name": "OFAC SDN — sanctioned ETH addresses",
@@ -54,6 +71,14 @@ SOURCES: List[dict] = [
         "source": ("US Treasury OFAC SDN list, digital-currency addresses as extracted by "
                    "github.com/0xB10C/ofac-sanctioned-digital-currency-addresses"),
         "source_kind": "official-list",
+        "dataset": "ofac-0xb10c",
+        "chain": "eth",
+        "category": "sanctioned",
+        "licence": "MIT; US-Gov public record",
+        "upstream": "US Treasury OFAC SDN list",
+        "confidence": "authority_data",
+        "strength": 3,
+        "kind": "attribution",
     },
 ]
 
@@ -98,15 +123,12 @@ def _load() -> None:
     global _KNOWN, _PARTIAL
     if _KNOWN:
         return
+    try:
+        migrate()
+    except (sqlite3.Error, OSError):
+        pass                    # the old file stays; the next run tries again
     merged: Dict[str, dict] = {}
-    # imported first (lower priority)...
-    if _IMPORTED.exists():
-        try:
-            raw = json.loads(_IMPORTED.read_text())
-            merged.update({k.lower(): v for k, v in raw.items() if _valid(k.lower())})
-        except (ValueError, OSError):
-            pass
-    # ...then curated seed overrides. An entry that declares its chain is checked
+    # Curated seed. An entry that declares its chain is checked
     # with that chain's validator on the original-case key: guessing from the
     # lower-cased prefix drops Solana addresses that happen to start with 1, 3 or T.
     seed = json.loads((_HERE / "known.json").read_text(encoding="utf-8"))
@@ -137,24 +159,80 @@ def _list_of(entry: dict) -> str:
     return next((s["name"] for s in SOURCES if s["label"] == entry.get("name")), "")
 
 
-def _rank(list_name: str) -> int:
-    """Position in SOURCES: a later source outranks an earlier one."""
-    return next((i for i, s in enumerate(SOURCES) if s["name"] == list_name), -1)
+def _dataset_meta(src: dict, imported_at: str) -> dict:
+    return {"dataset": src["dataset"], "title": src["name"], "source": src["source"],
+            "source_kind": src["source_kind"], "url": src["url"], "licence": src["licence"],
+            "imported_at": imported_at}
+
+
+def _row(src: dict, addr: str, imported_at: str) -> dict:
+    return {"key": addr, "chain": src["chain"], "name": src["label"], "type": src["type"],
+            "category": src["category"], "upstream": src["upstream"], "licence": src["licence"],
+            "imported_at": imported_at, "lastmod": "", "confidence": src["confidence"],
+            "strength": src["strength"], "kind": src["kind"], "actor": ""}
+
+
+LEGACY_DATASET = "imported-json"
+
+
+def migrate() -> int:
+    """Move an older version's imported_labels.json into the labels database, once.
+
+    Entries are assigned to their source's dataset (by list name, or by label for
+    files that predate list names); an entry from no known source keeps its own
+    source text as upstream under the `imported-json` dataset. A dataset already
+    in the database is not overwritten by the old file. The file is then renamed
+    to imported_labels.json.migrated. Returns the number of addresses moved.
+    """
+    if not _IMPORTED.exists():
+        return 0
+    try:
+        raw = json.loads(_IMPORTED.read_text())
+    except (ValueError, OSError):
+        raw = None
+    if not isinstance(raw, dict):
+        return 0                                   # unreadable: leave it for the user
+    from chainrecon.labels import audit
+    fallback = dt.date.fromtimestamp(_IMPORTED.stat().st_mtime).isoformat()
+    have = bulk.datasets()
+    groups: Dict[str, tuple] = {}
+    for addr, v in raw.items():
+        addr = addr.strip().lower()
+        if not isinstance(v, dict) or not _valid(addr):
+            continue
+        when = re.search(r"downloaded (\d{4}-\d{2}-\d{2})", v.get("source", ""))
+        when = when[1] if when else fallback
+        src = next((s for s in SOURCES if s["name"] == _list_of(v)), None)
+        if src:
+            meta = _dataset_meta(src, when)
+            row = _row(src, addr, when)
+        else:
+            meta = {"dataset": LEGACY_DATASET, "title": "labels imported by an earlier version",
+                    "source": "", "source_kind": "", "url": "", "licence": "",
+                    "imported_at": when}
+            row = {"key": addr, "chain": "", "name": v.get("name", ""),
+                   "type": v.get("type", "unknown"), "category": "",
+                   "upstream": v.get("source", ""), "licence": "", "imported_at": when,
+                   "lastmod": "", "confidence": "",
+                   "strength": audit.SOURCE_RANK.get(v.get("source_kind", ""), 0),
+                   "kind": "attribution", "actor": ""}
+        if meta["dataset"] in have:
+            continue
+        groups.setdefault(meta["dataset"], (meta, []))[1].append(row)
+    moved = 0
+    for meta, rows in groups.values():
+        meta["imported_at"] = max(r["imported_at"] for r in rows)
+        moved += bulk.replace_dataset(meta, rows)
+    _IMPORTED.replace(_IMPORTED.with_name(_IMPORTED.name + ".migrated"))
+    return moved
 
 
 def update(timeout: int = 30) -> List[tuple]:
-    """Fetch every source and merge results into the imported-labels cache.
+    """Fetch every source and store each as its own dataset in the labels database.
 
     Returns a list of (source_name, count, error) tuples for reporting.
     """
-    imported: Dict[str, dict] = {}
-    if _IMPORTED.exists():
-        try:
-            imported = json.loads(_IMPORTED.read_text())
-        except (ValueError, OSError):
-            imported = {}
-
-    import datetime as dt
+    migrate()
     today = dt.date.today().isoformat()
     results = []
     for src in SOURCES:
@@ -169,38 +247,26 @@ def update(timeout: int = 30) -> List[tuple]:
             results.append((src["name"], 0, str(e)))
             continue
 
-        fresh = {}
-        for line in raw:
-            addr = line.strip().lower()
-            if _valid(addr):
-                fresh[addr] = {"name": src["label"], "type": src["type"],
-                               "source": f"{src['source']}, downloaded {today}",
-                               "source_kind": src["source_kind"], "list": src["name"]}
+        fresh = [_row(src, a, today) for a in
+                 dict.fromkeys(line.strip().lower() for line in raw) if _valid(a)]
         if not fresh:
             results.append((src["name"], 0, "the list came back empty; kept the previous one"))
             continue
         # the list replaces its previous copy: an address taken off it (a false
-        # positive corrected) loses the label here too. Entries from older
-        # versions carry no "list" and are matched by their label.
-        imported = {a: v for a, v in imported.items() if _list_of(v) != src["name"]}
-        rank = _rank(src["name"])
-        imported.update({a: v for a, v in fresh.items()
-                         if a not in imported or _rank(_list_of(imported[a])) <= rank})
-        results.append((src["name"], len(fresh), None))
-
-    _IMPORTED.parent.mkdir(parents=True, exist_ok=True)
-    _IMPORTED.write_text(json.dumps(imported, indent=2))
-
-    # invalidate cache so freshly imported labels take effect immediately
-    global _KNOWN
-    _KNOWN = {}
+        # positive corrected) loses the label here too
+        try:
+            n = bulk.replace_dataset(_dataset_meta(src, today), fresh)
+        except sqlite3.Error as e:
+            results.append((src["name"], 0, f"could not store the list: {e}"))
+            continue
+        results.append((src["name"], n, None))
     return results
 
 
 def count() -> int:
-    """Total number of labelled addresses currently loaded."""
+    """Total number of labelled addresses: curated plus imported."""
     _load()
-    return len(_KNOWN)
+    return len(_KNOWN) + bulk.imported_count()
 
 
 # Risk weight per label type (0-100)
@@ -231,7 +297,7 @@ def lookup(address: str) -> Optional[dict]:
     _load()
     if len(address) == 48 or ":" in address:          # TON, in whatever spelling
         address = addresses.ton_friendly(address) or address
-    hit = _KNOWN.get(address.lower())
+    hit = _KNOWN.get(address.lower()) or bulk.lookup_imported(address)
     if hit:
         return hit
     found = _match_partial(address) or bulk.lookup(address)
@@ -245,11 +311,14 @@ def lookup(address: str) -> Optional[dict]:
 def enrich(addrs, chain: str) -> None:
     """Fetch explorer tags the curated set lacks (TON: tonapi, Tron: Tronscan). Network, cached."""
     _load()
+
+    def labelled(a: str) -> bool:
+        return bool(_KNOWN.get(a.lower()) or bulk.lookup_imported(a))
+
     if chain == "ton":
-        tonapi.enrich(a for a in addrs
-                      if a and not _KNOWN.get((addresses.ton_friendly(a) or a).lower()))
+        tonapi.enrich(a for a in addrs if a and not labelled(addresses.ton_friendly(a) or a))
     elif chain == "tron":
-        tronscan.enrich(a for a in addrs if a and not _KNOWN.get(a.lower()))
+        tronscan.enrich(a for a in addrs if a and not labelled(a))
 
 
 def is_deposit(address: str) -> bool:

@@ -93,15 +93,17 @@ def evidence(address: str) -> Dict:
     # often pass addresses already lower-cased by the label layer.
     meta = raw.get(address) or {k.lower(): v for k, v in raw.items()}.get(address.lower())
     if not meta:
-        from chainrecon.labels import bulk     # large downloaded sets (OKX, …)
-        meta = bulk.lookup(address)
+        from chainrecon.labels import bulk     # imported lists, large downloaded sets (OKX, …)
+        meta = bulk.lookup_imported(address) or bulk.lookup(address)
     if not meta:
         return {"address": address, "known": False}
+    strength = meta.get("strength")
     return {
         "address": address, "known": True,
         "name": meta.get("name", ""), "type": meta.get("type", ""),
         "source": meta.get("source", ""),
         "source_kind": meta.get("source_kind", ""),
-        "strength": SOURCE_RANK.get(meta.get("source_kind", ""), 0),
+        "strength": strength if strength is not None
+        else SOURCE_RANK.get(meta.get("source_kind", ""), 0),
         "added": meta.get("added", ""),
     }

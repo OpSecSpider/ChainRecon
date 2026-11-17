@@ -1411,21 +1411,47 @@ check("a TON label is found whichever spelling the address is written in",
 # ---------------------------------------------------------------- downloaded label lists
 section("31. downloaded lists: ScamSniffer phishing, OFAC; a payment to a listed address")
 from chainrecon import drain as drain31
+from chainrecon.labels import bulk as bulk31
 from pathlib import Path
+from typer.testing import CliRunner
 PHISH, BOTH, SANC = ("0x" + c * 40 for c in "dec")
 class Resp31:
     def __init__(self, text): self.text = text
     def raise_for_status(self): pass
     def json(self): return json.loads(self.text)
 answers31 = {}
-real_get31, real_imported31 = labels.requests.get, labels._IMPORTED
+real_get31, real_imported31, real_db31 = labels.requests.get, labels._IMPORTED, bulk31.DB_PATH
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers31[url]) if isinstance(answers31.get(url), Exception) else Resp31(answers31[url]))
-labels._IMPORTED = Path(tempfile.mkdtemp()) / "imported_labels.json"
+dir31 = Path(tempfile.mkdtemp())
+labels._IMPORTED = dir31 / "imported_labels.json"
+bulk31.DB_PATH = dir31 / "bulk_labels.sqlite"
+bulk31._reset()
 SS_URL, OFAC_URL = (s["url"] for s in labels.SOURCES)
+OLD_PHISH = "0x" + "ab" * 20
 try:
-    # an older version's file: an OFAC entry with no source and no list name
-    labels._IMPORTED.write_text(json.dumps({"0x" + "f" * 40: {"name": "OFAC SDN (sanctioned)", "type": "sanctioned"}}))
+    # an older version's file: a sourced ScamSniffer entry, an OFAC entry with
+    # no source and no list name, and one from a list this version does not know
+    labels._IMPORTED.write_text(json.dumps({
+        OLD_PHISH: {"name": "Phishing (ScamSniffer blacklist)", "type": "scam",
+                    "source": "ScamSniffer phishing address blacklist, downloaded 2026-01-02",
+                    "source_kind": "research", "list": labels.SOURCES[0]["name"]},
+        "0x" + "f" * 40: {"name": "OFAC SDN (sanctioned)", "type": "sanctioned"},
+        "0x" + "cd" * 20: {"name": "Some old list", "type": "scam", "source": "an old list",
+                           "source_kind": "community", "list": "Old list"}}))
+    labels._KNOWN.clear()
+    old31 = labels.lookup(OLD_PHISH)
+    check("an older version's imported_labels.json is migrated into the database once",
+          not labels._IMPORTED.exists() and labels._IMPORTED.with_name("imported_labels.json.migrated").exists()
+          and old31 is not None and old31["type"] == "scam" and old31["dataset"] == "scamsniffer"
+          and old31["added"] == "2026-01-02" and old31["licence"] == "GPL-3.0", str(old31))
+    legacy31 = labels.lookup("0x" + "cd" * 20)
+    check("an entry from an unknown list keeps its own source as upstream",
+          legacy31 is not None and legacy31["dataset"] == labels.LEGACY_DATASET
+          and legacy31["upstream"] == "an old list" and legacy31["strength"] == 1, str(legacy31))
+    check("a migrated OFAC entry without a list name joins the OFAC dataset",
+          labels.type_of("0x" + "f" * 40) == "sanctioned"
+          and labels.lookup("0x" + "f" * 40)["dataset"] == "ofac-0xb10c")
     answers31.update({SS_URL: json.dumps([PHISH, BOTH, "not-an-address"]), OFAC_URL: f"# list\n{BOTH}\n{SANC}\n"})
     res31 = dict((n, c) for n, c, e in labels.update())
     labels._KNOWN.clear()
@@ -1436,6 +1462,25 @@ try:
     check("where both lists name an address, the sanctions label wins", labels.type_of(BOTH) == "sanctioned")
     check("an older version's unsourced entry is replaced, not left behind",
           labels.lookup("0x" + "f" * 40) is None)
+    rows31 = bulk31.imported_rows(BOTH)
+    check("one address can hold two datasets, each with its provenance",
+          [(r["dataset"], r["licence"], r["strength"], r["kind"]) for r in rows31]
+          == [("ofac-0xb10c", "MIT; US-Gov public record", 3, "attribution"),
+              ("scamsniffer", "GPL-3.0", 2, "attribution")]
+          and all(r["imported_at"] for r in rows31)
+          and rows31[0]["upstream"] == "US Treasury OFAC SDN list" and rows31[1]["upstream"] == "",
+          str(rows31)[:300])
+    import chainrecon.cli as cli31
+    run31 = CliRunner()
+    out_phish31 = run31.invoke(cli31.app, ["label", PHISH]).output
+    out_sanc31 = run31.invoke(cli31.app, ["label", SANC]).output
+    check("ScamSniffer and OFAC ETH labels still answer `chainrecon label`",
+          "Phishing (ScamSniffer blacklist)" in out_phish31 and "risk: 85/100" in out_phish31
+          and "OFAC SDN (sanctioned)" in out_sanc31 and "risk: 100/100" in out_sanc31,
+          out_phish31 + out_sanc31)
+    ev31 = audit.evidence(PHISH)
+    check("labels why explains an imported label",
+          ev31["known"] and ev31["strength"] == 2 and "ScamSniffer" in ev31["source"], str(ev31)[:200])
     # ScamSniffer takes PHISH off its list; OFAC is unreachable this time
     answers31.update({SS_URL: json.dumps([BOTH]), OFAC_URL: labels.requests.ConnectionError("down")})
     labels.update()
@@ -1458,7 +1503,8 @@ try:
           [(f["address"], f["type"], f["amounts"]) for f in flagged31] == [(PHISH, "scam", {"WETH": 0.1})],
           str(flagged31))
 finally:
-    labels.requests.get, labels._IMPORTED = real_get31, real_imported31
+    labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get31, real_imported31, real_db31
+    bulk31._reset()
     labels._KNOWN.clear()
 
 # ---------------------------------------------------------------- Litecoin, Dogecoin

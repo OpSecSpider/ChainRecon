@@ -607,7 +607,7 @@ def update_labels(
     console.print(f"[green]Done.[/green] {labels.count()} curated and imported labels loaded"
                   + (f", plus {sum(s['count'] for s in bulk.sets().values())} exchange addresses"
                      if bulk.sets() else "") + ".")
-    console.print(f"[dim]Cache: {config.DATA_DIR / 'imported_labels.json'}[/dim]")
+    console.print(f"[dim]Database: {bulk.DB_PATH}[/dim]")
 
 
 @app.command()

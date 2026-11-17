@@ -1,4 +1,4 @@
-"""Large address sets published by exchanges themselves, kept in SQLite.
+"""Large address sets kept in SQLite: exchange-published sets and imported lists.
 
 OKX signs every address that holds customer funds for its proof of reserves —
 over 300,000 of them, most of them per-customer *deposit* addresses. A deposit
@@ -10,6 +10,13 @@ request can still work. The behavioural off-ramp heuristic only sees the sweep.
 That is far too many to ship in known.json or to load on every run, so the set
 is downloaded on request (`chainrecon update-labels --okx`) into a SQLite file
 and looked up one address at a time. Curated labels in known.json always win.
+
+Labels imported from open lists (`chainrecon update-labels`) live in the same
+file, in the `imported` table, keyed by (address, dataset): one address can be
+known to several datasets, and each row keeps its provenance — the dataset, the
+upstream source the dataset cites, the licence, the import date, the upstream's
+own confidence, ChainRecon's strength (0-3) and whether it is an attribution or
+a heuristic. A heuristic row is never shown as an address's label.
 """
 import csv
 import io
@@ -18,7 +25,7 @@ import sqlite3
 import time
 import zipfile
 from pathlib import Path
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 import requests
 
@@ -53,6 +60,113 @@ def _create(c: sqlite3.Connection) -> None:
     c.execute("CREATE TABLE IF NOT EXISTS sets (set_name TEXT PRIMARY KEY, name TEXT, "
               "type TEXT, role TEXT, source TEXT, source_kind TEXT, snapshot TEXT, "
               "url TEXT, count INTEGER, imported_at INTEGER)")
+    # imported lists: one row per (address, dataset), provenance per row
+    c.execute("CREATE TABLE IF NOT EXISTS imported (key TEXT NOT NULL, dataset TEXT NOT NULL, "
+              "chain TEXT, name TEXT, type TEXT, category TEXT, upstream TEXT, licence TEXT, "
+              "imported_at TEXT, lastmod TEXT, confidence TEXT, strength INTEGER, kind TEXT, "
+              "actor TEXT, PRIMARY KEY (key, dataset)) WITHOUT ROWID")
+    c.execute("CREATE TABLE IF NOT EXISTS datasets (dataset TEXT PRIMARY KEY, title TEXT, "
+              "source TEXT, source_kind TEXT, url TEXT, licence TEXT, count INTEGER, "
+              "imported_at TEXT)")
+
+
+# columns of an imported row, in table order
+IMPORTED_COLS = ("key", "dataset", "chain", "name", "type", "category", "upstream", "licence",
+                 "imported_at", "lastmod", "confidence", "strength", "kind", "actor")
+DATASET_COLS = ("dataset", "title", "source", "source_kind", "url", "licence", "count",
+                "imported_at")
+
+
+def _reset() -> None:
+    """Drop the cached connection so the next lookup sees what was just written."""
+    global _conn
+    if _conn is not None:
+        _conn.close()
+    _conn = None
+
+
+def _has_table(c: sqlite3.Connection, name: str) -> bool:
+    return c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                     (name,)).fetchone() is not None
+
+
+def replace_dataset(meta: dict, rows: Iterable[dict]) -> int:
+    """Store one dataset's rows, replacing its previous copy in one transaction.
+
+    `meta` holds the DATASET_COLS (count is filled in); each row the IMPORTED_COLS
+    except `dataset`. A failure leaves the previous copy in place. Returns the
+    number of addresses stored.
+    """
+    name = meta["dataset"]
+    fresh: Dict[str, tuple] = {}
+    for r in rows:
+        key = r["key"].strip().lower()
+        fresh[key] = tuple(key if col == "key" else name if col == "dataset" else r.get(col)
+                           for col in IMPORTED_COLS)
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(DB_PATH)
+    try:
+        _create(c)
+        with c:
+            c.execute("DELETE FROM imported WHERE dataset = ?", (name,))
+            c.executemany(f"INSERT INTO imported VALUES ({','.join('?' * len(IMPORTED_COLS))})",
+                          fresh.values())
+            c.execute(f"INSERT OR REPLACE INTO datasets VALUES "
+                      f"({','.join('?' * len(DATASET_COLS))})",
+                      tuple(len(fresh) if col == "count" else meta.get(col, "")
+                            for col in DATASET_COLS))
+    finally:
+        c.close()
+    _reset()
+    return len(fresh)
+
+
+def datasets() -> Dict[str, dict]:
+    """Imported datasets with their licence, count and import date."""
+    c = _db()
+    if c is None or not _has_table(c, "datasets"):
+        return {}
+    return {r[0]: dict(zip(DATASET_COLS, r)) for r in
+            c.execute(f"SELECT {', '.join(DATASET_COLS)} FROM datasets").fetchall()}
+
+
+def imported_rows(address: str) -> List[dict]:
+    """Every imported row for an address, strongest first, with its dataset's details."""
+    c = _db()
+    if c is None or not _has_table(c, "imported"):
+        return []
+    cols = ", ".join(f"i.{col}" for col in IMPORTED_COLS)
+    found = c.execute(f"SELECT {cols}, d.title, d.source, d.source_kind, d.url "
+                      "FROM imported i LEFT JOIN datasets d USING (dataset) WHERE i.key = ? "
+                      "ORDER BY i.strength DESC, i.dataset", (address.strip().lower(),)).fetchall()
+    return [dict(zip(IMPORTED_COLS + ("title", "source", "source_kind", "url"), r))
+            for r in found]
+
+
+def lookup_imported(address: str) -> Optional[dict]:
+    """The label shown for an address from the imported lists: the strongest
+    attribution. Heuristic rows are never chosen."""
+    row = next((r for r in imported_rows(address) if r["kind"] != "heuristic"), None)
+    if row is None:
+        return None
+    source = row["source"] or row["title"] or row["dataset"]
+    if row["upstream"]:
+        source += f"; upstream: {row['upstream']}"
+    if row["imported_at"]:
+        source += f", downloaded {row['imported_at']}"
+    return {"name": row["name"], "type": row["type"], "source": source,
+            "source_kind": row["source_kind"] or "", "added": row["imported_at"],
+            "chain": row["chain"], "dataset": row["dataset"], "upstream": row["upstream"],
+            "licence": row["licence"], "confidence": row["confidence"],
+            "strength": row["strength"], "kind": row["kind"], "category": row["category"]}
+
+
+def imported_count() -> int:
+    """Distinct addresses known to the imported lists."""
+    c = _db()
+    if c is None or not _has_table(c, "imported"):
+        return 0
+    return c.execute("SELECT COUNT(DISTINCT key) FROM imported").fetchone()[0]
 
 
 def lookup(address: str) -> Optional[dict]:
@@ -179,10 +293,7 @@ def import_okx(source: Optional[str] = None,
         if downloaded:
             zip_path.unlink(missing_ok=True)
 
-    global _conn
-    if _conn is not None:
-        _conn.close()
-    _conn = None
+    _reset()
     say(f"stored {len(rows)} addresses"
         + (f", skipped {validators} ETH staking validator keys" if validators else "")
         + (f", skipped {bad} malformed" if bad else ""))

@@ -1,6 +1,6 @@
 # Handoff — add-open-attribution-sources
 
-State on 2026-11-16, for continuing in a new session.
+State on 2026-11-16 (after task 1.1), for continuing in a new session.
 
 ## Where things are
 
@@ -12,11 +12,15 @@ State on 2026-11-16, for continuing in a new session.
   - `design.md` — four source surveys (licences, formats, freshness, verdicts), provenance model, confidence → strength/kind mapping, **decisions 1–14**.
   - `tasks.md` — the work list. Phase 0 (0.1–0.4) done.
   - `specs/address-labels/spec.md` — delta: "Imported labels keep provenance", "Attributions and heuristics stay apart".
-- `openspec validate add-open-attribution-sources --strict` passes. No code has changed yet.
+- `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; phase 1 task 1.1 done.
 
 ## Next step
 
-Phase 1 starts with **task 1.1 — storage**: move imported labels from `~/.chainrecon/imported_labels.json` into the labels SQLite database (`src/chainrecon/labels/bulk.py`) with an `(address, dataset)` key and the provenance fields of design.md §2; migrate the JSON once. Then 1.2 (lookup priority, design.md decision 2), then the importers 2.1 OFAC all tickers → 2.8.
+Task 1.1 (storage) is done: imported labels live in `bulk_labels.sqlite`, tables `imported` (key `(key, dataset)`, provenance per row) and `datasets`; `labels.migrate()` moves `imported_labels.json` once and renames it to `.migrated`. API in `src/chainrecon/labels/bulk.py`: `replace_dataset`, `imported_rows`, `lookup_imported`, `datasets`, `imported_count`. Each entry in `labels.SOURCES` carries its dataset, licence, upstream, confidence, strength and kind. Lookup today: `known.json` → strongest non-heuristic imported row → partial → OKX → explorer tags.
+
+Next: **task 1.2** — lookup priority per design.md decision 2 (`known.json` → official lists → self-published sets such as OKX → other attribution by strength → explorer tags; heuristic rows never shown); verify with fixture rows of each strength. Then importers 2.1 OFAC all tickers → 2.8.
+
+Running `selftest.py` needs the package installed (`pip install -e ".[web]"`); 258 checks pass after 1.1.
 
 Use `/opsx:apply` (skill `openspec-apply-change`) to work through tasks.md.
 
