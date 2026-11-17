@@ -20,6 +20,7 @@ a heuristic. A heuristic row is never shown as an address's label.
 """
 import csv
 import io
+import json
 import re
 import sqlite3
 import time
@@ -51,6 +52,7 @@ def _db() -> Optional[sqlite3.Connection]:
         if not DB_PATH.exists():
             return None
         _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+        _upgrade(_conn)
     return _conn
 
 
@@ -64,15 +66,26 @@ def _create(c: sqlite3.Connection) -> None:
     c.execute("CREATE TABLE IF NOT EXISTS imported (key TEXT NOT NULL, dataset TEXT NOT NULL, "
               "chain TEXT, name TEXT, type TEXT, category TEXT, upstream TEXT, licence TEXT, "
               "imported_at TEXT, lastmod TEXT, confidence TEXT, strength INTEGER, kind TEXT, "
-              "actor TEXT, PRIMARY KEY (key, dataset)) WITHOUT ROWID")
+              "actor TEXT, sanction TEXT, PRIMARY KEY (key, dataset)) WITHOUT ROWID")
     c.execute("CREATE TABLE IF NOT EXISTS datasets (dataset TEXT PRIMARY KEY, title TEXT, "
               "source TEXT, source_kind TEXT, url TEXT, licence TEXT, count INTEGER, "
               "imported_at TEXT)")
+    _upgrade(c)
+
+
+def _upgrade(c: sqlite3.Connection) -> None:
+    """Add columns that later versions introduced to an existing `imported` table."""
+    if _has_table(c, "imported"):
+        cols = {r[1] for r in c.execute("PRAGMA table_info(imported)")}
+        if "sanction" not in cols:      # task 2.8: a dataset's sanctions claim
+            with c:
+                c.execute("ALTER TABLE imported ADD COLUMN sanction TEXT")
 
 
 # columns of an imported row, in table order
 IMPORTED_COLS = ("key", "dataset", "chain", "name", "type", "category", "upstream", "licence",
-                 "imported_at", "lastmod", "confidence", "strength", "kind", "actor")
+                 "imported_at", "lastmod", "confidence", "strength", "kind", "actor",
+                 "sanction")
 DATASET_COLS = ("dataset", "title", "source", "source_kind", "url", "licence", "count",
                 "imported_at")
 
@@ -166,10 +179,9 @@ def lookup_imported(address: str) -> Optional[dict]:
     if tier(row) == 0 and row["type"] == "sanctioned":
         # the official list gives the flag; another dataset's sanctions tag
         # (GraphSense `aidecisions_ofac`) may give the sanctioned entity's name
-        entity = next((r for r in rows if r is not row and r["category"] == "sanction"
-                       and (r["name"] or "").strip()), None)
+        entity = next((c for c in sanction_claims(rows) if c["name"]), None)
         if entity:
-            name = f"{name}: {entity['name'].strip()}"
+            name = f"{name}: {entity['name']}"
     source = row["source"] or row["title"] or row["dataset"]
     if row["upstream"]:
         source += f"; upstream: {row['upstream']}"
@@ -183,7 +195,53 @@ def lookup_imported(address: str) -> Optional[dict]:
             "licence": row["licence"], "confidence": row["confidence"],
             "strength": row["strength"], "kind": row["kind"], "category": row["category"],
             "actor": row["actor"] or "",
-            "entity": entity["name"].strip() if entity else ""}
+            "entity": entity["name"] if entity else ""}
+
+
+def sanction_claims(rows: List[dict]) -> List[dict]:
+    """Sanctions tags from datasets other than an official list (design.md
+    decision 12): each says only that the address *was* listed, per that dataset."""
+    out = []
+    for r in rows:
+        if tier(r) == 0 or not r.get("sanction"):
+            continue
+        try:
+            claim = json.loads(r["sanction"])
+        except (TypeError, ValueError):
+            continue
+        if isinstance(claim, dict):
+            out.append({"dataset": r["dataset"], "name": str(claim.get("name") or "").strip(),
+                        "date": str(claim.get("date") or "").strip(),
+                        "list": str(claim.get("list") or "").strip(),
+                        "upstream": str(claim.get("upstream") or "").strip(),
+                        "imported_at": r.get("imported_at") or ""})
+    return out
+
+
+def sanctions_notes(address: str) -> List[str]:
+    """What other datasets say about sanctions on an address that the current
+    official list does not (design.md decision 12): "listed by OFAC per
+    <dataset>, <date>; not on the current list". Empty when the address is on
+    the current list, or no dataset claims it was listed."""
+    rows = imported_rows(address)
+    if any(tier(r) == 0 and r["type"] == "sanctioned" for r in rows):
+        return []
+    official = [d for d in datasets().values() if d.get("source_kind") == "official-list"]
+    notes = []
+    for c in sanction_claims(rows):
+        by = f"listed by {c['list']}" if c["list"] else "listed as sanctioned"
+        when = c["date"] or f"downloaded {c['imported_at']}" if c["date"] or c["imported_at"] else ""
+        text = f"{by} per {c['dataset']}" + (f", {when}" if when else "")
+        if c["name"]:
+            text += f" (as {c['name']})"
+        if official:
+            latest = max(d.get("imported_at") or "" for d in official)
+            text += "; not on the current list" + (f" (downloaded {latest})" if latest else "")
+        else:
+            text += ("; the current official list has not been downloaded "
+                     "(run `chainrecon update-labels`)")
+        notes.append(text)
+    return notes
 
 
 def imported_count() -> int:

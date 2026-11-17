@@ -271,6 +271,25 @@ WA_SKIP = {"frozen"}
 WA_CONFIDENCE = {"high": 2, "medium": 1}
 
 
+# Concepts by which another dataset says an address is sanctioned. They never
+# make it `sanctioned` and never beat a typed tag (a Tornado Cash pool stays
+# `mixer`); they are stored as the row's sanctions claim, which gives the SDN
+# entity name and the "not on the current list" note (design.md decision 12).
+SANCTION_CONCEPTS = {"sanction", "sanctioned"}
+
+
+def _is_sanction(concept: str) -> bool:
+    c = (concept or "").strip().lower()
+    return c in SANCTION_CONCEPTS or c.startswith("ofac")     # eth-labels: ofac-sanctions-lists
+
+
+def _sanction_claim(name: str, date: str, upstream: str, *concepts: str) -> str:
+    """A dataset's sanctions tag, stored as JSON in the row's `sanction` column."""
+    text = " ".join((name, upstream) + concepts).lower()
+    return json.dumps({"name": name, "date": date, "upstream": upstream,
+                       "list": "OFAC" if "ofac" in text or "treasury" in text else ""})
+
+
 def _ethlabels_type(slug: str) -> str:
     if slug in ETHLABELS_TYPES:
         return ETHLABELS_TYPES[slug]
@@ -492,6 +511,12 @@ def _yaml():
     return yaml
 
 
+def _tag_rank(row: dict) -> tuple:
+    """Which TagPack tag an address keeps: a typed tag over a sanctions tag,
+    then an attribution over a heuristic, then the stronger."""
+    return (not _is_sanction(row["category"]), row["kind"] == "attribution", row["strength"])
+
+
 def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml) -> tuple:
     """TagPack files (name → YAML text) → (rows, note).
 
@@ -501,6 +526,7 @@ def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml) -> tuple:
     """
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     rows: Dict[str, dict] = {}
+    claims: Dict[str, str] = {}
     skipped: Dict[str, int] = {}
     invalid, frozen, unreadable = 0, 0, []
     for name, text in sorted(packs.items()):
@@ -545,10 +571,15 @@ def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml) -> tuple:
                    "imported_at": today, "lastmod": str(t.get("lastmod") or ""),
                    "confidence": confidence, "strength": strength, "kind": kind,
                    "actor": str(t.get("actor") or "")}
+            if _is_sanction(concept) or _is_sanction(str(t.get("category") or "")):
+                # aidecisions_ofac: who was listed, not what the address is
+                claims.setdefault(row["key"], _sanction_claim(
+                    row["name"], row["lastmod"], row["upstream"], concept))
             old = rows.get(row["key"])
-            if old is None or ((row["kind"] == "attribution", row["strength"])
-                               > (old["kind"] == "attribution", old["strength"])):
+            if old is None or _tag_rank(row) > _tag_rank(old):
                 rows[row["key"]] = row
+    for key, claim in claims.items():
+        rows[key]["sanction"] = claim
     parts = []
     if skipped:
         top = sorted(skipped.items(), key=lambda kv: -kv[1])
@@ -641,11 +672,16 @@ def _ethlabels_rows(text: str, src: dict, today: str) -> tuple:
             invalid += 1
             continue
         chain, host = ETHLABELS_CHAINS[cid]
+        ofac = sorted({s for gg in by_chain.values() for s in gg["slugs"] if _is_sanction(s)})
+        claim = _sanction_claim(next((gg["slugs"][s] for gg in by_chain.values()
+                                      for s in ofac if gg["slugs"].get(s)), ""),
+                                "", f"{src['upstream']} ({host})", *ofac) if ofac else ""
         rows.append({"key": addr, "chain": chain, "name": name, "type": _ethlabels_type(slug),
                      "category": ", ".join(sorted(g["slugs"])),
                      "upstream": f"{src['upstream']} ({host})", "licence": src["licence"],
                      "imported_at": today, "lastmod": "", "confidence": src["confidence"],
-                     "strength": src["strength"], "kind": src["kind"], "actor": ""})
+                     "strength": src["strength"], "kind": src["kind"], "actor": "",
+                     "sanction": claim})
     parts = []
     if skipped:
         top = sorted(skipped.items(), key=lambda kv: -kv[1])
@@ -684,6 +720,7 @@ def _wa_rows(text: str, src: dict, today: str) -> tuple:
     direct = {s["dataset"] for s in SOURCES}
     order = {n: i for i, n in enumerate(WA_NETWORKS)}
     rows: Dict[str, tuple] = {}
+    claims: Dict[str, str] = {}
     untraced: Dict[str, int] = {}
     dup: Dict[str, int] = {}
     frozen = invalid = repeated = 0
@@ -724,7 +761,10 @@ def _wa_rows(text: str, src: dict, today: str) -> tuple:
                "imported_at": today, "lastmod": (r.get("last_updated") or "").strip(),
                "confidence": confidence, "strength": strength,
                "kind": "attribution" if strength > 0 else "heuristic", "actor": ""}
-        rank = (-RISK.get(typ, 0), -strength, order[network])
+        if _is_sanction(category):
+            claims.setdefault(row["key"], _sanction_claim(name, row["lastmod"], upstream, category))
+        rank = (_is_sanction(category), -RISK.get(typ, 0), -strength,
+                order[network])
         old = rows.get(row["key"])
         if old is None or rank < old[0]:
             rows[row["key"]] = (rank, row)
@@ -742,6 +782,8 @@ def _wa_rows(text: str, src: dict, today: str) -> tuple:
                           + (", …" if len(top) > 8 else "") + ")")
     if invalid:
         parts_note.append(f"skipped {invalid} that are not valid addresses")
+    for key, claim in claims.items():
+        rows[key][1]["sanction"] = claim
     return [row for _, row in rows.values()], "; ".join(parts_note)
 
 

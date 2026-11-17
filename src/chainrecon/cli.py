@@ -546,16 +546,24 @@ def labels_why(
 ):
     """Why does the tool claim this address is what it says? Shows the evidence."""
     from chainrecon.labels import audit as audit_mod
+    from rich.markup import escape
     e = audit_mod.evidence(address)
+
+    def sanctions_notes():
+        # imported text: printed literally, never as rich markup
+        for note in e.get("sanctions") or []:
+            console.print(f"  sanctions: [yellow]{escape(note)}[/yellow]")
     if not e["known"]:
         console.print("[dim]No label for this address — the tool makes no claim about it.[/dim]")
         console.print("[dim]Unlabelled does not mean innocent; it means unknown.[/dim]")
+        sanctions_notes()
         raise typer.Exit()
     console.print(f"  claim   : [bold]{e['name']}[/bold] ({e['type']})")
     console.print(f"  source  : {e['source'] or '[yellow]none recorded[/yellow]'}")
     console.print(f"  kind    : {e['source_kind'] or '—'}  (strength {e['strength']}/3)")
     if e.get("added"):
         console.print(f"  added   : {e['added']}")
+    sanctions_notes()
     if not e["source"]:
         console.print("\n  [yellow]This claim is not evidenced in the database.[/yellow] "
                       "Verify it independently before acting on it.")

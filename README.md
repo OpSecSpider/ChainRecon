@@ -624,6 +624,13 @@ shipped with ChainRecon (ScamSniffer's is GPL-licensed, and both change
 daily); run `update-labels` now and then. The curated seed wins on conflicts,
 so richer names survive. Add sources in `labels/labels.py` → `SOURCES`.
 
+Sanctions are current, not historical. Only the latest OFAC download makes an
+address `sanctioned`. GraphSense, eth-labels and wallet-attribution keep old
+copies of sanctions tags (Tornado Cash left the SDN list on 21 March 2025);
+such a tag never sets the type or the risk, and `labels why` shows it as a
+note: "listed by OFAC per graphsense-tagpacks, 2022-08-08; not on the current
+list". A Tornado Cash pool stays a mixer.
+
 With the phishing list in place, `check` also names any payment the wallet
 made to a listed address. A fake site or a signed token approval takes money
 in a single transfer, so there is no burst for the drain check to find.

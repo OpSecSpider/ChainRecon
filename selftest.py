@@ -2167,6 +2167,133 @@ finally:
     labels._KNOWN.clear()
 
 
+# ---------------------------------------------------------------- sanctions: current list only
+section("44. sanctions only from the current official list; old tags are a note")
+import sqlite3 as sqlite44
+dir44 = Path(tempfile.mkdtemp())
+real_get44, real_imported44, real_db44 = labels.requests.get, labels._IMPORTED, bulk31.DB_PATH
+labels._IMPORTED = dir44 / "imported_labels.json"
+bulk31.DB_PATH = dir44 / "bulk_labels.sqlite"
+bulk31._reset()
+# Tornado Cash pools (real addresses, delisted 2025-03-21): the 100 ETH pool is in
+# known.json as mixer, the 1 ETH pool is not; WA44/EL44 and CUR44 are invented
+POOL44, GSPOOL44 = "0xa160cdab225685da1d56aa342ad8841c3b53f291", "0x47ce0c6ed5b0ce3d3a51fdb1c52dc66a7c3c2936"
+WA44, EL44, CUR44 = "0x" + "44" * 20, "0x" + "46" * 20, "0x" + "45" * 20
+PACKS44 = {
+    "aidecisions_ofac.yaml": f"""title: OFAC SDN crypto addresses (fixture, 2022 copy)
+creator: selftest
+confidence: authority_data
+category: sanction
+currency: ETH
+lastmod: '2022-08-08'
+source: https://home.treasury.gov/news/press-releases/jy0916
+tags:
+- address: '{POOL44}'
+  label: TORNADO CASH
+- address: '{GSPOOL44}'
+  label: TORNADO CASH
+- address: '{CUR44}'
+  label: FIXTURE CURRENT ENTITY
+""",
+    "tornado_cash.yaml": f"""title: Tornado Cash pools (fixture)
+creator: selftest
+confidence: authority_data
+category: mixing_service
+currency: ETH
+lastmod: '2022-08-08'
+source: https://home.treasury.gov/news/press-releases/jy0916
+tags:
+- address: '{GSPOOL44}'
+  label: Tornado Cash 1 ETH
+""",
+}
+CSV44 = f"""address,network,entity,label,category,source,source_url,confidence,last_updated
+{WA44},ethereum,Tornado Cash,OFAC Blocked: Fixture Pool,sanctioned,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
+{WA44},ethereum,Tornado Cash,Tornado.Cash: Fixture Pool,mixer,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
+"""
+EL44CSV = f"""address,chainId,label,nameTag
+"{EL44}",1,"ofac-sanctions-lists","Tornado.Cash: Fixture"
+"{EL44}",1,"tornado-cash","Tornado.Cash: Fixture"
+"""
+DOWN44 = labels.requests.ConnectionError("down")
+answers44 = {labels.ofac_url(t): DOWN44 for t in labels.OFAC_TICKERS}
+answers44.update({labels.SOURCES[0]["url"]: "[]", TP_URL: zip40_of(PACKS44), EL_URL: EL44CSV,
+                  WA_URL: gzip42.compress(CSV44.encode()),
+                  RW_URL: labels.requests.ConnectionError("not in this section")})
+labels.requests.get = lambda url, timeout=30: (
+    (_ for _ in ()).throw(answers44[url]) if isinstance(answers44.get(url), Exception) else Resp40(answers44[url]))
+try:
+    gs44 = labels._yaml() is not None
+    labels.update()                       # OFAC unreachable: no official list yet
+    labels._KNOWN.clear()
+    check("without the official list, an old sanctions tag says the list is missing",
+          any("has not been downloaded" in n for n in bulk31.sanctions_notes(WA44))
+          and labels.type_of(WA44) == "mixer", str(bulk31.sanctions_notes(WA44)))
+    answers44.update({labels.ofac_url(t): "" for t in labels.OFAC_TICKERS})
+    answers44[labels.ofac_url("ETH")] = CUR44 + "\n"
+    labels.update()
+    labels._KNOWN.clear()
+    ev44 = None
+    from chainrecon.labels import audit as audit44
+    if gs44:
+        ev44 = audit44.evidence(POOL44)
+        check("a GraphSense OFAC tag on a delisted Tornado pool leaves it mixer (known.json)",
+              labels.type_of(POOL44) == "mixer" and ev44["type"] == "mixer", str(ev44))
+        check("`labels why` says the pool was listed per GraphSense but is not on the current list",
+              any("listed by OFAC per graphsense-tagpacks, 2022-08-08" in n
+                  and "not on the current list" in n and "TORNADO CASH" in n
+                  for n in ev44["sanctions"]), str(ev44["sanctions"]))
+        why44 = " ".join(CliRunner().invoke(cli39.app, ["labels", "why", POOL44]).output.split())
+        check("the CLI prints the note", "not on the current list" in why44
+              and "graphsense-tagpacks" in why44, why44)
+        gsrow44 = next(r for r in bulk31.imported_rows(GSPOOL44))
+        check("a pool known only to GraphSense keeps its mixer tag, not the sanctions tag",
+              labels.type_of(GSPOOL44) == "mixer" and gsrow44["category"] == "mixing_service"
+              and "TORNADO CASH" in (gsrow44["sanction"] or ""), str(gsrow44))
+        cur44 = labels.lookup(CUR44)
+        check("an address on the current list is sanctioned, named, and has no note",
+              cur44["type"] == "sanctioned"
+              and cur44["name"] == "OFAC SDN (sanctioned): FIXTURE CURRENT ENTITY"
+              and bulk31.sanctions_notes(CUR44) == [], str(cur44))
+    else:
+        check("PyYAML missing: GraphSense part of section 44 skipped", True)
+    wa44 = audit44.evidence(WA44)
+    check("a wallet-attribution 'sanctioned' row on a pool: mixer row shown, note from the claim",
+          wa44["type"] == "mixer" and any("per wallet-attribution, 2026-10-01" in n
+                                          and "not on the current list" in n for n in wa44["sanctions"]),
+          str(wa44))
+    el44 = audit44.evidence(EL44)
+    check("an eth-labels OFAC slug gives the same note, dated by download",
+          el44["type"] == "mixer" and any("listed by OFAC per eth-labels, downloaded" in n
+                                          for n in el44["sanctions"]), str(el44))
+    check("a sanctions tag never sets risk: the pool scores as a mixer, not 100",
+          labels.risk_score(WA44) == labels.RISK["mixer"] < 100)
+    # a database written before task 2.8 (no `sanction` column) is upgraded on open
+    old44 = dir44 / "old.sqlite"
+    c44 = sqlite44.connect(old44)
+    c44.execute("CREATE TABLE imported (key TEXT NOT NULL, dataset TEXT NOT NULL, chain TEXT, "
+                "name TEXT, type TEXT, category TEXT, upstream TEXT, licence TEXT, imported_at TEXT, "
+                "lastmod TEXT, confidence TEXT, strength INTEGER, kind TEXT, actor TEXT, "
+                "PRIMARY KEY (key, dataset)) WITHOUT ROWID")
+    c44.execute("CREATE TABLE datasets (dataset TEXT PRIMARY KEY, title TEXT, source TEXT, "
+                "source_kind TEXT, url TEXT, licence TEXT, count INTEGER, imported_at TEXT)")
+    c44.execute("INSERT INTO imported VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (WA44, "old", "eth", "Old row", "scam", "", "", "", "2026-01-01", "", "", 1,
+                 "attribution", ""))
+    c44.commit()
+    c44.close()
+    bulk31.DB_PATH = old44
+    bulk31._reset()
+    old_rows44 = bulk31.imported_rows(WA44)
+    check("an older database gains the sanction column and still answers",
+          len(old_rows44) == 1 and old_rows44[0]["sanction"] is None
+          and bulk31.sanctions_notes(WA44) == [], str(old_rows44))
+finally:
+    labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get44, real_imported44, real_db44
+    bulk31._reset()
+    labels._KNOWN.clear()
+
+
 # ---------------------------------------------------------------- Litecoin, Dogecoin
 section("33. Litecoin and Dogecoin; outputs and change on UTXO chains")
 LTC_L, LTC_M = "LXTras9zXwkUvmsAF15hUu86by2UdNLSWk", "MQSs17ECe51kqhkFPQY98wiyPvGuK5iCB6"   # Binance PoR

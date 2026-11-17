@@ -92,12 +92,15 @@ def evidence(address: str) -> Dict:
     # Tron/Solana keys keep their case (it carries the checksum), but callers
     # often pass addresses already lower-cased by the label layer.
     meta = raw.get(address) or {k.lower(): v for k, v in raw.items()}.get(address.lower())
+    from chainrecon.labels import bulk, labels
     if not meta:
         # imported lists and large downloaded sets (OKX, …), in the order lookup uses
-        from chainrecon.labels import labels
         meta = labels.attribution(address)
+    # another dataset's sanctions tag for an address the current official list
+    # does not carry: shown, but it never sets the type (design.md decision 12)
+    sanctions = bulk.sanctions_notes(address)
     if not meta:
-        return {"address": address, "known": False}
+        return {"address": address, "known": False, "sanctions": sanctions}
     strength = meta.get("strength")
     return {
         "address": address, "known": True,
@@ -107,4 +110,5 @@ def evidence(address: str) -> Dict:
         "strength": strength if strength is not None
         else SOURCE_RANK.get(meta.get("source_kind", ""), 0),
         "added": meta.get("added", ""),
+        "sanctions": sanctions,
     }
