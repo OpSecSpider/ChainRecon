@@ -462,7 +462,8 @@ async function inspect(addr){
       h+=card('⚠ Off-ramp detected',
         `<div class="muted">~${Math.round(o.offramp.fraction*100)}% of outgoing funds forwarded to
         <b style="color:var(--green)">${esc(o.offramp.exchange)}</b> — likely a deposit address, i.e. a
-        <b>KYC identification point</b>.</div>`,'alert');
+        <b>KYC identification point</b>.</div>
+        <div class="muted">Heuristic (${esc(o.offramp.method||'offramp-forwarding')}) — a lead, not a label; the address stays unlabelled.</div>`,'alert');
     }
     // Tether/Circle can freeze USDT/USDC in place — the one thing that stops them
     const fzs=(fz.freeze||[]).filter(e=>e.error||e.frozen||e.actionable);
@@ -478,7 +479,7 @@ async function inspect(addr){
         open.length?'alert':'');
     }
     if(f.hops&&f.hops.length){
-      h+=card('First-funder chain',
+      h+=card('First-funder chain (heuristic: first-funder)',
         f.hops.map(x=>kv('◀ funded by',
           `<span class="mono">${esc(short(x.funder))}</span> · ${x.value.toFixed(3)} ${x.terminal?pill(x.funder_type,x.funder_label||x.funder_type):''}`)).join(''));
     }

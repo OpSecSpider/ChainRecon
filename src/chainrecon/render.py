@@ -173,7 +173,7 @@ def timeline_chart(tl: dict, symbol: str, width: int = 42) -> Table:
 
 def cluster_table(address: str, peers: list) -> Table:
     """Bitcoin common-input-ownership clustering results."""
-    t = Table(title=f"Likely same-owner addresses — {address}", header_style="bold")
+    t = Table(title=f"Likely same-owner addresses — {address} (heuristic: common-input)", header_style="bold")
     t.add_column("Address")
     t.add_column("Co-signed inputs", justify="right")
     for a, n in peers:
@@ -191,8 +191,8 @@ def gas_cluster_report(res: dict, symbol: str = "ETH"):
         parts.append(Text.from_markup(f"First funded by {who} — {f['value']:,.4f} {symbol} on {_ts(str(f['timestamp']))}"))
     if res.get("note"):
         parts.append(Text(res["note"], style="yellow"))
-    for title, rows, extra in (("Siblings — wallets this funder also set up (same first funder)", res["siblings"], True),
-                               ("Children — wallets this one set up (it was their first funder)", res["children"], False)):
+    for title, rows, extra in (("Siblings — wallets this funder also set up (heuristic: gas-funding)", res["siblings"], True),
+                               ("Children — wallets this one set up (heuristic: gas-funding)", res["children"], False)):
         if not rows:
             continue
         t = Table(title=title, header_style="bold")

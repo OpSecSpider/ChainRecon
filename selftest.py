@@ -2956,6 +2956,78 @@ finally:
     labels._KNOWN.clear()
 
 
+# ---------------------------------------------------------------- heuristics stay apart
+section("49. Heuristic results are marked and never become labels (task 3.2)")
+import json as json49, pathlib as pathlib49
+from chainrecon import heuristics, report as report49, investigate as inv49, funder as funder49
+from chainrecon.labels import bulk as bulk49, audit as audit49
+try:
+    heuristics.mark({}, "guesswork")
+    check("an unknown heuristic method is refused", False)
+except ValueError:
+    check("an unknown heuristic method is refused", True)
+labels._KNOWN.clear()
+before49 = (bulk49.imported_count(), labels.lookup(HOP))
+chains.transfers, prices.native_price = report_history, (lambda c="eth": None)
+try:
+    paths49 = report49.generate(SUBJ, "btc", 3, 3, pathlib49.Path(os.environ["CHAINRECON_HOME"]) / "reports49")
+    d49 = json49.loads(paths49["json"].read_text(encoding="utf-8"))
+    off49 = [f for f in d49["key_findings"] if f["address"] == HOP]
+    check("an off-ramp finding is marked heuristic with its method, the exchange as company",
+          len(off49) == 1 and off49[0]["kind"] == "heuristic" and off49[0]["method"] == "offramp-forwarding"
+          and off49[0]["company"] == "Binance" and "heuristic: offramp-forwarding" in off49[0]["label"],
+          str(off49))
+    from chainrecon import trace as trace49
+    att49 = [f for f in trace49.build(HOP, "btc", 2, 3)[1] if f["address"] == BINANCE_COLD]
+    check("a finding from a label is an attribution",
+          att49 and att49[0]["kind"] == "attribution", str(att49))
+    check("the off-ramp address stays unlabelled: no label, risk 0, no source, nothing imported",
+          labels.lookup(HOP) is None and labels.type_of(HOP) == "unknown" and labels.risk_score(HOP) == 0
+          and not audit49.evidence(HOP).get("sources") and (bulk49.imported_count(), labels.lookup(HOP)) == before49,
+          str((labels.lookup(HOP), audit49.evidence(HOP).get("sources"))))
+    md49 = paths49["md"].read_text(encoding="utf-8")
+    html49 = paths49["html"].read_text(encoding="utf-8")
+    check("Markdown and HTML case files name the method next to the off-ramp",
+          "offramp (heuristic: offramp-forwarding)" in md49 and "heuristic: offramp-forwarding" in html49,
+          md49[md49.find("## Key findings"):][:300])
+    only49 = {"address": SUBJ, "chain": "btc", "exchanges": off49, "mixers": [], "sanctioned": [], "bridges": [], "poisoning": [],
+              "freeze": [], "funding": [], "offramp": None}
+    g49 = inv49.build_guidance(only49)
+    check("guidance from an off-ramp alone says it is a heuristic and names the company",
+          "heuristic (offramp-forwarding)" in g49["headline"] and "Contact Binance" in g49["steps"][0]["title"],
+          g49["headline"][:200])
+    check("the HTML case file says the funds 'probably' reach the exchange, not as fact",
+          "The funds probably reach Binance" in html49 and "The funds reach Binance" not in html49
+          and "not labelled" in html49)
+    check("the case-file headline for an off-ramp alone says heuristic, not a label",
+          "heuristic: offramp-forwarding, not a label" in report49._headline(off49), report49._headline(off49))
+finally:
+    chains.transfers, prices.native_price = real_transfers, real_price
+
+chains.transfers = lambda addr, chain="eth", limit=1000, oldest_first=False, asset=None, **kw: \
+    sorted(hist24.get(addr, []), key=lambda r: r["timestamp"], reverse=not oldest_first) if asset is None else []
+try:
+    hops49 = funder49.funding_chain(A1, "eth", 2)
+    check("first-funder hops are marked heuristic: first-funder",
+          hops49 and all(h["kind"] == "heuristic" and h["method"] == "first-funder" for h in hops49), str(hops49))
+    gc49 = gascluster.cluster(A1, "eth")
+    check("a gas-funding cluster is marked heuristic and its siblings get no label from it",
+          gc49["kind"] == "heuristic" and gc49["method"] == "gas-funding"
+          and all(s["label"] == labels.label_of(s["address"]) == "" for s in gc49["siblings"])
+          and labels.lookup(A2) is None, str(gc49)[:200])
+    try:
+        from chainrecon import webapp as web49
+        j49 = web49.create_app().test_client().get(f"/api/funder?address={A1}&chain=eth").get_json()
+        check("/api/funder JSON carries kind and method on every hop",
+              j49["hops"] and all(h.get("kind") == "heuristic" and h.get("method") == "first-funder"
+                                  for h in j49["hops"]), str(j49)[:200])
+    except ImportError:
+        print("  SKIP  Flask is not installed")
+finally:
+    chains.transfers = real_transfers
+labels._KNOWN.clear()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

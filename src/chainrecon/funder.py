@@ -17,7 +17,7 @@ from typing import Optional, List, Dict
 
 from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
-from chainrecon import config
+from chainrecon import config, heuristics
 
 
 def first_funder(address: str, chain: str = "eth") -> Optional[dict]:
@@ -53,7 +53,9 @@ def funding_chain(address: str, chain: str = "eth", max_hops: int = 6) -> List[D
     """Walk the funding link backward: who funded X, who funded that funder, …
 
     Returns a list of hops, each {address, funder, value, timestamp, funder_type,
-    funder_label, terminal}. Stops at a labelled entity, a dead end, or a cycle.
+    funder_label, terminal, kind='heuristic', method='first-funder'}. The link is
+    the heuristic; funder_type/funder_label are the funder's own label, if any.
+    Stops at a labelled entity, a dead end, or a cycle.
     """
     from chainrecon import chains
     chain_hops: List[Dict] = []
@@ -66,7 +68,7 @@ def funding_chain(address: str, chain: str = "eth", max_hops: int = 6) -> List[D
         if info is None:
             break
         funder = info["funder"]
-        hop = {
+        hop = heuristics.mark({
             "address": current,
             "funder": funder,
             "value": info["value"],
@@ -74,7 +76,7 @@ def funding_chain(address: str, chain: str = "eth", max_hops: int = 6) -> List[D
             "funder_type": labels.type_of(funder),
             "funder_label": labels.label_of(funder),
             "terminal": _terminal(funder),
-        }
+        }, "first-funder")
         chain_hops.append(hop)
         if hop["terminal"] or funder in seen:
             break

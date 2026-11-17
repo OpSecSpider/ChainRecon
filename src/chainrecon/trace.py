@@ -5,7 +5,7 @@ from rich.text import Text
 
 from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
-from chainrecon import config, render, assets, prices, offramp
+from chainrecon import config, render, assets, prices, offramp, heuristics
 
 
 def _outflows(address, chain, top, asset, direction="out"):
@@ -42,7 +42,7 @@ def _record_finding(findings, ctx, to, val, cnt, memos=()):
     f = {"address": to, "type": hit["type"], "label": hit["name"],
          "risk": labels.risk_score(to), "value_reached": round(val, 6),
          "symbol": ctx.symbol, "usd_reached": prices.usd(val, ctx.price),
-         "tx_count": cnt}
+         "tx_count": cnt, "kind": "attribution"}
     if memos:
         f["memo"] = ", ".join(memos)
     findings.append(f)
@@ -81,14 +81,18 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
         if off:
             pct = int(off["fraction"] * 100)
             node.add(Text(f"↳ off-ramp: ~{pct}% forwarded to {off['exchange']} "
-                          f"— likely a deposit address (KYC point)", style="green"))
+                          f"— likely a deposit address (KYC point) "
+                          f"[{heuristics.tag(off['method'])}]", style="green"))
             if findings is not None:
-                findings.append({"address": address, "type": "offramp",
-                                 "label": f"{off['company']} deposit (off-ramp)",
-                                 "risk": 30, "value_reached": round(off["forwarded"], 6),
-                                 "symbol": ctx.symbol,
-                                 "usd_reached": prices.usd(off["forwarded"], ctx.price),
-                                 "tx_count": 0})
+                # the address stays unlabelled: the finding names the method, not an owner
+                findings.append(heuristics.mark(
+                    {"address": address, "type": "offramp",
+                     "label": f"likely {off['company']} deposit ({heuristics.tag(off['method'])})",
+                     "company": off["company"], "exchange_address": off["exchange_address"],
+                     "risk": 30, "value_reached": round(off["forwarded"], 6),
+                     "symbol": ctx.symbol,
+                     "usd_reached": prices.usd(off["forwarded"], ctx.price),
+                     "tx_count": 0}, off["method"]))
             return
     outs = _outflows(address, ctx.chain, ctx.branching, ctx.asset, ctx.direction)
     labels.enrich([to for to, _, _ in outs], ctx.chain)

@@ -13,7 +13,7 @@ request (the exchange holds the depositor's KYC).
 """
 from typing import List, Optional
 
-from chainrecon import assets, chains
+from chainrecon import assets, chains, heuristics
 from chainrecon.labels import labels
 
 # Where thefts mostly move as stablecoins, a deposit address sweeps those rather
@@ -50,7 +50,8 @@ def _one(address: str, chain: str, threshold: float, asset: Optional[dict]) -> O
         return None
 
     best = max(to_exchange, key=to_exchange.get)
-    return {
+    # a lead about this address, never a label for it (heuristics.py)
+    return heuristics.mark({
         "exchange": labels.label_of(best),
         "company": labels.company(labels.label_of(best)),
         "exchange_address": best,
@@ -58,14 +59,15 @@ def _one(address: str, chain: str, threshold: float, asset: Optional[dict]) -> O
         "out_total": out_total,
         "fraction": fraction,
         "symbol": asset["symbol"] if asset else chains.symbol(chain),
-    }
+    }, "offramp-forwarding")
 
 
 def detect(address: str, chain: str = "eth", threshold: float = 0.6,
            asset: Optional[dict] = None, stablecoins: bool = True) -> Optional[dict]:
     """Is `address` acting as a deposit/forwarding address for a known exchange?
 
-    Returns {exchange, exchange_address, forwarded, out_total, fraction, symbol}
+    Returns {exchange, exchange_address, forwarded, out_total, fraction, symbol,
+    kind='heuristic', method='offramp-forwarding'}
     when at least `threshold` of outgoing value (in one asset) goes to labelled
     exchange wallets, otherwise None. Checks `asset` if given; otherwise the
     native coin and, on Tron and Solana, their stablecoins.

@@ -19,7 +19,7 @@ from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
 import time
 
-from chainrecon import render, trace as trace_mod, report as report_mod, assets, prices, funder as funder_mod, offramp as offramp_mod, bridges as bridges_mod, watch as watch_mod
+from chainrecon import render, trace as trace_mod, report as report_mod, assets, prices, funder as funder_mod, offramp as offramp_mod, bridges as bridges_mod, watch as watch_mod, heuristics
 
 ASSET_OPT = typer.Option(
     "eth", "--asset", "-a",
@@ -341,8 +341,8 @@ def crosschain(
         console.print(f"\n[yellow]Not searched:[/yellow] {', '.join(sorted(unread))} — "
                       "could not be read, so no arrival there is not evidence of none. "
                       f"({next(iter(unread.values()))})")
-    console.print("\n[dim]Cross-chain links are heuristic (same-address arrival by amount+time), "
-                  "not proof. Verify each candidate before relying on it.[/dim]")
+    console.print(f"\n[dim]{heuristics.describe('bridge-timing')} "
+                  "Verify each candidate before relying on it.[/dim]")
 
 
 @app.command()
@@ -454,6 +454,7 @@ def offramp(
             f"funds ({hit['forwarded']:.4f} {hit['symbol']}) to [bold]{hit['exchange']}[/bold].\n"
             f"  It is probably a deposit address at {hit['company']} — a KYC identification point."
         )
+        console.print(f"[dim]{heuristics.describe(hit['method'])} The address stays unlabelled.[/dim]")
     else:
         console.print("[dim]No exchange-forwarding pattern detected. "
                       "Not an obvious off-ramp (or funds moved as tokens).[/dim]")
@@ -475,6 +476,8 @@ def funder(
     if chain_hops and chain_hops[-1]["terminal"] and chain_hops[-1]["funder_type"] == "exchange":
         console.print("\n[green]➜ Funding chain reaches an exchange — a KYC identification "
                       "point. A legal request to that exchange can reveal the owner.[/green]")
+    if chain_hops:
+        console.print(f"\n[dim]{heuristics.describe('first-funder')} Labels shown are the funders' own.[/dim]")
 
 
 @app.command()
@@ -871,7 +874,7 @@ def cluster(
             console.print(f"[red]Error:[/red] {e}")
             raise typer.Exit(1)
         console.print(render.gas_cluster_report(res, chains_mod.symbol(chain)))
-        console.print("\n[dim]Heuristic: a new wallet needs gas before it can send anything, so its first "
+        console.print("\n[dim]Heuristic (gas-funding): a new wallet needs gas before it can send anything, so its first "
                       "funder set it up. Wallets set up by the same person's wallet are likely one party; a "
                       "funding from an exchange, mixer, bridge or any contract links nothing. A lead, not proof.[/dim]")
         return
@@ -889,8 +892,9 @@ def cluster(
                       "alongside others (or has too little history).[/dim]")
         return
     console.print(render.cluster_table(address, peers))
-    console.print("\n[dim]Heuristic: addresses that co-sign inputs of one transaction are "
-                  "almost always controlled by the same party. Strong lead, not proof.[/dim]")
+    console.print("\n[dim]Heuristic (common-input): addresses that co-sign inputs of one transaction are "
+                  "almost always controlled by the same party. Strong lead, not proof; "
+                  "no address gets a label from it.[/dim]")
 
 
 store_app = typer.Typer(help="Inspect and manage locally stored chain data.")

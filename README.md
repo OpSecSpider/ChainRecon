@@ -780,9 +780,13 @@ victim.
   KYC). The name comes from a legal request to that exchange, not from the chain.
 - **Mixers break the trail.** Tornado Cash and privacy pools sever the on-chain
   link. Anything past them is heuristic and not guaranteed.
-- **Heuristics are leads, not proof.** Off-ramp detection, cross-chain matching
-  and Bitcoin clustering are strong signals that can coincide by chance. Verify
-  before acting on them.
+- **Heuristics are leads, not proof.** Off-ramp detection, cross-chain matching,
+  first-funder chains and Bitcoin/EVM clustering are strong signals that can
+  coincide by chance. Verify before acting on them. They never become labels:
+  an address found this way stays unlabelled, and every such result is marked
+  `heuristic` with its method (`offramp-forwarding`, `bridge-timing`,
+  `first-funder`, `gas-funding`, `common-input`) in the terminal, the `/api/*`
+  JSON and the case files.
 - **Labels are only as good as the database.** Unlabelled ≠ innocent.
 - **Recovery depends on others.** ChainRecon can tell you *when* and *where* to
   act; freezing funds depends on exchanges and law enforcement responding.

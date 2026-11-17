@@ -16,7 +16,7 @@ what a script setting up wallets looks like.
 """
 from typing import Dict, List, Optional
 
-from chainrecon import chains, funder
+from chainrecon import chains, funder, heuristics
 from chainrecon.labels import labels
 
 # a funder of this kind funds the public, not a set of its own wallets
@@ -47,6 +47,7 @@ def cluster(address: str, chain: str, max_checks: int = 60) -> Dict:
     me = chains.norm_addr(address, chain)
     res: Dict = {"address": me, "chain": chain, "funder": None, "siblings": [], "children": [],
                  "note": "", "checked": 0}
+    heuristics.mark(res, "gas-funding")   # siblings/children are leads; each keeps only its own label
     mine = _first(me, chain)
     if mine:
         f = mine["funder"]

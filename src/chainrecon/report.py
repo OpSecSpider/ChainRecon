@@ -24,7 +24,7 @@ from typing import Dict, List, Optional
 
 from rich.console import Console
 
-from chainrecon import __version__, chains, prices
+from chainrecon import __version__, chains, heuristics, prices
 from chainrecon import freeze as freeze_mod
 from chainrecon import trace as trace_mod
 from chainrecon.labels import labels
@@ -61,9 +61,13 @@ def _headline(findings: list) -> str:
         return ("Funds from this address flow into a **mixer** (privacy pool), where on-chain "
                 "tracing terminates. Recovery from here requires timing/amount heuristics or "
                 "off-chain data.")
-    if types & {"exchange", "offramp"}:
+    if "exchange" in types:
         return ("Funds from this address reach a **centralised exchange** — a KYC handoff point. "
                 "Identifying the owner requires a legal request to that exchange.")
+    if "offramp" in types:
+        return ("Funds from this address probably reach a **centralised exchange** through a deposit "
+                "address (heuristic: offramp-forwarding, not a label) — check the forwarding "
+                "transactions before a legal request to that exchange.")
     return ("No labelled entities were reached within the traced depth. Increase --depth or "
             "extend the label database, then re-run.")
 
@@ -229,7 +233,8 @@ def _render_md(d: dict, json_name: str) -> str:
         L.append("| Entity | Type | Risk | Value reached | ≈ USD |\n|---|---|---|---|---|\n")
         for f in d["key_findings"]:
             memo = f" (deposit memo {f['memo']})" if f.get("memo") else ""
-            L.append(f"| {f['label']}{memo} | {f['type']} | {f['risk']}/100 | {f['value_reached']} "
+            kind = f" ({heuristics.tag(f['method'])})" if heuristics.is_heuristic(f) else ""
+            L.append(f"| {f['label']}{memo} | {f['type']}{kind} | {f['risk']}/100 | {f['value_reached']} "
                      f"{f.get('symbol', '')} | {prices.fmt_usd(f.get('usd_reached'))} |\n")
     else:
         L.append("_None within the traced depth._\n")
@@ -397,12 +402,18 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
                         f"{_e(f['memo'])}.</b> The memo names one account at the exchange, which holds "
                         "its owner's KYC and can freeze it. Quote the memo and the transaction hashes "
                         "below in the report to the exchange and the police.</div>")
-    exch = sorted({labels.company(f["label"]) for f in d["key_findings"]
-                   if f["type"] in ("exchange", "offramp")})
+    exch = sorted({labels.company(f["label"]) for f in d["key_findings"] if f["type"] == "exchange"})
     if exch:
         acts.append(f"<div class='box'><b>The funds reach {_e(', '.join(exch))}.</b> An exchange knows "
                     "who owns the receiving account and can freeze it on request. Give its compliance "
                     "team the transaction hashes below.</div>")
+    # an off-ramp is a heuristic about an unlabelled address: say so, and name the method
+    likely = sorted({f.get("company") or "" for f in d["key_findings"] if f["type"] == "offramp"} - {"", *exch})
+    if likely:
+        acts.append(f"<div class='box'><b>The funds probably reach {_e(', '.join(likely))}</b> "
+                    f"<span class='pill'>{_e(heuristics.tag('offramp-forwarding'))}</span> — "
+                    f"{_e(heuristics.METHODS['offramp-forwarding'])}. The address is not labelled; check "
+                    "the forwarding transactions before asking the exchange's compliance team.</div>")
     if acts:
         P.append("<h2>Act now</h2>" + "".join(acts))
 
