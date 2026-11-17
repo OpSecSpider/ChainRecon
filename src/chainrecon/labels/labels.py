@@ -293,14 +293,30 @@ TYPE_ICON = {
 }
 
 
-def lookup(address: str) -> Optional[dict]:
+def attribution(address: str) -> Optional[dict]:
+    """The label for an exact address match, in the order of design.md decision 2:
+    known.json → official lists → self-published sets (imported, then OKX's
+    signed addresses) → other imported attribution by strength. Heuristic rows
+    are never chosen; partial matches and explorer tags are not considered."""
     _load()
     if len(address) == 48 or ":" in address:          # TON, in whatever spelling
         address = addresses.ton_friendly(address) or address
-    hit = _KNOWN.get(address.lower()) or bulk.lookup_imported(address)
+    hit = _KNOWN.get(address.lower())
     if hit:
         return hit
-    found = _match_partial(address) or bulk.lookup(address)
+    imported = bulk.lookup_imported(address)
+    if imported and bulk.tier(imported) < bulk.OTHER_TIER:
+        return imported
+    return bulk.lookup(address) or imported
+
+
+def lookup(address: str) -> Optional[dict]:
+    """The one label shown for an address: an exact attribution, else a partial
+    (truncated) match from partial.json, else a cached explorer tag."""
+    _load()
+    if len(address) == 48 or ":" in address:          # TON, in whatever spelling
+        address = addresses.ton_friendly(address) or address
+    found = attribution(address) or _match_partial(address)
     if not found and (len(address) == 48 or ":" in address):
         found = tonapi.lookup(address)              # cached explorer tag, no network here
     elif not found and len(address) == 34 and address.startswith("T"):
@@ -313,7 +329,7 @@ def enrich(addrs, chain: str) -> None:
     _load()
 
     def labelled(a: str) -> bool:
-        return bool(_KNOWN.get(a.lower()) or bulk.lookup_imported(a))
+        return attribution(a) is not None
 
     if chain == "ton":
         tonapi.enrich(a for a in addrs if a and not labelled(addresses.ton_friendly(a) or a))

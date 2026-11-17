@@ -1507,6 +1507,76 @@ finally:
     bulk31._reset()
     labels._KNOWN.clear()
 
+# ---------------------------------------------------------------- lookup priority
+section("38. which label is shown when several sources know an address")
+import sqlite3 as sqlite38
+dir38 = Path(tempfile.mkdtemp())
+real_imported38, real_db38, real_ts38 = labels._IMPORTED, bulk31.DB_PATH, labels.tronscan.lookup
+labels._IMPORTED = dir38 / "imported_labels.json"
+bulk31.DB_PATH = dir38 / "bulk_labels.sqlite"
+bulk31._reset()
+# one fixture dataset per tier and strength: name, source kind, strength, kind, type
+FIX38 = {"fx-official": ("Official", "official-list", 3, "attribution", "sanctioned"),
+         "fx-self": ("Self", "self-published", 3, "attribution", "exchange"),
+         "fx-research": ("Research", "research", 2, "attribution", "scam"),
+         "fx-community": ("Community", "community", 1, "attribution", "scam"),
+         "fx-heur": ("Heuristic", "", 0, "heuristic", "mixer")}
+(ALL38, SELF38, OKX38, R2_38, C1_38, H0_38, HP38, P1_38, KN38) = ("0x" + c * 40 for c in "123456789")
+HT38 = "T" + "R" * 33
+HOLD38 = {"fx-official": [ALL38, KN38],
+          "fx-self": [ALL38, SELF38],
+          "fx-research": [ALL38, SELF38, OKX38, R2_38],
+          "fx-community": [ALL38, OKX38, R2_38, C1_38, P1_38],
+          "fx-heur": [ALL38, C1_38, H0_38, HP38, HT38]}
+try:
+    for ds38, (name38, sk38, st38, kind38, typ38) in FIX38.items():
+        bulk31.replace_dataset(
+            {"dataset": ds38, "title": name38, "source": f"{name38} fixture", "source_kind": sk38,
+             "url": "", "licence": "test", "imported_at": "2026-11-16"},
+            [{"key": a, "chain": "", "name": name38, "type": typ38, "category": "",
+              "upstream": "", "licence": "test", "imported_at": "2026-11-16", "lastmod": "",
+              "confidence": "", "strength": st38, "kind": kind38, "actor": ""}
+             for a in HOLD38[ds38]])
+    c38 = sqlite38.connect(bulk31.DB_PATH)
+    with c38:                                      # OKX's signed set, as import_okx stores it
+        c38.executemany("INSERT INTO labels VALUES (?, 'eth', 'okx')", [(ALL38,), (SELF38,), (OKX38,)])
+        c38.execute("INSERT INTO sets VALUES ('okx', 'OKX deposit address', 'exchange', 'deposit', "
+                    "'OKX fixture', 'self-published', '2026-09-08', '', 3, 0)")
+    c38.close()
+    bulk31._reset()
+    labels._KNOWN.clear()
+    labels._load()
+    labels._KNOWN[KN38] = {"name": "Curated", "type": "exchange", "source": "known.json fixture",
+                           "source_kind": "research"}
+    labels._PARTIAL[:] = [{"prefix": HP38[:10], "suffix": HP38[-4:], "name": "Partial", "type": "scam"},
+                          {"prefix": P1_38[:10], "suffix": P1_38[-4:], "name": "Partial", "type": "scam"}]
+    labels.tronscan.lookup = lambda a: ({"name": "Explorer tag", "type": "service",
+                                         "source": "Tronscan fixture"} if a == HT38 else None)
+    shown38 = {a: labels.label_of(a) for a in
+               (ALL38, SELF38, OKX38, R2_38, C1_38, H0_38, HP38, P1_38, KN38, HT38)}
+    check("known.json wins over an official list", shown38[KN38] == "Curated", str(shown38))
+    check("an official list wins over every other source", shown38[ALL38] == "Official", str(shown38))
+    check("a self-published set wins over OKX and over research",
+          shown38[SELF38] == "Self", str(shown38))
+    check("OKX's signed set wins over other attribution of any strength",
+          shown38[OKX38] == "OKX deposit address", str(shown38))
+    check("among other attribution the stronger source wins", shown38[R2_38] == "Research", str(shown38))
+    check("a strength-1 label is shown when nothing stronger knows the address",
+          shown38[C1_38] == "Community" and labels.lookup(C1_38)["strength"] == 1, str(shown38))
+    check("an exact strength-1 label wins over a partial match", shown38[P1_38] == "Community", str(shown38))
+    check("a heuristic row is never shown as the label",
+          shown38[H0_38] == "" and labels.type_of(H0_38) == "unknown"
+          and not audit.evidence(H0_38)["known"], str(shown38))
+    check("behind a heuristic row, a partial match and an explorer tag are still shown",
+          shown38[HP38] == "Partial" and shown38[HT38] == "Explorer tag", str(shown38))
+    check("labels why explains the label that is shown",
+          [audit.evidence(a)["name"] for a in (ALL38, SELF38, OKX38, R2_38)]
+          == ["Official", "Self", "OKX deposit address", "Research"])
+finally:
+    labels._IMPORTED, bulk31.DB_PATH, labels.tronscan.lookup = real_imported38, real_db38, real_ts38
+    bulk31._reset()
+    labels._KNOWN.clear()
+
 # ---------------------------------------------------------------- Litecoin, Dogecoin
 section("33. Litecoin and Dogecoin; outputs and change on UTXO chains")
 LTC_L, LTC_M = "LXTras9zXwkUvmsAF15hUu86by2UdNLSWk", "MQSs17ECe51kqhkFPQY98wiyPvGuK5iCB6"   # Binance PoR

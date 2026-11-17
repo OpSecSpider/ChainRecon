@@ -143,10 +143,23 @@ def imported_rows(address: str) -> List[dict]:
             for r in found]
 
 
+# Lookup tiers among imported rows (design.md decision 2): official lists first,
+# then sets a service publishes about itself, then every other attribution.
+TIERS = {"official-list": 0, "self-published": 1}
+OTHER_TIER = 2
+
+
+def tier(row: dict) -> int:
+    """Where a label's source sits in the lookup order; lower wins."""
+    return TIERS.get(row.get("source_kind") or "", OTHER_TIER)
+
+
 def lookup_imported(address: str) -> Optional[dict]:
-    """The label shown for an address from the imported lists: the strongest
-    attribution. Heuristic rows are never chosen."""
-    row = next((r for r in imported_rows(address) if r["kind"] != "heuristic"), None)
+    """The label shown for an address from the imported lists: an official list
+    first, then a self-published set, then the strongest other attribution (ties
+    by dataset name). Heuristic rows are never chosen."""
+    rows = [r for r in imported_rows(address) if r["kind"] != "heuristic"]
+    row = min(rows, key=lambda r: (tier(r), -(r["strength"] or 0), r["dataset"]), default=None)
     if row is None:
         return None
     source = row["source"] or row["title"] or row["dataset"]

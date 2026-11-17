@@ -11,7 +11,7 @@
 ## 1. Storage
 
 - [x] 1.1 Move imported labels into the labels SQLite database with an `(address, dataset)` key and the provenance fields from design.md §2; migrate `imported_labels.json` once. Verify in `selftest.py`: an old JSON file is migrated, ScamSniffer and OFAC ETH labels still answer `chainrecon label`, and one address can hold two datasets.
-- [ ] 1.2 Lookup picks the shown label by the priority in design.md decision 2; heuristic rows are never shown as the label. Verify with fixture rows of each strength.
+- [x] 1.2 Lookup picks the shown label by the priority in design.md decision 2; heuristic rows are never shown as the label. Verify with fixture rows of each strength.
 
 ## 2. Phase 1 importers
 
