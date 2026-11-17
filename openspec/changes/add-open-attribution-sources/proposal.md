@@ -8,7 +8,7 @@ This change is the backlog and plan for that work. It is split into phases; each
 
 ## Candidate sources
 
-Load first (phase 1): 1, 2, 3, 6, 8.
+Load first (phase 1): 1, 2, 3, 6, 8, and 16 (Ransomwhere), added after the second survey.
 
 | # | Source | Use |
 |---|---|---|
@@ -27,6 +27,16 @@ Load first (phase 1): 1, 2, 3, 6, 8.
 | 13 | [OpenSanctions](https://www.opensanctions.org/) | Entities, sanctions, PEPs; links addresses to named entities |
 | 14 | [stephenrodrick17-cloud/chaintracer](https://github.com/stephenrodrick17-cloud/chaintracer) | **Dropped**: a supply-chain project, not crypto tracing |
 | 15 | [GraphSense](https://github.com/graphsense) | Reference architecture for open blockchain analytics |
+| 16 | [Ransomwhere (Zenodo)](https://zenodo.org/records/13999026) | 11,186 BTC ransomware payment addresses with family (CC BY 4.0) — **phase 1** |
+| 17 | [BitcoinHeist (UCI)](https://archive.ics.uci.edu/dataset/526/bitcoinheist+ransomware+address+dataset) | Ransomware addresses 2009–2018, benchmark (CC BY 4.0) |
+| 18 | [IBM AML-Data](https://github.com/IBM/AML-Data) | Synthetic bank AML data for testing pattern detectors (CDLA-Sharing-1.0) |
+| 19 | XBlock | Ethereum phishing and Ponzi datasets (terms to verify) |
+| 20 | [vile/ofac-sdn-list](https://github.com/vile/ofac-sdn-list) | Duplicate of OFAC data; cross-check only |
+| 21 | USDT/USDC blacklists | On-chain freeze events; via wallet-attribution, shown as a fact, not a risk label |
+| 22 | [brianleect/etherscan-labels](https://github.com/brianleect/etherscan-labels) | Stale (2023); already in wallet-attribution |
+| 23 | [verynifty/RolodETH](https://github.com/verynifty/RolodETH) | Stale (2023) Ethereum labels |
+| 24 | PyG `EllipticBitcoinDataset` | Loader for the Elliptic benchmark |
+| 25 | [mempool/mining-pools](https://github.com/mempool/mining-pools) | BTC mining-pool addresses (MIT) |
 
 Also to study: [ChainQuery Sources](https://chainquery.com/sources) (catalogue of attribution sources, including GraphSense and WalletExplorer) and [Chain Screener](https://github.com/lopezpalacios/chain-screener) (open wallet screening and fund-flow tracing).
 
@@ -53,7 +63,7 @@ Confirmed attributions and heuristic clusters are kept apart everywhere: in stor
 
 Affected CLI commands: `update-labels`, `label`, `labels why`, `labels audit`, and every command that shows labels (`investigate`, `profile`, `trace`, `report`, `check`, `assess`, `cluster`). Affected web routes: `/api/*` routes that return labels. Affected output files: case files (`*.html`, `*.json`, `*.md`), evidence packs.
 
-New network hosts: `raw.githubusercontent.com` / `codeload.github.com` for the GitHub-hosted datasets — only during `update-labels`, never during an analysis; nothing about the user's investigation is sent. No new API key in phase 1. New files under `~/.chainrecon`: none — imported labels move into the existing labels SQLite database, and `imported_labels.json` is migrated once. Dependencies: PyYAML as an optional extra `[labels]` for TagPacks, used only with `yaml.safe_load` (design.md, decision 6).
+New network hosts: `raw.githubusercontent.com` / `codeload.github.com` for the GitHub-hosted datasets and `zenodo.org` for Ransomwhere — only during `update-labels`, never during an analysis; nothing about the user's investigation is sent. No new API key in phase 1. New files under `~/.chainrecon`: none — imported labels move into the existing labels SQLite database, and `imported_labels.json` is migrated once. Dependencies: PyYAML as an optional extra `[labels]` for TagPacks, used only with `yaml.safe_load` (design.md, decision 6).
 
 ## Capabilities
 

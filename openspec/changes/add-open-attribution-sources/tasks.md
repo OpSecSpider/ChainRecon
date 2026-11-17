@@ -19,6 +19,7 @@
 - [ ] 2.2 GraphSense TagPacks (optional `[labels]` extra, `yaml.safe_load`): per-tag source, confidence, category/abuse, actor, lastmod; confidence → strength/kind per design.md §2; OFAC entity names from `aidecisions_ofac`. Verify with a fixture TagPack covering header-level and tag-level fields, a `heuristic` tag, and a missing PyYAML.
 - [ ] 2.3 eth-labels (`data/csv/accounts.csv`): chainId → chain, strength 1, upstream "Etherscan-family label cloud". Verify with a fixture CSV.
 - [ ] 2.4 wallet-attribution: import rows whose `source` is not imported directly (decision 4), keep `source`/`source_url` as upstream. Verify with a fixture that includes a `graphsense` row (skipped) and a `defillama-cex` row (kept).
+- [ ] 2.7 Ransomwhere from Zenodo (`ransomwhere.json`, CC BY 4.0): address, family as category, type `scam` (design.md decision 11), strength 1; wallet-attribution's `ransomwhere` rows skipped. Verify with a fixture including an `Unlabeled` family.
 - [ ] 2.5 A failed or empty download keeps the previous copy; `update-labels` prints count, skipped count, licence or error per list.
 - [ ] 2.6 Elliptic++: script under `tools/` that reads the dataset from a user-given folder and benchmarks clustering / risk heuristics; nothing downloaded or shipped.
 
@@ -39,6 +40,8 @@
 - [ ] 4.6 Clustering engine with method and confidence per cluster.
 - [ ] 4.7 Investigation graph over transactions, addresses, entities, exchanges, mixers.
 - [ ] 4.8 Risk engine: sanctions (fail-closed), scam, darknet, ransomware, hacks; new label types.
+- [ ] 4.10 More sources from the second survey: BitcoinHeist (UCI), XBlock (terms first), mempool mining pools, RolodETH (check overlap), IBM AML-Data for pattern-detector tests.
+- [ ] 4.11 Stablecoin freeze facts in reports ("blacklisted by Tether") from wallet-attribution rows, per design.md decision 10.
 - [ ] 4.9 Chains not yet supported: XRP and others from the target list (check `chains.py` first).
 
 ## 5. Checks and docs

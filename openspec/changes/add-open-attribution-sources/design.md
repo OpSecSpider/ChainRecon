@@ -43,6 +43,29 @@ eth-labels, Forta, the GraphSense `etherscan-*` packs and wallet-attribution's `
 
 wallet-attribution already contains eth-labels, GraphSense, Forta, OFAC (0xB10C) and DefiLlama CEX. Two rows from it and from its own upstream are **one** piece of evidence, not two. ChainRecon must never present that as agreement between sources.
 
+### Second survey (2026-11-16)
+
+A second list of candidates, checked the same way:
+
+| # | Source | Data licence | Format, size | Updated | Verdict |
+|---|---|---|---|---|---|
+| 16 | Ransomwhere — [Zenodo 13999026](https://zenodo.org/records/13999026) (same data as the `api.ransomwhe.re/export` endpoint) | **CC BY 4.0** | `ransomwhere.json` 5.6 MB: 11,186 BTC addresses with `family` (Locky 7,037, NotNevada 2,802, Unlabeled 721, Conti 103…), transactions, amounts | last record 2024-10-29, frozen since | **Phase 1**: small, free, cites the ransomware family. Crowdsourced → strength 1. Import directly and skip wallet-attribution's `ransomwhere` rows (decision 4). Download from zenodo.org (versioned, licence stated) |
+| 17 | BitcoinHeist, [UCI 526](https://archive.ics.uci.edu/dataset/526/bitcoinheist+ransomware+address+dataset) | **CC BY 4.0** | 2,916,697 rows of address-per-day features, 2009–2018; ransomware labels from the Montreal, Princeton and Padua studies | 2020 | Phase 3: benchmark; its ransomware addresses as `research` (strength 2) labels only after checking the overlap with Ransomwhere |
+| 18 | IBM AML-Data ([GitHub](https://github.com/IBM/AML-Data), Kaggle `ealtman2019/ibm-transactions-for-anti-money-laundering-aml`) | Repo Apache-2.0; **data CDLA-Sharing-1.0** | synthetic bank transactions, not crypto | 2025 | Phase 3, low priority: only to test pattern detectors (cycles, fan-in/fan-out) with complete labels; never labels |
+| 19 | XBlock (xblock.pro): Ethereum phishing (1,262 accounts) and Ponzi (3,794 contracts) | **to verify** (site is a JS app; download terms not readable without it) | — | academic | Phase 3: check terms; phishing accounts come from Etherscan tags, so treat like other Etherscan-derived data |
+| 20 | [vile/ofac-sdn-list](https://github.com/vile/ofac-sdn-list) | **no licence**; data US government public record | release assets JSON/TOML/CSV/TXT, checked daily | 2026-11-14 | **Skip**: same Treasury SDN XML as 0xB10C. At most a cross-check of the count (0xB10C has 1,074 addresses on 2026-11-16) |
+| 21 | USDT/USDC blacklist (on-chain `AddedBlackList`/`RemovedBlackList`, `Blacklisted`/`UnBlacklisted` events) | on-chain data | ~7,268 USDT addresses blacklisted in 2023–2025 (BlockSec / AMLBot reports, **to verify**) | live | Already covered twice: `chainrecon freeze` checks one address live (`freeze.py`), and wallet-attribution replays the events with unfreezes applied. Import wallet-attribution's rows; **a freeze is not a label of wrongdoing** (see decision 10) |
+| 22 | [brianleect/etherscan-labels](https://github.com/brianleect/etherscan-labels) | MIT (repo) | JSON/CSV dumps of Etherscan-family label pages | **2023-10, stale** | Skip direct import; already inside wallet-attribution as `etherscan-labels` |
+| 23 | [verynifty/RolodETH](https://github.com/verynifty/RolodETH) | MIT | 144 MB, Ethereum | **2023-01, stale** | Phase 3 at most; check overlap with eth-labels first |
+| 24 | PyTorch Geometric `EllipticBitcoinDataset` | as Kaggle Elliptic: **CC BY-NC-ND 4.0** | loader for the same three CSVs | — | Convenient way to load the Elliptic benchmark in `tools/`; adds a heavy optional dependency, so only as an alternative to reading the CSVs |
+| 25 | [mempool/mining-pools](https://github.com/mempool/mining-pools) (found via ChainQuery) | MIT | JSON of coinbase tags and pool payout addresses | 2026-11-14 | Phase 3: small, maintained BTC source for `service` (mining pool) labels |
+
+Notes:
+
+- `qwqw3535/EllipticPlusPlus` is a fork (now `donggyu-lee1/EllipticPlusPlus`) of `git-disl/EllipticPlusPlus`; use the original.
+- Elliptic2 (paper arXiv 2404.19109): 122k labelled subgraphs in a background graph of 49M clusters and 196M transactions — the most relevant benchmark for laundering shapes. Data terms still **to verify** (task 0.5).
+- OpenSanctions: the count of 14,049 crypto addresses comes from that conversation, not from OpenSanctions data — **to verify** when the importer is written.
+
 ## 2. Provenance model (task 0.2)
 
 Every imported label row stores:
@@ -90,6 +113,8 @@ Confidence → strength / kind (the GraphSense taxonomy is used as the reference
 7. **Shipping**: no dataset is shipped. Everything is downloaded by `update-labels` from `raw.githubusercontent.com` (GitHub-hosted lists) — no address under investigation is sent anywhere. Non-commercial licences (OpenSanctions, Kaggle Elliptic) are shown in `update-labels` output and `labels why`.
 8. **Benchmarks**: Elliptic++ / Elliptic2 / Kaggle Elliptic are read from a folder the user points to (`tools/`), never downloaded by ChainRecon and never turned into labels.
 9. **Untrusted text**: all imported names, categories and URLs are attacker-influenced (anyone can open a PR to these repos): escape in HTML, neutralise in CSV, show URLs as text.
+10. **Stablecoin freezes**: an address blacklisted by Tether or Circle is shown as a fact ("blacklisted by Tether", with the date when known), not as a label type with risk. Issuers freeze on law-enforcement requests, but also victims' and exchanges' own addresses. Only a source naming the wrongdoing sets a risk type.
+11. **Ransomware**: Ransomwhere's `family` is stored as the category (`ransomware: Locky`); in phase 1 it maps to type `scam`, and to its own type in the risk-engine change. `Unlabeled` family stays as such, not guessed.
 
 ## Risks
 
