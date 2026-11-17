@@ -33,6 +33,7 @@ dependencies = [
 [project.optional-dependencies]
 web = ["flask>=3.0", "fpdf2>=2.7"]
 pdf = ["fpdf2>=2.7"]
+labels = ["pyyaml>=6.0"]
 
 [project.urls]
 "Based on" = "https://github.com/bobslayerX/crypttrace"

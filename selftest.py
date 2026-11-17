@@ -1429,6 +1429,8 @@ bulk31.DB_PATH = dir31 / "bulk_labels.sqlite"
 bulk31._reset()
 SS_URL, OFAC_URL = labels.SOURCES[0]["url"], labels.ofac_url("ETH")
 answers31.update({labels.ofac_url(t): "" for t in labels.OFAC_TICKERS})   # other tickers: empty
+TP_URL = next(s for s in labels.SOURCES if s["format"] == "tagpacks")["url"]
+answers31[TP_URL] = labels.requests.ConnectionError("not in this section")
 OLD_PHISH = "0x" + "ab" * 20
 try:
     # an older version's file: a sourced ScamSniffer entry, an OFAC entry with
@@ -1457,7 +1459,7 @@ try:
     res31 = dict((n, c) for n, c, e, _ in labels.update())
     labels._KNOWN.clear()
     check("ScamSniffer's JSON list and OFAC's text list are both read",
-          list(res31.values()) == [2, 2], str(res31))
+          list(res31.values())[:2] == [2, 2], str(res31))
     check("a phishing address is labelled as such, with its source",
           labels.type_of(PHISH) == "scam" and "ScamSniffer" in labels.lookup(PHISH)["source"])
     check("where both lists name an address, the sanctions label wins", labels.type_of(BOTH) == "sanctioned")
@@ -1606,6 +1608,7 @@ answers39.update({
     labels.ofac_url("LTC"): f"{LTC39}\n", labels.ofac_url("SOL"): f"{SOL39}\n",
     labels.ofac_url("XMR"): "\n".join(XMR39) + "\n",
     labels.ofac_url("ZEC"): labels.requests.ConnectionError("down"),
+    TP_URL: labels.requests.ConnectionError("not in this section"),
 })
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers39[url]) if isinstance(answers39.get(url), Exception) else Resp31(answers39[url]))
@@ -1660,6 +1663,231 @@ try:
           (bulk31.lookup_imported("0x" + "e1" * 20) or {}).get("dataset") == "ofac-0xb10c")
 finally:
     labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get39, real_imported39, real_db39
+    bulk31._reset()
+    labels._KNOWN.clear()
+
+# ---------------------------------------------------------------- GraphSense TagPacks
+section("40. GraphSense TagPacks: per-tag provenance, confidence → strength, PyYAML optional")
+import io
+import zipfile as zip40
+dir40 = Path(tempfile.mkdtemp())
+real_get40, real_imported40, real_db40 = labels.requests.get, labels._IMPORTED, bulk31.DB_PATH
+labels._IMPORTED = dir40 / "imported_labels.json"
+bulk31.DB_PATH = dir40 / "bulk_labels.sqlite"
+bulk31._reset()
+TP40 = next(s for s in labels.SOURCES if s["format"] == "tagpacks")
+# real addresses (valid checksums); what the fixture packs say about them is invented
+ARCH40, BMEX40 = "1Archive1n2C579dMsAu3iC6tWzuQJz8dN", "3BMEXbSSrK2K7cRgqxrtqUWfxowBBrW1BE"
+CJ40, PH40, WEAK40, NOCONF40 = ("bc1qnfu52l5vgg0gf2hw98epfvupveepnq7tg5l75h", "0x" + "4c" * 20,
+                                "0x" + "5d" * 20, "0x" + "6e" * 20)
+HEUR40, FROZEN40, SANC40 = "0x" + "7f" * 20, "0x" + "8a" * 20, "TA3rH2A7iHnm6pKH8gr9cK1EZnShnmZdFg"
+XMR40 = "44dZUJ7w1T3fKAvFW8XyXUVoAGSbFvXef2wcbnsjNKGWYorpLJBjth5VKSFhLGkpYKJb2J341tdZHBnbpv72WL7e8zuxfR2"
+PACKS40 = {
+    # header-level fields, inherited by every tag; one tag overrides some of them
+    "header.yaml": f"""title: Fixture reserve wallets
+creator: selftest
+confidence: service_data
+category: exchange
+currency: BTC
+label: fixture exchange reserve
+source: https://example.org/por
+lastmod: 2022-11-16
+actor: fixturex
+is_cluster_definer: true
+tags:
+- address: {BMEX40}
+- address: {ARCH40}
+  label: Internet Archive
+  category: organization
+  confidence: ownership
+  source: https://archive.org/donate/cryptocurrency/
+  lastmod: 2024-01-02
+""",
+    # tag-level fields only
+    "tags/tag-level.yaml": f"""title: Fixture tag-level pack
+creator: selftest
+tags:
+- address: '{PH40}'
+  currency: ETH
+  label: fake-wallet.example
+  source: https://example.org/scamdb
+  abuse: phishing
+  confidence: forensic
+- address: '{WEAK40}'
+  currency: ETH
+  label: weak crawl
+  source: https://example.org/crawl
+  abuse: scam
+  confidence: web_crawl
+- address: '{HEUR40}'
+  currency: ETH
+  label: heuristic guess
+  source: https://example.org/guess
+  category: exchange
+  confidence: heuristic
+- address: '{NOCONF40}'
+  currency: ETH
+  label: no confidence given
+  source: https://example.org/none
+  abuse: phishing
+- address: {CJ40}
+  currency: BTC
+  label: Samourai Wallet
+  source: https://example.org/coinjoins
+  category: coinjoin
+  confidence: forensic
+- address: '{FROZEN40}'
+  currency: ETH
+  label: USDT_blacklisted
+  source: https://example.org/frozen
+  category: black_list
+  confidence: ledger_immanent
+- address: {XMR40}
+  currency: XMR
+  label: monero
+  source: https://example.org/xmr
+  confidence: authority_data
+- address: '0xnot-an-address'
+  currency: ETH
+  label: broken
+  source: https://example.org/broken
+  confidence: forensic
+""",
+    # aidecisions_ofac-style: the SDN entity's name, no address of its own type
+    "aidecisions_ofac.yaml": f"""title: OFAC SDN crypto addresses (fixture)
+creator: selftest
+confidence: authority_data
+lastmod: '2026-09-14'
+tags:
+- address: {SANC40}
+  currency: TRX
+  label: FIXTURE SANCTIONED ENTITY
+  source: https://www.treasury.gov/ofac/downloads/sdn.csv
+  category: sanction
+""",
+    "broken.yaml": "title: [unclosed\ntags: {",
+}
+EVIL40 = "title: !!python/object/apply:os.system ['echo pwned']\ntags: []\n"
+
+
+def zip40_of(packs):
+    buf = io.BytesIO()
+    with zip40.ZipFile(buf, "w") as z:
+        z.writestr("graphsense-tagpacks-master/README.md", "readme")
+        z.writestr("graphsense-tagpacks-master/actors/graphsense.actorpack.yaml", "actors: []")
+        for n, text in packs.items():
+            z.writestr(f"graphsense-tagpacks-master/packs/{n}", text)
+    return buf.getvalue()
+
+
+class Resp40:
+    def __init__(self, body):
+        self.content = body if isinstance(body, bytes) else body.encode()
+        self.text = self.content.decode("utf-8", "replace")
+    def raise_for_status(self): pass
+    def json(self): return json.loads(self.text)
+
+
+answers40 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
+answers40.update({labels.SOURCES[0]["url"]: "[]", labels.ofac_url("TRX"): f"{SANC40}\n",
+                  TP40["url"]: zip40_of(PACKS40)})
+asked40 = []
+
+
+def get40(url, timeout=30):
+    asked40.append(url)
+    a = answers40[url]
+    if isinstance(a, Exception):
+        raise a
+    return Resp40(a)
+
+
+labels.requests.get = get40
+try:
+    if labels._yaml() is None:
+        check("PyYAML is installed for the TagPack checks (pip install -e \".[labels]\")", False)
+    else:
+        res40 = {n: (c, e, note) for n, c, e, note in labels.update()}
+        gs40 = res40[TP40["name"]]
+        labels._KNOWN.clear()
+        rows40 = {r["key"]: r for a in (BMEX40, ARCH40, PH40, WEAK40, HEUR40, NOCONF40, CJ40, SANC40)
+                  for r in bulk31.imported_rows(a) if r["dataset"] == "graphsense-tagpacks"}
+        check("the TagPacks are read from the archive and stored as one dataset",
+              gs40[1] is None and gs40[0] == 8 and "4 packs" in gs40[2], str(gs40))
+        bm40 = rows40.get(BMEX40.lower(), {})
+        check("a tag inherits the pack header: label, category, source, confidence, actor, lastmod",
+              (bm40.get("name"), bm40.get("type"), bm40.get("category"), bm40.get("upstream"),
+               bm40.get("confidence"), bm40.get("strength"), bm40.get("kind"), bm40.get("actor"),
+               bm40.get("lastmod"), bm40.get("chain"), bm40.get("licence"))
+              == ("fixture exchange reserve", "exchange", "exchange", "https://example.org/por",
+                  "service_data", 2, "attribution", "fixturex", "2022-11-16", "btc", "MIT"), str(bm40))
+        ar40 = rows40.get(ARCH40.lower(), {})
+        check("a tag's own fields override the header's",
+              (ar40.get("name"), ar40.get("type"), ar40.get("confidence"), ar40.get("strength"),
+               ar40.get("upstream"), ar40.get("lastmod"))
+              == ("Internet Archive", "service", "ownership", 3,
+                  "https://archive.org/donate/cryptocurrency/", "2024-01-02"), str(ar40))
+        check("abuse maps to a type; forensic → strength 2, web_crawl → strength 1",
+              labels.type_of(PH40) == "scam" and labels.lookup(PH40)["strength"] == 2
+              and labels.lookup(PH40)["upstream"] == "https://example.org/scamdb"
+              and labels.lookup(WEAK40)["strength"] == 1 and labels.lookup(WEAK40)["confidence"] == "web_crawl")
+        check("a `heuristic` tag is stored as heuristic and never shown as the label",
+              rows40[HEUR40]["kind"] == "heuristic" and rows40[HEUR40]["strength"] == 0
+              and labels.lookup(HEUR40) is None and labels.type_of(HEUR40) == "unknown")
+        check("a tag with no confidence counts as unknown: heuristic, not shown",
+              rows40[NOCONF40]["kind"] == "heuristic" and labels.lookup(NOCONF40) is None)
+        check("a CoinJoin participant is heuristic whatever its confidence, never a mixer label",
+              rows40[CJ40.lower()]["kind"] == "heuristic" and labels.type_of(CJ40) == "unknown")
+        check("a stablecoin-blacklist tag, an XMR tag and an invalid address are counted and skipped",
+              not bulk31.imported_rows(FROZEN40) and not bulk31.imported_rows(XMR40)
+              and "skipped 1 stablecoin-blacklist" in gs40[2]
+              and "(XMR 1)" in gs40[2] and "skipped 1 that are not valid addresses" in gs40[2], gs40[2])
+        check("a pack that is not valid YAML is named, the rest are imported",
+              "could not read 1 packs (broken.yaml)" in gs40[2], gs40[2])
+        evil40 = labels._tagpack_rows({"evil.yaml": EVIL40}, TP40, "2026-11-16", labels._yaml())
+        check("only the safe loader is used: a !!python/object pack is unreadable, not executed",
+              evil40 == ([], "could not read 1 packs (evil.yaml)"), str(evil40))
+        sanc40 = labels.lookup(SANC40)
+        check("an OFAC-listed address gets the SDN entity name from the aidecisions_ofac pack",
+              sanc40["type"] == "sanctioned" and sanc40["dataset"] == "ofac-0xb10c"
+              and sanc40["name"] == "OFAC SDN (sanctioned): FIXTURE SANCTIONED ENTITY"
+              and "entity name from graphsense-tagpacks" in sanc40["source"], str(sanc40))
+        check("a sanctions tag alone never makes an address sanctioned",
+              rows40[SANC40.lower()]["type"] == "unknown" and rows40[SANC40.lower()]["category"] == "sanction")
+        run40 = " ".join(CliRunner().invoke(cli39.app, ["update-labels"]).output.split())
+        check("update-labels prints the TagPack count and what was skipped",
+              "GraphSense" in run40 and "8 addresses" in run40
+              and "3 stored as heuristic" in run40, run40)
+        out40 = CliRunner().invoke(cli39.app, ["label", PH40]).output
+        check("`chainrecon label` answers for a GraphSense address", "fake-wallet.example" in out40, out40)
+        # a failed download keeps the previous copy
+        answers40[TP40["url"]] = labels.requests.ConnectionError("down")
+        err40 = {n: e for n, _, e, _ in labels.update()}[TP40["name"]]
+        labels._KNOWN.clear()
+        check("a failed TagPack download keeps the previous copy",
+              "kept the previous copy" in (err40 or "") and labels.type_of(PH40) == "scam", str(err40))
+        # without PyYAML: nothing is downloaded, the user is told how to enable it
+        answers40[TP40["url"]] = zip40_of({})
+        saved_yaml40 = sys.modules.get("yaml")
+        sys.modules["yaml"] = None
+        try:
+            asked40.clear()
+            noyaml40 = {n: (c, e) for n, c, e, _ in labels.update()}[TP40["name"]]
+            run40b = CliRunner().invoke(cli39.app, ["update-labels"])
+        finally:
+            if saved_yaml40 is not None:
+                sys.modules["yaml"] = saved_yaml40
+            else:
+                sys.modules.pop("yaml", None)
+        labels._KNOWN.clear()
+        check("without PyYAML, GraphSense is skipped with how to enable it, and not downloaded",
+              noyaml40[0] == 0 and "PyYAML is not installed" in (noyaml40[1] or "")
+              and ".[labels]" in noyaml40[1] and TP40["url"] not in asked40, str(noyaml40))
+        check("without PyYAML, the other lists still update and the previous TagPacks stay",
+              labels.type_of(SANC40) == "sanctioned" and labels.type_of(PH40) == "scam"
+              and "PyYAML" in run40b.output, run40b.output)
+finally:
+    labels.requests.get, labels._IMPORTED, bulk31.DB_PATH = real_get40, real_imported40, real_db40
     bulk31._reset()
     labels._KNOWN.clear()
 

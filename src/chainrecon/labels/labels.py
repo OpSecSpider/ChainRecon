@@ -10,14 +10,17 @@ Two layers:
      phishing blacklist) into the labels
      SQLite database (bulk.py), one row per (address, dataset) with provenance.
      They are fetched on the user's machine rather than shipped: ScamSniffer's
-     list is GPL-licensed, and both change daily.
+     list is GPL-licensed, and both change daily. GraphSense's public TagPacks
+     are imported too when PyYAML is installed (`pip install -e ".[labels]"`).
 The seed set takes priority on conflicts, so its richer names win. Older
 versions kept imported labels in imported_labels.json; that file is migrated
 into the database once and renamed to imported_labels.json.migrated.
 """
 import datetime as dt
+import io
 import json
 import re
+import zipfile
 import sqlite3
 from pathlib import Path
 from typing import Optional, Dict, List
@@ -81,7 +84,61 @@ SOURCES: List[dict] = [
         "strength": 3,
         "kind": "attribution",
     },
+    {
+        "name": "GraphSense public TagPacks (attribution tags, each citing its source)",
+        "url": "https://github.com/graphsense/graphsense-tagpacks/archive/refs/heads/master.zip",
+        "format": "tagpacks",
+        "label": "",
+        "type": "unknown",
+        "source": "GraphSense public TagPacks (github.com/graphsense/graphsense-tagpacks)",
+        "source_kind": "research",
+        "dataset": "graphsense-tagpacks",
+        "chain": "",
+        "category": "",
+        "licence": "MIT",
+        "upstream": "",
+        "confidence": "",
+        "strength": 0,
+        "kind": "attribution",
+    },
 ]
+
+# GraphSense confidence (graphsense-lib tagpack/db/confidence.csv) → ChainRecon
+# strength, per design.md §2. Anything else, a missing value included, is
+# `unknown`: strength 0, kind heuristic, never shown as the label.
+CONFIDENCE_STRENGTH = {
+    "override": 3, "ownership": 3, "ledger_immanent": 3, "manual_transaction": 3,
+    "authority_data": 3,
+    "service_api": 2, "forensic_investigation": 2, "service_data": 2, "trusted_provider": 2,
+    "forensic": 2,
+    "untrusted_transaction": 1, "web_crawl": 1,
+    "heuristic": 0, "unknown": 0,
+}
+
+# TagPack `abuse` (wins when present) or `category` → ChainRecon type. Concepts
+# with no ChainRecon type yet (darknet market, terrorism financing, a person)
+# keep their name with type unknown until the risk engine adds types; a
+# sanctions tag never makes an address `sanctioned` (design.md decision 12).
+TAGPACK_TYPES = {
+    "ransomware": "scam", "sextortion": "scam", "phishing": "scam", "scam": "scam",
+    "ponzi_scheme": "scam", "pyramid_scheme": "scam", "investment_fraud": "scam",
+    "service_hack": "scam",
+    "exchange": "exchange", "mixing_service": "mixer", "coinjoin": "mixer",
+    "defi_dex": "dex", "defi": "service", "defi_lending": "service", "wallet_service": "service",
+    "service": "service", "miner": "service", "gambling": "service", "organization": "service",
+}
+# CoinJoin participants: coins were mixed, the owner is not a mixer (design.md
+# §2, decision 13). Stored as heuristic rows, never shown as the label.
+TAGPACK_HEURISTIC = {"coinjoin"}
+# A stablecoin freeze is a fact, not a label (design.md decision 10, task 4.11).
+TAGPACK_SKIP = {"black_list"}
+
+# TagPack currency → chains ChainRecon traces, tried in order (as for OFAC).
+TAGPACK_CURRENCIES: Dict[str, tuple] = {
+    "BTC": ("btc",), "ETH": ("eth",), "TRX": ("tron",), "LTC": ("ltc",), "SOL": ("sol",),
+    "DOGE": ("doge",), "BSC": ("bsc",), "BEP20": ("bsc",), "MATIC": ("polygon",),
+    "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"),
+}
 
 # 0xB10C publishes one list per ticker (lists/sanctioned_addresses_<TICKER>.txt).
 # Each ticker maps to the chains ChainRecon traces whose address format it may
@@ -309,6 +366,113 @@ def _fetch_ofac(src: dict, today: str, timeout: int) -> tuple:
     return list(rows.values()), "; ".join(parts), None
 
 
+def _yaml():
+    """PyYAML when installed (the optional `[labels]` extra), else None."""
+    try:
+        import yaml
+    except ImportError:
+        return None
+    return yaml
+
+
+def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml) -> tuple:
+    """TagPack files (name → YAML text) → (rows, note).
+
+    Each tag inherits the pack header's fields it does not set itself. Only the
+    safe loader is used (libyaml's when available: same rules, faster). One row
+    per address: when several tags name it, the strongest attribution is kept.
+    """
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    rows: Dict[str, dict] = {}
+    skipped: Dict[str, int] = {}
+    invalid, frozen, unreadable = 0, 0, []
+    for name, text in sorted(packs.items()):
+        try:
+            pack = yaml.load(text, Loader=loader)
+            tags = pack.get("tags") or []
+            if not isinstance(tags, list):
+                raise ValueError("tags is not a list")
+        except (yaml.YAMLError, AttributeError, ValueError):
+            unreadable.append(name)
+            continue
+        header = {k: v for k, v in pack.items() if k != "tags"}
+        for tag in tags:
+            if not isinstance(tag, dict):
+                invalid += 1
+                continue
+            t = {**header, **tag}
+            addr = str(t.get("address") or "").strip()
+            concept = str(t.get("abuse") or t.get("category") or "")
+            if concept in TAGPACK_SKIP or str(t.get("category") or "") in TAGPACK_SKIP:
+                frozen += 1
+                continue
+            currency = str(t.get("currency") or "").upper()
+            chains = TAGPACK_CURRENCIES.get(currency) if currency else OFAC_ANY_CHAIN
+            if chains is None:
+                skipped[currency] = skipped.get(currency, 0) + 1
+                continue
+            chain = next((c for c in chains if addr and addresses.validate(addr, c)[0]), None)
+            if chain is None:
+                invalid += 1
+                continue
+            confidence = str(t.get("confidence") or "")
+            strength = CONFIDENCE_STRENGTH.get(confidence, 0)
+            kind = "attribution" if confidence in CONFIDENCE_STRENGTH and strength > 0 \
+                else "heuristic"
+            if concept in TAGPACK_HEURISTIC or str(t.get("category") or "") in TAGPACK_HEURISTIC:
+                strength, kind = 0, "heuristic"
+            row = {"key": addr.lower(), "chain": chain,
+                   "name": str(t.get("label") or t.get("actor") or t.get("title") or ""),
+                   "type": TAGPACK_TYPES.get(concept, "unknown"), "category": concept,
+                   "upstream": str(t.get("source") or ""), "licence": src["licence"],
+                   "imported_at": today, "lastmod": str(t.get("lastmod") or ""),
+                   "confidence": confidence, "strength": strength, "kind": kind,
+                   "actor": str(t.get("actor") or "")}
+            old = rows.get(row["key"])
+            if old is None or ((row["kind"] == "attribution", row["strength"])
+                               > (old["kind"] == "attribution", old["strength"])):
+                rows[row["key"]] = row
+    parts = []
+    if skipped:
+        top = sorted(skipped.items(), key=lambda kv: -kv[1])
+        parts.append(f"skipped {sum(skipped.values())} on chains ChainRecon does not trace ("
+                     + ", ".join(f"{c} {n}" for c, n in top[:8])
+                     + (", …" if len(top) > 8 else "") + ")")
+    if frozen:
+        parts.append(f"skipped {frozen} stablecoin-blacklist tags (a freeze is not a label)")
+    if invalid:
+        parts.append(f"skipped {invalid} that are not valid addresses")
+    heuristic = sum(r["kind"] == "heuristic" for r in rows.values())
+    if heuristic:
+        parts.append(f"{heuristic} stored as heuristic, never shown as a label")
+    if unreadable:
+        parts.append(f"could not read {len(unreadable)} packs ({', '.join(unreadable[:5])})")
+    return list(rows.values()), "; ".join(parts)
+
+
+def _fetch_tagpacks(src: dict, today: str, timeout: int) -> tuple:
+    """GraphSense's TagPack repository as one zip → (rows, note, error).
+
+    The archive is one consistent snapshot of every pack. Without PyYAML nothing
+    is downloaded and the previous copy stays.
+    """
+    yaml = _yaml()
+    if yaml is None:
+        return [], "", ("PyYAML is not installed; to import GraphSense TagPacks run "
+                        "pip install -e \".[labels]\" (or pip install pyyaml); kept the previous copy")
+    try:
+        resp = requests.get(src["url"], timeout=timeout)
+        resp.raise_for_status()
+        with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
+            packs = {n.split("/packs/", 1)[1]: z.read(n).decode("utf-8")
+                     for n in z.namelist()
+                     if "/packs/" in n and n.endswith((".yaml", ".yml"))}
+    except (requests.RequestException, zipfile.BadZipFile, UnicodeDecodeError, OSError) as e:
+        return [], "", f"{e}; kept the previous copy"
+    rows, note = _tagpack_rows(packs, src, today, yaml)
+    return rows, f"{len(packs)} packs" + (f"; {note}" if note else ""), None
+
+
 def update(timeout: int = 30) -> List[tuple]:
     """Fetch every source and store each as its own dataset in the labels database.
 
@@ -320,8 +484,9 @@ def update(timeout: int = 30) -> List[tuple]:
     results = []
     for src in SOURCES:
         note = ""
-        if src["format"] == "ofac-tickers":
-            fresh, note, err = _fetch_ofac(src, today, timeout)
+        if src["format"] in ("ofac-tickers", "tagpacks"):
+            fetch = _fetch_ofac if src["format"] == "ofac-tickers" else _fetch_tagpacks
+            fresh, note, err = fetch(src, today, timeout)
             if err:
                 results.append((src["name"], 0, err, ""))
                 continue

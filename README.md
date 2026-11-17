@@ -585,6 +585,14 @@ in `~/.chainrecon/`:
   traces (Bitcoin, Ethereum and EVM chains, Tron, Litecoin, Solana, USDT/USDC
   on any of them); addresses on other chains (Monero, Zcash, …) are counted
   and skipped. Labelled `sanctioned`; it wins where both lists name an address.
+- **GraphSense public TagPacks** (MIT) — about 500,000 attribution tags
+  (mostly Bitcoin: exchanges, mining pools, ransomware, sextortion, hacks),
+  each citing its own source URL and confidence. Needs PyYAML:
+  `pip install -e ".[labels]"`; without it `update-labels` skips them and says
+  so. Downloads a ~14 MB archive and adds ~150 MB to the local database.
+  Low-confidence tags and CoinJoin participants are stored as heuristics and
+  never shown as labels; a sanctions tag here never makes an address
+  `sanctioned` (only the current OFAC list does) but names the SDN entity.
 
 Each download replaces that list's previous copy, so an address taken off a
 list loses its label too. The lists are fetched on your machine rather than

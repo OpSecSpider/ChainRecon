@@ -162,16 +162,28 @@ def lookup_imported(address: str) -> Optional[dict]:
     row = min(rows, key=lambda r: (tier(r), -(r["strength"] or 0), r["dataset"]), default=None)
     if row is None:
         return None
+    name, entity = row["name"], None
+    if tier(row) == 0 and row["type"] == "sanctioned":
+        # the official list gives the flag; another dataset's sanctions tag
+        # (GraphSense `aidecisions_ofac`) may give the sanctioned entity's name
+        entity = next((r for r in rows if r is not row and r["category"] == "sanction"
+                       and (r["name"] or "").strip()), None)
+        if entity:
+            name = f"{name}: {entity['name'].strip()}"
     source = row["source"] or row["title"] or row["dataset"]
     if row["upstream"]:
         source += f"; upstream: {row['upstream']}"
     if row["imported_at"]:
         source += f", downloaded {row['imported_at']}"
-    return {"name": row["name"], "type": row["type"], "source": source,
+    if entity:
+        source += f"; entity name from {entity['dataset']}"
+    return {"name": name, "type": row["type"], "source": source,
             "source_kind": row["source_kind"] or "", "added": row["imported_at"],
             "chain": row["chain"], "dataset": row["dataset"], "upstream": row["upstream"],
             "licence": row["licence"], "confidence": row["confidence"],
-            "strength": row["strength"], "kind": row["kind"], "category": row["category"]}
+            "strength": row["strength"], "kind": row["kind"], "category": row["category"],
+            "actor": row["actor"] or "",
+            "entity": entity["name"].strip() if entity else ""}
 
 
 def imported_count() -> int:

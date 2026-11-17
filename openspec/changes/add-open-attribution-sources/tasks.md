@@ -16,7 +16,7 @@
 ## 2. Phase 1 importers
 
 - [x] 2.1 OFAC (0xB10C): every ticker; keep addresses that validate for a supported chain, count and skip the rest. Verify in `selftest.py` with a fixture containing BTC, ETH, TRX, USDT (0x and T…) and XMR addresses.
-- [ ] 2.2 GraphSense TagPacks (optional `[labels]` extra, `yaml.safe_load`): per-tag source, confidence, category/abuse, actor, lastmod; confidence → strength/kind per design.md §2; OFAC entity names from `aidecisions_ofac`. Verify with a fixture TagPack covering header-level and tag-level fields, a `heuristic` tag, and a missing PyYAML.
+- [x] 2.2 GraphSense TagPacks (optional `[labels]` extra, `yaml.safe_load`): per-tag source, confidence, category/abuse, actor, lastmod; confidence → strength/kind per design.md §2; OFAC entity names from `aidecisions_ofac`. Verify with a fixture TagPack covering header-level and tag-level fields, a `heuristic` tag, and a missing PyYAML.
 - [ ] 2.3 eth-labels (`data/csv/accounts.csv`): chainId → chain, strength 1, upstream "Etherscan-family label cloud". Verify with a fixture CSV.
 - [ ] 2.4 wallet-attribution: import rows whose `source` is not imported directly (decision 4), keep `source`/`source_url` as upstream. Verify with a fixture that includes a `graphsense` row (skipped) and a `defillama-cex` row (kept).
 - [ ] 2.7 Ransomwhere from Zenodo (`ransomwhere.json`, CC BY 4.0): address, family as category, type `scam` (design.md decision 11), strength 1; wallet-attribution's `ransomwhere` rows skipped. Verify with a fixture including an `Unlabeled` family.
