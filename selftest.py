@@ -2866,6 +2866,96 @@ for k, v in saved_env37.items():
     else:
         os.environ[k] = v
 
+section("48. Elliptic++ benchmark (tools/elliptic_benchmark.py): aggregates only, no network")
+import importlib.util as ilu48
+import json as json48
+spec48 = ilu48.spec_from_file_location("elliptic_benchmark", Path("tools") / "elliptic_benchmark.py")
+eb48 = ilu48.module_from_spec(spec48)
+spec48.loader.exec_module(eb48)
+dir48 = Path(tempfile.mkdtemp())
+data48 = dir48 / "EllipticPlusPlus" / "Actors Dataset"
+data48.mkdir(parents=True)
+A48 = {i: f"1Fixture48Addr{i}xxxxxxxxxxxxxxxxx" for i in range(1, 8)}   # invented
+(data48 / "wallets_classes.csv").write_text(
+    "address,class\n" + "".join(f"{A48[i]},{c}\n" for i, c in
+                                  [(1, 1), (2, 1), (3, 2), (4, 2), (5, 3), (6, 2), (7, 1)]))
+(data48 / "AddrTx_edgelist.csv").write_text(
+    "input_address,txId\n" + "".join(f"{A48[i]},{t}\n" for i, t in
+                                       [(1, 101), (2, 101), (3, 102), (4, 102), (5, 102),
+                                        (6, 103), (7, 103), (1, 104)]))
+(data48 / "AddrAddr_edgelist.csv").write_text(
+    "input_address,output_address\n" + f"{A48[3]},{A48[7]}\n{A48[2]},{A48[1]}\n{A48[6]},{A48[6]}\n")
+real_get48, real_db48 = labels.requests.get, bulk31.DB_PATH
+bulk31.DB_PATH = dir48 / "bulk_labels.sqlite"
+bulk31._reset()
+asked48 = []
+def get48(url, *a, **k):
+    asked48.append(url)
+    raise labels.requests.ConnectionError("no network in section 48")
+labels.requests.get = get48
+try:
+    for ds48, row48 in (("fixture-scam48", {"key": A48[7], "name": "Fixture ransomware", "type": "scam"}),
+                        ("fixture-ex48", {"key": A48[3], "name": "Fixture Exchange", "type": "exchange"})):
+        bulk31.replace_dataset(
+            {"dataset": ds48, "title": ds48, "source": "fixture", "source_kind": "community",
+             "url": "", "licence": "fixture", "imported_at": "2026-11-17"},
+            [{**row48, "chain": "btc", "category": row48["type"], "upstream": "", "lastmod": "",
+              "confidence": "", "strength": 2, "kind": "attribution", "actor": ""}])
+    labels._KNOWN.clear()
+    r48 = eb48.benchmark(dir48)
+    check("Elliptic++ files are found in a nested folder and classes counted",
+          r48["addresses"] == {"illicit": 3, "licit": 3, "unknown": 1}, str(r48["addresses"]))
+    lab48 = r48["labels"]
+    check("labels: type × class table and risky labels scored against illicit",
+          lab48["labelled"] == 2 and lab48["by_type"]["scam"]["illicit"] == 1
+          and lab48["by_type"]["exchange"]["licit"] == 1
+          and lab48["risky_label_as_predictor"]["precision"] == 1.0
+          and lab48["risky_label_as_predictor"]["recall"] == round(1 / 3, 4), str(lab48))
+    cl48 = r48["clustering"]
+    check("common-input clusters: sizes and one cluster mixing illicit and licit",
+          cl48["clusters"] == 3 and cl48["largest_cluster"] == 3
+          and cl48["clusters_with_2_classed"] == 3 and cl48["mixed_illicit_and_licit"] == 1, str(cl48))
+    se48 = cl48["seeded_by_elliptic_illicit"]
+    check("cluster seeded by Elliptic's illicit: leave-one-out precision and recall",
+          (se48["true_positive"], se48["false_positive"], se48["false_negative"]) == (2, 1, 1)
+          and se48["base_rate"] == 0.5, str(se48))
+    check("cluster seeded by ChainRecon's risky labels: the licit co-signer is a false positive",
+          (cl48["seeded_by_chainrecon_labels"]["true_positive"],
+           cl48["seeded_by_chainrecon_labels"]["false_positive"]) == (0, 1),
+          str(cl48["seeded_by_chainrecon_labels"]))
+    ex48 = r48["exposure"]
+    check("one-hop exposure: self-payments ignored, both directions count",
+          ex48["edges"] == 2
+          and (ex48["seeded_by_elliptic_illicit"]["true_positive"],
+               ex48["seeded_by_elliptic_illicit"]["false_positive"]) == (2, 1)
+          and ex48["seeded_by_chainrecon_labels"]["false_positive"] == 1, str(ex48))
+    cap48 = eb48.benchmark(dir48, use_labels=False, max_inputs=2)
+    check("--max-inputs leaves out wide transactions; --no-labels skips the label database",
+          cap48["clustering"]["left_out_over_max_inputs"] == 1 and cap48["clustering"]["clusters"] == 2
+          and "labels" not in cap48 and "seeded_by_chainrecon_labels" not in cap48["clustering"],
+          str(cap48["clustering"]))
+    out48 = dir48 / "out.json"
+    import io as io48, contextlib as cl48m
+    buf48 = io48.StringIO()
+    with cl48m.redirect_stdout(buf48):
+        rc48 = eb48.main([str(dir48), "--json", str(out48)])
+    text48 = buf48.getvalue() + out48.read_text()
+    check("report and JSON hold aggregates only: no address, the non-commercial terms stated",
+          rc48 == 0 and not any(a in text48 for a in A48.values())
+          and "non-commercial research only" in text48 and "precision 100.0%" in text48
+          and json48.loads(out48.read_text())["addresses"]["illicit"] == 3, buf48.getvalue()[:400])
+    check("no network is used", not asked48, str(asked48))
+    err48 = io48.StringIO()
+    with cl48m.redirect_stderr(err48):
+        rc48b = eb48.main([str(dir48 / "missing")])
+    check("a folder without the Actors Dataset is an error, exit 2",
+          rc48b == 2 and "is not a folder" in err48.getvalue(), err48.getvalue())
+finally:
+    labels.requests.get, bulk31.DB_PATH = real_get48, real_db48
+    bulk31._reset()
+    labels._KNOWN.clear()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
