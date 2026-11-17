@@ -6,7 +6,7 @@
 - [x] 0.2 Study GraphSense (TagPack schema, confidence levels, actor/entity model) and ChainQuery Sources; decide the provenance fields ChainRecon stores (dataset, upstream source URL, licence, import date, confidence, kind: confirmed / heuristic).
 - [x] 0.3 Study Chain Screener and chaintracer for screening and fund-flow ideas worth borrowing; note what not to copy.
 - [x] 0.4 Decide how many sources may know one address (store all, show all in `labels why`, keep the existing priority for the single label shown).
-- [ ] 0.5 Open questions from design.md: Etherscan terms for scraped label data; Elliptic++ / Elliptic2 data terms and whether Elliptic++ ids are real BTC addresses.
+- [x] 0.5 Open questions from design.md: Etherscan terms for scraped label data; Elliptic++ / Elliptic2 data terms and whether Elliptic++ ids are real BTC addresses.
 
 ## 1. Storage
 

@@ -1,6 +1,6 @@
 # Handoff — add-open-attribution-sources
 
-State on 2026-11-17 (after task 3.1), for continuing in a new session.
+State on 2026-11-17 (after tasks 3.1 and 0.5), for continuing in a new session.
 
 ## Where things are
 
@@ -10,7 +10,7 @@ State on 2026-11-17 (after task 3.1), for continuing in a new session.
 - The change: `openspec/changes/add-open-attribution-sources/`
   - `proposal.md` — why, the 32 candidate sources, target architecture, affected commands.
   - `design.md` — four source surveys (licences, formats, freshness, verdicts), provenance model, confidence → strength/kind mapping, **decisions 1–14**.
-  - `tasks.md` — the work list. Phase 0 (0.1–0.4) done; 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit `7fe8cbe`). Progress 14/41.
+  - `tasks.md` — the work list. Phase 0 (0.1–0.5) done (0.5: commit pending, see `git log`); 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit `7fe8cbe`). Progress 15/41.
   - `specs/address-labels/spec.md` — delta: "Imported labels keep provenance", "Attributions and heuristics stay apart".
 - `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.7, 2.8, 3.1 done.
 
@@ -34,7 +34,9 @@ Task 2.5 (update-labels report) is done: on success `update()` returns the note 
 
 Task 3.1 (`labels why` lists every source) is done: `audit.evidence()` returns `sources` — the `known.json` entry, every imported row (heuristic ones marked, never `shown`) and the OKX-style downloaded set (`bulk.lookup()` now also returns `dataset` = set name and `url`) — each with dataset, upstream, licence, imported/lastmod dates, confidence, strength, kind, source_kind, actor and `shown`. `labels why` prints them all, shown first; missing upstream → `audit.NO_UPSTREAM` ("no upstream source cited"); strength 1 → "weak"; imported text escaped for rich. Printed also when the address has no label (heuristic rows only). selftest section 46.
 
-Next: **task 2.6** (Elliptic++ benchmark script under `tools/`, reads a user-given folder; its data terms are still an open question in 0.5 — check before writing) or, if that waits on 0.5, **task 3.2** (heuristic results shown as heuristic, never stored or presented as labels). Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44/45 (their `requests.get` stubs raise KeyError on unknown URLs). Showing the sanctions note in HTML/MD case files belongs to task 3.3.
+Task 0.5 (open questions) is done, see design.md §1 (rows 8, 9, "Etherscan terms") and decision 8: Elliptic++ actor ids are real BTC addresses, tx ids anonymised, no licence (benchmark reads the user's copy, writes aggregates only); Elliptic2 is CC BY-NC-ND 4.0 and holds clusters, not addresses; Etherscan's terms (2026-08-13) forbid reproducing its name tags and scraping. **Decision 15 (what to do with eth-labels and other Etherscan-derived rows) waits for the project owner** — ask before task 2.6/3.x if not yet answered.
+
+Next: **task 2.6** (Elliptic++ benchmark script under `tools/`, reads a user-given folder; terms checked in 0.5, see decision 8) or, if that waits on 0.5, **task 3.2** (heuristic results shown as heuristic, never stored or presented as labels). Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44/45 (their `requests.get` stubs raise KeyError on unknown URLs). Showing the sanctions note in HTML/MD case files belongs to task 3.3.
 
 ## How to start a new session
 
@@ -48,7 +50,7 @@ Next: **task 2.6** (Elliptic++ benchmark script under `tools/`, reads a user-giv
 
 Use `/opsx:apply` (skill `openspec-apply-change`) to work through tasks.md.
 
-Still open (task 0.5, can run in parallel): Etherscan terms for scraped labels; Elliptic++ / Elliptic2 data terms; XBlock terms; OpenSanctions crypto-address count; Midgard reachability.
+Still open (outside task 0.5, for later phases): XBlock terms; OpenSanctions crypto-address count; Midgard reachability; decision 15.
 
 ## Rules to keep (from openspec/config.yaml and the decisions)
 
