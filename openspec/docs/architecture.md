@@ -15,9 +15,13 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
            {from, to, value, timestamp, hash, symbol, contract?, memo?, kind?, internal?}
               |                     |                       |
          store.py (SQLite)    fetchers/* (one per API)   labels/* (who an address is)
+                                    |                       |
                                     |
                               fetchers/http.py — cache, per-host throttle, 429 backoff
                               (etherscan.py keeps its own cache and throttle)
+
+  heuristics.py — marks inferred links (never labels)
+  untrusted.py  — per-format escaping of text ChainRecon did not write
 ```
 
 - **Analysis modules talk to `chains.py`, not to fetchers.** A new chain is added
@@ -30,7 +34,43 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
 - **Output modules render data and do not fetch:** `render.py` (terminal),
   `report.py` (HTML/Markdown/JSON case file), `evidence.py` (HTML/Markdown/JSON/PDF
   evidence pack), `export.py` (GEXF/GraphML/CSV graph), `analysis.export_csv`
-  (victim list CSV).
+  (victim list CSV). Every text they did not write themselves (label names,
+  upstream URLs, memos, token symbols) goes through `untrusted.py`.
+
+## Labels
+
+`labels/` answers "who is this address". Sources, in the order `labels.attribution()`
+picks an exact-match label (design.md decision 2):
+
+1. `labels/known.json` — curated, shipped, each entry with `source` and `source_kind`.
+   An entry marked `"disputed"` is shown as "… (disputed)" with type `unknown`, so
+   it carries no risk until reviewed.
+2. Imported official lists (`source_kind` `official-list`, e.g. OFAC via 0xB10C).
+3. Self-published addresses: imported, then OKX proof-of-reserves.
+4. Other imported attribution by strength (3 strong … 1 weak), ties by dataset name.
+
+`labels.lookup()` then falls back to partial matches (`partial.json`) and explorer
+tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never chosen.
+
+- **Importers.** `labels.SOURCES` lists each downloaded dataset with its URL,
+  licence, upstream, confidence, strength and kind; `labels.FETCHERS` maps a format
+  to its parser. `labels.update()` (`chainrecon update-labels`) downloads each one
+  and replaces that dataset in one transaction (`bulk.replace_dataset`); a failed,
+  empty or unreadable download keeps the previous copy. Nothing is shipped; datasets
+  derived from Etherscan name tags are imported only with `--etherscan-derived`.
+- **Provenance.** Every imported row keeps dataset, upstream, licence, imported and
+  `lastmod` dates, confidence, strength and kind. `labels/audit.py`: `evidence()` lists
+  every source for an address (`labels why`), `provenance()` adds the label actually
+  shown; `report.py` and `evidence.py` print it ("Where each label comes from").
+- **Sanctions.** `sanctioned` comes only from the current official list. Another
+  dataset's sanctions tag is kept as a claim (`imported.sanction`) and shown as
+  "listed by OFAC per …; not on the current list" (`bulk.sanctions_notes`).
+- **Heuristics.** `heuristics.py` names the inference methods (off-ramp forwarding,
+  bridge timing, first funder, gas funding, common input). Results of `offramp`,
+  `funder`, `gascluster` and `bridges` carry `kind = "heuristic"` and `method`; they
+  are worded "probably" / "likely" and never written to the label database.
+- **Local hide list.** `labels hide` writes `hidden_labels.json`; hidden imported
+  rows are skipped by lookups, risk and sanctions notes, and survive `update-labels`.
 
 ## Chains and their sources
 
@@ -45,9 +85,13 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
 
 Other hosts: api.coingecko.com (prices), tonapi.io and apilist.tronscanapi.com
 (explorer tags; Tronscan only with `TRONSCAN_API_KEY`), ethereum-rpc.publicnode.com
-or `CHAINRECON_ETH_RPC` (stablecoin freeze checks), raw.githubusercontent.com
-(ScamSniffer and OFAC lists, `update-labels` only), www.okx.com / static.okx.com
-(`update-labels --okx` only), api.telegram.org (`watch run --telegram` only).
+or `CHAINRECON_ETH_RPC` (stablecoin freeze checks), api.telegram.org
+(`watch run --telegram` only).
+
+`update-labels` only downloads; it sends no address. It contacts
+raw.githubusercontent.com (ScamSniffer, OFAC/0xB10C, eth-labels, wallet-attribution),
+github.com and its redirect codeload.github.com (GraphSense TagPacks zip),
+zenodo.org (Ransomwhere), and www.okx.com / static.okx.com (`--okx` only).
 
 ## Local data
 
@@ -58,6 +102,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
 | `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` |
 | `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`) |
+| `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
 | `tonapi_names.json`, `tronscan_tags.json` | `labels/tonapi.py`, `labels/tronscan.py` | explorer tags, cached for 7 days |
 | `watchlist.json` | `watch.py` | watched addresses and their last seen transfer |
@@ -74,4 +119,7 @@ Reports go to `~/chainrecon-reports/` unless `--out` says otherwise.
 ## Tests
 
 `selftest.py` is the test suite: offline, no API keys, fetchers replaced by stubs,
-`CHAINRECON_HOME` pointed at a temporary folder. Run it with `python selftest.py`.
+`CHAINRECON_HOME` pointed at a temporary folder. Run it with `python selftest.py`
+(install `.[web,pdf,labels]` first: the PDF and TagPack sections need the extras).
+A new label source with a live URL needs a stub in every section that runs
+`labels.update()`, so the suite never downloads.

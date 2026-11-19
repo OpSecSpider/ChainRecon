@@ -1,6 +1,6 @@
 # Handoff — add-open-attribution-sources
 
-State on 2026-11-19 (after tasks 3.1, 0.5, 2.9, 2.6, 3.2, 3.3, 3.4 and 3.5), for continuing in a new session.
+State on 2026-11-19 (after tasks 3.1, 0.5, 2.9, 2.6, 3.2, 3.3, 3.4, 3.5, 5.1 and 5.2), for continuing in a new session.
 
 ## Where things are
 
@@ -10,9 +10,9 @@ State on 2026-11-19 (after tasks 3.1, 0.5, 2.9, 2.6, 3.2, 3.3, 3.4 and 3.5), for
 - The change: `openspec/changes/add-open-attribution-sources/`
   - `proposal.md` — why, the 32 candidate sources, target architecture, affected commands.
   - `design.md` — four source surveys (licences, formats, freshness, verdicts), provenance model, confidence → strength/kind mapping, **decisions 1–14**.
-  - `tasks.md` — the work list. Phase 0 (0.1–0.5) done (0.5: commit `2d8b5d2`); 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit `7fe8cbe`); 2.9 done (commit `5ae4b4f`); 2.6 done (commit `2a3dc7a`); 3.2 done (commit `a073e2a`); 3.3 done (commit `91ee431`); 3.4 done (commit `fbd6e80`); 3.5 done (commit `a020f35`). Progress 21/42.
+  - `tasks.md` — the work list. Phase 0 (0.1–0.5) done (0.5: commit `2d8b5d2`); 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit `7fe8cbe`); 2.9 done (commit `5ae4b4f`); 2.6 done (commit `2a3dc7a`); 3.2 done (commit `a073e2a`); 3.3 done (commit `91ee431`); 3.4 done (commit `fbd6e80`); 3.5 done (commit `a020f35`); 5.1 and 5.2 done (one commit, see git log). Progress 23/42; the 19 open items are phase 4, each a separate OpenSpec change.
   - `specs/address-labels/spec.md` — delta: "Imported labels keep provenance", "Attributions and heuristics stay apart", "Imported label text is shown as text", "Wrong labels can be disputed", "Imported labels can be hidden locally".
-- `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1–2.9, 3.1–3.5 done (phases 2 and 3 complete).
+- `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1–2.9, 3.1–3.5, 5.1, 5.2 done (phases 0–3 and 5 complete).
 
 ## Next step
 
@@ -48,12 +48,16 @@ Task 3.4 (untrusted label text, decision 9) is done: `src/chainrecon/untrusted.p
 
 Task 3.5 (usage policy and wrong labels, decision 14) is done: README "Usage policy and wrong labels"; issue template `.github/ISSUE_TEMPLATE/wrong-label.yml`. `known.json` `"disputed"` (`true` / reason / `{reason, issue, since}`): `labels.disputed_info`, `labels.as_disputed` (name "… (disputed)", type `unknown` → no risk, no trace decision; `claimed_type` kept), `labels.describe_dispute`; `labels.attribution()` returns the disputed copy; `labels.known_entry()` is now what `audit.evidence()` reads (no separate known.json read; `audit._known` removed). `audit.audit()["disputed"]`, printed by `labels audit`. Local hide list `bulk.HIDDEN_PATH` (`~/.chainrecon/hidden_labels.json`): `bulk.hide/unhide/hidden/hidden_entry`, dataset or `*`; `imported_rows` carry `hidden`; `lookup_imported`, `sanction_claims`, `sanctions_notes`, `bulk.lookup` (unless `include_hidden`) skip hidden rows; `audit` sources carry `hidden`/`disputed`, `describe()` adds the dispute and "hidden on this machine: …". CLI `labels hide|unhide|hidden` (refuses known.json and unknown datasets); `label` and `labels why` print dispute/hidden. selftest section 52; section 46 now injects its curated fixture into `labels._KNOWN`.
 
-Next: phase 4 items are separate OpenSpec changes. What is left in this change is phase 5: **task 5.1** (run selftest + `openspec validate --strict` — both pass after 3.5) and **task 5.2** (update `openspec/docs/architecture.md` with the labels database and `openspec/docs/security.md` with untrusted label text and the hosts `update-labels` contacts; ЛОКАЛЬНІ-ЗМІНИ.md is already kept per task). Then the change can be archived (`/opsx:archive`) — ask the owner first. Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44/45/47.
+Task 5.1 (checks) is done: selftest 416 passed, 0 failed (venv with `.[web,pdf,labels]`); `openspec validate --strict` passes.
+
+Task 5.2 (docs) is done: `openspec/docs/architecture.md` has a "Labels" section (lookup order, importers, provenance, sanctions claims, heuristics, hide list), `untrusted.py`/`heuristics.py` in the layer diagram, the hosts `update-labels` contacts (raw.githubusercontent.com, github.com/codeload.github.com, zenodo.org, OKX with `--okx`; no address sent), `hidden_labels.json` in local data, the selftest extras and stub rule. `openspec/docs/security.md`: the output table now points at `untrusted.py` (HTML, Markdown, CSV, XML, terminal, PDF), the old "known gap" about unescaped `cli.py` labels is removed (fixed by 3.4, `cli._t`), new section "Imported label data is attacker-controlled too", privacy note for `update-labels`, PyYAML as optional extra. ЛОКАЛЬНІ-ЗМІНИ.md needed nothing new (docs only; user-visible changes were recorded per task).
+
+Next: every task outside phase 4 is done. **Ask the owner** whether to archive the change (`/opsx:archive`, which syncs the delta spec into `openspec/specs/address-labels/`) and whether to merge `feat/open-attribution-sources` into `main`. Phase 4 items each become their own OpenSpec change. Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44/45/47.
 
 ## How to start a new session
 
 - Open the Claude session in **`chainrecon/`** (not the parent `ChainRecon/`): the `/opsx:*` commands and `openspec-*` skills live in `chainrecon/.claude/`, and `openspec` finds its root from there.
-- First message: `Прочитай openspec/changes/add-open-attribution-sources/HANDOFF.md і продовжуй з задачі 5.1 через /opsx:apply`.
+- First message: `Прочитай openspec/changes/add-open-attribution-sources/HANDOFF.md і спитай про архівацію зміни (усі задачі, крім фази 4, виконані)`.
 
 ## Environment
 

@@ -57,5 +57,5 @@
 
 ## 5. Checks and docs
 
-- [ ] 5.1 Run `python selftest.py` (offline, no API keys) and `openspec validate add-open-attribution-sources --strict`.
-- [ ] 5.2 Update `openspec/docs/architecture.md` (labels database) and `openspec/docs/security.md` (untrusted label text, raw.githubusercontent.com during `update-labels` only); record user-visible changes in `ЛОКАЛЬНІ-ЗМІНИ.md`.
+- [x] 5.1 Run `python selftest.py` (offline, no API keys) and `openspec validate add-open-attribution-sources --strict`.
+- [x] 5.2 Update `openspec/docs/architecture.md` (labels database) and `openspec/docs/security.md` (untrusted label text, raw.githubusercontent.com during `update-labels` only); record user-visible changes in `ЛОКАЛЬНІ-ЗМІНИ.md`.
