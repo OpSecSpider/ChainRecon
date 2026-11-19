@@ -4106,6 +4106,66 @@ finally:
         setattr(bitcoin, n, f)
     chains.USE_STORE, chains.OFFLINE, prices63.native_price, store.DB_PATH = state65
 
+
+section("66. Lightning channels and Monero swap locks are recognised from the spending script (add-trace-dead-ends 1.1)")
+from chainrecon import deadend as de66
+K66 = ["02" + "11" * 32, "03" + "22" * 32, "02" + "33" * 32]   # ascending
+CH66 = "bc1qchannel66"
+
+
+def ms66(*keys, m=2):
+    n = len(keys)
+    return " ".join([f"OP_PUSHNUM_{m}"] + sum([["OP_PUSHBYTES_33", k] for k in keys], [])
+                    + [f"OP_PUSHNUM_{n}", "OP_CHECKMULTISIG"])
+
+
+def hist66(asm, locktime=0, sequence=0xFFFFFFFD, kind="v0_p2wsh", addr=CH66):
+    fund = {"txid": "f" * 64, "locktime": 0, "vin": [],
+            "vout": [{"scriptpubkey_address": addr, "scriptpubkey_type": kind, "value": 5_000_000}]}
+    spend = {"txid": "c" * 64, "locktime": locktime,
+             "vin": [{"prevout": {"scriptpubkey_address": addr, "scriptpubkey_type": kind, "value": 5_000_000},
+                      "inner_witnessscript_asm": asm, "sequence": sequence}],
+             "vout": [{"scriptpubkey_address": "bc1qpeer66", "scriptpubkey_type": "v0_p2wpkh", "value": 4_990_000}]}
+    return [spend, fund]
+
+
+SWAP66 = f"OP_PUSHBYTES_33 {K66[1]} OP_CHECKSIGVERIFY OP_PUSHBYTES_33 {K66[0]} OP_CHECKSIG"
+d66 = de66.detect(CH66, hist66(ms66(K66[0], K66[1]), locktime=0x20ABCDEF, sequence=0x80123456))
+check("force close (sorted 2-of-2, locktime 0x20…, sequence 0x80…) → lightning-channel, high, txids",
+      d66 == {"method": "lightning-channel", "confidence": "high",
+              "funding_txids": ["f" * 64], "closing_txids": ["c" * 64]}, str(d66))
+d66 = de66.detect(CH66, hist66(ms66(K66[0], K66[1])))
+check("cooperative close (no commitment markers) → lightning-channel, medium",
+      d66 and (d66["method"], d66["confidence"]) == ("lightning-channel", "medium"), str(d66))
+check("only one marker (locktime 0x20…, ordinary sequence) → medium",
+      (de66.detect(CH66, hist66(ms66(K66[0], K66[1]), locktime=0x20000001)) or {}).get("confidence") == "medium")
+d66 = de66.detect(CH66, hist66(SWAP66))
+check("swap lock (<A> CHECKSIGVERIFY <B> CHECKSIG) → xmr-atomic-swap, medium",
+      d66 and (d66["method"], d66["confidence"], d66["closing_txids"]) == ("xmr-atomic-swap", "medium", ["c" * 64]),
+      str(d66))
+check("2-of-3 multisig → no match", de66.detect(CH66, hist66(ms66(*K66))) is None)
+check("2-of-2 with keys not ascending → no match", de66.detect(CH66, hist66(ms66(K66[1], K66[0]))) is None)
+check("2-of-2 with the same key twice → no match", de66.detect(CH66, hist66(ms66(K66[0], K66[0]))) is None)
+check("single-key P2WSH (<A> CHECKSIG) → no match",
+      de66.detect(CH66, hist66(f"OP_PUSHBYTES_33 {K66[0]} OP_CHECKSIG")) is None)
+check("sorted 2-of-2 script on a non-P2WSH input → no match",
+      de66.detect(CH66, hist66(ms66(K66[0], K66[1]), kind="v0_p2wpkh")) is None)
+check("a spend of another address does not classify this one",
+      de66.detect("bc1qother66", hist66(ms66(K66[0], K66[1]))) is None)
+check("unspent address (funding only) → no match from scripts", de66.detect(CH66, hist66("")[1:]) is None)
+check("uncompressed / malformed keys → no match",
+      de66.detect(CH66, hist66(ms66("04" + "11" * 32, K66[1]))) is None
+      and de66.detect(CH66, hist66(SWAP66.replace(K66[0], "zz" * 33))) is None)
+check("terminal wording comes from ChainRecon",
+      de66.line("lightning-channel", "high") == "Lightning channel (confidence high) — payments inside the "
+      "channel are off-chain; trail ends here [heuristic: lightning-channel]"
+      and de66.line("xmr-atomic-swap", "medium") == "Monero atomic swap (confidence medium) — the other side of "
+      "the trade is on Monero; trail ends here [heuristic: xmr-atomic-swap]")
+check("heuristic methods 'lightning-channel' and 'xmr-atomic-swap' are known and described",
+      all(m in heuristics.METHODS and heuristics.mark({}, m)["method"] == m
+          for m in ("lightning-channel", "xmr-atomic-swap"))
+      and "Lightning" in heuristics.describe("lightning-channel") and "Monero" in heuristics.describe("xmr-atomic-swap"))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
