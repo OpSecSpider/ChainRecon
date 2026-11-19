@@ -18,4 +18,4 @@ All tasks done, one commit per step: proposal d353e8d; 1.1 cedc3a4; 1.2 ccceba4;
 - No per-transfer CSV/JSON export exists in ChainRecon; the spec's "transfer exports" are `chains.transfers` rows (design.md, decision 2 note).
 - Known false negatives kept per the published rules: Whirlpool rounds with a P2WSH output (`7e0814e8…`), JoinMarket takers paying the fee from the largest input (`1e513e33…`), Wasabi 2 rounds under 50 inputs (e.g. small kruw rounds).
 - Not run against a real `~/.chainrecon` store or live mempool.space history beyond fixture fetching.
-- Next: `/opsx:archive` and sync the `coinjoin-detection` spec; merge `feat/coinjoin-detector` into `main` when the owner asks.
+- Archived 2026-11-19 at the owner's request: `openspec/specs/coinjoin-detection/spec.md` created (5 requirements, 16 scenarios); merged into `main` the same day.
