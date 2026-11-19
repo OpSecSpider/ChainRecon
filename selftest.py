@@ -3917,6 +3917,86 @@ try:
 finally:
     store.DB_PATH = real62
 
+
+section("63. Trace stops at a CoinJoin and says so: tree, graph, export, backward, offline (add-coinjoin-detector 3.1)")
+from chainrecon import trace as trace63, export as export63, prices as prices63
+from rich.console import Console as Console63
+import io as io63
+# ME mixes in two Whirlpool rounds and pays one ordinary address; TO pays nobody
+mix2_63 = tx59([POOL59 + 30_000, POOL59, POOL59 + 10_000, POOL59, POOL59 + 5_000], [POOL59] * 5, height=800_007)
+mix2_63["vin"][0]["prevout"]["scriptpubkey_address"] = ME61
+mix2_63["txid"] = f"{99:064x}"
+mix2_63["status"]["block_time"] = 1_700_000_000 + 2_500
+H63 = [H61[0], mix2_63] + H61[1:]
+saved63 = {n: getattr(bitcoin, n) for n in ("transfers", "raw_txs")}
+store63, off63, price63 = chains.USE_STORE, chains.OFFLINE, prices63.native_price
+bitcoin.transfers = REAL_UTXO["transfers"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H63 if address == ME61 else []
+prices63.native_price = lambda chain: None
+store63_path = store.DB_PATH
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr63-")) / "transfers.sqlite"
+try:
+    chains.USE_STORE = True
+
+
+    def text63(tree):
+        c = Console63(record=True, width=220, file=io63.StringIO())
+        c.print(tree)
+        return c.export_text()
+
+    tree63, find63 = trace63.build(ME61, "btc", 2, 5)
+    t63 = text63(tree63)
+    want63 = "CoinJoin (Whirlpool, 0.01 BTC, 2 tx) — trail obscured, not followed [heuristic: coinjoin]"
+    check("tree: one CoinJoin step for both Whirlpool rounds", t63.count(want63) == 1, t63)
+    check("tree: the ordinary payee is followed; no round participant appears",
+          TO61[:10] in t63 and not any(o["scriptpubkey_address"] in t63
+                                      for t in (H63[1], H63[3]) for o in t["vout"]), t63)
+    cjf63 = [f for f in find63 if f.get("method") == "coinjoin"]
+    check("findings: one heuristic coinjoin entry with protocol, confidence, value, txids, risk 0",
+          len(cjf63) == 1 and heuristics.is_heuristic(cjf63[0])
+          and (cjf63[0]["protocol"], cjf63[0]["confidence"], cjf63[0]["risk"], cjf63[0]["tx_count"])
+          == ("whirlpool", "high", 0, 2)
+          and set(cjf63[0]["txids"]) == {H63[1]["txid"], H63[3]["txid"]}
+          and abs(cjf63[0]["value_reached"] - (0.05 * 1_030_000 / 5_045_000 + 0.05 * 1_050_000 / 5_160_000)) < 1e-8,
+          str(cjf63))
+    g63 = trace63.build_graph(ME61, "btc", 2, 5)
+    cjn63 = [n for n in g63["nodes"] if n["type"] == "coinjoin"]
+    cje63 = [e for e in g63["edges"] if e["to"].startswith("coinjoin:")]
+    check("graph: a terminal coinjoin node with protocol and confidence",
+          len(cjn63) == 1 and cjn63[0]["terminal"] and cjn63[0]["protocol"] == "whirlpool"
+          and cjn63[0]["confidence"] == "high" and cjn63[0]["id"] == f"coinjoin:whirlpool:{ME61}", str(cjn63))
+    check("graph: an edge from the address to it with value and tx count",
+          len(cje63) == 1 and cje63[0]["from"] == ME61 and cje63[0]["tx"] == 2
+          and abs(cje63[0]["value"] - cjf63[0]["value_reached"]) < 1e-8, str(cje63))
+    check("graph: no round participant is a node",
+          {n["id"] for n in g63["nodes"]} == {ME61, TO61, f"coinjoin:whirlpool:{ME61}"}, str([n["id"] for n in g63["nodes"]]))
+    gml63 = export63.render(g63, "btc", "graphml")
+    csv63 = export63.render(g63, "btc", "csv")
+    check("GraphML and CSV export name the node kind coinjoin and link a round transaction",
+          ">coinjoin<" in gml63 and ",coinjoin," in csv63
+          and f"mempool.space/tx/{H63[1]['txid']}" in csv63 + gml63, csv63)
+    # backward: ME received a post-mix output of another round
+    back63 = text63(trace63.build_tree(ME61, "btc", 2, 5, direction="in"))
+    check("backward trace: the round is where the trail ends; only the real funder is followed",
+          "CoinJoin (Whirlpool, 0.01 BTC, 1 tx) — trail obscured, not followed [heuristic: coinjoin]" in back63
+          and FUND61[:10] in back63
+          and not any(v["prevout"]["scriptpubkey_address"] in back63 for v in H63[2]["vin"]), back63)
+    gin63 = trace63.build_graph(ME61, "btc", 1, 5, direction="in")
+    check("backward graph: the edge runs from the CoinJoin node to the address",
+          any(e["from"] == f"coinjoin:whirlpool:{ME61}" and e["to"] == ME61 for e in gin63["edges"]), str(gin63["edges"]))
+    # offline: the same steps from the store, with the network gone
+    chains.OFFLINE = True
+    bitcoin.raw_txs = dead
+    off63 = text63(trace63.build_tree(ME61, "btc", 2, 5))
+    check("offline: the same CoinJoin step from stored rows, no request", want63 in off63, off63)
+    check("a token trace or another chain shows no CoinJoin step",
+          trace63.coinjoin_steps(ME61, "ltc") == [] and trace63.coinjoin_steps(ME61, "btc", asset={"contract": "x"}) == [])
+finally:
+    for n, f in saved63.items():
+        setattr(bitcoin, n, f)
+    chains.USE_STORE, chains.OFFLINE, prices63.native_price = store63, off63, price63
+    store.DB_PATH = store63_path
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

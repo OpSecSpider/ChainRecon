@@ -12,7 +12,7 @@
 
 ## 3. Trace, cluster, output
 
-- [ ] 3.1 `trace._expand` and `build_graph`: terminal CoinJoin step / node per protocol in both directions, heuristic findings (decision 4); `render`/web graph show the node; `export.py` node kind `coinjoin`. Verify: selftest tree text, graph JSON (node type, terminal, protocol, edge value), backward trace, `--offline` over stored rows.
+- [x] 3.1 `trace._expand` and `build_graph`: terminal CoinJoin step / node per protocol in both directions, heuristic findings (decision 4); `render`/web graph show the node; `export.py` node kind `coinjoin`. Verify: selftest tree text, graph JSON (node type, terminal, protocol, edge value), backward trace, `--offline` over stored rows.
 - [ ] 3.2 `bitcoin.cluster` skips CoinJoins and counts them; `cli cluster` prints the count; ltc/doge print "not detected" (decision 5). Verify: selftest with one ordinary co-spend and one Wasabi 2 round.
 - [ ] 3.3 Case files: CoinJoin findings in the heuristics place of MD/HTML/JSON with method, description, protocol, confidence, txids; no label, no risk. Verify: selftest report — the wording appears, risk score and labels equal to a run without the round, `labels why` shows nothing for a participant.
 

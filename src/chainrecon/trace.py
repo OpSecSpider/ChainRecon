@@ -5,13 +5,67 @@ from rich.text import Text
 
 from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
-from chainrecon import config, render, assets, prices, offramp, heuristics
+from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin
 
 
 def _outflows(address, chain, top, asset, direction="out"):
     """Flows for one asset on any supported chain (native coin or a token)."""
     from chainrecon import chains
     return chains.flows(address, chain, top, direction, asset=asset)
+
+
+def coinjoin_steps(address, chain, asset=None, direction="out"):
+    """Where this address's funds entered (out) or came out of (in) CoinJoin rounds.
+
+    One entry per protocol: {protocol, name, confidence, denominations (sats),
+    value, tx_count, txids}. Bitcoin's own coin only; read from the same
+    transfers `flows` reads, so no extra request (design.md decision 4).
+    """
+    if chain != "btc" or asset is not None:
+        return []
+    from chainrecon import chains
+    me = chains.norm_addr(address, chain)
+    near = "from" if direction == "out" else "to"
+    groups = {}
+    for r in chains.transfers(address, chain):
+        if r.get("kind") != "coinjoin" or r.get(near) != me or (r.get("value") or 0) <= 0:
+            continue
+        g = groups.setdefault(r.get("coinjoin") or "equal-output", {
+            "protocol": r.get("coinjoin") or "equal-output", "confidence": r.get("confidence") or "medium",
+            "denominations": set(), "value": 0.0, "txids": []})
+        g["value"] += r["value"]
+        if r.get("denomination"):
+            g["denominations"].add(int(r["denomination"]))
+        if r.get("hash") and r["hash"] not in g["txids"]:
+            g["txids"].append(r["hash"])
+    out = []
+    for g in sorted(groups.values(), key=lambda g: g["value"], reverse=True):
+        g["name"] = coinjoin.name(g["protocol"])
+        g["denominations"] = sorted(g["denominations"])
+        g["tx_count"] = len(g["txids"])
+        out.append(g)
+    return out
+
+
+def coinjoin_title(step, symbol="BTC"):
+    """'CoinJoin (Whirlpool, 0.01 BTC, 2 tx)' — the words come from the rules, not the chain."""
+    parts = [step["name"]]
+    if step["denominations"]:
+        parts.append("/".join(f"{d / 1e8:g}" for d in step["denominations"]) + f" {symbol}")
+    parts.append(f"{step['tx_count']} tx")
+    return f"CoinJoin ({', '.join(parts)})"
+
+
+def coinjoin_finding(address, step, symbol, price):
+    """The heuristic finding for one address and protocol: no label, no risk."""
+    return heuristics.mark({
+        "address": address, "type": "coinjoin",
+        "label": f"CoinJoin ({step['name']}, confidence {step['confidence']}) — "
+                 f"{heuristics.tag('coinjoin')}",
+        "protocol": step["protocol"], "confidence": step["confidence"],
+        "denominations": step["denominations"], "txids": list(step["txids"]),
+        "risk": 0, "value_reached": round(step["value"], 8), "symbol": symbol,
+        "usd_reached": prices.usd(step["value"], price), "tx_count": step["tx_count"]}, "coinjoin")
 
 
 class _Ctx:
@@ -94,6 +148,13 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
                      "usd_reached": prices.usd(off["forwarded"], ctx.price),
                      "tx_count": 0}, off["method"]))
             return
+    for step in coinjoin_steps(address, ctx.chain, ctx.asset, ctx.direction):
+        usd = prices.fmt_usd(prices.usd(step["value"], ctx.price))
+        node.add(Text(f"↳ {coinjoin_title(step, ctx.symbol)} — trail obscured, not followed "
+                      f"[{heuristics.tag('coinjoin')}]  {step['value']:.4f} {ctx.symbol}"
+                      + (f" ≈{usd}" if ctx.price is not None else ""), style="magenta"))
+        if findings is not None:
+            findings.append(coinjoin_finding(address, step, ctx.symbol, ctx.price))
     outs = _outflows(address, ctx.chain, ctx.branching, ctx.asset, ctx.direction)
     labels.enrich([to for to, _, _ in outs], ctx.chain)
     for to, val, cnt in outs:
@@ -177,6 +238,15 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
         if not is_root and labels.type_of(addr) in ("exchange", "mixer", "sanctioned", "bridge", "dex"):
             nodes[key]["terminal"] = True
             return
+        for step in coinjoin_steps(addr, chain, asset, direction):
+            cid = f"coinjoin:{step['protocol']}:{key}"
+            nodes[cid] = {"id": cid, "short": coinjoin_title(step, symbol), "type": "coinjoin",
+                          "label": coinjoin_title(step, symbol), "root": False, "terminal": True,
+                          "level": hop + 1, "protocol": step["protocol"], "confidence": step["confidence"],
+                          "method": "coinjoin", "kind": heuristics.HEURISTIC, "txids": list(step["txids"])}
+            src, dst = (key, cid) if direction == "out" else (cid, key)
+            edges.append({"from": src, "to": dst, "value": round(step["value"], 8), "tx": step["tx_count"],
+                          "usd": prices.usd(step["value"], price)})
         outs = _outflows(addr, chain, branching, asset, direction)
         labels.enrich([to for to, _, _ in outs], chain)
         for to, val, cnt in outs:
@@ -195,6 +265,7 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
 
     _walk(address, depth, set(), True, 0)
     for n in nodes.values():                 # labels found by enrichment after the node was made
-        n["type"], n["label"] = labels.type_of(n["id"]), labels.label_of(n["id"])
+        if n["type"] != "coinjoin":
+            n["type"], n["label"] = labels.type_of(n["id"]), labels.label_of(n["id"])
     return {"nodes": list(nodes.values()), "edges": edges,
             "symbol": symbol, "direction": direction}
