@@ -71,6 +71,18 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   are worded "probably" / "likely" and never written to the label database.
 - **Local hide list.** `labels hide` writes `hidden_labels.json`; hidden imported
   rows are skipped by lookups, risk and sanctions notes, and survive `update-labels`.
+- **Stablecoin blacklists.** A freeze is a fact, never a label. `update-labels`
+  keeps wallet-attribution's `tether-blacklist` / `circle-blacklist` parts (the
+  issuers' current lists rebuilt from contract events: USDT on Ethereum and Tron,
+  USDC on Ethereum) in the `freezes` table of `bulk_labels.sqlite`, one row per
+  (address, chain, issuer, dataset), replaced together with that dataset
+  (`bulk.freezes`). GraphSense `black_list` tags are historical and skipped.
+  `freeze.py` reads the contracts live for the subject; `freeze.combine` puts the
+  stored snapshot beside it (confirmed, history "not frozen now", or snapshot "not
+  checked live: <reason>"). Shown by `labels why`, case files ("Stablecoin
+  blacklists", JSON `freeze_facts` and `label_evidence[…].freezes`) and
+  `investigate`. Neither the live freeze nor a stored fact adds risk (`assess`
+  "frozen by issuer" has weight 0); a hidden dataset's facts are not shown.
 
 ## Chains and their sources
 

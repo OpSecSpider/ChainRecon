@@ -18,8 +18,8 @@
 
 ## 4. Checks and docs
 
-- [ ] 4.1 `openspec/docs/architecture.md` Labels section (freezes table, sources, no risk); `ЛОКАЛЬНІ-ЗМІНИ.md` (Ukrainian: freeze facts, score change of −40 for frozen addresses). Verify: docs mention table `freezes` and the weight change.
-- [ ] 4.2 Full checks: `python selftest.py` in a scratch venv with `.[web,pdf,labels]` (0 failed) and `openspec validate add-stablecoin-freeze-facts --strict`; optional live run of `update-labels` recording kept counts in design.md Context. Verify: both pass; counts recorded.
+- [x] 4.1 `openspec/docs/architecture.md` Labels section (freezes table, sources, no risk); `ЛОКАЛЬНІ-ЗМІНИ.md` (Ukrainian: freeze facts, score change of −40 for frozen addresses). Verify: docs mention table `freezes` and the weight change.
+- [x] 4.2 Full checks: `python selftest.py` in a scratch venv with `.[web,pdf,labels]` (0 failed) and `openspec validate add-stablecoin-freeze-facts --strict`; optional live run of `update-labels` recording kept counts in design.md Context. Verify: both pass; counts recorded.
 
 ## Workflow follow-up
 
