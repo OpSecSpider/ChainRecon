@@ -18,7 +18,7 @@
 ## 4. Checks and docs
 
 - [x] 4.1 `openspec/docs/architecture.md` (Bitcoin tracing, heuristics, store step 9), `openspec/docs/security.md` (mempool.space Lightning path, txids only), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs mention both methods, the new path and the refetch.
-- [ ] 4.2 Full checks: `python3 selftest.py` in a scratch venv with `.[web,pdf,labels]` (0 failed) and `openspec validate add-trace-dead-ends --strict`; HANDOFF.md in the change folder. Verify: both pass.
+- [x] 4.2 Full checks: `python3 selftest.py` in a scratch venv with `.[web,pdf,labels]` (0 failed) and `openspec validate add-trace-dead-ends --strict`; HANDOFF.md in the change folder. Verify: both pass.
 
 ## Workflow follow-up
 
