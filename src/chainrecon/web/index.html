@@ -283,9 +283,12 @@
 </div>
 
 <script>
-const COLORS={exchange:'#3fdf87',mixer:'#c48cff',sanctioned:'#ff6b60',scam:'#ff6b60',bridge:'#3fd8e8',coinjoin:'#f078c8',unknown:'#93a1b5'};
+const COLORS={exchange:'#3fdf87',mixer:'#c48cff',sanctioned:'#ff6b60',scam:'#ff6b60',bridge:'#3fd8e8',coinjoin:'#f078c8',
+  'lightning-channel':'#f5b942','xmr-atomic-swap':'#ff8a3d',unknown:'#93a1b5'};
 // a CoinJoin step is a group of round transactions, not an address (heuristic: coinjoin)
 const cjNode=id=>String(id).startsWith('coinjoin:')?(lastGraph.nodes||[]).find(n=>n.id===id):null;
+// a Lightning channel or Monero swap lock: an address where the trail leaves the chain (spec trace-dead-ends)
+const deNode=id=>(lastGraph.nodes||[]).find(n=>n.id===id&&n.deadend)||null;
 const btcTx=h=>`https://mempool.space/tx/${h}`;
 const EXPLORER={eth:'https://etherscan.io',bsc:'https://bscscan.com',polygon:'https://polygonscan.com',
   arbitrum:'https://arbiscan.io',optimism:'https://optimistic.etherscan.io',base:'https://basescan.org'};
@@ -362,12 +365,14 @@ const q=encodeURIComponent;
 function renderGraph(g){
   lastGraph=g;
   const nodes=g.nodes.map(n=>{
-    const c=COLORS[n.type]||COLORS.unknown;
+    const c=COLORS[n.deadend||n.type]||COLORS.unknown;
     return {
       id:n.id,
       label:(n.label?n.label+'\n':'')+n.short,
       title:n.type==='coinjoin'
         ?`${n.label}\ntrail obscured, not followed — heuristic: coinjoin, confidence ${n.confidence}\n(click for the round transactions)`
+        :n.deadend
+        ?`${n.note}\n${n.id}\n(click for the transactions · double-click opens explorer)`
         :`${n.label||n.type}\n${n.id}\n(click to inspect · double-click opens explorer)`,
       shape:'dot', size:n.root?26:(n.terminal?18:14),
       color:{background:c,border:n.root?'#ffffff':c,
@@ -413,7 +418,10 @@ function renderGraph(g){
   network.once('afterDrawing',()=>{ el.classList.add('on'); fitNice(); });
 
   network.on('click',p=>{
-    if(p.nodes.length){ const cj=cjNode(p.nodes[0]); cj?inspectCoinjoin(cj):inspect(p.nodes[0]); return; }
+    if(p.nodes.length){
+      const id=p.nodes[0], cj=cjNode(id), de=deNode(id);
+      cj?inspectCoinjoin(cj):de?inspectDeadend(de):inspect(id); return;
+    }
     if(p.edges.length){                       // click a transfer line → open on explorer
       const e=data.edges.get(p.edges[0]);
       const cj=cjNode(e.to)||cjNode(e.from);
@@ -438,6 +446,15 @@ function inspectCoinjoin(n){
     label or risk from it.</div>`+
     kv('method','heuristic: coinjoin')+kv('confidence',esc(n.confidence))+
     (n.txids||[]).map(h=>`<a class="btnlink" href="${safeUrl(btcTx(h))}" target="_blank" rel="noopener">${esc(h.slice(0,16))}… ↗</a>`).join(''));
+}
+
+function inspectDeadend(n){
+  $('#side').innerHTML=card(esc(n.label||short(n.id)),
+    `<div class="muted">${esc(n.note)}. A lead, not an attribution: no address gets a label or risk from it.</div>`+
+    kv('method','heuristic: '+esc(n.deadend))+kv('confidence',esc(n.confidence))+
+    (n.txids||[]).map(h=>`<a class="btnlink" href="${safeUrl(btcTx(h))}" target="_blank" rel="noopener">${esc(h.slice(0,16))}… ↗</a>`).join('')+
+    `<a class="btnlink" href="#" id="deInspect">Inspect the address</a>`);
+  $('#deInspect').onclick=e=>{e.preventDefault(); inspect(n.id);};
 }
 
 async function inspect(addr){

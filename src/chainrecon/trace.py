@@ -5,7 +5,7 @@ from rich.text import Text
 
 from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
-from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin
+from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin, deadend
 
 
 def _outflows(address, chain, top, asset, direction="out"):
@@ -66,6 +66,20 @@ def coinjoin_finding(address, step, symbol, price):
         "denominations": step["denominations"], "txids": list(step["txids"]),
         "risk": 0, "value_reached": round(step["value"], 8), "symbol": symbol,
         "usd_reached": prices.usd(step["value"], price), "tx_count": step["tx_count"]}, "coinjoin")
+
+
+def deadend_finding(address, dead, symbol, price):
+    """The heuristic finding for a dead end (design.md decision 4): no label, no risk."""
+    m = dead["method"]
+    return heuristics.mark({
+        "address": address, "type": m,
+        "label": f"{deadend.TITLES[m]} (confidence {dead['confidence']}) — {heuristics.tag(m)}",
+        "confidence": dead["confidence"], "funding_txids": list(dead["funding_txids"]),
+        "closing_txids": list(dead["closing_txids"]),
+        "txids": list(dict.fromkeys(dead["funding_txids"] + dead["closing_txids"])),
+        "risk": 0, "value_reached": dead["value"], "symbol": symbol,
+        "usd_reached": prices.usd(dead["value"], price),
+        "tx_count": len(dead["funding_txids"]) + len(dead["closing_txids"])}, m)
 
 
 class _Ctx:
@@ -148,6 +162,14 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
                      "usd_reached": prices.usd(off["forwarded"], ctx.price),
                      "tx_count": 0}, off["method"]))
             return
+    # A Lightning channel or a Monero swap lock: the trail leaves the chain here
+    # (heuristic, spec trace-dead-ends). Native Bitcoin only; the root is traced.
+    dead = None if is_root or ctx.asset is not None else deadend.of(address, ctx.chain, ctx.direction)
+    if dead:
+        node.add(Text(f"↳ {deadend.line(dead['method'], dead['confidence'])}", style="yellow"))
+        if findings is not None:
+            findings.append(deadend_finding(address, dead, ctx.symbol, ctx.price))
+        return
     for step in coinjoin_steps(address, ctx.chain, ctx.asset, ctx.direction):
         usd = prices.fmt_usd(prices.usd(step["value"], ctx.price))
         node.add(Text(f"↳ {coinjoin_title(step, ctx.symbol)} — trail obscured, not followed "
@@ -237,6 +259,14 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
         seen.add(key)
         if not is_root and labels.type_of(addr) in ("exchange", "mixer", "sanctioned", "bridge", "dex"):
             nodes[key]["terminal"] = True
+            return
+        dead = None if is_root or asset is not None else deadend.of(addr, chain, direction)
+        if dead:
+            # the address stays the node (a real address to show), marked as a heuristic stop
+            nodes[key].update(terminal=True, deadend=dead["method"], confidence=dead["confidence"],
+                              method=dead["method"], kind=heuristics.HEURISTIC,
+                              note=deadend.line(dead["method"], dead["confidence"]),
+                              txids=list(dict.fromkeys(dead["funding_txids"] + dead["closing_txids"])))
             return
         for step in coinjoin_steps(addr, chain, asset, direction):
             cid = f"coinjoin:{step['protocol']}:{key}"

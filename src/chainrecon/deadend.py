@@ -126,3 +126,30 @@ def detect(address: str, txs) -> Optional[Dict]:
 def line(method: str, confidence: str) -> str:
     """Terminal step text: 'Lightning channel (confidence high) — … [heuristic: lightning-channel]'."""
     return f"{TITLES[method]} (confidence {confidence}) — {REASONS[method]} [heuristic: {method}]"
+
+
+def of(address: str, chain: str, direction: str = "out") -> Optional[Dict]:
+    """The dead-end mark of `address` as the trace sees it, or None.
+
+    Read from the address's own transfer rows (`chains.transfers`, the same
+    rows the trace reads next for flows, so no extra request online and the
+    stored marks offline; design.md decisions 3, 6). Bitcoin only. Returns
+    {method, confidence, funding_txids, closing_txids, value}: funding are the
+    rows into the address, closing the rows out of it; `value` is what reached
+    it (direction out) or left it (direction in).
+    """
+    if chain != "btc":
+        return None
+    from chainrecon import chains
+    rows = chains.transfers(address, chain)
+    mark = next((r for r in rows if r.get("deadend") in TITLES), None)
+    if mark is None:
+        return None
+    me = chains.norm_addr(address, chain)
+    into = [r for r in rows if r.get("to") == me]
+    out_of = [r for r in rows if r.get("from") == me]
+    near = into if direction == "out" else out_of
+    return {"method": mark["deadend"], "confidence": mark.get("deadend_confidence") or "medium",
+            "funding_txids": _uniq([r.get("hash") for r in into]),
+            "closing_txids": _uniq([r.get("hash") for r in out_of]),
+            "value": round(sum(r.get("value") or 0 for r in near), 8)}

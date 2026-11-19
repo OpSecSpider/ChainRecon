@@ -4373,6 +4373,113 @@ finally:
         setattr(bitcoin, n, f)
     store.DB_PATH, chains.USE_STORE = real69, store69
 
+section("70. Trace stops at a dead end and says so: tree, graph, export, backward, root, offline (add-trace-dead-ends 3.1)")
+from chainrecon import trace as trace70, export as export70, prices as prices70, deadend as de70
+from rich.console import Console as Console70
+import io as io70
+ME70, TO70, CH70, PEER70 = "bc1qme70" + "q" * 34, "bc1qto70" + "q" * 34, "bc1qch70" + "q" * 54, "bc1qpeer70" + "q" * 32
+LOCK70, BUYER70 = "bc1qlock70" + "q" * 52, "bc1qbuyer70" + "q" * 31
+
+
+def tx70(n, ins, outs, t, locktime=0):
+    """Esplora-shaped tx: ins = [(addr, sats, kind, asm, sequence)], outs = [(addr, sats, kind)]."""
+    return {"txid": f"{n:064x}", "locktime": locktime, "status": {"confirmed": True, "block_time": t},
+            "vin": [{"prevout": {"scriptpubkey_address": a, "scriptpubkey_type": k, "value": v},
+                     "inner_witnessscript_asm": asm, "sequence": seq} for a, v, k, asm, seq in ins],
+            "vout": [{"scriptpubkey_address": a, "scriptpubkey_type": k, "value": v} for a, v, k in outs]}
+
+
+W70, S70 = "v0_p2wpkh", "v0_p2wsh"
+# BUYER locks 0.3 BTC in a swap; the lock pays ME; ME pays 0.05 into a channel and 0.2 to TO;
+# the channel is force-closed to PEER
+lockfund70 = tx70(701, [(BUYER70, 40_000_000, W70, "", 0xFFFFFFFD)],
+                  [(LOCK70, 30_000_000, S70), (BUYER70, 9_990_000, W70)], 1_700_000_000)
+swap70 = tx70(702, [(LOCK70, 30_000_000, S70, SWAP66, 0xFFFFFFFF)], [(ME70, 29_990_000, W70)], 1_700_000_600)
+pay70 = tx70(703, [(ME70, 29_990_000, W70, "", 0xFFFFFFFD)],
+             [(CH70, 5_000_000, S70), (TO70, 20_000_000, W70), (ME70, 4_980_000, W70)], 1_700_001_200)
+close70 = tx70(704, [(CH70, 5_000_000, S70, ms66(K66[0], K66[1]), 0x80123456)],
+               [(PEER70, 4_990_000, W70)], 1_700_001_800, locktime=0x20ABCDEF)
+HIST70 = {ME70: [pay70, swap70], CH70: [close70, pay70], TO70: [pay70], LOCK70: [swap70, lockfund70],
+          PEER70: [close70], BUYER70: [lockfund70]}
+saved70 = {n: getattr(bitcoin, n) for n in ("transfers", "raw_txs", "change")}
+store70, off70, price70, req70 = chains.USE_STORE, chains.OFFLINE, prices70.native_price, http68.request_json
+store70_path = store.DB_PATH
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr70-")) / "transfers.sqlite"
+
+
+def nonet70(*a, **k):
+    raise AssertionError("network used")
+
+
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": HIST70.get(address, [])
+http68.request_json = nonet70                     # no unspent P2WSH here: the index is never asked
+prices70.native_price = lambda chain: None
+try:
+    chains.USE_STORE = True
+
+    def text70(tree):
+        c = Console70(record=True, width=240, file=io70.StringIO())
+        c.print(tree)
+        return c.export_text()
+
+    LN70 = ("↳ Lightning channel (confidence high) — payments inside the channel are off-chain; "
+            "trail ends here [heuristic: lightning-channel]")
+    tree70, find70 = trace70.build(ME70, "btc", 3, 5)
+    t70 = text70(tree70)
+    check("tree: the channel is a terminal step with the spec wording, no children",
+          t70.count(LN70) == 1 and CH70[:10] in t70 and PEER70[:10] not in t70, t70)
+    check("tree: the ordinary payee is followed as before", TO70[:10] in t70, t70)
+    df70 = [f for f in find70 if f.get("method") == "lightning-channel"]
+    check("findings: one heuristic entry with method, confidence, value, txids, risk 0",
+          len(df70) == 1 and heuristics.is_heuristic(df70[0]) and df70[0]["address"] == CH70
+          and (df70[0]["confidence"], df70[0]["risk"], df70[0]["value_reached"]) == ("high", 0, 0.05)
+          and df70[0]["funding_txids"] == [pay70["txid"]] and df70[0]["closing_txids"] == [close70["txid"]],
+          str(df70))
+    back70 = text70(trace70.build_tree(ME70, "btc", 3, 5, direction="in"))
+    check("--direction in: the swap lock is a terminal step; the buyer behind it is not followed",
+          "↳ Monero atomic swap (confidence medium) — the other side of the trade is on Monero; "
+          "trail ends here [heuristic: xmr-atomic-swap]" in back70
+          and LOCK70[:10] in back70 and BUYER70[:10] not in back70, back70)
+    g70 = trace70.build_graph(ME70, "btc", 3, 5)
+    ch70 = next((n for n in g70["nodes"] if n["id"] == CH70), {})
+    check("graph JSON: the channel node keeps its address, terminal, deadend, confidence, kind, txids",
+          ch70.get("terminal") and ch70.get("deadend") == "lightning-channel" and ch70.get("confidence") == "high"
+          and ch70.get("kind") == heuristics.HEURISTIC and set(ch70.get("txids", [])) == {pay70["txid"], close70["txid"]}
+          and ch70.get("note") == LN70[2:], str(ch70))
+    check("graph: nothing beyond the channel; the payee is an ordinary node",
+          {n["id"] for n in g70["nodes"]} == {ME70, CH70, TO70}
+          and not next(n for n in g70["nodes"] if n["id"] == TO70).get("deadend"), str(g70["nodes"]))
+    gin70 = trace70.build_graph(ME70, "btc", 3, 5, direction="in")
+    lk70 = next((n for n in gin70["nodes"] if n["id"] == LOCK70), {})
+    check("backward graph: the lock node is a terminal xmr-atomic-swap, medium; edge lock → ME",
+          lk70.get("terminal") and (lk70.get("deadend"), lk70.get("confidence")) == ("xmr-atomic-swap", "medium")
+          and any(e["from"] == LOCK70 and e["to"] == ME70 for e in gin70["edges"])
+          and BUYER70 not in {n["id"] for n in gin70["nodes"]}, str(gin70))
+    gml70, csv70 = export70.render(g70, "btc", "graphml"), export70.render(g70, "btc", "csv")
+    check("GraphML and CSV name the node kind lightning-channel and colour it",
+          ">lightning-channel<" in gml70 and ",lightning-channel," in csv70
+          and export70._node_attrs(ch70, "btc", (0, 0))["r"] == export70.COLORS["lightning-channel"][0], csv70)
+    root70 = text70(trace70.build_tree(CH70, "btc", 2, 5))
+    groot70 = trace70.build_graph(CH70, "btc", 2, 5)
+    check("the traced address itself being a channel: its flows are traced as for any address",
+          PEER70[:10] in root70 and "trail ends here [heuristic" not in root70
+          and PEER70 in {n["id"] for n in groot70["nodes"]}
+          and not next(n for n in groot70["nodes"] if n["id"] == CH70).get("deadend"), root70)
+    check("another chain shows no dead end", de70.of(CH70, "ltc") is None)
+    # offline: the same steps from stored rows, with the network gone
+    chains.OFFLINE = True
+    bitcoin.raw_txs = nonet70
+    offt70 = text70(trace70.build_tree(ME70, "btc", 3, 5))
+    offb70 = text70(trace70.build_tree(ME70, "btc", 3, 5, direction="in"))
+    check("--offline: the same channel and swap steps from the store, no request",
+          LN70 in offt70 and "[heuristic: xmr-atomic-swap]" in offb70, offt70 + offb70)
+finally:
+    for n, f in saved70.items():
+        setattr(bitcoin, n, f)
+    chains.USE_STORE, chains.OFFLINE, prices70.native_price, http68.request_json = store70, off70, price70, req70
+    store.DB_PATH = store70_path
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

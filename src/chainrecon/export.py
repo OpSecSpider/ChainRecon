@@ -30,8 +30,9 @@ from chainrecon import chains, untrusted
 # UI's grey, which vanishes on Gephi's white background
 COLORS = {"exchange": (63, 223, 135), "mixer": (196, 140, 255), "sanctioned": (255, 107, 96),
           "scam": (255, 107, 96), "bridge": (63, 216, 232), "dex": (77, 157, 255),
-          "service": (77, 157, 255), "coinjoin": (240, 120, 200), "unknown": (96, 108, 128)}
-NOTABLE = {"exchange", "mixer", "sanctioned", "scam", "bridge", "coinjoin"}
+          "service": (77, 157, 255), "coinjoin": (240, 120, 200),
+          "lightning-channel": (245, 185, 66), "xmr-atomic-swap": (255, 138, 61), "unknown": (96, 108, 128)}
+NOTABLE = {"exchange", "mixer", "sanctioned", "scam", "bridge", "coinjoin", "lightning-channel", "xmr-atomic-swap"}
 X_STEP, Y_STEP = 360.0, 150.0
 
 # x, y, size, r, g, b (nodes) and weight (edges) are the names Gephi's GraphML
@@ -90,8 +91,13 @@ def _explorer(n: dict, chain: str) -> str:
     return chains.explorer_url(n["id"], chain)
 
 
+def _kind(n: dict) -> str:
+    """A dead end (spec trace-dead-ends) is an address whose kind is the heuristic's method."""
+    return n.get("deadend") or n.get("type") or "unknown"
+
+
 def _node_attrs(n: dict, chain: str, pos: Tuple[float, float]) -> dict:
-    kind = n.get("type") or "unknown"
+    kind = _kind(n)
     r, g, b = COLORS.get(kind, COLORS["unknown"])
     size = 50.0 if n.get("root") else 36.0 if kind in NOTABLE else 28.0
     return {"label": n.get("label") or n.get("short") or n["id"], "kind": kind,
@@ -202,8 +208,8 @@ def to_csv(graph: dict, chain: str) -> str:
         a, b = nodes.get(e["from"], {"id": e["from"]}), nodes.get(e["to"], {"id": e["to"]})
         ea = _edge_attrs(e, symbol)
         w.writerow([csv_safe(c) for c in (
-            e["from"], a.get("label") or "", a.get("type") or "unknown",
-            e["to"], b.get("label") or "", b.get("type") or "unknown",
+            e["from"], a.get("label") or "", _kind(a),
+            e["to"], b.get("label") or "", _kind(b),
             ea["amount"], symbol, "" if ea["usd"] is None else ea["usd"], ea["transfers"],
             ea["memo"], chain, _explorer(a, chain), _explorer(b, chain))])
     return buf.getvalue()
