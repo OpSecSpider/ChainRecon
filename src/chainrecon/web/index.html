@@ -238,6 +238,7 @@
 <div class="legend">
   <span class="chip"><span class="dot" style="color:var(--green);background:var(--green)"></span>exchange</span>
   <span class="chip"><span class="dot" style="color:var(--purple);background:var(--purple)"></span>mixer</span>
+  <span class="chip"><span class="dot" style="color:#f078c8;background:#f078c8"></span>CoinJoin (heuristic)</span>
   <span class="chip"><span class="dot" style="color:var(--red);background:var(--red)"></span>sanctioned / scam</span>
   <span class="chip"><span class="dot" style="color:var(--cyan);background:var(--cyan)"></span>bridge</span>
   <span class="chip"><span class="dot" style="color:var(--dim);background:var(--dim)"></span>unknown</span>
@@ -282,7 +283,10 @@
 </div>
 
 <script>
-const COLORS={exchange:'#3fdf87',mixer:'#c48cff',sanctioned:'#ff6b60',scam:'#ff6b60',bridge:'#3fd8e8',unknown:'#93a1b5'};
+const COLORS={exchange:'#3fdf87',mixer:'#c48cff',sanctioned:'#ff6b60',scam:'#ff6b60',bridge:'#3fd8e8',coinjoin:'#f078c8',unknown:'#93a1b5'};
+// a CoinJoin step is a group of round transactions, not an address (heuristic: coinjoin)
+const cjNode=id=>String(id).startsWith('coinjoin:')?(lastGraph.nodes||[]).find(n=>n.id===id):null;
+const btcTx=h=>`https://mempool.space/tx/${h}`;
 const EXPLORER={eth:'https://etherscan.io',bsc:'https://bscscan.com',polygon:'https://polygonscan.com',
   arbitrum:'https://arbiscan.io',optimism:'https://optimistic.etherscan.io',base:'https://basescan.org'};
 const NON_EVM={btc:a=>`https://mempool.space/address/${a}`,
@@ -362,7 +366,9 @@ function renderGraph(g){
     return {
       id:n.id,
       label:(n.label?n.label+'\n':'')+n.short,
-      title:`${n.label||n.type}\n${n.id}\n(click to inspect · double-click opens explorer)`,
+      title:n.type==='coinjoin'
+        ?`${n.label}\ntrail obscured, not followed — heuristic: coinjoin, confidence ${n.confidence}\n(click for the round transactions)`
+        :`${n.label||n.type}\n${n.id}\n(click to inspect · double-click opens explorer)`,
       shape:'dot', size:n.root?26:(n.terminal?18:14),
       color:{background:c,border:n.root?'#ffffff':c,
              highlight:{background:c,border:'#ffffff'},hover:{background:c,border:'#ffffff'}},
@@ -407,18 +413,32 @@ function renderGraph(g){
   network.once('afterDrawing',()=>{ el.classList.add('on'); fitNice(); });
 
   network.on('click',p=>{
-    if(p.nodes.length){ inspect(p.nodes[0]); return; }
+    if(p.nodes.length){ const cj=cjNode(p.nodes[0]); cj?inspectCoinjoin(cj):inspect(p.nodes[0]); return; }
     if(p.edges.length){                       // click a transfer line → open on explorer
       const e=data.edges.get(p.edges[0]);
-      window.open(edgeUrl(e.from,e.to),'_blank','noopener');
+      const cj=cjNode(e.to)||cjNode(e.from);
+      window.open(cj?btcTx(cj.txids[0]):edgeUrl(e.from,e.to),'_blank','noopener');
     }
   });
-  network.on('doubleClick',p=>{ if(p.nodes.length) window.open(addrUrl(p.nodes[0]),'_blank','noopener'); });
+  network.on('doubleClick',p=>{
+    if(!p.nodes.length) return;
+    const cj=cjNode(p.nodes[0]);
+    window.open(cj?btcTx(cj.txids[0]):addrUrl(p.nodes[0]),'_blank','noopener');
+  });
 }
 
 const card=(t,r,cls='')=>`<div class="card ${cls}"><h3>${t}</h3>${r}</div>`;
 const kv=(k,v)=>`<div class="kv"><span class="k">${k}</span><span class="v">${v}</span></div>`;
 const pill=(t,l)=>`<span class="pill t-${esc(t)}">${esc(l||t)}</span>`;
+
+function inspectCoinjoin(n){
+  $('#side').innerHTML=card(esc(n.label),
+    `<div class="muted">Equal outputs and many unrelated inputs in one transaction mean a CoinJoin round,
+    so the funds' path through it cannot be followed. A lead, not an attribution: no address gets a
+    label or risk from it.</div>`+
+    kv('method','heuristic: coinjoin')+kv('confidence',esc(n.confidence))+
+    (n.txids||[]).map(h=>`<a class="btnlink" href="${safeUrl(btcTx(h))}" target="_blank" rel="noopener">${esc(h.slice(0,16))}… ↗</a>`).join(''));
+}
 
 async function inspect(addr){
   const c=chain();

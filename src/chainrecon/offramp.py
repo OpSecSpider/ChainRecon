@@ -28,7 +28,7 @@ def _one(address: str, chain: str, threshold: float, asset: Optional[dict]) -> O
     to_exchange = {}  # exchange_addr -> value
     for r in rows:
         to = r.get("to") or ""
-        if r.get("from") != me or not to:
+        if r.get("from") != me or not to or r.get("kind") == "coinjoin":   # mixing, not a payment
             continue
         # a deposit with a memo (TON) is a customer paying into their own exchange
         # account — the memo is the lead (chains.exchange_deposits), not this address

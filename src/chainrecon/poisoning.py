@@ -93,7 +93,9 @@ def resemblance(a: str, b: str, chain: str) -> Optional[str]:
 
 def _history(address: str, chain: str, limit: int) -> List[dict]:
     """Native and every-token transfers, fakes included — they are the bait."""
-    rows = list(chains.transfers(address, chain, limit))
+    # a CoinJoin round's rows are mixing, not transfers to strangers: its many tiny
+    # shares would otherwise look like dust sent to many wallets (spec coinjoin-detection)
+    rows = [r for r in chains.transfers(address, chain, limit) if r.get("kind") != "coinjoin"]
     if not chains.is_utxo(chain):
         try:
             rows += chains.transfers(address, chain, limit, asset=_ALL_TOKENS)

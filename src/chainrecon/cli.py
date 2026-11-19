@@ -251,7 +251,8 @@ def trace(
     console.print(tree)
     console.print(
         "\n[dim]Legend: \U0001F7E2 exchange  \U0001F7E3 mixer  \U0001F534 sanctioned/scam"
-        "  \U0001F309 bridge  \U0001F504 DEX  \U0001F537 service  ⚪ unknown[/dim]"
+        "  \U0001F309 bridge  \U0001F504 DEX  \U0001F537 service  ⚪ unknown"
+        "  ↳ CoinJoin = trail obscured (heuristic)[/dim]"
     )
     if export:
         from chainrecon import export as export_mod
@@ -964,15 +965,18 @@ def cluster(
         raise typer.Exit(1)
     from chainrecon.fetchers import bitcoin
     try:
-        peers = bitcoin.cluster(address, chain)
+        peers, skipped = bitcoin.cluster(address, chain)
     except bitcoin.BitcoinError as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
+    cj_note = render.coinjoin_cluster_note(chain, skipped)
     if not peers:
         console.print("[dim]No co-spending found — this address never signed inputs "
                       "alongside others (or has too little history).[/dim]")
+        console.print(f"[dim]{cj_note}[/dim]")
         return
     console.print(render.cluster_table(address, peers))
+    console.print(f"[dim]{cj_note}[/dim]")
     console.print("\n[dim]Heuristic (common-input): addresses that co-sign inputs of one transaction are "
                   "almost always controlled by the same party. Strong lead, not proof; "
                   "no address gets a label from it.[/dim]")

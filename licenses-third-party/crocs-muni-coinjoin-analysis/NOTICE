@@ -1,0 +1,7 @@
+crocs-muni/coinjoin-analysis (https://github.com/crocs-muni/coinjoin-analysis), MIT.
+
+Used: the transaction ids in data/{wasabi1,wasabi2,whirlpool,joinmarket}/false_cjtxs.json and
+data/wasabi1/false_cjtxs__ww1_other_2018.json (branch main, commit 24a0cdff431d0b05964c212c0d95be159ba66646) — transactions the Dumplings
+rules misdetect as CoinJoins of that protocol. ChainRecon ships them, shortened to
+their first 16 hex digits, in src/chainrecon/coinjoin_false.json, and a few as
+offline test fixtures under tools/fixtures/coinjoin/. No code is copied.

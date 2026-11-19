@@ -30,8 +30,8 @@ from chainrecon import chains, untrusted
 # UI's grey, which vanishes on Gephi's white background
 COLORS = {"exchange": (63, 223, 135), "mixer": (196, 140, 255), "sanctioned": (255, 107, 96),
           "scam": (255, 107, 96), "bridge": (63, 216, 232), "dex": (77, 157, 255),
-          "service": (77, 157, 255), "unknown": (96, 108, 128)}
-NOTABLE = {"exchange", "mixer", "sanctioned", "scam", "bridge"}
+          "service": (77, 157, 255), "coinjoin": (240, 120, 200), "unknown": (96, 108, 128)}
+NOTABLE = {"exchange", "mixer", "sanctioned", "scam", "bridge", "coinjoin"}
 X_STEP, Y_STEP = 360.0, 150.0
 
 # x, y, size, r, g, b (nodes) and weight (edges) are the names Gephi's GraphML
@@ -83,13 +83,20 @@ def layout(graph: dict) -> Dict[str, Tuple[float, float]]:
     return {i: (sign * lv * X_STEP, -y[i]) for i, lv in level.items()}
 
 
+def _explorer(n: dict, chain: str) -> str:
+    """A CoinJoin step is no address: link its first round transaction instead."""
+    if n.get("type") == "coinjoin":
+        return chains.tx_url(n["txids"][0], chain) if n.get("txids") else ""
+    return chains.explorer_url(n["id"], chain)
+
+
 def _node_attrs(n: dict, chain: str, pos: Tuple[float, float]) -> dict:
     kind = n.get("type") or "unknown"
     r, g, b = COLORS.get(kind, COLORS["unknown"])
     size = 50.0 if n.get("root") else 36.0 if kind in NOTABLE else 28.0
     return {"label": n.get("label") or n.get("short") or n["id"], "kind": kind,
             "hop": n.get("level", 0), "root": bool(n.get("root")), "trail_ends": bool(n.get("terminal")),
-            "chain": chain, "explorer": chains.explorer_url(n["id"], chain),
+            "chain": chain, "explorer": _explorer(n, chain),
             "x": round(pos[0], 1), "y": round(pos[1], 1), "size": size, "r": r, "g": g, "b": b}
 
 
@@ -198,7 +205,7 @@ def to_csv(graph: dict, chain: str) -> str:
             e["from"], a.get("label") or "", a.get("type") or "unknown",
             e["to"], b.get("label") or "", b.get("type") or "unknown",
             ea["amount"], symbol, "" if ea["usd"] is None else ea["usd"], ea["transfers"],
-            ea["memo"], chain, chains.explorer_url(e["from"], chain), chains.explorer_url(e["to"], chain))])
+            ea["memo"], chain, _explorer(a, chain), _explorer(b, chain))])
     return buf.getvalue()
 
 
