@@ -14,7 +14,7 @@ When Bitcoin funds go into a Lightning channel or into a BTC→Monero atomic swa
 - Case files (`report`, `investigate`, `/api/report`) list these findings with method and confidence as other heuristics; no address gets a label or risk points from them.
 - Rows stored before this change have no dead-end marks: the store re-reads Bitcoin history once on upgrade (as for CoinJoin).
 
-Affected: CLI `trace`, `investigate`, `report`, graph export; web routes `/api/trace`, `/api/report`; output files: case files (MD/HTML/JSON), graph exports (PNG/SVG node kind). No new network host: the Lightning lookup uses mempool.space (`/api/v1/lightning/channels/txids`), already the Bitcoin host, and sends only transaction ids of unspent P2WSH outputs the trace reaches. No API key, no new dependency. No new file under `~/.chainrecon`; the existing `store.sqlite` gains two columns and one Bitcoin refetch.
+Affected: CLI `trace`, `investigate`, `report`, graph export; web routes `/api/trace`, `/api/report`; output files: case files (MD/HTML/JSON), graph exports (PNG/SVG node kind). No new network host: the Lightning lookup uses mempool.space (`/api/v1/lightning/channels/txids`), already the Bitcoin host, and sends only transaction ids of unspent P2WSH outputs the trace reaches. No API key, no new dependency. No new file under `~/.chainrecon`; the existing `store.sqlite` gains one table (`deadends`, per address) and one Bitcoin refetch.
 
 Only Bitcoin is checked. Out of scope, stated in design.md: Taproot Lightning channels and unannounced unspent channels (not visible on-chain), Litecoin MWEB peg-ins, swaps to Monero through instant-exchange services (their deposit addresses are not labelled; labelled exchanges already end the trail).
 
@@ -28,6 +28,6 @@ None. The address-labels requirement "Attributions and heuristics stay apart" al
 
 ## Impact
 
-- Code: new `src/chainrecon/deadend.py`; `fetchers/bitcoin.py` (`transfers`, Lightning lookup), `store.py` (columns, upgrade), `heuristics.py` (methods `lightning-channel`, `xmr-atomic-swap`), `trace.py`, `render.py`, `report.py`, `export.py`, web graph rendering; `selftest.py`.
+- Code: new `src/chainrecon/deadend.py`; `fetchers/bitcoin.py` (`transfers`, Lightning lookup), `store.py` (`deadends` table, upgrade), `heuristics.py` (methods `lightning-channel`, `xmr-atomic-swap`), `trace.py`, `render.py`, `report.py`, `export.py`, web graph rendering; `selftest.py`.
 - Data: offline fixtures under `tools/fixtures/deadend/` and a dev tool `tools/refresh_deadend_fixtures.py` (reads mempool.space, run by hand, not by tests).
 - Docs: `openspec/docs/architecture.md` (Bitcoin tracing, heuristics), `openspec/docs/security.md` (new mempool.space path), `ЛОКАЛЬНІ-ЗМІНИ.md`.

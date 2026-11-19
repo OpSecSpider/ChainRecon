@@ -3899,8 +3899,8 @@ try:
     c62.close()
     check("old store: Bitcoin rows and fetch marks dropped, TON and Ethereum rows kept",
           left62 == ["eth", "ton"] and fetched62 == ["eth"], f"{left62} {fetched62}")
-    check("new columns coinjoin, confidence, denomination; version 8",
-          {"coinjoin", "confidence", "denomination"} <= set(cols62) and ver62 == 8, f"{cols62} {ver62}")
+    check("new columns coinjoin, confidence, denomination; version 8 or later",
+          {"coinjoin", "confidence", "denomination"} <= set(cols62) and ver62 >= 8, f"{cols62} {ver62}")
     store.save("btc", ME61, rows61)
     back62 = store.load("btc", ME61, native_symbol="BTC")
     cjb62 = [r for r in back62 if r.get("kind") == "coinjoin"]
@@ -4299,6 +4299,79 @@ finally:
     for n, f in saved68.items():
         setattr(bitcoin, n, f)
     chains.USE_STORE, http68.request_json = store68, req68
+
+
+section("69. Store keeps dead-end marks per address; an old store reads Bitcoin again (add-trace-dead-ends 2.2)")
+import sqlite3 as sqlite69
+real69, store69 = store.DB_PATH, chains.USE_STORE
+saved69 = {n: getattr(bitcoin, n) for n in ("transfers", "raw_txs", "change")}
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr69-")) / "transfers.sqlite"
+try:
+    # a store as version 8 left it: coinjoin columns, no dead ends
+    c69 = sqlite69.connect(store.DB_PATH)
+    c69.executescript("""
+        CREATE TABLE transfers (id TEXT PRIMARY KEY, chain TEXT NOT NULL, tx_hash TEXT, from_addr TEXT,
+            to_addr TEXT, value REAL, symbol TEXT, contract TEXT, ts INTEGER, fee_share REAL,
+            memo TEXT, kind TEXT, internal INTEGER, coinjoin TEXT, confidence TEXT, denomination INTEGER);
+        CREATE TABLE fetched (chain TEXT NOT NULL, address TEXT NOT NULL, asset TEXT NOT NULL DEFAULT '',
+            fetched_at INTEGER, rows INTEGER, complete INTEGER, PRIMARY KEY (chain, address, asset));
+        INSERT INTO transfers VALUES ('b','btc','h1','bc1qa','bc1qb',1.0,'BTC','',1,0,NULL,NULL,NULL,NULL,NULL,NULL);
+        INSERT INTO transfers VALUES ('t','ton','h2','EQa','EQb',2.0,'TON','',1,0,NULL,NULL,NULL,NULL,NULL,NULL);
+        INSERT INTO transfers VALUES ('e','eth','h3','0xa','0xb',3.0,'ETH','',1,0,NULL,NULL,NULL,NULL,NULL,NULL);
+        INSERT INTO fetched VALUES ('btc','bc1qa','',1,1,1);
+        INSERT INTO fetched VALUES ('ton','EQa','',1,1,1);
+        PRAGMA user_version=8;
+    """)
+    c69.commit()
+    c69.close()
+    store.stats()
+    c69 = sqlite69.connect(store.DB_PATH)
+    left69 = sorted(r[0] for r in c69.execute("SELECT chain FROM transfers"))
+    fetched69 = sorted(r[0] for r in c69.execute("SELECT chain FROM fetched"))
+    ver69 = c69.execute("PRAGMA user_version").fetchone()[0]
+    c69.close()
+    check("version-8 store: Bitcoin rows and fetch marks dropped, TON and Ethereum kept; version 9",
+          left69 == ["eth", "ton"] and fetched69 == ["ton"] and ver69 == 9, f"{left69} {fetched69} {ver69}")
+
+    bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H68
+    chains.USE_STORE = False
+    rows69 = bitcoin.transfers(CH68, 100)          # force close: no index lookup
+    bitcoin.raw_txs = saved69["raw_txs"]
+    store.save("btc", CH68, rows69)
+    back69 = store.load("btc", CH68, native_symbol="BTC")
+    key69 = lambda rs: sorted((r["hash"], r["from"], r["to"], round(r["value"], 8)) for r in rs)
+    check("round-trip keeps deadend and deadend_confidence on every row of the channel",
+          key69(back69) == key69(rows69) and all((r.get("deadend"), r.get("deadend_confidence"))
+                                                 == ("lightning-channel", "high") for r in back69), str(back69[:1]))
+    fund69 = next(r for r in rows69 if r["to"] == CH68)
+    plain69 = {k: v for k, v in fund69.items() if not k.startswith("deadend")}
+    store.save("btc", fund69["from"], [plain69])   # the funder's own read of the shared row
+    check("the funder's rows carry no mark, and its read does not wipe the channel's",
+          not any(r.get("deadend") for r in store.load("btc", fund69["from"], native_symbol="BTC"))
+          and all(r.get("deadend") == "lightning-channel" for r in store.load("btc", CH68, native_symbol="BTC")))
+
+    def net69(*a, **k):
+        raise AssertionError("network used offline")
+    bitcoin.raw_txs = net69
+    chains.USE_STORE, chains.OFFLINE = True, True
+    try:
+        off69 = chains.transfers(CH68, "btc")
+    finally:
+        chains.OFFLINE = False
+    check("--offline: chains.transfers gives the stored marks without a request",
+          off69 and all(r.get("deadend") == "lightning-channel" for r in off69), str(off69[:1]))
+    store.save("btc", CH68, [{k: v for k, v in r.items() if not k.startswith("deadend")} for r in rows69])
+    check("a later read without a dead end clears the mark",
+          not any(r.get("deadend") for r in store.load("btc", CH68, native_symbol="BTC")))
+    store.clear()
+    c69 = sqlite69.connect(store.DB_PATH)
+    check("clear empties the dead-end table", c69.execute("SELECT COUNT(*) FROM deadends").fetchone()[0] == 0)
+    c69.close()
+finally:
+    for n, f in saved69.items():
+        setattr(bitcoin, n, f)
+    store.DB_PATH, chains.USE_STORE = real69, store69
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

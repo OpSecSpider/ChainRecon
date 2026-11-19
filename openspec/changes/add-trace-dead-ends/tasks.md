@@ -8,7 +8,7 @@
 ## 2. Transfers, Lightning index, store
 
 - [x] 2.1 `bitcoin.transfers` (btc only) sets `deadend`, `deadend_confidence` on the address's rows (decision 3); `bitcoin.lightning_channels(txids)` for unspent P2WSH (decision 2), batched ≤150, skipped offline, failure → warning. Verify: selftest with stubbed `raw_txs`/`_get` — marks set, `chains.flows`/`verify` unchanged, no lookup when offline or when the address was spent, lookup error does not fail `transfers`.
-- [ ] 2.2 `store.py`: columns `deadend`, `deadend_confidence`; `user_version` 9 drops btc rows and `fetched` entries (decision 6); save/load carry the fields. Verify: selftest opens a version-8 store — btc rows gone, ton/eth kept; round-trip keeps the marks.
+- [x] 2.2 `store.py`: table `deadends` (per address, decision 6); `user_version` 9 drops btc rows and `fetched` entries; save/load carry `deadend`, `deadend_confidence`. Verify: selftest opens a version-8 store — btc rows gone, ton/eth kept; round-trip keeps the marks; the funder's read of the shared row neither shows nor wipes the channel's mark.
 
 ## 3. Trace and output
 
