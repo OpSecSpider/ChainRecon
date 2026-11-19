@@ -3793,6 +3793,80 @@ finally:
 check("the list is what keeps them out: rules alone match at least five of them",
       sum(1 for t, p in falses60.items() if bare60[t] == p) >= 5, str(bare60))
 
+
+section("61. CoinJoin transfers are not payments: kind 'coinjoin' on Bitcoin rows (add-coinjoin-detector 2.1)")
+from chainrecon import funder as funder61, analysis as analysis61, verify as verify61
+ME61, FUND61, TO61 = "bc1qme" + "q" * 36, "bc1qfunder" + "q" * 32, "bc1qpayee" + "q" * 33
+
+
+def hist61():
+    """ME: funded once, mixes 0.0105 BTC in a Whirlpool round, gets a post-mix output of
+    another round, and pays one ordinary address. Newest first, like Esplora."""
+    pay = tx59([20_000_000], [5_000_000, 14_990_000], height=800_010)
+    pay["vin"][0]["prevout"]["scriptpubkey_address"] = ME61
+    pay["vout"][0]["scriptpubkey_address"] = TO61
+    pay["vout"][1]["scriptpubkey_address"] = ME61
+    mixin = tx59([POOL59 + 50_000, POOL59, POOL59 + 20_000, POOL59, POOL59 + 90_000], [POOL59] * 5, height=800_005)
+    mixin["vin"][0]["prevout"]["scriptpubkey_address"] = ME61
+    remix = tx59([POOL59] * 5, [POOL59] * 5, height=800_006)
+    remix["vout"][2]["scriptpubkey_address"] = ME61
+    fund = tx59([60_000_000], [21_050_000, 38_940_000], height=800_000)
+    fund["vin"][0]["prevout"]["scriptpubkey_address"] = FUND61
+    fund["vout"][0]["scriptpubkey_address"] = ME61
+    out = [pay, remix, mixin, fund]
+    for i, t in enumerate(out):
+        t["txid"] = f"{i + 61:064x}"
+        t["status"]["block_time"] = 1_700_000_000 + (len(out) - i) * 600
+    return out
+
+
+H61 = hist61()
+saved61 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs", "stats")}
+store61 = chains.USE_STORE
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H61
+try:
+    chains.USE_STORE = False
+    rows61 = bitcoin.transfers(ME61, 100)
+    cj61 = [r for r in rows61 if r.get("kind") == "coinjoin"]
+    check("rows of both rounds carry kind/coinjoin/confidence/denomination",
+          {r["hash"] for r in cj61} == {H61[1]["txid"], H61[2]["txid"]}
+          and all((r["coinjoin"], r["confidence"], r["denomination"]) == ("whirlpool", "high", POOL59) for r in cj61),
+          str(cj61[:2]))
+    check("ordinary rows carry no kind",
+          all(not r.get("kind") for r in rows61 if r["hash"] in (H61[0]["txid"], H61[3]["txid"])))
+    check("on Litecoin the same transactions are not checked",
+          not any(r.get("kind") for r in bitcoin.transfers(ME61, 100, chain="ltc")))
+    out61 = chains.flows(ME61, "btc", 50, "out")
+    in61 = chains.flows(ME61, "btc", 50, "in")
+    check("flows out: only the ordinary payee, no round participant",
+          [a for a, _, _ in out61] == [TO61], str(out61))
+    check("flows in: only the real funder, no other round input",
+          [a for a, _, _ in in61] == [FUND61], str(in61))
+    ff61 = funder61.first_funder(ME61, "btc")
+    check("first funder is the real funder, not a round participant",
+          ff61 and ff61["funder"] == FUND61, str(ff61))
+    src61 = analysis61.collect_sources(ME61, "btc", depth=1)
+    check("sources list no round participant",
+          [r["address"] for r in src61] == [FUND61], str([r["address"] for r in src61]))
+    check("the rows stay in the history with their values",
+          abs(sum(r["value"] for r in cj61 if r["from"] == ME61) - 0.05 * 1_050_000 / 5_160_000) < 1e-12
+          and abs(sum(r["value"] for r in cj61 if r["to"] == ME61) - 0.01) < 1e-12,
+          str([(r["from"][:8], r["to"][:8], r["value"]) for r in cj61][:3]))
+    # the chain's own totals, straight from the raw transactions
+    rec61 = sum(o["value"] for t in H61 for o in t["vout"] if o["scriptpubkey_address"] == ME61) / bitcoin.SATS
+    snt61 = sum(v["prevout"]["value"] for t in H61 for v in t["vin"]
+                if v["prevout"]["scriptpubkey_address"] == ME61) / bitcoin.SATS
+    bitcoin.stats = lambda address, chain="btc": {"received": rec61, "sent": snt61, "balance": rec61 - snt61,
+                                                  "tx_count": len(H61), "funded_outputs": None}
+    v61 = verify61.reconcile(ME61, "btc")
+    check("verify reconciles against the chain's totals with CoinJoin rows in the history",
+          v61["status"] == "verified", str(v61["checks"]) + str(v61["notes"]))
+finally:
+    for n, f in saved61.items():
+        setattr(bitcoin, n, f)
+    chains.USE_STORE = store61
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

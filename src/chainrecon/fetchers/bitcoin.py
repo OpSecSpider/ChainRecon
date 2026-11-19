@@ -23,6 +23,7 @@ from typing import List, Dict, Optional
 
 import requests
 
+from chainrecon import coinjoin
 from chainrecon.config import redact
 
 NETWORKS = {
@@ -232,6 +233,13 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
     for tx in raw_txs(address, max_txs=_depth(limit, chain), chain=chain):
         ts = int((tx.get("status") or {}).get("block_time") or 0)
         h = tx.get("txid", "")
+        # A CoinJoin round is many owners mixing, not payments between them: its
+        # rows keep their values (balances still reconcile) but carry kind
+        # "coinjoin", which every counterparty view skips (spec coinjoin-detection).
+        cj = coinjoin.detect(tx) if chain == "btc" else None
+        mark = {"kind": "coinjoin", "coinjoin": cj["protocol"], "confidence": cj["confidence"],
+                "denomination": cj["denomination"]} if cj else {}
+        start = len(rows)
         ins = list(_in_pairs(tx))
         outs = list(_out_pairs(tx))
         total_in = sum(v for _, v in ins)
@@ -269,6 +277,9 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
             for a, v in merged.items():
                 rows.append({"from": a, "to": me, "value": mine_out * (v / total_in),
                              "timestamp": ts, "hash": h, "symbol": sym})
+        if mark:
+            for r in rows[start:]:
+                r.update(mark)
         if len(rows) >= limit:
             break
     return rows

@@ -43,6 +43,8 @@ Esplora gives script types; BlockCypher (Dogecoin) does not, and Dogecoin/Liteco
 
 Alternative: detect in `trace` only — rejected, `profile`/`assess`/`funder` would still list round participants.
 
+Implemented (task 2.1): rows also carry `denomination` (sats, None for Wasabi 2) so the trace step can name the pool offline. ChainRecon has no per-transfer CSV/JSON export today; "transfer exports" in the spec are the rows `chains.transfers` returns (and `/api` views built on them), which keep `kind = "coinjoin"`; the graph exports get the CoinJoin node in task 3.1.
+
 ### 3. Store
 
 `transfers` gains columns `coinjoin TEXT` and `confidence TEXT` (`kind` exists). A `user_version` step deletes `chain='btc'` rows and their `fetched` entries so history is read again with marks — the same pattern as the TON upgrades. Cost: one refetch per Bitcoin address on next use; offline mode shows no stored Bitcoin history until then (said in `ЛОКАЛЬНІ-ЗМІНИ.md`).
