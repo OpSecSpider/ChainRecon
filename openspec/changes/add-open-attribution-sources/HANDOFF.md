@@ -1,6 +1,6 @@
 # Handoff — add-open-attribution-sources
 
-State on 2026-11-17 (after tasks 3.1, 0.5, 2.9, 2.6 and 3.2), for continuing in a new session.
+State on 2026-11-19 (after tasks 3.1, 0.5, 2.9, 2.6, 3.2 and 3.3), for continuing in a new session.
 
 ## Where things are
 
@@ -10,9 +10,9 @@ State on 2026-11-17 (after tasks 3.1, 0.5, 2.9, 2.6 and 3.2), for continuing in 
 - The change: `openspec/changes/add-open-attribution-sources/`
   - `proposal.md` — why, the 32 candidate sources, target architecture, affected commands.
   - `design.md` — four source surveys (licences, formats, freshness, verdicts), provenance model, confidence → strength/kind mapping, **decisions 1–14**.
-  - `tasks.md` — the work list. Phase 0 (0.1–0.5) done (0.5: commit `2d8b5d2`); 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit `7fe8cbe`); 2.9 done (commit `5ae4b4f`); 2.6 done (commit `2a3dc7a`); 3.2 done (commit `a073e2a`). Progress 18/42.
+  - `tasks.md` — the work list. Phase 0 (0.1–0.5) done (0.5: commit `2d8b5d2`); 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit `7fe8cbe`); 2.9 done (commit `5ae4b4f`); 2.6 done (commit `2a3dc7a`); 3.2 done (commit `a073e2a`); 3.3 done (commit `91ee431`). Progress 19/42.
   - `specs/address-labels/spec.md` — delta: "Imported labels keep provenance", "Attributions and heuristics stay apart".
-- `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1–2.9, 3.1, 3.2 done (phase 2 complete).
+- `openspec validate add-open-attribution-sources --strict` passes. Phase 0 done; tasks 1.1, 1.2, 2.1–2.9, 3.1–3.3 done (phase 2 complete).
 
 ## Next step
 
@@ -42,17 +42,19 @@ Task 2.6 (Elliptic++ benchmark) is done: `tools/elliptic_benchmark.py FOLDER [--
 
 Task 3.2 (heuristics stay apart, decision 13) is done: `src/chainrecon/heuristics.py` holds `METHODS` (`offramp-forwarding`, `bridge-timing`, `first-funder`, `gas-funding`, `common-input`), `mark()`, `is_heuristic()`, `tag()`, `describe()`. `offramp.detect`, `funder.funding_chain` hops, `gascluster.cluster`, `bridges.find_arrivals` results carry `kind`/`method`; trace label findings carry `kind = "attribution"`; the off-ramp trace finding's label is "likely X deposit (heuristic: offramp-forwarding)" with `company`. Report headline / HTML "Act now" / investigate guidance say "probably" when only an off-ramp reaches an exchange. Nothing is written to the label DB. selftest section 49.
 
-Next: **task 3.3** (case files HTML/JSON/MD and evidence packs carry the provenance of every label shown, strength-1 marked weak; also the sanctions note from 2.8). Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44/45/47 (their `requests.get` stubs raise KeyError on unknown URLs). Showing the sanctions note in HTML/MD case files belongs to task 3.3.
+Task 3.3 (provenance in case files and evidence packs) is done: `audit.provenance(address)` = `evidence()` + the label `labels.lookup()` shows even for a partial match / explorer tag (`match`), `shown_source`, `weak` (`audit.is_weak`: strength 1, not heuristic), one-line `note` (`audit.describe`). `report.collect` fills `label_evidence` for graph nodes, subject, attribution findings, labelled counterparties and addresses with sanctions notes; `summary.label_source` / `label_weak`. MD/HTML: "Where each label comes from", "Sanctions claims not on the current list", "weak source" markers (MD cells via `report._md`, which escapes `|`). Evidence packs: `doc["label_evidence"]` (receiving address + exchange hot wallets), section "Where the labels come from" / "Откуда взяты метки" in HTML/MD/PDF; old packs without the key still render. `audit._known()` caches known.json per mtime. selftest section 50.
+
+Next: **task 3.4** (imported names, categories and URLs escaped in HTML, neutralised in CSV; fixture label with `<script>` and `=HYPERLINK(`). Check every output that prints label text: case files, evidence packs (HTML/MD/PDF), `export.py` CSV/GraphML, `analysis.export_csv`, web UI (`web/index.html`), CLI rich markup. Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44/45/47.
 
 ## How to start a new session
 
 - Open the Claude session in **`chainrecon/`** (not the parent `ChainRecon/`): the `/opsx:*` commands and `openspec-*` skills live in `chainrecon/.claude/`, and `openspec` finds its root from there.
-- First message: `Прочитай openspec/changes/add-open-attribution-sources/HANDOFF.md і продовжуй з задачі 3.3 через /opsx:apply`.
+- First message: `Прочитай openspec/changes/add-open-attribution-sources/HANDOFF.md і продовжуй з задачі 3.4 через /opsx:apply`.
 
 ## Environment
 
 - There is no `python` on PATH, only `python3` (3.12), and the package is not installed system-wide. For `selftest.py`, make a throwaway venv outside the repo: `python3 -m venv <tmp>/venv && <tmp>/venv/bin/pip install -e ".[web,pdf]"`, then `<tmp>/venv/bin/python selftest.py`. The `pdf` extra is needed for section 36, `labels` (PyYAML) for section 40.
-- After task 3.2: **381 passed, 0 failed**.
+- After task 3.3: **393 passed, 0 failed** (venv needs `.[web,pdf,labels]`).
 
 Use `/opsx:apply` (skill `openspec-apply-change`) to work through tasks.md.
 
