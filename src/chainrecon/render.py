@@ -1,12 +1,11 @@
 """Terminal rendering helpers (rich)."""
 from datetime import datetime, timezone
-from rich.markup import escape
 from rich.table import Table
 from rich.tree import Tree
 from rich.text import Text
 
 from chainrecon.labels import labels
-from chainrecon import config, prices
+from chainrecon import config, prices, untrusted
 
 
 def _ts(unix: str) -> str:
@@ -29,7 +28,7 @@ def addr_label(address: str) -> Text:
     txt.append(labels.icon(address) + " ")
     txt.append(short, style=color)
     if name:
-        txt.append(f"  [{name}]", style=color + " dim")
+        txt.append(f"  [{untrusted.plain(name)}]", style=color + " dim")
     return txt
 
 
@@ -49,7 +48,7 @@ def profile_table(address: str, chain: str, balance: float, txs: list,
         t.add_row("Last seen", _ts(txs[0]["timeStamp"]))
     hit = labels.lookup(address)
     if hit:
-        t.add_row("Label", f"{hit['name']} ({hit['type']})")
+        t.add_row("Label", untrusted.rich(f"{hit['name']} ({hit['type']})"))
     t.add_row("Risk score", f"{labels.risk_score(address)}/100")
     return t
 
@@ -99,7 +98,7 @@ def profile_rows_table(address: str, chain: str, balance: float, rows: list,
         t.add_row("Last seen", _ts(str(rows[0].get("timestamp", 0))))
     hit = labels.lookup(address)
     if hit:
-        t.add_row("Label", f"{hit['name']} ({hit['type']})")
+        t.add_row("Label", untrusted.rich(f"{hit['name']} ({hit['type']})"))
     t.add_row("Risk score", f"{labels.risk_score(address)}/100")
     return t
 
@@ -173,7 +172,7 @@ def timeline_chart(tl: dict, symbol: str, width: int = 42) -> Table:
 
 def cluster_table(address: str, peers: list) -> Table:
     """Bitcoin common-input-ownership clustering results."""
-    t = Table(title=f"Likely same-owner addresses — {address}", header_style="bold")
+    t = Table(title=f"Likely same-owner addresses — {address} (heuristic: common-input)", header_style="bold")
     t.add_column("Address")
     t.add_column("Co-signed inputs", justify="right")
     for a, n in peers:
@@ -187,12 +186,12 @@ def gas_cluster_report(res: dict, symbol: str = "ETH"):
     parts = []
     f = res.get("funder")
     if f:
-        who = escape(f["address"]) + (f"  [{escape(f['label'])}]" if f.get("label") else "")
+        who = untrusted.rich(f["address"]) + (untrusted.rich(f"  [{f['label']}]") if f.get("label") else "")
         parts.append(Text.from_markup(f"First funded by {who} — {f['value']:,.4f} {symbol} on {_ts(str(f['timestamp']))}"))
     if res.get("note"):
-        parts.append(Text(res["note"], style="yellow"))
-    for title, rows, extra in (("Siblings — wallets this funder also set up (same first funder)", res["siblings"], True),
-                               ("Children — wallets this one set up (it was their first funder)", res["children"], False)):
+        parts.append(Text(untrusted.plain(res["note"]), style="yellow"))
+    for title, rows, extra in (("Siblings — wallets this funder also set up (heuristic: gas-funding)", res["siblings"], True),
+                               ("Children — wallets this one set up (heuristic: gas-funding)", res["children"], False)):
         if not rows:
             continue
         t = Table(title=title, header_style="bold")
@@ -281,7 +280,7 @@ def drain_report(res: dict):
         sent = ", ".join(f"{v:,.4f} {k}" for k, v in f["amounts"].items())
         parts.append(Text.from_markup(
             f"\n[bold yellow]Sent to an address on a {'sanctions' if f['type'] == 'sanctioned' else 'phishing'} "
-            f"list:[/bold yellow] {escape(sent)} to {escape(f['address'])} [{escape(f['label'])}], "
+            f"list:[/bold yellow] {untrusted.rich(sent)} to {untrusted.rich(f['address'])} {untrusted.rich('[' + f['label'] + ']')}, "
             f"first on {_ts(str(f['first']))} UTC ({f['txs']} transaction(s))"))
     if any(f["type"] == "scam" for f in res.get("flagged", [])):
         parts.append(Text("  If you did not mean to pay it, a fake site or a token approval you signed took "
@@ -294,8 +293,8 @@ def drain_report(res: dict):
         t.add_column(style="dim")
         t.add_column()
         t.add_row("when (UTC)", _ts(str(res.get("start") or 0)))
-        t.add_row("taken", escape(taken or "—"))
-        t.add_row("to", escape(res["to"] + (f"  [{res['to_label']}]" if res.get("to_label") else "")))
+        t.add_row("taken", untrusted.rich(taken or "—"))
+        t.add_row("to", untrusted.rich(res["to"] + (f"  [{res['to_label']}]" if res.get("to_label") else "")))
         if res.get("other_wallets_same_hour") is not None:
             t.add_row("same hour", f"this address emptied {res['other_wallets_same_hour']} other wallet(s)")
         parts += [Text(""), t]
@@ -308,8 +307,8 @@ def drain_report(res: dict):
             nx.add_column("Deposited from")
             for d in res["next"]:
                 amt = f"{d['value']:,.4f} {d['symbol']}" if d.get("value") is not None else "—"
-                nx.add_row(escape(d["exchange"]), escape(d.get("memo") or "—"), amt,
-                           escape(d["from"][:10] + "…" + d["from"][-6:]))
+                nx.add_row(untrusted.rich(d["exchange"]), untrusted.rich(d.get("memo") or "—"), amt,
+                           untrusted.rich(d["from"][:10] + "…" + d["from"][-6:]))
             parts += [Text(""), nx]
         steps = ["This seed phrase is burned. Make a new wallet with a new seed phrase; never type it "
                  "into a site, bot or \"support\" chat again.",
@@ -343,7 +342,7 @@ def deposits_table(deposits: list) -> Table:
     t.add_column("Amount", justify="right")
     t.add_column("Txs", justify="right")
     for d in deposits:
-        t.add_row(escape(d["exchange"]), escape(d["memo"]), f"{d['value']:,.4f} {escape(d['symbol'])}",
+        t.add_row(untrusted.rich(d["exchange"]), untrusted.rich(d["memo"]), f"{d['value']:,.4f} {untrusted.rich(d['symbol'])}",
                   str(d["txs"]))
     return t
 
@@ -373,9 +372,9 @@ def holdings_table(address: str, chain: str, holdings: list, show_all: bool = Fa
             usd = prices.usd(h["net"], prices.token_price(h["contract"], chain, h["symbol"]))
         if usd is not None:
             total += usd
-        cells = [escape(h["symbol"]), f"{h['net']:.4f}", prices.fmt_usd(usd), str(h["txs"])]
+        cells = [untrusted.rich(h["symbol"]), f"{h['net']:.4f}", prices.fmt_usd(usd), str(h["txs"])]
         if show_all:
-            cells.append(f"[red]{escape(h['spam'])}[/red]" if h.get("spam") else "")
+            cells.append(f"[red]{untrusted.rich(h['spam'])}[/red]" if h.get("spam") else "")
         t.add_row(*cells)
     t.add_section()
     t.add_row("[bold]Total[/bold]", "", f"[bold]{prices.fmt_usd(total)}[/bold]", "",

@@ -14,7 +14,7 @@ inherited.
 """
 import json
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from chainrecon import addresses
 
@@ -51,6 +51,7 @@ def audit() -> Dict:
 
     problems: List[dict] = []
     unsourced: List[dict] = []
+    disputed: List[dict] = []
     ok = 0
     by_type: Dict[str, int] = {}
     by_source: Dict[str, int] = {}
@@ -73,12 +74,17 @@ def audit() -> Dict:
         if not src:
             unsourced.append({"address": addr, "name": meta.get("name", ""),
                               "type": meta.get("type", "")})
+        if meta.get("disputed"):
+            from chainrecon.labels import labels
+            disputed.append({"address": addr, "name": meta.get("name", ""),
+                             "type": meta.get("type", ""), **labels.disputed_info(meta)})
 
     return {
         "total": len(raw),
         "valid": ok,
         "problems": problems,
         "unsourced": unsourced,
+        "disputed": disputed,
         "by_type": by_type,
         "by_source": by_source,
         "sourced_share": (len(raw) - len(unsourced)) / len(raw) if raw else 0.0,
@@ -88,20 +94,161 @@ def audit() -> Dict:
 
 def evidence(address: str) -> Dict:
     """Why do we claim this address is what we say it is?"""
-    raw = json.loads((_HERE / "known.json").read_text(encoding="utf-8"))
-    # Tron/Solana keys keep their case (it carries the checksum), but callers
-    # often pass addresses already lower-cased by the label layer.
-    meta = raw.get(address) or {k.lower(): v for k, v in raw.items()}.get(address.lower())
+    from chainrecon.labels import bulk, labels
+    # the curated entry as loaded by the label layer (keys lower-cased, TON canonical)
+    raw_meta = labels.known_entry(address)
+    # imported lists and large downloaded sets (OKX, …), in the order lookup uses
+    meta = raw_meta or labels.attribution(address)
+    # another dataset's sanctions tag for an address the current official list
+    # does not carry: shown, but it never sets the type (design.md decision 12)
+    sanctions = bulk.sanctions_notes(address)
+    sources = _sources(address, known=raw_meta, shown=meta)
     if not meta:
-        from chainrecon.labels import bulk     # large downloaded sets (OKX, …)
-        meta = bulk.lookup(address)
-    if not meta:
-        return {"address": address, "known": False}
+        return {"address": address, "known": False, "sanctions": sanctions,
+                "sources": sources}
+    # a disputed curated label: shown as disputed, type unknown (decision 14)
+    meta = labels.as_disputed(meta)
+    strength = meta.get("strength")
     return {
         "address": address, "known": True,
+        "disputed": meta.get("disputed"), "claimed_type": meta.get("claimed_type", ""),
         "name": meta.get("name", ""), "type": meta.get("type", ""),
         "source": meta.get("source", ""),
         "source_kind": meta.get("source_kind", ""),
-        "strength": SOURCE_RANK.get(meta.get("source_kind", ""), 0),
+        "strength": strength if strength is not None
+        else SOURCE_RANK.get(meta.get("source_kind", ""), 0),
         "added": meta.get("added", ""),
+        "sanctions": sanctions,
+        "sources": sources,
     }
+
+
+NO_UPSTREAM = "no upstream source cited"
+
+
+def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List[dict]:
+    """Every source that knows the address, with its provenance (design.md §2,
+    decision 2): the curated entry, each imported row (heuristic ones too, marked
+    as such) and a downloaded exchange set. `shown` marks the one whose label is
+    shown; the others are listed, not ranked away."""
+    from chainrecon.labels import bulk, labels
+    out: List[dict] = []
+    if known:
+        kind = known.get("source_kind", "")
+        out.append({"dataset": "known.json", "name": known.get("name", ""),
+                    "type": known.get("type", ""), "category": "",
+                    "upstream": known.get("source", ""), "licence": "",
+                    "imported_at": known.get("added", ""), "lastmod": "", "confidence": "",
+                    "strength": known.get("strength", SOURCE_RANK.get(kind, 0)),
+                    "kind": "attribution", "source_kind": kind, "actor": "",
+                    "hidden": None, "disputed": labels.disputed_info(known),
+                    "shown": shown is known})
+    shown_ds = (shown or {}).get("dataset") if shown is not known else None
+    for r in bulk.imported_rows(address):
+        out.append({"dataset": r["dataset"], "name": r["name"] or "", "type": r["type"] or "",
+                    "category": r["category"] or "", "upstream": r["upstream"] or "",
+                    "licence": r["licence"] or "", "imported_at": r["imported_at"] or "",
+                    "lastmod": r["lastmod"] or "", "confidence": r["confidence"] or "",
+                    "strength": r["strength"] or 0, "kind": r["kind"] or "attribution",
+                    "source_kind": r["source_kind"] or "", "actor": r["actor"] or "",
+                    "hidden": r["hidden"], "disputed": None,
+                    "shown": (r["dataset"] == shown_ds and r["kind"] != "heuristic"
+                              and not r["hidden"])})
+    held = bulk.lookup(address, include_hidden=True)
+    if held:
+        out.append({"dataset": held.get("dataset", ""), "name": held.get("name", ""),
+                    "type": held.get("type", ""), "category": held.get("role", ""),
+                    "upstream": " ".join(x for x in (held.get("source", ""),
+                                                      f"({held['url']})" if held.get("url") else "")
+                                          if x), "licence": "",
+                    "imported_at": held.get("added", ""), "lastmod": "", "confidence": "",
+                    "strength": SOURCE_RANK.get(held.get("source_kind", ""), 0),
+                    "kind": "attribution", "source_kind": held.get("source_kind", ""),
+                    "actor": "", "hidden": held.get("hidden"), "disputed": None,
+                    "shown": held.get("dataset") == shown_ds and not held.get("hidden")})
+    return out
+
+
+def describe_hidden(entry: dict) -> str:
+    """'hidden on this machine since 2026-11-19: reason' — plain text."""
+    text = "hidden on this machine"
+    if entry.get("added"):
+        text += f" since {entry['added']}"
+    if entry.get("reason"):
+        text += f": {entry['reason']}"
+    return text
+
+
+WEAK = "weak source"
+
+
+def is_weak(strength, kind: str = "attribution") -> bool:
+    """A strength-1 attribution (community list, explorer label cloud, `medium`
+    confidence): shown, but marked weak wherever it appears (design.md decision 3)."""
+    return strength == 1 and kind != "heuristic"
+
+
+def provenance(address: str) -> Dict:
+    """The label a report shows for an address and where it comes from (task 3.3).
+
+    `evidence()` plus what a case file or an evidence pack needs: the label that
+    `labels.lookup()` shows even when it is a partial match or a cached explorer
+    tag (`match`), the shown source's provenance (`shown_source`), `weak` for a
+    strength-1 label and `note`, one line naming dataset, upstream, licence,
+    dates and strength. Heuristic rows stay in `sources`, never shown."""
+    from chainrecon.labels import labels
+    e = evidence(address)
+    if e["known"]:
+        e["match"] = "exact"
+    else:
+        hit = labels.lookup(address)      # truncated-address match or explorer tag
+        if hit:
+            kind = hit.get("source_kind", "")
+            e.update(known=True, name=hit.get("name", ""), type=hit.get("type", ""),
+                     source=hit.get("source", ""), source_kind=kind,
+                     strength=SOURCE_RANK.get(kind, 0), added="",
+                     match="partial" if hit.get("partial") else "explorer-tag")
+    shown = next((r for r in e.get("sources") or [] if r["shown"]), None)
+    e["shown_source"] = shown
+    e["weak"] = bool(e["known"] and is_weak(e.get("strength")))
+    e["note"] = describe(e) if e["known"] else ""
+    return e
+
+
+def describe(e: Dict) -> str:
+    """One line: where the shown label comes from (plain text; the caller escapes)."""
+    s = e.get("shown_source")
+    parts: List[str] = []
+    if s:
+        parts.append(f"dataset {s['dataset']}")
+        parts.append(f"upstream {s['upstream']}" if s["upstream"] else NO_UPSTREAM)
+        parts.append(f"licence {s['licence']}" if s["licence"] else "licence not recorded")
+        dates = f"imported {s['imported_at'] or '—'}"
+        if s["lastmod"]:
+            dates += f", upstream date {s['lastmod']}"
+        parts.append(dates)
+        if s["confidence"]:
+            parts.append(f"confidence {s['confidence']}")
+    else:
+        if e.get("match") == "partial":
+            parts.append("partial (truncated-address) match")
+        parts.append(f"source {e['source']}" if e.get("source") else "no source recorded")
+        if e.get("added"):
+            parts.append(f"added {e['added']}")
+    kind = e.get("source_kind") or (s or {}).get("source_kind") or ""
+    parts.append(f"strength {e.get('strength', 0)}/3" + (f" ({kind})" if kind else ""))
+    if e.get("weak"):
+        parts.append(WEAK)
+    if e.get("disputed") is not None:
+        from chainrecon.labels import labels
+        parts.append(labels.describe_dispute(e["disputed"])
+                     + f"; recorded as {e.get('claimed_type') or 'unknown'}, not used for risk until reviewed")
+    srcs = e.get("sources") or []
+    others = [r["dataset"] for r in srcs
+              if not r["shown"] and r["kind"] != "heuristic" and not r.get("hidden")]
+    if others:
+        parts.append("also listed by " + ", ".join(dict.fromkeys(others)))
+    hidden = [r["dataset"] for r in srcs if r.get("hidden")]
+    if hidden:
+        parts.append("hidden on this machine: " + ", ".join(dict.fromkeys(hidden)))
+    return "; ".join(parts)

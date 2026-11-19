@@ -3,16 +3,32 @@
 Labels are the single most valuable part of a forensics tool: they turn an
 anonymous hex string into "Binance hot wallet" or "Tornado Cash".
 
-Two layers are merged:
+Two layers:
   1. known.json  — the curated seed set shipped with the tool (rich names).
   2. imported labels — downloaded by `chainrecon update-labels` from public
-     sources (OFAC sanctions, ScamSniffer's phishing blacklist), cached in the
-     user's data dir. They are fetched on the user's machine rather than
-     shipped: ScamSniffer's list is GPL-licensed, and both change daily.
-The seed set takes priority on conflicts, so its richer names win.
+     sources (OFAC sanctions on every chain ChainRecon traces, ScamSniffer's
+     phishing blacklist) into the labels
+     SQLite database (bulk.py), one row per (address, dataset) with provenance.
+     They are fetched on the user's machine rather than shipped: ScamSniffer's
+     list is GPL-licensed, and both change daily. GraphSense's public TagPacks
+     are imported too when PyYAML is installed (`pip install -e ".[labels]"`), and
+     eth-labels' EVM account labels (scraped from Etherscan-family explorers,
+     stored as weak: strength 1), and wallet-attribution's rows from upstreams
+     not imported directly (DefiLlama CEX, cex-list, Etherscan dumps…), each
+     keeping its upstream, and Ransomwhere's crowdsourced ransomware payment
+     addresses (weak, each naming its ransomware family).
+The seed set takes priority on conflicts, so its richer names win. Older
+versions kept imported labels in imported_labels.json; that file is migrated
+into the database once and renamed to imported_labels.json.migrated.
 """
+import csv
+import datetime as dt
+import gzip
+import io
 import json
 import re
+import zipfile
+import sqlite3
 from pathlib import Path
 from typing import Optional, Dict, List
 
@@ -27,10 +43,14 @@ _KNOWN: Dict[str, dict] = {}
 _PARTIAL: List[dict] = []
 
 
-# Public label sources. Each is fetched and merged on `update-labels`; a later
-# source wins where two list the same address (sanctions over phishing).
+# Public label sources. Each is fetched on `update-labels` and stored as its own
+# dataset; where two list the same address the stronger source's label is shown
+# (sanctions over phishing) and `labels why` can list both.
 # "lines" format = one address per line (comments/blank lines skipped);
 # "json-list" = a JSON array of addresses.
+# Provenance per source: dataset id, licence, upstream (what the dataset itself
+# cites; empty when it cites nothing), the upstream's confidence verbatim (empty
+# when it gives none), ChainRecon's strength 0-3 and the kind.
 SOURCES: List[dict] = [
     {
         "name": "ScamSniffer — phishing and drainer addresses (EVM)",
@@ -42,20 +62,268 @@ SOURCES: List[dict] = [
         "source": ("ScamSniffer phishing address blacklist (github.com/scamsniffer/scam-database, "
                    "blacklist/address.json; published with a 7-day delay)"),
         "source_kind": "research",
+        "dataset": "scamsniffer",
+        "chain": "evm",
+        "category": "phishing",
+        "licence": "GPL-3.0",
+        "upstream": "",
+        "confidence": "",
+        "strength": 2,
+        "kind": "attribution",
     },
     {
-        "name": "OFAC SDN — sanctioned ETH addresses",
+        "name": "OFAC SDN — sanctioned addresses (every ticker)",
+        "former_names": ["OFAC SDN — sanctioned ETH addresses"],
         "url": ("https://raw.githubusercontent.com/0xB10C/"
-                "ofac-sanctioned-digital-currency-addresses/lists/"
-                "sanctioned_addresses_ETH.txt"),
-        "format": "lines",
+                "ofac-sanctioned-digital-currency-addresses/lists/"),
+        "format": "ofac-tickers",
         "label": "OFAC SDN (sanctioned)",
         "type": "sanctioned",
         "source": ("US Treasury OFAC SDN list, digital-currency addresses as extracted by "
                    "github.com/0xB10C/ofac-sanctioned-digital-currency-addresses"),
         "source_kind": "official-list",
+        "dataset": "ofac-0xb10c",
+        "chain": "eth",
+        "category": "sanctioned",
+        "licence": "MIT; US-Gov public record",
+        "upstream": "US Treasury OFAC SDN list",
+        "confidence": "authority_data",
+        "strength": 3,
+        "kind": "attribution",
+    },
+    {
+        "name": "GraphSense public TagPacks (attribution tags, each citing its source)",
+        "url": "https://github.com/graphsense/graphsense-tagpacks/archive/refs/heads/master.zip",
+        "format": "tagpacks",
+        "label": "",
+        "type": "unknown",
+        "source": "GraphSense public TagPacks (github.com/graphsense/graphsense-tagpacks)",
+        "source_kind": "research",
+        "dataset": "graphsense-tagpacks",
+        "chain": "",
+        "category": "",
+        "licence": "MIT",
+        "upstream": "",
+        "confidence": "",
+        "strength": 0,
+        "kind": "attribution",
+    },
+    {
+        "name": "eth-labels — EVM account labels scraped from Etherscan-family explorers (weak)",
+        # the repository's default branch is v1, not master
+        "url": "https://raw.githubusercontent.com/dawsbot/eth-labels/v1/data/csv/accounts.csv",
+        "format": "eth-labels-csv",
+        "label": "",
+        "type": "unknown",
+        "source": ("eth-labels (github.com/dawsbot/eth-labels, data/csv/accounts.csv): label "
+                   "clouds scraped from Etherscan-family explorers; no per-label source"),
+        "source_kind": "explorer-tag",
+        "dataset": "eth-labels",
+        "chain": "",
+        "category": "",
+        "licence": ("MIT (repository); Etherscan label data — Etherscan's terms forbid "
+                    "reproducing its name tags"),
+        "upstream": "Etherscan-family label cloud",
+        "confidence": "",
+        "strength": 1,
+        "kind": "attribution",
+        # the whole list is copied from Etherscan: only with --etherscan-derived
+        "etherscan_derived": True,
+    },
+    {
+        "name": ("wallet-attribution — aggregated labels, only rows from upstreams "
+                 "not imported directly"),
+        "url": ("https://raw.githubusercontent.com/prettydeath/wallet-attribution/"
+                "main/data/_all.csv.gz"),
+        "format": "wallet-attribution-csv",
+        "label": "",
+        "type": "unknown",
+        "source": ("wallet-attribution (github.com/prettydeath/wallet-attribution, "
+                   "data/_all.csv.gz): labels merged from public datasets, each row naming "
+                   "its upstream"),
+        "source_kind": "research",
+        "dataset": "wallet-attribution",
+        "chain": "",
+        "category": "",
+        "licence": "upstream licences (repository code MIT; each row keeps its upstream's licence)",
+        "upstream": "",
+        "confidence": "",
+        "strength": 0,
+        "kind": "attribution",
+    },
+    {
+        "name": "Ransomwhere — crowdsourced ransomware payment addresses (BTC, weak)",
+        # Zenodo record 13999026, version 1.1.0 (2024-10-27): the latest, and
+        # the same data as api.ransomwhe.re/export, with the licence stated
+        "url": "https://zenodo.org/api/records/13999026/files/ransomwhere.json/content",
+        "format": "ransomwhere-json",
+        "label": "",
+        "type": "scam",
+        "source": ("Ransomwhere: A Crowdsourced Ransomware Payment Dataset (Zenodo 13999026, "
+                   "ransomwhere.json); addresses reported by victims and researchers at "
+                   "ransomwhe.re, each with its ransomware family"),
+        "source_kind": "community",
+        "dataset": "ransomwhere",
+        "chain": "btc",
+        "category": "ransomware",
+        "licence": "CC BY 4.0",
+        "upstream": "ransomwhe.re crowdsourced reports",
+        "confidence": "",
+        "strength": 1,
+        "kind": "attribution",
     },
 ]
+
+# GraphSense confidence (graphsense-lib tagpack/db/confidence.csv) → ChainRecon
+# strength, per design.md §2. Anything else, a missing value included, is
+# `unknown`: strength 0, kind heuristic, never shown as the label.
+CONFIDENCE_STRENGTH = {
+    "override": 3, "ownership": 3, "ledger_immanent": 3, "manual_transaction": 3,
+    "authority_data": 3,
+    "service_api": 2, "forensic_investigation": 2, "service_data": 2, "trusted_provider": 2,
+    "forensic": 2,
+    "untrusted_transaction": 1, "web_crawl": 1,
+    "heuristic": 0, "unknown": 0,
+}
+
+# TagPack `abuse` (wins when present) or `category` → ChainRecon type. Concepts
+# with no ChainRecon type yet (darknet market, terrorism financing, a person)
+# keep their name with type unknown until the risk engine adds types; a
+# sanctions tag never makes an address `sanctioned` (design.md decision 12).
+TAGPACK_TYPES = {
+    "ransomware": "scam", "sextortion": "scam", "phishing": "scam", "scam": "scam",
+    "ponzi_scheme": "scam", "pyramid_scheme": "scam", "investment_fraud": "scam",
+    "service_hack": "scam",
+    "exchange": "exchange", "mixing_service": "mixer", "coinjoin": "mixer",
+    "defi_dex": "dex", "defi": "service", "defi_lending": "service", "wallet_service": "service",
+    "service": "service", "miner": "service", "gambling": "service", "organization": "service",
+}
+# CoinJoin participants: coins were mixed, the owner is not a mixer (design.md
+# §2, decision 13). Stored as heuristic rows, never shown as the label.
+TAGPACK_HEURISTIC = {"coinjoin"}
+# A stablecoin freeze is a fact, not a label (design.md decision 10, task 4.11).
+TAGPACK_SKIP = {"black_list"}
+
+# TagPack currency → chains ChainRecon traces, tried in order (as for OFAC).
+TAGPACK_CURRENCIES: Dict[str, tuple] = {
+    "BTC": ("btc",), "ETH": ("eth",), "TRX": ("tron",), "LTC": ("ltc",), "SOL": ("sol",),
+    "DOGE": ("doge",), "BSC": ("bsc",), "BEP20": ("bsc",), "MATIC": ("polygon",),
+    "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"),
+}
+
+# 0xB10C publishes one list per ticker (lists/sanctioned_addresses_<TICKER>.txt).
+# Each ticker maps to the chains ChainRecon traces whose address format it may
+# use, tried in order; a token list (USDT, USDC) mixes chains, so each address
+# takes the first chain it validates for. Tickers with no chain here (XMR, ZEC,
+# DASH, XVG, BTG, BSV, ETC, BCH, XRP) are downloaded only to be counted as
+# skipped. Order matters: an address on two lists keeps the first ticker's chain.
+OFAC_TICKERS: Dict[str, tuple] = {
+    "XBT": ("btc",), "ETH": ("eth",), "TRX": ("tron",), "LTC": ("ltc",), "SOL": ("sol",),
+    "ARB": ("arbitrum",), "BSC": ("bsc",),
+    "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"),
+    "XMR": (), "ZEC": (), "DASH": (), "XVG": (), "BTG": (), "BSV": (), "ETC": (),
+    "BCH": (), "XRP": (),
+}
+# An SDN entry is sometimes filed under the wrong ticker (a Tron "T…" address
+# under XBT). For a traced ticker, an address that fits none of its chains is
+# tried against every traced chain before it is skipped: a sanctions list
+# should fail closed.
+OFAC_ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton")
+
+# eth-labels chainId → (ChainRecon chain, the explorer whose label cloud it is),
+# in the order an address on several chains picks its row. Other chainIds are
+# counted and skipped, named when known.
+ETHLABELS_CHAINS: Dict[int, tuple] = {
+    1: ("eth", "etherscan.io"), 56: ("bsc", "bscscan.com"), 137: ("polygon", "polygonscan.com"),
+    42161: ("arbitrum", "arbiscan.io"), 10: ("optimism", "optimistic.etherscan.io"),
+    8453: ("base", "basescan.org"),
+}
+ETHLABELS_UNTRACED = {43114: "avalanche", 480: "worldchain", 42220: "celo", 100: "gnosis"}
+# Etherscan label slug → ChainRecon type. Only slugs that name a category map;
+# the hundreds of service names (bitget, deribit, 0x-protocol…) stay `unknown`
+# with their name: most of their rows are deposit addresses without the
+# `exchange` slug, and a scraped tag is too weak to type them. OFAC slugs never
+# make an address sanctioned (design.md decision 12).
+ETHLABELS_TYPES = {
+    "phish-hack": "scam", "scam": "scam", "heist": "scam", "exploit": "scam",
+    "tornado-cash": "mixer", "mixer": "mixer", "ethereum-mixer": "mixer",
+    "exchange": "exchange", "dex": "dex", "dex-ag": "dex", "bridge": "bridge",
+    "gambling": "service", "mining": "service",
+}
+
+
+# wallet-attribution `source` names that are datasets ChainRecon can import
+# itself. A row is skipped when any of its sources (merged rows join them with
+# "+") is a dataset in SOURCES: its category and source_url may come from that
+# part, so it is the same evidence again, not a second source (design.md
+# decision 4). Forta rows are kept until Forta is imported directly (task 4.1).
+WA_DIRECT = {"graphsense": "graphsense-tagpacks", "eth-labels": "eth-labels",
+             "ofac-sdn": "ofac-0xb10c", "ransomwhere": "ransomwhere", "forta": "forta"}
+# Labels copied from Etherscan-family label clouds (design.md decision 15).
+# Etherscan's terms (etherscan.io/terms, last updated 2026-08-13) forbid
+# reproducing its public labels and name tags and scraping its pages, so these
+# are imported only when the user asks for them (`update-labels
+# --etherscan-derived`). Forta's rows are partly Etherscan-derived too, but
+# wallet-attribution does not say which, so they are kept.
+ETHERSCAN_TERMS = ("Etherscan's terms (etherscan.io/terms, last updated 13 August 2026) forbid "
+                   "reproducing its public labels and name tags without its consent and "
+                   "scraping its pages; these lists are copies made by third parties")
+ETHERSCAN_OPT_IN = "Etherscan-derived; run update-labels --etherscan-derived to include it"
+WA_ETHERSCAN = {"etherscan-labels"}
+_ETHERSCAN_LABEL_PAGE = re.compile(
+    r"(?:etherscan\.io|bscscan\.com|polygonscan\.com|arbiscan\.io|basescan\.org|"
+    r"ftmscan\.com|snowtrace\.io)/(?:accounts/label|labelcloud|tokens/label)", re.I)
+
+
+def _etherscan_tag(pack_name: str, source: str) -> bool:
+    """A GraphSense tag copied from an Etherscan-family label cloud: the
+    `etherscan-*` packs, or a tag citing a label-cloud page as its source."""
+    return pack_name.lower().startswith("etherscan") or bool(_ETHERSCAN_LABEL_PAGE.search(source))
+
+
+# wallet-attribution network → ChainRecon chain; other networks are counted and skipped.
+WA_NETWORKS = {"ethereum": "eth", "bsc": "bsc", "polygon": "polygon", "arbitrum": "arbitrum",
+               "optimism": "optimism", "base": "base", "tron": "tron", "bitcoin": "btc",
+               "litecoin": "ltc", "dogecoin": "doge", "solana": "sol", "ton": "ton"}
+# wallet-attribution category → ChainRecon type. `sanctioned` never makes an
+# address sanctioned (decision 12); darknet, terrorism, extremism, mev and
+# entity keep their name with type unknown until the risk engine adds types.
+WA_TYPES = {"scam": "scam", "hack": "scam", "ransomware": "scam", "exchange": "exchange",
+            "mixer": "mixer", "bridge": "bridge", "defi": "service", "gambling": "service",
+            "mining": "service", "service": "service"}
+# A stablecoin freeze is a fact, not a label (decision 10, task 4.11).
+WA_SKIP = {"frozen"}
+WA_CONFIDENCE = {"high": 2, "medium": 1}
+
+
+# Concepts by which another dataset says an address is sanctioned. They never
+# make it `sanctioned` and never beat a typed tag (a Tornado Cash pool stays
+# `mixer`); they are stored as the row's sanctions claim, which gives the SDN
+# entity name and the "not on the current list" note (design.md decision 12).
+SANCTION_CONCEPTS = {"sanction", "sanctioned"}
+
+
+def _is_sanction(concept: str) -> bool:
+    c = (concept or "").strip().lower()
+    return c in SANCTION_CONCEPTS or c.startswith("ofac")     # eth-labels: ofac-sanctions-lists
+
+
+def _sanction_claim(name: str, date: str, upstream: str, *concepts: str) -> str:
+    """A dataset's sanctions tag, stored as JSON in the row's `sanction` column."""
+    text = " ".join((name, upstream) + concepts).lower()
+    return json.dumps({"name": name, "date": date, "upstream": upstream,
+                       "list": "OFAC" if "ofac" in text or "treasury" in text else ""})
+
+
+def _ethlabels_type(slug: str) -> str:
+    if slug in ETHLABELS_TYPES:
+        return ETHLABELS_TYPES[slug]
+    return "scam" if slug.endswith("-exploit") else "unknown"     # bybit-exploit, wazirx-exploit…
+
+
+def ofac_url(ticker: str) -> str:
+    base = next(s["url"] for s in SOURCES if s["format"] == "ofac-tickers")
+    return f"{base}sanctioned_addresses_{ticker}.txt"
 
 
 def _valid(addr: str) -> bool:
@@ -98,15 +366,12 @@ def _load() -> None:
     global _KNOWN, _PARTIAL
     if _KNOWN:
         return
+    try:
+        migrate()
+    except (sqlite3.Error, OSError):
+        pass                    # the old file stays; the next run tries again
     merged: Dict[str, dict] = {}
-    # imported first (lower priority)...
-    if _IMPORTED.exists():
-        try:
-            raw = json.loads(_IMPORTED.read_text())
-            merged.update({k.lower(): v for k, v in raw.items() if _valid(k.lower())})
-        except (ValueError, OSError):
-            pass
-    # ...then curated seed overrides. An entry that declares its chain is checked
+    # Curated seed. An entry that declares its chain is checked
     # with that chain's validator on the original-case key: guessing from the
     # lower-cased prefix drops Solana addresses that happen to start with 1, 3 or T.
     seed = json.loads((_HERE / "known.json").read_text(encoding="utf-8"))
@@ -137,70 +402,601 @@ def _list_of(entry: dict) -> str:
     return next((s["name"] for s in SOURCES if s["label"] == entry.get("name")), "")
 
 
-def _rank(list_name: str) -> int:
-    """Position in SOURCES: a later source outranks an earlier one."""
-    return next((i for i, s in enumerate(SOURCES) if s["name"] == list_name), -1)
+def _source_named(name: str) -> Optional[dict]:
+    """A source by its current name or one it had in an older version."""
+    return next((s for s in SOURCES if name == s["name"] or name in s.get("former_names", ())),
+                None)
 
 
-def update(timeout: int = 30) -> List[tuple]:
-    """Fetch every source and merge results into the imported-labels cache.
+def _dataset_meta(src: dict, imported_at: str) -> dict:
+    return {"dataset": src["dataset"], "title": src["name"], "source": src["source"],
+            "source_kind": src["source_kind"], "url": src["url"], "licence": src["licence"],
+            "imported_at": imported_at}
 
-    Returns a list of (source_name, count, error) tuples for reporting.
+
+def _row(src: dict, addr: str, imported_at: str, chain: str = "") -> dict:
+    return {"key": addr, "chain": chain or src["chain"], "name": src["label"], "type": src["type"],
+            "category": src["category"], "upstream": src["upstream"], "licence": src["licence"],
+            "imported_at": imported_at, "lastmod": "", "confidence": src["confidence"],
+            "strength": src["strength"], "kind": src["kind"], "actor": ""}
+
+
+LEGACY_DATASET = "imported-json"
+
+
+def migrate() -> int:
+    """Move an older version's imported_labels.json into the labels database, once.
+
+    Entries are assigned to their source's dataset (by list name, or by label for
+    files that predate list names); an entry from no known source keeps its own
+    source text as upstream under the `imported-json` dataset. A dataset already
+    in the database is not overwritten by the old file. The file is then renamed
+    to imported_labels.json.migrated. Returns the number of addresses moved.
     """
-    imported: Dict[str, dict] = {}
-    if _IMPORTED.exists():
-        try:
-            imported = json.loads(_IMPORTED.read_text())
-        except (ValueError, OSError):
-            imported = {}
+    if not _IMPORTED.exists():
+        return 0
+    try:
+        raw = json.loads(_IMPORTED.read_text())
+    except (ValueError, OSError):
+        raw = None
+    if not isinstance(raw, dict):
+        return 0                                   # unreadable: leave it for the user
+    from chainrecon.labels import audit
+    fallback = dt.date.fromtimestamp(_IMPORTED.stat().st_mtime).isoformat()
+    have = bulk.datasets()
+    groups: Dict[str, tuple] = {}
+    for addr, v in raw.items():
+        addr = addr.strip().lower()
+        if not isinstance(v, dict) or not _valid(addr):
+            continue
+        when = re.search(r"downloaded (\d{4}-\d{2}-\d{2})", v.get("source", ""))
+        when = when[1] if when else fallback
+        src = _source_named(_list_of(v))
+        if src:
+            meta = _dataset_meta(src, when)
+            row = _row(src, addr, when)
+        else:
+            meta = {"dataset": LEGACY_DATASET, "title": "labels imported by an earlier version",
+                    "source": "", "source_kind": "", "url": "", "licence": "",
+                    "imported_at": when}
+            row = {"key": addr, "chain": "", "name": v.get("name", ""),
+                   "type": v.get("type", "unknown"), "category": "",
+                   "upstream": v.get("source", ""), "licence": "", "imported_at": when,
+                   "lastmod": "", "confidence": "",
+                   "strength": audit.SOURCE_RANK.get(v.get("source_kind", ""), 0),
+                   "kind": "attribution", "actor": ""}
+        if meta["dataset"] in have:
+            continue
+        groups.setdefault(meta["dataset"], (meta, []))[1].append(row)
+    moved = 0
+    for meta, rows in groups.values():
+        meta["imported_at"] = max(r["imported_at"] for r in rows)
+        moved += bulk.replace_dataset(meta, rows)
+    _IMPORTED.replace(_IMPORTED.with_name(_IMPORTED.name + ".migrated"))
+    return moved
 
-    import datetime as dt
+
+def _fetch_ofac(src: dict, today: str, timeout: int) -> tuple:
+    """Every 0xB10C ticker list → (rows, note, error).
+
+    An address is kept when it validates for one of its ticker's chains, or,
+    filed under the wrong ticker, for another chain ChainRecon traces; the rest
+    are counted as skipped. A ticker ChainRecon traces that cannot be
+    fetched fails the whole import, so the previous copy stays: a partial
+    sanctions list would silently drop labels. A skipped ticker that cannot be
+    fetched is only mentioned.
+    """
+    rows: Dict[str, dict] = {}
+    skipped: Dict[str, int] = {}
+    invalid, misfiled, unreachable = 0, 0, []
+    for ticker, chains in OFAC_TICKERS.items():
+        try:
+            resp = requests.get(ofac_url(ticker), timeout=timeout)
+            resp.raise_for_status()
+            lines = resp.text.splitlines()
+        except requests.RequestException as e:
+            if chains:
+                return [], "", f"{ticker} list: {e}"
+            unreachable.append(ticker)
+            continue
+        for line in lines:
+            a = line.strip()
+            if not a or a.startswith("#"):
+                continue
+            if not chains:
+                skipped[ticker] = skipped.get(ticker, 0) + 1
+                continue
+            chain = next((c for c in chains if addresses.validate(a, c)[0]), None)
+            if chain is None:
+                chain = next((c for c in OFAC_ANY_CHAIN if addresses.validate(a, c)[0]), None)
+                misfiled += chain is not None
+            if chain is None:
+                invalid += 1
+            elif a.lower() not in rows:
+                rows[a.lower()] = _row(src, a.lower(), today, chain)
+    parts = []
+    if skipped:
+        parts.append(f"skipped {sum(skipped.values())} on chains ChainRecon does not trace ("
+                     + ", ".join(f"{t} {n}" for t, n in skipped.items()) + ")")
+    if invalid:
+        parts.append(f"skipped {invalid} that are not valid addresses")
+    if misfiled:
+        parts.append(f"kept {misfiled} listed under another ticker's name")
+    if unreachable:
+        parts.append("could not count " + ", ".join(unreachable))
+    return list(rows.values()), "; ".join(parts), None
+
+
+def _yaml():
+    """PyYAML when installed (the optional `[labels]` extra), else None."""
+    try:
+        import yaml
+    except ImportError:
+        return None
+    return yaml
+
+
+def _tag_rank(row: dict) -> tuple:
+    """Which TagPack tag an address keeps: a typed tag over a sanctions tag,
+    then an attribution over a heuristic, then the stronger."""
+    return (not _is_sanction(row["category"]), row["kind"] == "attribution", row["strength"])
+
+
+def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml,
+                  etherscan: bool = False) -> tuple:
+    """TagPack files (name → YAML text) → (rows, note).
+
+    Each tag inherits the pack header's fields it does not set itself. Only the
+    safe loader is used (libyaml's when available: same rules, faster). One row
+    per address: when several tags name it, the strongest attribution is kept.
+    """
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    rows: Dict[str, dict] = {}
+    claims: Dict[str, str] = {}
+    skipped: Dict[str, int] = {}
+    invalid, frozen, copied, unreadable = 0, 0, 0, []
+    for name, text in sorted(packs.items()):
+        try:
+            pack = yaml.load(text, Loader=loader)
+            tags = pack.get("tags") or []
+            if not isinstance(tags, list):
+                raise ValueError("tags is not a list")
+        except (yaml.YAMLError, AttributeError, ValueError):
+            unreadable.append(name)
+            continue
+        header = {k: v for k, v in pack.items() if k != "tags"}
+        for tag in tags:
+            if not isinstance(tag, dict):
+                invalid += 1
+                continue
+            t = {**header, **tag}
+            if not etherscan and _etherscan_tag(name, str(t.get("source") or "")):
+                copied += 1
+                continue
+            addr = str(t.get("address") or "").strip()
+            concept = str(t.get("abuse") or t.get("category") or "")
+            if concept in TAGPACK_SKIP or str(t.get("category") or "") in TAGPACK_SKIP:
+                frozen += 1
+                continue
+            currency = str(t.get("currency") or "").upper()
+            chains = TAGPACK_CURRENCIES.get(currency) if currency else OFAC_ANY_CHAIN
+            if chains is None:
+                skipped[currency] = skipped.get(currency, 0) + 1
+                continue
+            chain = next((c for c in chains if addr and addresses.validate(addr, c)[0]), None)
+            if chain is None:
+                invalid += 1
+                continue
+            confidence = str(t.get("confidence") or "")
+            strength = CONFIDENCE_STRENGTH.get(confidence, 0)
+            kind = "attribution" if confidence in CONFIDENCE_STRENGTH and strength > 0 \
+                else "heuristic"
+            if concept in TAGPACK_HEURISTIC or str(t.get("category") or "") in TAGPACK_HEURISTIC:
+                strength, kind = 0, "heuristic"
+            row = {"key": addr.lower(), "chain": chain,
+                   "name": str(t.get("label") or t.get("actor") or t.get("title") or ""),
+                   "type": TAGPACK_TYPES.get(concept, "unknown"), "category": concept,
+                   "upstream": str(t.get("source") or ""), "licence": src["licence"],
+                   "imported_at": today, "lastmod": str(t.get("lastmod") or ""),
+                   "confidence": confidence, "strength": strength, "kind": kind,
+                   "actor": str(t.get("actor") or "")}
+            if _is_sanction(concept) or _is_sanction(str(t.get("category") or "")):
+                # aidecisions_ofac: who was listed, not what the address is
+                claims.setdefault(row["key"], _sanction_claim(
+                    row["name"], row["lastmod"], row["upstream"], concept))
+            old = rows.get(row["key"])
+            if old is None or _tag_rank(row) > _tag_rank(old):
+                rows[row["key"]] = row
+    for key, claim in claims.items():
+        rows[key]["sanction"] = claim
+    parts = []
+    if skipped:
+        top = sorted(skipped.items(), key=lambda kv: -kv[1])
+        parts.append(f"skipped {sum(skipped.values())} on chains ChainRecon does not trace ("
+                     + ", ".join(f"{c} {n}" for c, n in top[:8])
+                     + (", …" if len(top) > 8 else "") + ")")
+    if frozen:
+        parts.append(f"skipped {frozen} stablecoin-blacklist tags (a freeze is not a label)")
+    if copied:
+        parts.append(f"skipped {copied} tags copied from Etherscan label clouds "
+                     "(run update-labels --etherscan-derived to include them)")
+    if invalid:
+        parts.append(f"skipped {invalid} that are not valid addresses")
+    heuristic = sum(r["kind"] == "heuristic" for r in rows.values())
+    if heuristic:
+        parts.append(f"{heuristic} stored as heuristic, never shown as a label")
+    if unreadable:
+        parts.append(f"could not read {len(unreadable)} packs ({', '.join(unreadable[:5])})")
+    return list(rows.values()), "; ".join(parts)
+
+
+def _fetch_tagpacks(src: dict, today: str, timeout: int, etherscan: bool = False) -> tuple:
+    """GraphSense's TagPack repository as one zip → (rows, note, error).
+
+    The archive is one consistent snapshot of every pack. Without PyYAML nothing
+    is downloaded and the previous copy stays.
+    """
+    yaml = _yaml()
+    if yaml is None:
+        return [], "", ("PyYAML is not installed; to import GraphSense TagPacks run "
+                        "pip install -e \".[labels]\" (or pip install pyyaml)")
+    try:
+        resp = requests.get(src["url"], timeout=timeout)
+        resp.raise_for_status()
+        with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
+            packs = {n.split("/packs/", 1)[1]: z.read(n).decode("utf-8")
+                     for n in z.namelist()
+                     if "/packs/" in n and n.endswith((".yaml", ".yml"))}
+    except (requests.RequestException, zipfile.BadZipFile, UnicodeDecodeError, OSError) as e:
+        return [], "", f"{e}"
+    rows, note = _tagpack_rows(packs, src, today, yaml, etherscan)
+    return rows, f"{len(packs)} packs" + (f"; {note}" if note else ""), None
+
+
+def _ethlabels_rows(text: str, src: dict, today: str) -> tuple:
+    """eth-labels accounts.csv (address,chainId,label,nameTag) → (rows, note).
+
+    One address can carry several label slugs and appear on several chains. Its
+    slugs are grouped per chain; the chain whose slugs give the riskiest type
+    wins (a phishing tag on BSC is not hidden by a token tag on Ethereum), ties
+    in ETHLABELS_CHAINS order. That chain's slugs are kept in `category`.
+    """
+    reader = csv.DictReader(io.StringIO(text))
+    if not {"address", "chainId", "label"} <= set(reader.fieldnames or ()):
+        raise ValueError(f"unexpected columns {reader.fieldnames}")
+    order = {cid: i for i, cid in enumerate(ETHLABELS_CHAINS)}
+    groups: Dict[str, Dict[int, dict]] = {}
+    skipped: Dict[str, int] = {}
+    invalid = 0
+    for r in reader:
+        addr = (r.get("address") or "").strip()
+        try:
+            cid = int(r.get("chainId") or "")
+        except ValueError:
+            cid = -1
+        if cid not in ETHLABELS_CHAINS:
+            name = ETHLABELS_UNTRACED.get(cid, f"chainId {r.get('chainId') or '?'}")
+            skipped[name] = skipped.get(name, 0) + 1
+            continue
+        chain = ETHLABELS_CHAINS[cid][0]
+        if not addresses.validate(addr, chain)[0]:
+            invalid += 1                      # e.g. truncated "0x1985EA6E...2Fdb25c87"
+            continue
+        slug = (r.get("label") or "").strip()
+        tag = (r.get("nameTag") or "").strip()
+        g = groups.setdefault(addr.lower(), {}).setdefault(cid, {"slugs": {}, "tags": []})
+        if slug:
+            g["slugs"].setdefault(slug, tag if tag.lower() != "null" else "")
+            if tag and tag.lower() != "null" and not g["slugs"][slug]:
+                g["slugs"][slug] = tag
+        if tag and tag.lower() != "null":
+            g["tags"].append(tag)
+    rows = []
+    for addr, by_chain in groups.items():
+        def rank(item):
+            cid, g = item
+            return (-max((RISK.get(_ethlabels_type(s), 0) for s in g["slugs"]), default=0),
+                    order[cid])
+        cid, g = min(by_chain.items(), key=rank)
+        slug = max(sorted(g["slugs"]), key=lambda s: RISK.get(_ethlabels_type(s), 0), default="")
+        name = g["slugs"].get(slug) or next(iter(g["tags"]), "") or slug
+        if not name:
+            invalid += 1
+            continue
+        chain, host = ETHLABELS_CHAINS[cid]
+        ofac = sorted({s for gg in by_chain.values() for s in gg["slugs"] if _is_sanction(s)})
+        claim = _sanction_claim(next((gg["slugs"][s] for gg in by_chain.values()
+                                      for s in ofac if gg["slugs"].get(s)), ""),
+                                "", f"{src['upstream']} ({host})", *ofac) if ofac else ""
+        rows.append({"key": addr, "chain": chain, "name": name, "type": _ethlabels_type(slug),
+                     "category": ", ".join(sorted(g["slugs"])),
+                     "upstream": f"{src['upstream']} ({host})", "licence": src["licence"],
+                     "imported_at": today, "lastmod": "", "confidence": src["confidence"],
+                     "strength": src["strength"], "kind": src["kind"], "actor": "",
+                     "sanction": claim})
+    parts = []
+    if skipped:
+        top = sorted(skipped.items(), key=lambda kv: -kv[1])
+        parts.append(f"skipped {sum(skipped.values())} rows on chains ChainRecon does not trace ("
+                     + ", ".join(f"{c} {n}" for c, n in top) + ")")
+    if invalid:
+        parts.append(f"skipped {invalid} that are not valid addresses")
+    return rows, "; ".join(parts)
+
+
+def _fetch_ethlabels(src: dict, today: str, timeout: int) -> tuple:
+    """eth-labels' accounts.csv → (rows, note, error); a failure keeps the previous copy."""
+    try:
+        resp = requests.get(src["url"], timeout=timeout)
+        resp.raise_for_status()
+        rows, note = _ethlabels_rows(resp.text, src, today)
+    except (requests.RequestException, ValueError, csv.Error) as e:
+        return [], "", f"{e}"
+    return rows, note, None
+
+
+def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple:
+    """wallet-attribution's CSV (address,network,entity,label,category,source,
+    source_url,confidence,last_updated) → (rows, note).
+
+    Rows with a source ChainRecon imports directly are skipped (WA_DIRECT), and
+    so are stablecoin freezes and networks ChainRecon does not trace. The row's
+    `source` and `source_url` become the upstream. One row per address: when it
+    is listed on several networks, the riskiest type wins, then the higher
+    confidence, then WA_NETWORKS order.
+    """
+    reader = csv.DictReader(io.StringIO(text))
+    need = {"address", "network", "label", "category", "source", "source_url", "confidence"}
+    if not need <= set(reader.fieldnames or ()):
+        raise ValueError(f"unexpected columns {reader.fieldnames}")
+    direct = {s["dataset"] for s in SOURCES}
+    order = {n: i for i, n in enumerate(WA_NETWORKS)}
+    rows: Dict[str, tuple] = {}
+    claims: Dict[str, str] = {}
+    untraced: Dict[str, int] = {}
+    dup: Dict[str, int] = {}
+    frozen = invalid = repeated = copied = 0
+    for r in reader:
+        parts = [p.strip() for p in (r.get("source") or "").split("+") if p.strip()]
+        if not etherscan and WA_ETHERSCAN & set(parts):
+            copied += 1
+            continue
+        again = sorted({p for p in parts if WA_DIRECT.get(p) in direct})
+        if again:
+            repeated += 1
+            for p in again:
+                dup[p] = dup.get(p, 0) + 1
+            continue
+        category = (r.get("category") or "").strip()
+        if category in WA_SKIP:
+            frozen += 1
+            continue
+        network = (r.get("network") or "").strip()
+        chain = WA_NETWORKS.get(network)
+        if chain is None:
+            untraced[network or "?"] = untraced.get(network or "?", 0) + 1
+            continue
+        addr = (r.get("address") or "").strip()
+        if not addresses.validate(addr, chain)[0]:
+            invalid += 1
+            continue
+        if chain == "ton":
+            addr = addresses.ton_friendly(addr) or addr
+        name = (r.get("label") or "").strip() or (r.get("entity") or "").strip()
+        if not name:
+            invalid += 1
+            continue
+        confidence = (r.get("confidence") or "").strip()
+        strength = WA_CONFIDENCE.get(confidence, 0)
+        typ = WA_TYPES.get(category, "unknown")
+        url = (r.get("source_url") or "").strip()
+        upstream = "+".join(parts) + (f" ({url})" if url else "")
+        row = {"key": addr.lower(), "chain": chain, "name": name, "type": typ,
+               "category": category, "upstream": upstream, "licence": src["licence"],
+               "imported_at": today, "lastmod": (r.get("last_updated") or "").strip(),
+               "confidence": confidence, "strength": strength,
+               "kind": "attribution" if strength > 0 else "heuristic", "actor": ""}
+        if _is_sanction(category):
+            claims.setdefault(row["key"], _sanction_claim(name, row["lastmod"], upstream, category))
+        rank = (_is_sanction(category), -RISK.get(typ, 0), -strength,
+                order[network])
+        old = rows.get(row["key"])
+        if old is None or rank < old[0]:
+            rows[row["key"]] = (rank, row)
+    parts_note = []
+    if dup:
+        parts_note.append(f"skipped {repeated} rows citing a source imported directly ("
+                          + ", ".join(f"{p} {n}" for p, n in sorted(dup.items(), key=lambda kv: -kv[1]))
+                          + ")")
+    if copied:
+        parts_note.append(f"skipped {copied} rows copied from Etherscan label pages "
+                          "(run update-labels --etherscan-derived to include them)")
+    if frozen:
+        parts_note.append(f"skipped {frozen} stablecoin freezes (a freeze is not a label)")
+    if untraced:
+        top = sorted(untraced.items(), key=lambda kv: -kv[1])
+        parts_note.append(f"skipped {sum(untraced.values())} on chains ChainRecon does not trace ("
+                          + ", ".join(f"{c} {n}" for c, n in top[:8])
+                          + (", …" if len(top) > 8 else "") + ")")
+    if invalid:
+        parts_note.append(f"skipped {invalid} that are not valid addresses")
+    for key, claim in claims.items():
+        rows[key][1]["sanction"] = claim
+    return [row for _, row in rows.values()], "; ".join(parts_note)
+
+
+def _fetch_wa(src: dict, today: str, timeout: int, etherscan: bool = False) -> tuple:
+    """wallet-attribution's gzipped CSV → (rows, note, error); a failure keeps the previous copy."""
+    try:
+        resp = requests.get(src["url"], timeout=timeout)
+        resp.raise_for_status()
+        body = resp.content
+        text = (gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body).decode("utf-8")
+        rows, note = _wa_rows(text, src, today, etherscan)
+    except (requests.RequestException, OSError, EOFError, UnicodeDecodeError, ValueError,
+            csv.Error) as e:
+        return [], "", f"{e}"
+    return rows, note, None
+
+
+# Ransomwhere `blockchain` → ChainRecon chain; every record is Bitcoin today.
+RW_CHAINS = {"bitcoin": "btc"}
+
+
+def _ransomwhere_rows(text: str, src: dict, today: str) -> tuple:
+    """Ransomwhere's JSON (a list of {address, blockchain, family, updatedAt,
+    transactions…}) → (rows, note).
+
+    The family is kept verbatim as `ransomware: <family>` (design.md decision
+    11), `Unlabeled` included: it is not guessed. The type is `scam` until the
+    risk engine adds a ransomware type (task 4.8). Payment amounts and
+    transactions are not stored: they are on-chain facts ChainRecon reads itself.
+    """
+    data = json.loads(text)
+    if isinstance(data, dict):                     # api.ransomwhe.re/export wraps it
+        data = data.get("result")
+    if not isinstance(data, list):
+        raise ValueError("expected a JSON list of addresses")
+    families: Dict[str, dict] = {}
+    untraced: Dict[str, int] = {}
+    invalid = 0
+    for r in data:
+        if not isinstance(r, dict):
+            invalid += 1
+            continue
+        network = str(r.get("blockchain") or "").strip().lower()
+        chain = RW_CHAINS.get(network)
+        if chain is None:
+            untraced[network or "?"] = untraced.get(network or "?", 0) + 1
+            continue
+        addr = str(r.get("address") or "").strip()
+        if not addresses.validate(addr, chain)[0]:
+            invalid += 1
+            continue
+        family = str(r.get("family") or "").strip() or "Unlabeled"
+        g = families.setdefault(addr.lower(), {"chain": chain, "families": set(), "lastmod": ""})
+        g["families"].add(family)
+        g["lastmod"] = max(g["lastmod"], str(r.get("updatedAt") or "")[:10])
+    rows = []
+    for addr, g in families.items():
+        # a labelled family says more than `Unlabeled` about the same address
+        fams = sorted(g["families"] - {"Unlabeled"}) or ["Unlabeled"]
+        fam = ", ".join(fams)
+        rows.append({"key": addr, "chain": g["chain"], "name": f"Ransomware: {fam}",
+                     "type": src["type"], "category": f"ransomware: {fam}",
+                     "upstream": src["upstream"], "licence": src["licence"],
+                     "imported_at": today, "lastmod": g["lastmod"],
+                     "confidence": src["confidence"], "strength": src["strength"],
+                     "kind": src["kind"], "actor": ""})
+    parts = []
+    unlabeled = sum(r["category"] == "ransomware: Unlabeled" for r in rows)
+    if unlabeled:
+        parts.append(f"{unlabeled} with family Unlabeled")
+    if untraced:
+        parts.append(f"skipped {sum(untraced.values())} on chains ChainRecon does not trace ("
+                     + ", ".join(f"{c} {n}" for c, n in sorted(untraced.items(),
+                                                                key=lambda kv: -kv[1])) + ")")
+    if invalid:
+        parts.append(f"skipped {invalid} that are not valid addresses")
+    return rows, "; ".join(parts)
+
+
+def _fetch_ransomwhere(src: dict, today: str, timeout: int) -> tuple:
+    """Ransomwhere's JSON from Zenodo → (rows, note, error); a failure keeps the previous copy."""
+    try:
+        resp = requests.get(src["url"], timeout=timeout)
+        resp.raise_for_status()
+        rows, note = _ransomwhere_rows(resp.text, src, today)
+    except (requests.RequestException, ValueError) as e:
+        return [], "", f"{e}"
+    return rows, note, None
+
+
+FETCHERS = {"ofac-tickers": _fetch_ofac, "tagpacks": _fetch_tagpacks,
+            "eth-labels-csv": _fetch_ethlabels, "wallet-attribution-csv": _fetch_wa,
+            "ransomwhere-json": _fetch_ransomwhere}
+# fetchers whose sources mix Etherscan-derived rows with others
+ETHERSCAN_MIXED = {"tagpacks", "wallet-attribution-csv"}
+
+
+def _kept(src: dict) -> str:
+    """What a failed or empty download leaves in place for this source."""
+    try:
+        prev = bulk.datasets().get(src["dataset"])
+    except sqlite3.Error:
+        prev = None
+    if prev and prev.get("count"):
+        return (f"kept the previous copy ({prev['count']} addresses, "
+                f"imported {prev.get('imported_at') or 'on an unknown date'})")
+    return "no previous copy to keep"
+
+
+def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
+    """Fetch every source and store each as its own dataset in the labels database.
+
+    Returns a list of (source_name, count, error, note) tuples for reporting.
+    On success the note gives the licence, then what was skipped and why. A
+    failed or empty download stores nothing: the error says so and what
+    previous copy stays in use.
+
+    Etherscan-derived lists and rows (decision 15) are left out unless
+    `etherscan_derived` is set; a list left out has count None, and a copy
+    stored earlier is removed so it no longer answers lookups.
+    """
+    migrate()
     today = dt.date.today().isoformat()
     results = []
     for src in SOURCES:
-        try:
-            resp = requests.get(src["url"], timeout=timeout)
-            resp.raise_for_status()
-            if src["format"] == "json-list":
-                raw = [str(a) for a in resp.json()]
-            else:
-                raw = resp.text.splitlines()
-        except (requests.RequestException, ValueError) as e:
-            results.append((src["name"], 0, str(e)))
+        note = ""
+        if src.get("etherscan_derived") and not etherscan_derived:
+            try:
+                gone = bulk.drop_dataset(src["dataset"])
+            except sqlite3.Error:
+                gone = 0
+            results.append((src["name"], None, None, f"not downloaded: {ETHERSCAN_OPT_IN}"
+                            + (f"; removed the copy stored earlier ({gone} addresses)"
+                               if gone else "")))
             continue
-
-        fresh = {}
-        for line in raw:
-            addr = line.strip().lower()
-            if _valid(addr):
-                fresh[addr] = {"name": src["label"], "type": src["type"],
-                               "source": f"{src['source']}, downloaded {today}",
-                               "source_kind": src["source_kind"], "list": src["name"]}
+        if src["format"] in FETCHERS:
+            extra = {"etherscan": etherscan_derived} if src["format"] in ETHERSCAN_MIXED else {}
+            fresh, note, err = FETCHERS[src["format"]](src, today, timeout, **extra)
+            if err:
+                results.append((src["name"], 0, f"{err}; {_kept(src)}", ""))
+                continue
+        else:
+            try:
+                resp = requests.get(src["url"], timeout=timeout)
+                resp.raise_for_status()
+                if src["format"] == "json-list":
+                    raw = [str(a) for a in resp.json()]
+                else:
+                    raw = resp.text.splitlines()
+            except (requests.RequestException, ValueError) as e:
+                results.append((src["name"], 0, f"{e}; {_kept(src)}", ""))
+                continue
+            listed = [a for a in dict.fromkeys(line.strip().lower() for line in raw) if a]
+            fresh = [_row(src, a, today) for a in listed if _valid(a)]
+            if len(listed) > len(fresh):
+                note = f"skipped {len(listed) - len(fresh)} that are not valid addresses"
         if not fresh:
-            results.append((src["name"], 0, "the list came back empty; kept the previous one"))
+            results.append((src["name"], 0, f"the list came back empty; {_kept(src)}", note))
             continue
         # the list replaces its previous copy: an address taken off it (a false
-        # positive corrected) loses the label here too. Entries from older
-        # versions carry no "list" and are matched by their label.
-        imported = {a: v for a, v in imported.items() if _list_of(v) != src["name"]}
-        rank = _rank(src["name"])
-        imported.update({a: v for a, v in fresh.items()
-                         if a not in imported or _rank(_list_of(imported[a])) <= rank})
-        results.append((src["name"], len(fresh), None))
-
-    _IMPORTED.parent.mkdir(parents=True, exist_ok=True)
-    _IMPORTED.write_text(json.dumps(imported, indent=2))
-
-    # invalidate cache so freshly imported labels take effect immediately
-    global _KNOWN
-    _KNOWN = {}
+        # positive corrected) loses the label here too
+        try:
+            n = bulk.replace_dataset(_dataset_meta(src, today), fresh)
+        except sqlite3.Error as e:
+            results.append((src["name"], 0, f"could not store the list: {e}; {_kept(src)}", note))
+            continue
+        results.append((src["name"], n, None,
+                        f"licence: {src['licence']}" + (f"; {note}" if note else "")))
     return results
 
 
 def count() -> int:
-    """Total number of labelled addresses currently loaded."""
+    """Total number of labelled addresses: curated plus imported."""
     _load()
-    return len(_KNOWN)
+    return len(_KNOWN) + bulk.imported_count()
 
 
 # Risk weight per label type (0-100)
@@ -227,14 +1023,82 @@ TYPE_ICON = {
 }
 
 
-def lookup(address: str) -> Optional[dict]:
+DISPUTED = "disputed"
+
+
+def disputed_info(entry) -> Optional[dict]:
+    """A curated entry's `disputed` mark (design.md decision 14), normalised to
+    {reason, issue, since}; None when the entry is not disputed. known.json may
+    say `"disputed": true`, a reason string, or an object with those keys."""
+    d = entry.get("disputed") if isinstance(entry, dict) else None
+    if not d:
+        return None
+    if isinstance(d, str):
+        d = {"reason": d}
+    elif not isinstance(d, dict):
+        d = {}
+    return {k: str(d.get(k) or "").strip() for k in ("reason", "issue", "since")}
+
+
+def as_disputed(hit: Optional[dict]) -> Optional[dict]:
+    """A disputed label as shown until it is reviewed: the name says so, the type
+    is `unknown` (so it sets no risk and no trace decision) and the recorded type
+    is kept as `claimed_type`. Undisputed entries come back unchanged."""
+    info = disputed_info(hit)
+    if not info:
+        return hit
+    out = dict(hit)
+    out.update(disputed=info, claimed_type=hit.get("type") or "unknown", type="unknown",
+               name=f"{hit.get('name', '')} ({DISPUTED})")
+    return out
+
+
+def describe_dispute(info: dict) -> str:
+    """'disputed since 2026-11-19 (issue #12): reason' — plain text; the caller escapes."""
+    text = DISPUTED
+    if info.get("since"):
+        text += f" since {info['since']}"
+    if info.get("issue"):
+        text += f" (issue {info['issue']})"
+    if info.get("reason"):
+        text += f": {info['reason']}"
+    return text
+
+
+def known_entry(address: str) -> Optional[dict]:
+    """The curated known.json entry for an address, as recorded (not disputed-adjusted)."""
+    _load()
+    if len(address) == 48 or ":" in address:          # TON, in whatever spelling
+        address = addresses.ton_friendly(address) or address
+    return _KNOWN.get(address.lower())
+
+
+def attribution(address: str) -> Optional[dict]:
+    """The label for an exact address match, in the order of design.md decision 2:
+    known.json → official lists → self-published sets (imported, then OKX's
+    signed addresses) → other imported attribution by strength. Heuristic rows
+    and imported labels the user hid locally are never chosen; partial matches
+    and explorer tags are not considered. A disputed curated entry is still
+    shown, marked, with type `unknown` (decision 14)."""
     _load()
     if len(address) == 48 or ":" in address:          # TON, in whatever spelling
         address = addresses.ton_friendly(address) or address
     hit = _KNOWN.get(address.lower())
     if hit:
-        return hit
-    found = _match_partial(address) or bulk.lookup(address)
+        return as_disputed(hit)
+    imported = bulk.lookup_imported(address)
+    if imported and bulk.tier(imported) < bulk.OTHER_TIER:
+        return imported
+    return bulk.lookup(address) or imported
+
+
+def lookup(address: str) -> Optional[dict]:
+    """The one label shown for an address: an exact attribution, else a partial
+    (truncated) match from partial.json, else a cached explorer tag."""
+    _load()
+    if len(address) == 48 or ":" in address:          # TON, in whatever spelling
+        address = addresses.ton_friendly(address) or address
+    found = attribution(address) or _match_partial(address)
     if not found and (len(address) == 48 or ":" in address):
         found = tonapi.lookup(address)              # cached explorer tag, no network here
     elif not found and len(address) == 34 and address.startswith("T"):
@@ -245,11 +1109,14 @@ def lookup(address: str) -> Optional[dict]:
 def enrich(addrs, chain: str) -> None:
     """Fetch explorer tags the curated set lacks (TON: tonapi, Tron: Tronscan). Network, cached."""
     _load()
+
+    def labelled(a: str) -> bool:
+        return attribution(a) is not None
+
     if chain == "ton":
-        tonapi.enrich(a for a in addrs
-                      if a and not _KNOWN.get((addresses.ton_friendly(a) or a).lower()))
+        tonapi.enrich(a for a in addrs if a and not labelled(addresses.ton_friendly(a) or a))
     elif chain == "tron":
-        tronscan.enrich(a for a in addrs if a and not _KNOWN.get(a.lower()))
+        tronscan.enrich(a for a in addrs if a and not labelled(a))
 
 
 def is_deposit(address: str) -> bool:

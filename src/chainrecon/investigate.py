@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from chainrecon import chains, prices, report as report_mod, trace as trace_mod
-from chainrecon import freeze as freeze_mod, funder as funder_mod, offramp as offramp_mod, poisoning
+from chainrecon import freeze as freeze_mod, funder as funder_mod, heuristics, offramp as offramp_mod, poisoning
 from chainrecon.labels import labels
+from chainrecon import untrusted
 
 
 def _dedupe(findings: List[dict]) -> List[dict]:
@@ -94,12 +95,19 @@ def build_guidance(r: dict) -> dict:
     """Turn findings into plain-language next steps."""
     steps: List[dict] = []
     exchanges = r["exchanges"]
-    ex_names = sorted({labels.company(f["label"]) for f in exchanges}) if exchanges else []
+    # an off-ramp finding names its company; its label text is the heuristic's, not a name
+    ex_names = sorted({f.get("company") or labels.company(f["label"]) for f in exchanges}) if exchanges else []
 
     if exchanges:
         headline = ("Good news, relatively speaking: the trail reaches a "
                     "cryptocurrency exchange. That is the single best outcome for a "
                     "victim, because exchanges verify their customers' identity.")
+        if all(heuristics.is_heuristic(f) for f in exchanges):
+            headline = ("The trail probably reaches a cryptocurrency exchange: the last wallet "
+                        "forwards most of what it receives to one exchange, so it is likely a "
+                        "deposit address there. That is a heuristic (offramp-forwarding), not a "
+                        "label — but it is the best lead for a victim, because exchanges verify "
+                        "their customers' identity.")
         steps.append({
             "title": f"Contact {', '.join(ex_names)} immediately",
             "body": ("Exchanges can freeze funds and know who owns the receiving account, "
@@ -216,12 +224,14 @@ def build_guidance(r: dict) -> dict:
 
 def guidance_markdown(r: dict) -> str:
     g = r["guidance"]
-    L = ["\n## What to do next\n\n", g["headline"] + "\n\n"]
+    m = untrusted.md                     # step titles name exchanges from the label data
+    L = ["\n## What to do next\n\n", m(g["headline"]) + "\n\n"]
     for i, s in enumerate(g["steps"], 1):
         mark = " **(urgent)**" if s.get("urgent") else ""
-        L.append(f"{i}. **{s['title']}**{mark}  \n   {s['body']}\n\n")
-    L.append(f"\n> **Warning about 'recovery services'.** {g['warning']}\n")
-    L.append(f"\n> **Realistic expectations.** {g['expectation']}\n")
+        body = "  \n   ".join(m(line) for line in s["body"].split("\n"))
+        L.append(f"{i}. **{m(s['title'])}**{mark}  \n   {body}\n\n")
+    L.append(f"\n> **Warning about 'recovery services'.** {m(g['warning'])}\n")
+    L.append(f"\n> **Realistic expectations.** {m(g['expectation'])}\n")
     return "".join(L)
 
 

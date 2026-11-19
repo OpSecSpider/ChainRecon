@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Tuple
 import requests
 
 from chainrecon.labels import labels
-from chainrecon import addresses, assets, chains, config, offramp, poisoning
+from chainrecon import addresses, assets, chains, config, heuristics, offramp, poisoning
 
 WATCHLIST = config.DATA_DIR / "watchlist.json"
 
@@ -124,7 +124,8 @@ def _classify(me: str, row: dict, chain: str) -> dict:
         except chains.ChainError:
             off = None
         if off:
-            sev, reason = "high", f"→ likely {off['company']} DEPOSIT address — possible cash-out"
+            sev, reason = "high", (f"→ likely {off['company']} DEPOSIT address — possible cash-out "
+                                   f"({heuristics.tag(off['method'])})")
         else:
             sev, reason = "move", "funds moved out"
 

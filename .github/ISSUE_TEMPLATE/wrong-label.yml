@@ -1,0 +1,58 @@
+name: Wrong label
+description: An address carries a label that is wrong (wrong owner, wrong type, out of date).
+title: "Wrong label: <address>"
+labels: ["wrong-label"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A label says what a source claims about an address, not that anyone did
+        anything wrong. If ChainRecon shows a claim that is false, tell us here.
+        Do not post private data (names, emails, account numbers, KYC documents):
+        point to public evidence instead.
+  - type: input
+    id: address
+    attributes:
+      label: Address
+      description: The address exactly as ChainRecon shows it.
+    validations:
+      required: true
+  - type: input
+    id: chain
+    attributes:
+      label: Chain
+      placeholder: eth, btc, tron, sol, ton…
+    validations:
+      required: true
+  - type: textarea
+    id: label
+    attributes:
+      label: The label shown
+      description: Paste the output of `chainrecon labels why <address>` (it names the dataset and the upstream source).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Counter-evidence
+      description: Why the label is wrong — public links (explorer pages, the service's own address list, a report, a delisting notice) a reviewer can check.
+    validations:
+      required: true
+  - type: dropdown
+    id: relation
+    attributes:
+      label: Your relation to the address
+      options:
+        - I control it
+        - I represent the service or company that controls it
+        - I am a researcher / third party
+    validations:
+      required: true
+  - type: checkboxes
+    id: upstream
+    attributes:
+      label: Upstream
+      description: An imported label (dataset other than known.json) has to be fixed where it was published; ChainRecon only re-imports it.
+      options:
+        - label: I have reported it to the upstream dataset too, or it is a known.json label

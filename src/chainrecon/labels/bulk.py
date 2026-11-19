@@ -1,4 +1,4 @@
-"""Large address sets published by exchanges themselves, kept in SQLite.
+"""Large address sets kept in SQLite: exchange-published sets and imported lists.
 
 OKX signs every address that holds customer funds for its proof of reserves —
 over 300,000 of them, most of them per-customer *deposit* addresses. A deposit
@@ -10,21 +10,31 @@ request can still work. The behavioural off-ramp heuristic only sees the sweep.
 That is far too many to ship in known.json or to load on every run, so the set
 is downloaded on request (`chainrecon update-labels --okx`) into a SQLite file
 and looked up one address at a time. Curated labels in known.json always win.
+
+Labels imported from open lists (`chainrecon update-labels`) live in the same
+file, in the `imported` table, keyed by (address, dataset): one address can be
+known to several datasets, and each row keeps its provenance — the dataset, the
+upstream source the dataset cites, the licence, the import date, the upstream's
+own confidence, ChainRecon's strength (0-3) and whether it is an attribution or
+a heuristic. A heuristic row is never shown as an address's label.
 """
 import csv
 import io
+import json
 import re
 import sqlite3
 import time
 import zipfile
 from pathlib import Path
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 import requests
 
-from chainrecon import addresses, config
+from chainrecon import addresses, config, untrusted
 
 DB_PATH: Path = config.DATA_DIR / "bulk_labels.sqlite"
+# imported labels the user hid on this machine (design.md decision 14)
+HIDDEN_PATH: Path = config.DATA_DIR / "hidden_labels.json"
 
 OKX_PAGE = "https://www.okx.com/proof-of-reserves/download"
 _OKX_FILE = re.compile(r"https://static\.okx\.com/cdn/okx/por/chain/por_csv_(\d{10})_V(\d+)\.zip")
@@ -44,6 +54,7 @@ def _db() -> Optional[sqlite3.Connection]:
         if not DB_PATH.exists():
             return None
         _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+        _upgrade(_conn)
     return _conn
 
 
@@ -53,20 +64,330 @@ def _create(c: sqlite3.Connection) -> None:
     c.execute("CREATE TABLE IF NOT EXISTS sets (set_name TEXT PRIMARY KEY, name TEXT, "
               "type TEXT, role TEXT, source TEXT, source_kind TEXT, snapshot TEXT, "
               "url TEXT, count INTEGER, imported_at INTEGER)")
+    # imported lists: one row per (address, dataset), provenance per row
+    c.execute("CREATE TABLE IF NOT EXISTS imported (key TEXT NOT NULL, dataset TEXT NOT NULL, "
+              "chain TEXT, name TEXT, type TEXT, category TEXT, upstream TEXT, licence TEXT, "
+              "imported_at TEXT, lastmod TEXT, confidence TEXT, strength INTEGER, kind TEXT, "
+              "actor TEXT, sanction TEXT, PRIMARY KEY (key, dataset)) WITHOUT ROWID")
+    c.execute("CREATE TABLE IF NOT EXISTS datasets (dataset TEXT PRIMARY KEY, title TEXT, "
+              "source TEXT, source_kind TEXT, url TEXT, licence TEXT, count INTEGER, "
+              "imported_at TEXT)")
+    _upgrade(c)
 
 
-def lookup(address: str) -> Optional[dict]:
+def _upgrade(c: sqlite3.Connection) -> None:
+    """Add columns that later versions introduced to an existing `imported` table."""
+    if _has_table(c, "imported"):
+        cols = {r[1] for r in c.execute("PRAGMA table_info(imported)")}
+        if "sanction" not in cols:      # task 2.8: a dataset's sanctions claim
+            with c:
+                c.execute("ALTER TABLE imported ADD COLUMN sanction TEXT")
+
+
+# columns of an imported row, in table order
+IMPORTED_COLS = ("key", "dataset", "chain", "name", "type", "category", "upstream", "licence",
+                 "imported_at", "lastmod", "confidence", "strength", "kind", "actor",
+                 "sanction")
+DATASET_COLS = ("dataset", "title", "source", "source_kind", "url", "licence", "count",
+                "imported_at")
+
+
+def _reset() -> None:
+    """Drop the cached connection so the next lookup sees what was just written."""
+    global _conn
+    if _conn is not None:
+        _conn.close()
+    _conn = None
+
+
+def _has_table(c: sqlite3.Connection, name: str) -> bool:
+    return c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                     (name,)).fetchone() is not None
+
+
+def _clean(v):
+    return untrusted.plain(v) if isinstance(v, str) else v
+
+
+def replace_dataset(meta: dict, rows: Iterable[dict]) -> int:
+    """Store one dataset's rows, replacing its previous copy in one transaction.
+
+    `meta` holds the DATASET_COLS (count is filled in); each row the IMPORTED_COLS
+    except `dataset`. A failure leaves the previous copy in place. Returns the
+    number of addresses stored.
+    """
+    name = meta["dataset"]
+    fresh: Dict[str, tuple] = {}
+    for r in rows:
+        key = r["key"].strip().lower()
+        # imported text is untrusted: control codes (terminal escapes) never reach the DB;
+        # markup and formulas are neutralised by each output (design.md decision 9)
+        fresh[key] = tuple(key if col == "key" else name if col == "dataset"
+                           else _clean(r.get(col)) for col in IMPORTED_COLS)
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(DB_PATH)
+    try:
+        _create(c)
+        with c:
+            c.execute("DELETE FROM imported WHERE dataset = ?", (name,))
+            c.executemany(f"INSERT INTO imported VALUES ({','.join('?' * len(IMPORTED_COLS))})",
+                          fresh.values())
+            c.execute(f"INSERT OR REPLACE INTO datasets VALUES "
+                      f"({','.join('?' * len(DATASET_COLS))})",
+                      tuple(len(fresh) if col == "count" else meta.get(col, "")
+                            for col in DATASET_COLS))
+    finally:
+        c.close()
+    _reset()
+    return len(fresh)
+
+
+def drop_dataset(name: str) -> int:
+    """Remove one dataset's rows; returns how many addresses it held."""
+    if not DB_PATH.exists():
+        return 0
+    c = sqlite3.connect(DB_PATH)
+    try:
+        if not _has_table(c, "imported"):
+            return 0
+        with c:
+            gone = c.execute("DELETE FROM imported WHERE dataset = ?", (name,)).rowcount
+            if _has_table(c, "datasets"):
+                c.execute("DELETE FROM datasets WHERE dataset = ?", (name,))
+    finally:
+        c.close()
+    _reset()
+    return gone
+
+
+def datasets() -> Dict[str, dict]:
+    """Imported datasets with their licence, count and import date."""
+    c = _db()
+    if c is None or not _has_table(c, "datasets"):
+        return {}
+    return {r[0]: dict(zip(DATASET_COLS, r)) for r in
+            c.execute(f"SELECT {', '.join(DATASET_COLS)} FROM datasets").fetchall()}
+
+
+# ---------------------------------------------------------------- local hide list
+# A wrong imported label is disputed upstream (the dataset that published it);
+# until upstream fixes it, the user can hide it here. Hidden rows stay in the
+# database and in `labels why`, marked, but are never shown as the label, never
+# give a sanctions note and are not undone by the next `update-labels`.
+ALL_DATASETS = "*"
+_hidden_cache: Dict[tuple, dict] = {}
+
+
+def _hkey(address: str) -> str:
+    a = address.strip()
+    if len(a) == 48 or ":" in a:                       # TON, in whatever spelling
+        a = addresses.ton_friendly(a) or a
+    return a.lower()
+
+
+def hidden() -> Dict[str, List[dict]]:
+    """The hide list: address → [{dataset, reason, added}]; empty when there is none
+    or the file cannot be read."""
+    path = HIDDEN_PATH
+    try:
+        st = path.stat()
+    except OSError:
+        return {}
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _hidden_cache:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        out: Dict[str, List[dict]] = {}
+        for addr, entries in (data.items() if isinstance(data, dict) else ()):
+            good = [{"dataset": str(e.get("dataset") or ALL_DATASETS),
+                     "reason": untrusted.plain(str(e.get("reason") or "")),
+                     "added": str(e.get("added") or "")}
+                    for e in (entries if isinstance(entries, list) else []) if isinstance(e, dict)]
+            if good:
+                out[_hkey(addr)] = good
+        _hidden_cache.clear()
+        _hidden_cache[key] = out
+    return _hidden_cache[key]
+
+
+def hidden_entry(address: str, dataset: str) -> Optional[dict]:
+    """The hide-list entry that hides this dataset's label for the address, if any."""
+    for e in hidden().get(_hkey(address), []):
+        if e["dataset"] in (dataset, ALL_DATASETS):
+            return e
+    return None
+
+
+def _write_hidden(data: Dict[str, List[dict]]) -> None:
+    HIDDEN_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = HIDDEN_PATH.with_suffix(".json.part")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False, sort_keys=True) + "\n",
+                   encoding="utf-8")
+    tmp.replace(HIDDEN_PATH)
+    _hidden_cache.clear()
+
+
+def hide(address: str, dataset: str = ALL_DATASETS, reason: str = "",
+         today: Optional[str] = None) -> dict:
+    """Hide one dataset's label for an address (or every imported label, `*`)."""
+    data = {k: list(v) for k, v in hidden().items()}
+    key = _hkey(address)
+    entry = {"dataset": dataset or ALL_DATASETS, "reason": untrusted.plain(reason.strip()),
+             "added": today or time.strftime("%Y-%m-%d")}
+    data[key] = [e for e in data.get(key, []) if e["dataset"] != entry["dataset"]] + [entry]
+    _write_hidden(data)
+    return entry
+
+
+def unhide(address: str, dataset: Optional[str] = None) -> int:
+    """Remove hide-list entries for an address (one dataset, or all); returns how many."""
+    data = {k: list(v) for k, v in hidden().items()}
+    key = _hkey(address)
+    before = data.get(key, [])
+    after = [e for e in before if dataset is not None and e["dataset"] != dataset]
+    if after:
+        data[key] = after
+    else:
+        data.pop(key, None)
+    if len(after) != len(before):
+        _write_hidden(data)
+    return len(before) - len(after)
+
+
+def imported_rows(address: str) -> List[dict]:
+    """Every imported row for an address, strongest first, with its dataset's details.
+    A row the user hid carries the hide-list entry in `hidden` (else None)."""
+    c = _db()
+    if c is None or not _has_table(c, "imported"):
+        return []
+    cols = ", ".join(f"i.{col}" for col in IMPORTED_COLS)
+    found = c.execute(f"SELECT {cols}, d.title, d.source, d.source_kind, d.url "
+                      "FROM imported i LEFT JOIN datasets d USING (dataset) WHERE i.key = ? "
+                      "ORDER BY i.strength DESC, i.dataset", (address.strip().lower(),)).fetchall()
+    rows = [dict(zip(IMPORTED_COLS + ("title", "source", "source_kind", "url"), r))
+            for r in found]
+    for r in rows:
+        r["hidden"] = hidden_entry(r["key"], r["dataset"])
+    return rows
+
+
+# Lookup tiers among imported rows (design.md decision 2): official lists first,
+# then sets a service publishes about itself, then every other attribution.
+TIERS = {"official-list": 0, "self-published": 1}
+OTHER_TIER = 2
+
+
+def tier(row: dict) -> int:
+    """Where a label's source sits in the lookup order; lower wins."""
+    return TIERS.get(row.get("source_kind") or "", OTHER_TIER)
+
+
+def lookup_imported(address: str) -> Optional[dict]:
+    """The label shown for an address from the imported lists: an official list
+    first, then a self-published set, then the strongest other attribution (ties
+    by dataset name). Heuristic rows and rows the user hid are never chosen."""
+    rows = [r for r in imported_rows(address) if r["kind"] != "heuristic" and not r["hidden"]]
+    row = min(rows, key=lambda r: (tier(r), -(r["strength"] or 0), r["dataset"]), default=None)
+    if row is None:
+        return None
+    name, entity = row["name"], None
+    if tier(row) == 0 and row["type"] == "sanctioned":
+        # the official list gives the flag; another dataset's sanctions tag
+        # (GraphSense `aidecisions_ofac`) may give the sanctioned entity's name
+        entity = next((c for c in sanction_claims(rows) if c["name"]), None)
+        if entity:
+            name = f"{name}: {entity['name']}"
+    source = row["source"] or row["title"] or row["dataset"]
+    if row["upstream"]:
+        source += f"; upstream: {row['upstream']}"
+    if row["imported_at"]:
+        source += f", downloaded {row['imported_at']}"
+    if entity:
+        source += f"; entity name from {entity['dataset']}"
+    return {"name": name, "type": row["type"], "source": source,
+            "source_kind": row["source_kind"] or "", "added": row["imported_at"],
+            "chain": row["chain"], "dataset": row["dataset"], "upstream": row["upstream"],
+            "licence": row["licence"], "confidence": row["confidence"],
+            "strength": row["strength"], "kind": row["kind"], "category": row["category"],
+            "actor": row["actor"] or "",
+            "entity": entity["name"] if entity else ""}
+
+
+def sanction_claims(rows: List[dict]) -> List[dict]:
+    """Sanctions tags from datasets other than an official list (design.md
+    decision 12): each says only that the address *was* listed, per that dataset."""
+    out = []
+    for r in rows:
+        if tier(r) == 0 or not r.get("sanction") or r.get("hidden"):
+            continue
+        try:
+            claim = json.loads(r["sanction"])
+        except (TypeError, ValueError):
+            continue
+        if isinstance(claim, dict):
+            out.append({"dataset": r["dataset"], "name": str(claim.get("name") or "").strip(),
+                        "date": str(claim.get("date") or "").strip(),
+                        "list": str(claim.get("list") or "").strip(),
+                        "upstream": str(claim.get("upstream") or "").strip(),
+                        "imported_at": r.get("imported_at") or ""})
+    return out
+
+
+def sanctions_notes(address: str) -> List[str]:
+    """What other datasets say about sanctions on an address that the current
+    official list does not (design.md decision 12): "listed by OFAC per
+    <dataset>, <date>; not on the current list". Empty when the address is on
+    the current list, or no dataset claims it was listed."""
+    rows = imported_rows(address)
+    if any(tier(r) == 0 and r["type"] == "sanctioned" and not r["hidden"] for r in rows):
+        return []
+    official = [d for d in datasets().values() if d.get("source_kind") == "official-list"]
+    notes = []
+    for c in sanction_claims(rows):
+        by = f"listed by {c['list']}" if c["list"] else "listed as sanctioned"
+        when = c["date"] or f"downloaded {c['imported_at']}" if c["date"] or c["imported_at"] else ""
+        text = f"{by} per {c['dataset']}" + (f", {when}" if when else "")
+        if c["name"]:
+            text += f" (as {c['name']})"
+        if official:
+            latest = max(d.get("imported_at") or "" for d in official)
+            text += "; not on the current list" + (f" (downloaded {latest})" if latest else "")
+        else:
+            text += ("; the current official list has not been downloaded "
+                     "(run `chainrecon update-labels`)")
+        notes.append(text)
+    return notes
+
+
+def imported_count() -> int:
+    """Distinct addresses known to the imported lists."""
+    c = _db()
+    if c is None or not _has_table(c, "imported"):
+        return 0
+    return c.execute("SELECT COUNT(DISTINCT key) FROM imported").fetchone()[0]
+
+
+def lookup(address: str, include_hidden: bool = False) -> Optional[dict]:
+    """The downloaded exchange set (OKX) that holds an address. A set the user hid
+    for it is skipped, unless `include_hidden` (then `hidden` holds the entry)."""
     c = _db()
     if c is None:
         return None
-    row = c.execute("SELECT s.name, s.type, s.role, s.source, s.source_kind, s.snapshot, l.chain "
+    row = c.execute("SELECT s.name, s.type, s.role, s.source, s.source_kind, s.snapshot, l.chain, "
+                    "s.set_name, s.url "
                     "FROM labels l JOIN sets s USING (set_name) WHERE l.key = ?",
                     (address.strip().lower(),)).fetchone()
     if not row:
         return None
-    name, typ, role, source, kind, snapshot, chain = row
+    name, typ, role, source, kind, snapshot, chain, set_name, url = row
+    hid = hidden_entry(address, set_name)
+    if hid and not include_hidden:
+        return None
     return {"name": name, "type": typ, "role": role, "source": source,
-            "source_kind": kind, "added": snapshot, "chain": chain}
+            "source_kind": kind, "added": snapshot, "chain": chain, "dataset": set_name,
+            "url": url or "", "hidden": hid}
 
 
 def sets() -> Dict[str, dict]:
@@ -179,10 +500,7 @@ def import_okx(source: Optional[str] = None,
         if downloaded:
             zip_path.unlink(missing_ok=True)
 
-    global _conn
-    if _conn is not None:
-        _conn.close()
-    _conn = None
+    _reset()
     say(f"stored {len(rows)} addresses"
         + (f", skipped {validators} ETH staking validator keys" if validators else "")
         + (f", skipped {bad} malformed" if bad else ""))

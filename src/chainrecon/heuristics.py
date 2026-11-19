@@ -1,0 +1,50 @@
+"""Heuristic results are marked as such and never become labels.
+
+A label says who an address belongs to, on the word of a source (known.json, an
+official list, an imported dataset). A heuristic says what an address *looks
+like* from its behaviour: a wallet that forwards most of what it gets to an
+exchange is probably a deposit address there; wallets that co-sign inputs or
+share a first funder are probably one party. That is a lead, not an
+attribution, and it is wrong often enough that it must not be stored in the
+label database or shown where a label is shown (spec "Attributions and
+heuristics stay apart", design.md decision 13).
+
+Every heuristic result carries `kind = "heuristic"` and the `method` that
+produced it, so the terminal, `/api/*` JSON and case files can say so.
+"""
+from typing import Dict
+
+HEURISTIC = "heuristic"
+
+# method -> what it assumes, in one line (shown next to the result)
+METHODS: Dict[str, str] = {
+    "offramp-forwarding": "forwards most of what it receives to one exchange's wallets, "
+                          "so it is probably a deposit address there",
+    "first-funder": "the first payment into a wallet came from the wallet that set it up",
+    "gas-funding": "wallets whose first gas came from the same wallet were probably set up by one party",
+    "common-input": "addresses that co-sign inputs of one transaction are probably one owner's",
+    "bridge-timing": "a same-address arrival on another chain with a matching amount soon after "
+                     "a bridge deposit is probably the same funds",
+}
+
+
+def mark(result: dict, method: str) -> dict:
+    """Mark a result dict as heuristic with its method (in place; returns it)."""
+    if method not in METHODS:
+        raise ValueError(f"unknown heuristic method {method!r}")
+    result["kind"] = HEURISTIC
+    result["method"] = method
+    return result
+
+
+def is_heuristic(result) -> bool:
+    return isinstance(result, dict) and result.get("kind") == HEURISTIC
+
+
+def tag(method: str) -> str:
+    """Short marker for text output: 'heuristic: offramp-forwarding'."""
+    return f"heuristic: {method}"
+
+
+def describe(method: str) -> str:
+    return f"Heuristic ({method}): {METHODS[method]}. A lead, not an attribution."

@@ -296,6 +296,9 @@ chainrecon update-labels
 # …and add OKX's ~300k signed deposit addresses (downloads ~80 MB once)
 chainrecon update-labels --okx
 
+# …and labels copied from Etherscan's label clouds (off by default, see below)
+chainrecon update-labels --etherscan-derived
+
 # Launch the web UI / list chains
 chainrecon serve
 chainrecon chains
@@ -581,14 +584,79 @@ in `~/.chainrecon/`:
   phishing sites and wallet drainers, kept by a security team whose lists
   wallets such as Rabby and Phantom use. Updated daily, published with a
   7-day delay. Labelled `scam`.
-- **The OFAC SDN list** — sanctioned addresses. Labelled `sanctioned`; it wins
-  where both lists name an address.
+- **The OFAC SDN list** — sanctioned addresses on every chain ChainRecon
+  traces (Bitcoin, Ethereum and EVM chains, Tron, Litecoin, Solana, USDT/USDC
+  on any of them); addresses on other chains (Monero, Zcash, …) are counted
+  and skipped. Labelled `sanctioned`; it wins where both lists name an address.
+- **GraphSense public TagPacks** (MIT) — about 500,000 attribution tags
+  (mostly Bitcoin: exchanges, mining pools, ransomware, sextortion, hacks),
+  each citing its own source URL and confidence. Needs PyYAML:
+  `pip install -e ".[labels]"`; without it `update-labels` skips them and says
+  so. Downloads a ~14 MB archive and adds ~150 MB to the local database.
+  Low-confidence tags and CoinJoin participants are stored as heuristics and
+  never shown as labels; a sanctions tag here never makes an address
+  `sanctioned` (only the current OFAC list does) but names the SDN entity.
+- **eth-labels** (MIT repository; github.com/dawsbot/eth-labels; **only with
+  `--etherscan-derived`**, see below) — about
+  100,000 EVM account labels on Ethereum, BNB Chain, Arbitrum, Optimism and
+  Base, scraped from the label clouds of Etherscan-family explorers. Each
+  label carries no source of its own, so all are **weak** (strength 1): any
+  stronger source wins, and `labels why` shows the strength. Only slugs that
+  name a category set a type (phishing/hacks/exploits → `scam`, Tornado Cash →
+  `mixer`, exchange, DEX, bridge); service names stay `unknown` with their
+  name, and OFAC tags never make an address `sanctioned`. Downloaded,
+  never shipped (~12 MB).
+- **wallet-attribution** (github.com/prettydeath/wallet-attribution; code MIT,
+  each row keeps its upstream's licence) — an aggregator. Only its rows from
+  upstreams ChainRecon does not import itself are kept (about 11,000: DefiLlama
+  exchange proof-of-reserves wallets, Forta, older Etherscan
+  dumps, cex-list); a row citing GraphSense, eth-labels, OFAC or Ransomwhere, even merged
+  with another source, is skipped, so the same evidence is never counted
+  twice. Each label names its upstream; `high` rows are strength 2, `medium`
+  strength 1. Stablecoin freezes are skipped (a freeze is not a label), and a
+  `sanctioned` category never makes an address `sanctioned`. ~17 MB download.
+- **Ransomwhere** (CC BY 4.0; Zenodo record 13999026, ransomwhe.re) — about
+  11,000 Bitcoin addresses that received ransomware payments, reported by
+  victims and researchers, each with its ransomware family (`Ransomware:
+  Locky`; `Unlabeled` when nobody named it). Crowdsourced, so **weak**
+  (strength 1), type `scam` for now. The dataset has not changed since
+  October 2024. ~6 MB download from zenodo.org.
 
 Each download replaces that list's previous copy, so an address taken off a
-list loses its label too. The lists are fetched on your machine rather than
+list loses its label too. A download that fails, comes back empty or cannot
+be read stores nothing: the previous copy stays, and `update-labels` says how
+many addresses it holds and when it was imported. For every list it prints the
+count, the licence and how many entries were skipped and why, or the error. The lists are fetched on your machine rather than
 shipped with ChainRecon (ScamSniffer's is GPL-licensed, and both change
 daily); run `update-labels` now and then. The curated seed wins on conflicts,
 so richer names survive. Add sources in `labels/labels.py` → `SOURCES`.
+
+Sanctions are current, not historical. Only the latest OFAC download makes an
+address `sanctioned`. GraphSense, eth-labels and wallet-attribution keep old
+copies of sanctions tags (Tornado Cash left the SDN list on 21 March 2025);
+such a tag never sets the type or the risk, and `labels why` shows it as a
+note: "listed by OFAC per graphsense-tagpacks, 2022-08-08; not on the current
+list". A Tornado Cash pool stays a mixer.
+
+Labels copied from Etherscan are opt-in. Etherscan's terms (etherscan.io/terms,
+last updated 13 August 2026) forbid reproducing its public labels and name tags
+without its consent and scraping its pages, and eth-labels, GraphSense's
+`etherscan-*` packs and wallet-attribution's `etherscan-labels` rows are copies
+of exactly that. By default `update-labels` leaves them out: eth-labels is not
+downloaded (a copy stored earlier is removed), and GraphSense and
+wallet-attribution skip those tags and rows and say how many (about 9,400 and
+7,000 in November 2026). `chainrecon update-labels --etherscan-derived` imports
+them, after quoting the terms; they stay on your machine — do not
+redistribute them. Forta rows inside wallet-attribution are partly
+Etherscan-derived too, but the aggregator does not say which, so they are kept.
+
+One address can be known to several lists. The label shown comes from the
+strongest source (curated seed, then the official list, then self-published
+sets, then the rest by strength); `chainrecon labels why ADDRESS` lists every
+source that knows it, the shown one first, each with its dataset, the upstream
+it cites (or "no upstream source cited"), licence, import and upstream dates,
+confidence, strength and kind. Weak (strength 1) sources are marked, and
+heuristic rows are listed as "heuristic — not a label".
 
 With the phishing list in place, `check` also names any payment the wallet
 made to a listed address. A fake site or a signed token approval takes money
@@ -712,9 +780,13 @@ victim.
   KYC). The name comes from a legal request to that exchange, not from the chain.
 - **Mixers break the trail.** Tornado Cash and privacy pools sever the on-chain
   link. Anything past them is heuristic and not guaranteed.
-- **Heuristics are leads, not proof.** Off-ramp detection, cross-chain matching
-  and Bitcoin clustering are strong signals that can coincide by chance. Verify
-  before acting on them.
+- **Heuristics are leads, not proof.** Off-ramp detection, cross-chain matching,
+  first-funder chains and Bitcoin/EVM clustering are strong signals that can
+  coincide by chance. Verify before acting on them. They never become labels:
+  an address found this way stays unlabelled, and every such result is marked
+  `heuristic` with its method (`offramp-forwarding`, `bridge-timing`,
+  `first-funder`, `gas-funding`, `common-input`) in the terminal, the `/api/*`
+  JSON and the case files.
 - **Labels are only as good as the database.** Unlabelled ≠ innocent.
 - **Recovery depends on others.** ChainRecon can tell you *when* and *where* to
   act; freezing funds depends on exchanges and law enforcement responding.
@@ -769,6 +841,46 @@ cases/             # worked investigations with their data
 - More label sources: Chainabuse (needs an API key), more exchange
   deposit-address sets (OKX's is in). CryptoScamDB is gone (its API has been
   down since 2023); ScamSniffer's list took its place.
+
+## Usage policy and wrong labels
+
+A label says what a named source claims about an address: "on the OFAC SDN
+list", "reported as phishing by ScamSniffer", "published by Binance as its
+hot wallet". It is not a finding that the owner did anything wrong, and
+ChainRecon never calls an address "criminal". Labels come with their source,
+licence, dates and strength (`chainrecon labels why ADDRESS`); weak ones are
+marked. Check the source before you act on a label — a wrong label can get
+someone's withdrawal frozen.
+
+**If a label is wrong**, open a
+[Wrong label issue](../../issues/new?template=wrong-label.yml) with the address,
+the output of `chainrecon labels why ADDRESS` and public counter-evidence (no
+private data). Then:
+
+- **A curated label (dataset `known.json`)** is marked disputed in
+  `known.json` while it is reviewed:
+  `"disputed": {"reason": "…", "issue": "#12", "since": "2026-11-19"}`
+  (`"disputed": true` or a reason string also work). A disputed label is still
+  shown, as "Name (disputed)" with the dispute, but its type counts as
+  `unknown`: it sets no risk score and no trace decision. `labels audit` lists
+  disputed labels. After review it is corrected, removed, or the mark is
+  dropped.
+- **An imported label** (any other dataset) is fixed where it was published —
+  the dataset's maintainers; `labels why` names the dataset and its upstream.
+  ChainRecon re-imports what they publish. Until then you can hide it on your
+  machine:
+
+  ```
+  chainrecon labels hide ADDRESS --dataset graphsense-tagpacks --reason "…"
+  chainrecon labels hide ADDRESS --reason "…"      # every imported label
+  chainrecon labels hidden
+  chainrecon labels unhide ADDRESS
+  ```
+
+  The hide list is `~/.chainrecon/hidden_labels.json`. A hidden label is never
+  shown, never sets risk and gives no sanctions note; it survives
+  `update-labels` and still appears in `labels why` and case files, marked
+  "hidden on this machine".
 
 ## Contributing
 

@@ -14,12 +14,12 @@ import requests
 import typer
 from rich.console import Console
 
-from chainrecon import __version__, config
+from chainrecon import __version__, config, untrusted
 from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
 import time
 
-from chainrecon import render, trace as trace_mod, report as report_mod, assets, prices, funder as funder_mod, offramp as offramp_mod, bridges as bridges_mod, watch as watch_mod
+from chainrecon import render, trace as trace_mod, report as report_mod, assets, prices, funder as funder_mod, offramp as offramp_mod, bridges as bridges_mod, watch as watch_mod, heuristics
 
 ASSET_OPT = typer.Option(
     "eth", "--asset", "-a",
@@ -53,6 +53,8 @@ def _main(
     chains_mod.OFFLINE = offline
 
 from chainrecon import chains as chains_mod
+
+_t = untrusted.rich      # label names, notes and memos are untrusted text (design.md decision 9)
 
 CHAIN_OPT = typer.Option("eth", "--chain", "-c",
                          help=f"One of: {chains_mod.ALL_CHAINS}")
@@ -97,7 +99,7 @@ def investigate(
     console.print(f"  Balance still on this address: {bal}")
     console.print(f"  Transfers analysed: {r['transfers']}")
     if r["label"]:
-        console.print(f"  This address is known: [bold red]{r['label']}[/bold red]")
+        console.print(f"  This address is known: [bold red]{_t(r['label'])}[/bold red]")
 
     if r["tree"] is not None and r["findings"]:
         console.print("\n[bold]Where the money went[/bold]")
@@ -113,19 +115,19 @@ def investigate(
             amount = f"{f['value_reached']} {f.get('symbol','')}"
             if f.get("usd_reached") is not None:
                 amount += f" ≈ {prices.fmt_usd(f['usd_reached'])}"
-            console.print(f"  [{colour}]{f['label']}[/{colour}] — {amount}")
+            console.print(f"  [{colour}]{_t(f['label'])}[/{colour}] — {_t(amount)}")
 
     # --- guidance ---
     g = r["guidance"]
-    console.print(Panel(g["headline"], title="[bold]In plain terms[/bold]",
+    console.print(Panel(_t(g["headline"]), title="[bold]In plain terms[/bold]",
                         border_style="cyan", padding=(1, 2)))
 
     console.print("\n[bold]What to do next[/bold]\n")
     for i, s in enumerate(g["steps"], 1):
         tag = " [bold red](do this first)[/bold red]" if s.get("urgent") else ""
-        console.print(f"[bold]{i}. {s['title']}[/bold]{tag}")
+        console.print(f"[bold]{i}. {_t(s['title'])}[/bold]{tag}")
         for line in s["body"].split("\n"):
-            console.print(f"   {line}")
+            console.print(f"   {_t(line)}")
         console.print()
 
     console.print(Panel(g["warning"], title="[bold red]Beware of recovery scams[/bold red]",
@@ -341,8 +343,8 @@ def crosschain(
         console.print(f"\n[yellow]Not searched:[/yellow] {', '.join(sorted(unread))} — "
                       "could not be read, so no arrival there is not evidence of none. "
                       f"({next(iter(unread.values()))})")
-    console.print("\n[dim]Cross-chain links are heuristic (same-address arrival by amount+time), "
-                  "not proof. Verify each candidate before relying on it.[/dim]")
+    console.print(f"\n[dim]{heuristics.describe('bridge-timing')} "
+                  "Verify each candidate before relying on it.[/dim]")
 
 
 @app.command()
@@ -454,6 +456,7 @@ def offramp(
             f"funds ({hit['forwarded']:.4f} {hit['symbol']}) to [bold]{hit['exchange']}[/bold].\n"
             f"  It is probably a deposit address at {hit['company']} — a KYC identification point."
         )
+        console.print(f"[dim]{heuristics.describe(hit['method'])} The address stays unlabelled.[/dim]")
     else:
         console.print("[dim]No exchange-forwarding pattern detected. "
                       "Not an obvious off-ramp (or funds moved as tokens).[/dim]")
@@ -475,6 +478,8 @@ def funder(
     if chain_hops and chain_hops[-1]["terminal"] and chain_hops[-1]["funder_type"] == "exchange":
         console.print("\n[green]➜ Funding chain reaches an exchange — a KYC identification "
                       "point. A legal request to that exchange can reveal the owner.[/green]")
+    if chain_hops:
+        console.print(f"\n[dim]{heuristics.describe('first-funder')} Labels shown are the funders' own.[/dim]")
 
 
 @app.command()
@@ -484,8 +489,11 @@ def label(
     """Look up what an address is (from the local label DB) and its risk score."""
     hit = labels.lookup(address)
     if hit:
-        console.print(f"{labels.icon(address)} [bold]{hit['name']}[/bold] "
-                      f"— type: {hit['type']}, risk: {labels.risk_score(address)}/100")
+        console.print(f"{labels.icon(address)} [bold]{_t(hit['name'])}[/bold] "
+                      f"— type: {_t(hit['type'])}, risk: {labels.risk_score(address)}/100")
+        if hit.get("disputed") is not None:
+            console.print(f"  [yellow]{_t(labels.describe_dispute(hit['disputed']))}[/yellow] — "
+                          f"recorded as {_t(hit['claimed_type'])}; not used for risk until reviewed")
     else:
         console.print(f"⚪ [dim]Unknown address[/dim] — no label, risk 0/100")
 
@@ -522,11 +530,18 @@ def labels_audit():
     else:
         console.print("\n  [green]every address passes its checksum[/green]")
 
+    if a.get("disputed"):
+        console.print(f"\n  [yellow]{len(a['disputed'])} labels are disputed[/yellow] "
+                      "— shown marked, type unknown, no risk until reviewed")
+        for d in a["disputed"][:10]:
+            console.print(f"     [dim]{_t(d['name'])} ({_t(d['type'])}) — "
+                          f"{_t(labels.describe_dispute(d))}[/dim]")
+
     if a["unsourced"]:
         console.print(f"\n  [yellow]{len(a['unsourced'])} labels carry no source[/yellow] "
                       "— they are inherited, not evidenced. Treat them as weaker.")
         for u in a["unsourced"][:8]:
-            console.print(f"     [dim]{u['name']} ({u['type']})[/dim]")
+            console.print(f"     [dim]{_t(u['name'])} ({_t(u['type'])})[/dim]")
 
     from chainrecon.labels import bulk
     downloaded = bulk.sets()
@@ -546,19 +561,117 @@ def labels_why(
 ):
     """Why does the tool claim this address is what it says? Shows the evidence."""
     from chainrecon.labels import audit as audit_mod
+    from rich.markup import escape
     e = audit_mod.evidence(address)
+
+    def sanctions_notes():
+        # imported text: printed literally, never as rich markup
+        for note in e.get("sanctions") or []:
+            console.print(f"  sanctions: [yellow]{escape(note)}[/yellow]")
+    def sources():
+        # every source that knows the address, the shown one first; imported text
+        # is printed literally, never as rich markup
+        rows = sorted(e.get("sources") or [], key=lambda r: not r["shown"])
+        if not rows:
+            return
+        console.print(f"\n  [bold]sources that know this address ({len(rows)})[/bold]")
+        for r in rows:
+            mark = ("[yellow]hidden on this machine[/yellow]" if r.get("hidden")
+                    else "[green]shown[/green]" if r["shown"]
+                    else "[magenta]heuristic — not a label[/magenta]" if r["kind"] == "heuristic"
+                    else "[dim]not shown[/dim]")
+            what = escape(f"{r['name'] or '—'} ({r['type'] or '?'}"
+                          + (f", {r['category']}" if r["category"] else "") + ")")
+            console.print(f"  • {escape(r['dataset'])} — {what}  {mark}")
+            console.print(f"      upstream  : {escape(r['upstream']) if r['upstream'] else audit_mod.NO_UPSTREAM}")
+            console.print(f"      licence   : {escape(r['licence']) if r['licence'] else 'not recorded'}")
+            dates = f"imported {r['imported_at'] or '—'}"
+            if r["lastmod"]:
+                dates += f", upstream date {r['lastmod']}"
+            console.print(f"      dates     : {escape(dates)}")
+            weak = "  [yellow]weak[/yellow]" if r["strength"] == 1 and r["kind"] != "heuristic" else ""
+            console.print(f"      confidence: {escape(r['confidence'] or '—')} → strength "
+                          f"{r['strength']}/3, {r['kind']}"
+                          + (f", {escape(r['source_kind'])}" if r["source_kind"] else "") + weak)
+            if r["actor"]:
+                console.print(f"      actor     : {escape(r['actor'])}")
+            if r.get("disputed") is not None:
+                console.print(f"      [yellow]dispute   : {escape(labels.describe_dispute(r['disputed']))}[/yellow]")
+            if r.get("hidden"):
+                console.print(f"      [yellow]hidden    : {escape(audit_mod.describe_hidden(r['hidden']))}[/yellow]"
+                              f" — `chainrecon labels unhide` shows it again")
     if not e["known"]:
         console.print("[dim]No label for this address — the tool makes no claim about it.[/dim]")
         console.print("[dim]Unlabelled does not mean innocent; it means unknown.[/dim]")
+        sanctions_notes()
+        sources()
         raise typer.Exit()
-    console.print(f"  claim   : [bold]{e['name']}[/bold] ({e['type']})")
-    console.print(f"  source  : {e['source'] or '[yellow]none recorded[/yellow]'}")
-    console.print(f"  kind    : {e['source_kind'] or '—'}  (strength {e['strength']}/3)")
+    console.print(f"  claim   : [bold]{_t(e['name'])}[/bold] ({_t(e['type'])})")
+    if e.get("disputed") is not None:
+        console.print(f"  [yellow]dispute : {_t(labels.describe_dispute(e['disputed']))}[/yellow]")
+        console.print(f"            recorded as {_t(e['claimed_type'])}; shown as disputed, "
+                      "not used for risk until reviewed")
+    console.print(f"  source  : {_t(e['source']) if e['source'] else '[yellow]none recorded[/yellow]'}")
+    console.print(f"  kind    : {_t(e['source_kind'] or '—')}  (strength {e['strength']}/3)")
     if e.get("added"):
-        console.print(f"  added   : {e['added']}")
+        console.print(f"  added   : {_t(e['added'])}")
+    sanctions_notes()
+    sources()
     if not e["source"]:
         console.print("\n  [yellow]This claim is not evidenced in the database.[/yellow] "
                       "Verify it independently before acting on it.")
+
+
+@labels_app.command("hide")
+def labels_hide(
+    address: str = typer.Argument(..., help="Address whose imported label is wrong"),
+    dataset: str = typer.Option("*", "--dataset", "-d",
+                                help="Dataset to hide it from (see `labels why`); * hides every imported label"),
+    reason: str = typer.Option(..., "--reason", "-r", help="Why the label is wrong (kept in the hide list)"),
+):
+    """Hide a wrong imported label on this machine, until its upstream fixes it."""
+    from chainrecon.labels import bulk
+    if dataset == "known.json":
+        console.print("[yellow]Curated labels are not hidden locally: report the wrong label "
+                      "(README → \"Usage policy and wrong labels\") and it is marked disputed.[/yellow]")
+        raise typer.Exit(1)
+    known_ds = set(bulk.datasets()) | set(bulk.sets())
+    if dataset != bulk.ALL_DATASETS and dataset not in known_ds:
+        console.print(f"[yellow]No imported dataset named {_t(dataset)}.[/yellow] "
+                      f"Imported: {_t(', '.join(sorted(known_ds)) or 'none')}")
+        raise typer.Exit(1)
+    bulk.hide(address, dataset, reason)
+    console.print(f"Hidden {_t(dataset if dataset != bulk.ALL_DATASETS else 'every imported')} label "
+                  f"for {_t(address)} on this machine ({_t(str(bulk.HIDDEN_PATH))}).")
+    console.print("[dim]It stays in the database and in `labels why`, marked hidden; "
+                  "report it to the dataset's maintainers too.[/dim]")
+
+
+@labels_app.command("unhide")
+def labels_unhide(
+    address: str = typer.Argument(..., help="Address to show imported labels for again"),
+    dataset: Optional[str] = typer.Option(None, "--dataset", "-d",
+                                          help="Only this dataset (default: every hide entry)"),
+):
+    """Undo `labels hide`."""
+    from chainrecon.labels import bulk
+    n = bulk.unhide(address, dataset)
+    console.print(f"Removed {n} hide entr{'y' if n == 1 else 'ies'} for {_t(address)}."
+                  if n else f"[dim]Nothing hidden for {_t(address)}.[/dim]")
+
+
+@labels_app.command("hidden")
+def labels_hidden():
+    """List the imported labels hidden on this machine."""
+    from chainrecon.labels import bulk
+    found = bulk.hidden()
+    if not found:
+        console.print("[dim]No imported labels are hidden on this machine.[/dim]")
+        return
+    for addr, entries in sorted(found.items()):
+        for h in entries:
+            console.print(f"  {_t(addr)}  dataset {_t(h['dataset'])}, since {_t(h['added'] or '—')}: {_t(h['reason'])}",
+                          highlight=False)
 
 
 @labels_app.command("check")
@@ -587,15 +700,28 @@ def update_labels(
     okx_file: Optional[Path] = typer.Option(None, "--okx-file",
                                             help="Import an OKX proof-of-reserves zip you "
                                                  "already downloaded, instead of fetching it"),
+    etherscan_derived: bool = typer.Option(
+        False, "--etherscan-derived",
+        help="Also import labels copied from Etherscan-family label clouds (eth-labels, "
+             "GraphSense etherscan-* packs, wallet-attribution etherscan-labels rows). "
+             "Etherscan's terms forbid reproducing its name tags; off by default"),
 ):
     """Download the latest label lists (OFAC sanctions, etc.) into the local DB."""
     from chainrecon.labels import bulk
     console.print("Updating label database…")
-    for name, cnt, err in labels.update():
-        if err:
-            console.print(f"  [red]✗[/red] {name}: {err}")
+    if etherscan_derived:
+        console.print(f"  [yellow]Including Etherscan-derived labels.[/yellow] "
+                      f"{labels.ETHERSCAN_TERMS}. They stay on this machine; "
+                      "do not redistribute them.")
+    for name, cnt, err, note in labels.update(etherscan_derived=etherscan_derived):
+        if cnt is None:
+            console.print(f"  [dim]–[/dim] {name}")
+        elif err:
+            console.print(f"  [red]✗[/red] {name}: {_t(err)}")
         else:
             console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] addresses")
+        if note:
+            console.print(f"    [dim]{_t(note)}[/dim]")
     if okx or okx_file:
         try:
             n, snap = bulk.import_okx(str(okx_file) if okx_file else None,
@@ -607,7 +733,7 @@ def update_labels(
     console.print(f"[green]Done.[/green] {labels.count()} curated and imported labels loaded"
                   + (f", plus {sum(s['count'] for s in bulk.sets().values())} exchange addresses"
                      if bulk.sets() else "") + ".")
-    console.print(f"[dim]Cache: {config.DATA_DIR / 'imported_labels.json'}[/dim]")
+    console.print(f"[dim]Database: {bulk.DB_PATH}[/dim]")
 
 
 @app.command()
@@ -736,16 +862,16 @@ def assess(
         raise typer.Exit(1)
 
     colour = "red" if a["risk"] >= 60 else "yellow" if a["risk"] >= 25 else "green"
-    console.print(Panel(a["assessment"], title="[bold]Assessment[/bold]",
+    console.print(Panel(_t(a["assessment"]), title="[bold]Assessment[/bold]",
                         border_style=colour, padding=(1, 2)))
 
     if a["signals"]:
         console.print("\n[bold]What this rests on[/bold]\n")
         for s in a["signals"]:
             c = {"high": "green", "medium": "yellow", "low": "dim"}[s["confidence"]]
-            console.print(f"  [bold]{s['name']}[/bold]  [{c}]{s['confidence']} confidence[/{c}]")
-            console.print(f"    observed : {s['observed']}")
-            console.print(f"    means    : {s['implication']}")
+            console.print(f"  [bold]{_t(s['name'])}[/bold]  [{c}]{s['confidence']} confidence[/{c}]")
+            console.print(f"    observed : {_t(s['observed'])}")
+            console.print(f"    means    : {_t(s['implication'])}")
             console.print()
 
     console.print(f"  risk       : [{colour}]{a['risk']}/100[/{colour}]")
@@ -822,7 +948,7 @@ def cluster(
             console.print(f"[red]Error:[/red] {e}")
             raise typer.Exit(1)
         console.print(render.gas_cluster_report(res, chains_mod.symbol(chain)))
-        console.print("\n[dim]Heuristic: a new wallet needs gas before it can send anything, so its first "
+        console.print("\n[dim]Heuristic (gas-funding): a new wallet needs gas before it can send anything, so its first "
                       "funder set it up. Wallets set up by the same person's wallet are likely one party; a "
                       "funding from an exchange, mixer, bridge or any contract links nothing. A lead, not proof.[/dim]")
         return
@@ -840,8 +966,9 @@ def cluster(
                       "alongside others (or has too little history).[/dim]")
         return
     console.print(render.cluster_table(address, peers))
-    console.print("\n[dim]Heuristic: addresses that co-sign inputs of one transaction are "
-                  "almost always controlled by the same party. Strong lead, not proof.[/dim]")
+    console.print("\n[dim]Heuristic (common-input): addresses that co-sign inputs of one transaction are "
+                  "almost always controlled by the same party. Strong lead, not proof; "
+                  "no address gets a label from it.[/dim]")
 
 
 store_app = typer.Typer(help="Inspect and manage locally stored chain data.")
@@ -1129,8 +1256,8 @@ def case_show(name: str = CASE_ARG):
                 f"{chains_mod.symbol(a['chain'])} · seen "
                 + (render._ts(str(s['last_seen'])) if s.get("last_seen") else "never")
                 + f" · taken {render._ts(str(s['at']))}")
-            t.add_row(a["role"], a["chain"], a["address"], labels.label_of(a["address"]) or "",
-                      a.get("note") or "", snap)
+            t.add_row(_t(a["role"]), _t(a["chain"]), _t(a["address"]), _t(labels.label_of(a["address"]) or ""),
+                      _t(a.get("note") or ""), snap)
         console.print(t)
     else:
         console.print("[dim]No addresses yet.[/dim]")

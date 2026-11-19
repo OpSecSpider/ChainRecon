@@ -29,16 +29,33 @@ name a TON account. Those strings reach every output:
 | Output | Defence | Where |
 |---|---|---|
 | Web UI | every value goes through `esc()`; links through `safeUrl()` (http/https only); vis-network titles are plain text | `web/index.html` |
-| HTML case file, evidence pack | `html.escape`; embedded JSON has every `<` written as `<` | `report.py`, `evidence.py` |
-| CSV | text starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'` | `export.csv_safe`, `index.html` `downloadCsv` |
-| GEXF / GraphML | `xml.sax.saxutils.escape` / `quoteattr` | `export.py` |
-| Terminal | `rich.markup.escape` for memos, labels and symbols in markup strings | `render.py` (drain report, deposits, holdings) |
+| HTML case file, evidence pack | `untrusted.html`; embedded JSON has every `<` written as `<` | `report.py`, `evidence.py` |
+| Markdown case file, evidence pack, guidance | `untrusted.md` (backslash-escapes `` \`*_[]<>\|~ ``, one line) / `md_code` / `fence`, so text cannot open a link, raw HTML or a table row | `report.py`, `evidence.py`, `investigate.py` |
+| CSV | `untrusted.csv`: text starting with `=`, `+`, `-`, `@`, tab, CR or LF (also after leading spaces) gets a leading `'`; the web UI quotes every cell | `export.csv_safe`, `index.html` `downloadCsv` |
+| GEXF / GraphML | `untrusted.xml` / `xml_text` (escaped, XML-forbidden characters removed) | `export.py` |
+| Terminal | `untrusted.rich` (markup escaped, C0/C1 control codes removed) | `render.py`, `cli.py` (`_t`) |
+| PDF | plain text through fpdf2 (no markup) | `evidence.py` |
 
-**Known gap:** several `cli.py` commands (`investigate`, `label`, `labels why`,
-`case show`) print labels and notes inside rich markup without `escape()`. A
-tonapi or Tronscan name containing `[…]` can restyle the line or, with
-`[link=…]`, turn it into a clickable link. Fix with `rich.markup.escape` when
-touching those commands.
+URLs from these sources are shown as text, never turned into links.
+
+## Imported label data is attacker-controlled too
+
+`update-labels` imports community datasets (ScamSniffer, GraphSense TagPacks,
+eth-labels, wallet-attribution, Ransomwhere) to which anyone can open a pull
+request. Treat every name, category and upstream URL in them like chain data:
+
+- `bulk.replace_dataset` strips control codes on import; every output escapes the
+  rest through `untrusted.py` (table above).
+- A label is a claim, not a verdict. Each row keeps its dataset, upstream, licence
+  and strength; `labels why` and reports show them, and strength 1 is marked weak.
+- Only the current official list sets `sanctioned`; a community dataset's sanctions
+  tag stays a dated claim. Heuristics never become labels.
+- A wrong curated label is disputed in `known.json` (no risk until reviewed); a
+  wrong imported label can be hidden on this machine (`labels hide`).
+- TagPacks are YAML: PyYAML is an optional extra (`[labels]`) and only the safe
+  loader is used (`safe_load` / `CSafeLoader`). The TagPacks zip is read in memory,
+  never extracted to disk.
+- A failed or empty download keeps the previous copy; nothing partial is stored.
 
 New outputs need the same treatment. Spam and counterfeit tokens are recognised
 by `spam.verdict()` and never priced as the real asset.
@@ -59,7 +76,9 @@ Any web page in the user's browser can send requests to 127.0.0.1. So:
 ## Privacy
 
 Every address the user investigates is sent to the chain's API and, for prices
-and labels, to CoinGecko, tonapi and Tronscan. This is inherent and documented,
+and labels, to CoinGecko, tonapi and Tronscan. `update-labels` sends no address:
+it only downloads from raw.githubusercontent.com, github.com / codeload.github.com,
+zenodo.org and, with `--okx`, www.okx.com / static.okx.com. This is inherent and documented,
 but a change must not add a host that receives addresses without saying so in
 its design.
 
@@ -74,7 +93,8 @@ contact the network, so an "offline" run can still send the address out. See
   `web/vis-network.min.js` is vis-network 9.1.9 from npm (sha256
   `9u46ZWDdK8f84LCBSaMPIRHnglXFu2d+AsZResx3A3k=`). Replacing it requires checking
   the new file against the npm package.
-- Dependencies are typer, rich, requests, flask and fpdf2. A new dependency needs
+- Dependencies are typer, rich, requests, flask and fpdf2; PyYAML only as the
+  optional extra `[labels]`. A new dependency needs
   a reason in the proposal.
 - Label data (`labels/known.json`) changes only with a recorded `source` and
   `source_kind`; `chainrecon labels audit` must report no invalid addresses.

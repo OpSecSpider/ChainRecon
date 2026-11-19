@@ -19,7 +19,7 @@ from typing import Dict, List, Optional
 
 from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
-from chainrecon import config
+from chainrecon import config, heuristics
 
 
 def bridge_outflows(address: str, chain: str = "eth") -> List[Dict]:
@@ -74,14 +74,14 @@ def find_arrivals(address: str, source_chain: str, amount: float, after_ts: int,
             if val <= 0 or amount <= 0:
                 continue
             if abs(val - amount) / amount <= tol:
-                hits.append({
+                hits.append(heuristics.mark({
                     "chain": ch,
                     "from": tx.get("from", "").lower(),
                     "amount": val,
                     "timestamp": ts,
                     "delay_min": round((ts - after_ts) / 60, 1),
                     "hash": tx.get("hash", ""),
-                })
+                }, "bridge-timing"))
     return hits
 
 
