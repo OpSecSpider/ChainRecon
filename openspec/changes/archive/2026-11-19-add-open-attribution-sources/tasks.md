@@ -40,13 +40,13 @@
 - [ ] 4.3 OpenSanctions (CC BY-NC 4.0): entities, EU/UK/UN sanctions, PEPs linked to addresses, including `us_fbi_lazarus_crypto` (33 FBI-attributed Lazarus wallets); names of sanctioned exchanges/OTC (Garantex, Grinex) through it.
 - [ ] 4.4 Benchmarks: Elliptic2 (MITIBMxGraph), Kaggle Elliptic (CC BY-NC-ND 4.0).
 - [ ] 4.5 Entity model: address → service → entity (attribution engine), using FollowTheMoney schema names (`CryptoWallet`, `Organization`, ownership) and GraphSense actors.
-- [ ] 4.6 Clustering engine with method and confidence per cluster.
-- [ ] 4.7 Investigation graph over transactions, addresses, entities, exchanges, mixers.
+- [ ] 4.6 Clustering engine with method and confidence per cluster. Caps and caching per "Resource limits" in openspec/docs/architecture.md.
+- [ ] 4.7 Investigation graph over transactions, addresses, entities, exchanges, mixers. Caps and caching per "Resource limits" in openspec/docs/architecture.md.
 - [ ] 4.8 Risk engine: sanctions (fail-closed), scam, darknet, ransomware, hacks, DPRK/Lazarus, high-risk exchanges/OTC; new label types.
 - [ ] 4.10 More sources from the second survey: BitcoinHeist (UCI), XBlock (terms first), mempool mining pools, RolodETH (check overlap), IBM AML-Data for pattern-detector tests.
 - [ ] 4.11 Stablecoin freeze facts in reports ("blacklisted by Tether") from wallet-attribution rows, per design.md decision 10.
 - [ ] 4.12 CoinJoin detector in BTC tracing (Whirlpool 5×5 equal outputs, Wasabi, JoinMarket rules from the papers in design.md); marks the trail as obscured, `heuristic`. Test against crocs-muni `false_cjtxs.json` and BlockSec Wasabi transactions.
-- [ ] 4.13 Tornado Cash deposit↔withdrawal linking (Tutela heuristics from the paper, UZH FIFO rule), `heuristic` with method and confidence; decide the data source (Etherscan logs vs Dune, which adds a host and a key).
+- [ ] 4.13 Tornado Cash deposit↔withdrawal linking (Tutela heuristics from the paper, UZH FIFO rule), `heuristic` with method and confidence; decide the data source (Etherscan logs vs Dune, which adds a host and a key). Caps and caching per "Resource limits" in openspec/docs/architecture.md.
 - [ ] 4.14 Custodial mixers (ChipMixer, Blender, Sinbad, Bitcoin Fog): OFAC and court-document addresses as seeds, expansion only as `heuristic` clusters.
 - [ ] 4.15 Hacks catalogue (DefiLlama `api.llama.fi/hacks`, terms to verify) for case context; attacker addresses only from cited post-mortems.
 - [ ] 4.16 THORChain via the keyless Midgard API: follow swaps across chains as explicit links.

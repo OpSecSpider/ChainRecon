@@ -141,6 +141,52 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 
 Reports go to `~/chainrecon-reports/` unless `--out` says otherwise.
 
+## Resource limits
+
+ChainRecon runs on the investigator's laptop and reads chains through rate-limited
+public APIs; it is not a full-chain indexer and keeps no node. Every command must
+finish in bounded time and memory whatever address it is given: an exchange hot
+wallet or a CoinJoin coordinator can touch millions of addresses. Existing commands
+already work this way: `trace` has `--depth` and `--branching`, history reads take
+`--limit` (1000 by default), `gascluster.cluster` has `max_checks`, and fetched
+transfers are kept in `transfers.sqlite` (current for 24 h, `store.DEFAULT_MAX_AGE`).
+
+A change that walks the transaction graph, grows a cluster, draws a graph or pulls
+a whole contract's history states in its proposal and design:
+
+- **Caps.** The default and maximum of each bound (hops, addresses, transfers,
+  nodes, pages), and the CLI option or web parameter that changes it.
+- **Stopping at a cap.** Reaching a cap is reported in the output ("stopped at
+  N addresses"), the same way in the terminal, the web UI and case files; a
+  partial result is never shown as a complete one.
+- **Caching.** What is stored under `~/.chainrecon/`, in which file, keyed by what,
+  how long it stays current, and how `--offline` and `--fresh` treat it. Data
+  that does not change once final (confirmed transfers, contract events) is
+  fetched once and then extended incrementally from the last stored block, not
+  re-read.
+- **Memory.** Large sets are streamed from SQLite or iterated page by page, not
+  loaded whole; the design names the largest structure held in memory.
+- **Checks.** `selftest.py` covers reaching each cap with stubbed fetchers (a stub
+  that returns an endless supply of addresses or events).
+
+Phase-4 items this applies to most:
+
+- **4.6 Clustering.** Cluster growth is bounded by addresses and by fetches per
+  run (an exchange cluster is never expanded in full); a cluster that hit the cap is
+  marked incomplete together with its method and confidence. Clusters are cached in
+  SQLite with the method, inputs and time they were computed, and grown from where
+  they stopped instead of recomputed.
+- **4.7 Investigation graph.** The graph sent to the browser has a node and edge
+  cap; small transfers and fan-outs beyond the cap are collapsed into a summary
+  node that the user expands on demand (one more request, not the whole graph up
+  front). The graph is built from `transfers.sqlite` and cases, not from new fetches
+  at render time.
+- **4.13 Tornado Cash linking.** A pool's deposit and withdrawal events are fetched
+  once into a local table and then extended from the last stored block; linking
+  runs on that table. The first download reports progress, can be interrupted and
+  resumed, and respects the source's rate limit. Candidate pairs per deposit are
+  capped and ranked by confidence.
+
 ## Global modes
 
 - `--offline` (`chains.OFFLINE`): answer only from `transfers.sqlite`; never fetch.
