@@ -12,6 +12,7 @@ Bitcoin tracing treats a CoinJoin like any other transaction. When a traced addr
 - `cluster` on Bitcoin skips CoinJoin transactions for common-input ownership and says how many it skipped.
 - Case files (`report`, `investigate`, `/api/report`) list CoinJoin findings with their method and confidence like other heuristics; no address gets a label or risk points from a CoinJoin (coordinator addresses included).
 - Rows stored before this change have no CoinJoin marks: the store re-reads Bitcoin history once on upgrade (as earlier TON upgrades did).
+- Known false positives listed by crocs-muni (`false_cjtxs.json`, MIT) ship as an exclusion list (`src/chainrecon/coinjoin_false.json`, txid prefixes); a listed transaction is never called a round of the protocol it is listed for.
 - Offline test fixtures: a handful of real CoinJoin and look-alike transactions frozen as JSON (Esplora shape), including ids from crocs-muni `false_cjtxs.json` (MIT), plus a dev tool that refreshes them.
 
 Affected: CLI `trace`, `cluster`, `profile`, `assess`, `investigate`, `report`, `export`; web routes `/api/trace`, `/api/profile`, `/api/assess`, `/api/report`, `/api/funder`; output files: case files (MD/HTML/JSON), graph exports. No new network host (mempool.space is already used for Bitcoin), no API key, no new dependency. No new file under `~/.chainrecon`; the existing `store.sqlite` gains a column and one Bitcoin refetch.

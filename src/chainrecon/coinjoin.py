@@ -45,9 +45,19 @@ the project's own announcement):
 Deviations from Dumplings, on purpose (design.md decision 1): the generic rule
 needs at least three equal outputs, not two, and allows fewer other outputs
 than equal ones, not exactly as many.
+
+Known false positives (design.md decision 8): the single-transaction rules
+also match look-alikes — most of all the Wasabi 1 rule after the coordinator
+address went away. crocs-muni/coinjoin-analysis (MIT) lists such transactions
+per protocol in `false_cjtxs.json`; `coinjoin_false.json` carries their ids
+(first 16 hex digits), and a listed transaction is never called a round of the
+protocol it is listed for. Unlisted look-alikes still match.
 """
+import json
 from collections import Counter
-from typing import Dict, List, Optional
+from functools import lru_cache
+from pathlib import Path
+from typing import Dict, FrozenSet, List, Optional
 
 COIN = 100_000_000
 
@@ -105,6 +115,26 @@ def _wasabi2_denominations() -> frozenset:
 WASABI2_DENOMINATIONS = _wasabi2_denominations()
 
 
+FALSE_PATH = Path(__file__).with_name("coinjoin_false.json")
+
+
+@lru_cache(maxsize=1)
+def known_false() -> Dict[str, FrozenSet[str]]:
+    """protocol -> txid prefixes crocs-muni lists as misdetected for it."""
+    try:
+        d = json.loads(FALSE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {p: frozenset(d.get(p) or ()) for p in PROTOCOLS}
+
+
+FALSE_PREFIX = 16                               # hex digits kept per txid
+
+
+def _listed_false(txid: str, protocol: str) -> bool:
+    return bool(txid) and txid[:FALSE_PREFIX].lower() in known_false().get(protocol, frozenset())
+
+
 def name(protocol: str) -> str:
     return PROTOCOLS.get(protocol, protocol)
 
@@ -145,12 +175,17 @@ def detect(tx: dict) -> Optional[Dict]:
     segwit_only = all(t == P2WPKH for t in in_types) and all(t == P2WPKH for t in out_types)
     n_in, n_out = len(ins), len(vout)
 
+    txid = tx.get("txid") or ""
+
+    def allowed(protocol):
+        return not _listed_false(txid, protocol)
+
     def result(protocol, confidence, denomination, equal):
         return {"protocol": protocol, "confidence": confidence, "denomination": denomination,
                 "equal_outputs": equal, "inputs": n_in, "outputs": n_out}
 
     # Wasabi 2.x (WabiSabi): big rounds, standard denominations, sorted in and out
-    if (h >= FIRST_WASABI2_BLOCK
+    if (h >= FIRST_WASABI2_BLOCK and allowed("wasabi2")
             and all(t in (P2WPKH, P2TR) for t in in_types)
             and n_in >= WASABI2_MIN_INPUTS
             and _is_descending(in_vals) and _is_descending(out_vals)
@@ -158,7 +193,7 @@ def detect(tx: dict) -> Optional[Dict]:
         return result("wasabi2", "high", None, eq_count)
 
     # Wasabi 1.x (ZeroLink): ~0.1 BTC base denomination
-    if h >= FIRST_WASABI1_BLOCK:
+    if h >= FIRST_WASABI1_BLOCK and allowed("wasabi1"):
         if h < FIRST_WASABI1_NO_COORD_ADDRESS_BLOCK:
             w1 = (any(o.get("scriptpubkey_address") in WASABI1_COORDINATOR_ADDRESSES for o in vout)
                   and eq_count > 2)
@@ -171,7 +206,7 @@ def detect(tx: dict) -> Optional[Dict]:
             return result("wasabi1", "high", eq_val, eq_count)
 
     # Whirlpool (Samourai): 5–10 in = out, every output the pool size
-    if h >= FIRST_WHIRLPOOL_BLOCK and segwit_only and WHIRLPOOL_MIN <= n_in <= WHIRLPOOL_MAX \
+    if h >= FIRST_WHIRLPOOL_BLOCK and allowed("whirlpool") and segwit_only and WHIRLPOOL_MIN <= n_in <= WHIRLPOOL_MAX \
             and n_in == n_out and len(set(out_vals)) == 1:
         pool = out_vals[0]
         if (pool in WHIRLPOOL_POOLS and any(v == pool for v in in_vals)
@@ -179,7 +214,7 @@ def detect(tx: dict) -> Optional[Dict]:
             return result("whirlpool", "high", pool, n_out)
 
     # equal-output (JoinMarket and others)
-    if len(groups) == 1 and eq_count >= GENERIC_MIN_EQUAL:
+    if len(groups) == 1 and eq_count >= GENERIC_MIN_EQUAL and allowed("equal-output"):
         others = [v for v in out_vals if v != eq_val]
         if (len(others) <= eq_count
                 and len({_script(o) for o in vout}) >= eq_count

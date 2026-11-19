@@ -63,6 +63,14 @@ In `_expand`/`_walk`, for `btc`, CoinJoin rows of the address in the traced dire
 
 Selftest uses synthetic transactions for each rule and boundary (4 vs 5 inputs, 2 vs 3 equal outputs, coinbase, Taproot inputs) plus real ones frozen under `tools/fixtures/coinjoin/*.json` (Esplora shape): at least one round per protocol and a sample of ids from crocs-muni `false_cjtxs.json`. `tools/refresh_coinjoin_fixtures.py` fetches given txids from mempool.space by hand; tests never touch the network. Sends to mempool.space: transaction ids only (the host is already used for Bitcoin).
 
+### 8. Known false positives: crocs-muni exclusion list (owner decision 2026-11-19)
+
+Task 1.2 showed the published single-transaction rules match the look-alikes crocs-muni lists as misdetected: in a random sample of 20 from each list, 20/20 Wasabi 1 and 3/20 Wasabi 2 false positives matched the same protocol (Wasabi 1 copies at heights 738k–787k with ten ~0.1 BTC outputs; Wasabi 2 look-alikes with many inputs and five equal outputs). The owner chose an exclusion list over changing the rules or the spec: `src/chainrecon/coinjoin_false.json` carries every id from crocs-muni `data/<protocol>/false_cjtxs.json` and `data/wasabi1/false_cjtxs__ww1_other_2018.json` (MIT, commit 24a0cdf, `joinmarket` → `equal-output`), shortened to the first 16 hex digits (~100 KB; 854 Wasabi 1, 4,710 Wasabi 2, none for Whirlpool or JoinMarket). `detect` skips a protocol's rule for a transaction listed against that protocol and goes on to the next rule. `tools/refresh_coinjoin_fixtures.py --false-lists <commit>` rebuilds the file by hand. Unlisted look-alikes still match; the confidence stays as in decision 1.
+
+Alternatives: lower Wasabi 1 (no-coordinator-address) to `medium` — not chosen for now; drop the requirement for zero listed false positives — rejected by the owner.
+
+False negatives seen while choosing fixtures (kept as they are, per the published rules): Whirlpool round `7e0814e8…` (0.01 pool, 8×8) has a P2WSH output, so the segwit-only condition rejects it; JoinMarket transaction `1e513e33…` fails the "no single input could pay it" bound by 6,800 sats because the taker's input also pays the fee. Real Whirlpool rounds in the fixtures are 8×8 (the coordinator raised round size in 2023), within the 5–10 rule.
+
 ## Risks / Trade-offs
 
 - False negatives (new Wasabi 2 coordinators with < 50 inputs, Whirlpool forks with other pool sizes): the trail continues as today — no worse than now. Recorded in the description so investigators know.

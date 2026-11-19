@@ -52,4 +52,4 @@ version = { attr = "chainrecon.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-chainrecon = ["web/*.html", "web/*.js", "labels/*.json"]
+chainrecon = ["web/*.html", "web/*.js", "labels/*.json", "coinjoin_false.json"]

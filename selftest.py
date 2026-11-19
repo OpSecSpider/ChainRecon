@@ -3754,6 +3754,45 @@ check("heuristic method 'coinjoin' is known and described",
       "coinjoin" in heuristics.METHODS and "CoinJoin" in heuristics.describe("coinjoin")
       and heuristics.mark({}, "coinjoin")["method"] == "coinjoin")
 
+
+section("60. CoinJoin detector over real rounds and crocs-muni false positives, offline (add-coinjoin-detector 1.2)")
+import json as json60
+from pathlib import Path as Path60
+import requests as requests60
+FX60 = Path60(__file__).resolve().parent / "tools" / "fixtures" / "coinjoin"
+idx60 = json60.loads((FX60 / "index.json").read_text(encoding="utf-8"))
+real60 = (requests60.get, requests60.Session.request)
+requests60.get = requests60.Session.request = dead
+try:
+    got60 = {t: (cj59.detect(json60.loads((FX60 / f"{t}.json").read_text(encoding="utf-8"))) or {}).get("protocol")
+             for t in idx60}
+finally:
+    requests60.get, requests60.Session.request = real60
+rounds60 = {t: e["expect"] for t, e in idx60.items() if not e["expect"].startswith("not-")}
+falses60 = {t: e["expect"][4:] for t, e in idx60.items() if e["expect"].startswith("not-")}
+check("fixtures hold a real round of every protocol",
+      set(rounds60.values()) == {"whirlpool", "wasabi1", "wasabi2", "equal-output"}, str(rounds60))
+check("every real round is recognised as its protocol",
+      all(got60[t] == p for t, p in rounds60.items()),
+      str({t[:12]: (p, got60[t]) for t, p in rounds60.items() if got60[t] != p}))
+check("no crocs-muni false positive is recognised as the protocol it is listed for",
+      len(falses60) >= 6 and all(got60[t] != p for t, p in falses60.items()),
+      str({t[:12]: (p, got60[t]) for t, p in falses60.items() if got60[t] == p}))
+check("every fixture of a listed false positive is in the shipped exclusion list",
+      all(t[:16] in cj59.known_false()[p] for t, p in falses60.items()))
+check("exclusion list loaded: Wasabi 1 and Wasabi 2 ids from crocs-muni",
+      len(cj59.known_false()["wasabi1"]) > 800 and len(cj59.known_false()["wasabi2"]) > 4000)
+# without the list, the published rules alone call most of these false positives rounds
+cache60 = cj59.known_false
+cj59.known_false = lambda: {}
+try:
+    bare60 = {t: (cj59.detect(json60.loads((FX60 / f"{t}.json").read_text(encoding="utf-8"))) or {}).get("protocol")
+              for t in falses60}
+finally:
+    cj59.known_false = cache60
+check("the list is what keeps them out: rules alone match at least five of them",
+      sum(1 for t, p in falses60.items() if bare60[t] == p) >= 5, str(bare60))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

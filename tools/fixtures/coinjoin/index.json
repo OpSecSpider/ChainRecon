@@ -1,0 +1,50 @@
+{
+ "07faa810c631970f2fe23c61315c64005986156705525d8fb4777e29de7a1b37": {
+  "expect": "equal-output",
+  "source": "stacker.news item 580120: remix-only round, 8 x 0.05 BTC"
+ },
+ "34590da30ec598a0f4717e09ed4a9a9dbdd7f6c8416a4b9e297d90ba9fed9347": {
+  "expect": "not-wasabi1",
+  "source": "crocs-muni data/wasabi1/false_cjtxs.json (MIT)"
+ },
+ "41c038de02bbd1e05b07de0cc9f663720742bf6bfa545da7571cf299900c395e": {
+  "expect": "wasabi1",
+  "source": "pays Wasabi 1 coordinator address bc1qa24t...kmjw (Dumplings Constants.cs)"
+ },
+ "7cc18418b814a1e9fe731e630e638201c36bf45e1f20aa084e0182a43cdc8174": {
+  "expect": "not-wasabi2",
+  "source": "crocs-muni data/wasabi2/false_cjtxs.json (MIT)"
+ },
+ "81e720b4f45114d3b188e9364dbf01be8defb79b5dc6cc0ccd6c0b6555eb88f4": {
+  "expect": "not-wasabi1",
+  "source": "crocs-muni data/wasabi1/false_cjtxs.json (MIT)"
+ },
+ "824bcca11d28c254a168e2f409c7bb0e48ee78f0bfa772c9342b117fd83fcfa4": {
+  "expect": "not-wasabi2",
+  "source": "crocs-muni data/wasabi2/false_cjtxs.json (MIT)"
+ },
+ "8e7da38d0bcb017bd54bdb4881384f1492993ee7391695704371b4b954177353": {
+  "expect": "wasabi2",
+  "source": "crocs-muni data/wasabi2/txid_coord.json crawl_wasabist (MIT)"
+ },
+ "bb4d34cc355a40c27cc3903259e0fd722aed14808fa8d291a68e8ded70b6e1b6": {
+  "expect": "not-wasabi1",
+  "source": "crocs-muni data/wasabi1/false_cjtxs.json (MIT)"
+ },
+ "c2ea2ed698182b927c3f7dfa33f093b46c7368a739483fbeefb7e6931c700cad": {
+  "expect": "not-wasabi1",
+  "source": "crocs-muni data/wasabi1/false_cjtxs.json (MIT)"
+ },
+ "d66520a1e4a38bbca788e70bce95803d62850441eab6ddee7645f6addbc25c48": {
+  "expect": "whirlpool",
+  "source": "bitcointalk topic 5453744 (0.001 pool)"
+ },
+ "f4fd5cad5d4db3716fe2081d1bc20f0beb33a417adf22c8fcca131cb6249adb6": {
+  "expect": "whirlpool",
+  "source": "bitcointalk topic 5453744 (0.05 pool)"
+ },
+ "f7acafc3c50f724f3e15806012f487cc273cb66f9730359a86188d19e8ce4f05": {
+  "expect": "not-wasabi2",
+  "source": "crocs-muni data/wasabi2/false_cjtxs.json (MIT)"
+ }
+}
