@@ -1023,17 +1023,69 @@ TYPE_ICON = {
 }
 
 
+DISPUTED = "disputed"
+
+
+def disputed_info(entry) -> Optional[dict]:
+    """A curated entry's `disputed` mark (design.md decision 14), normalised to
+    {reason, issue, since}; None when the entry is not disputed. known.json may
+    say `"disputed": true`, a reason string, or an object with those keys."""
+    d = entry.get("disputed") if isinstance(entry, dict) else None
+    if not d:
+        return None
+    if isinstance(d, str):
+        d = {"reason": d}
+    elif not isinstance(d, dict):
+        d = {}
+    return {k: str(d.get(k) or "").strip() for k in ("reason", "issue", "since")}
+
+
+def as_disputed(hit: Optional[dict]) -> Optional[dict]:
+    """A disputed label as shown until it is reviewed: the name says so, the type
+    is `unknown` (so it sets no risk and no trace decision) and the recorded type
+    is kept as `claimed_type`. Undisputed entries come back unchanged."""
+    info = disputed_info(hit)
+    if not info:
+        return hit
+    out = dict(hit)
+    out.update(disputed=info, claimed_type=hit.get("type") or "unknown", type="unknown",
+               name=f"{hit.get('name', '')} ({DISPUTED})")
+    return out
+
+
+def describe_dispute(info: dict) -> str:
+    """'disputed since 2026-11-19 (issue #12): reason' — plain text; the caller escapes."""
+    text = DISPUTED
+    if info.get("since"):
+        text += f" since {info['since']}"
+    if info.get("issue"):
+        text += f" (issue {info['issue']})"
+    if info.get("reason"):
+        text += f": {info['reason']}"
+    return text
+
+
+def known_entry(address: str) -> Optional[dict]:
+    """The curated known.json entry for an address, as recorded (not disputed-adjusted)."""
+    _load()
+    if len(address) == 48 or ":" in address:          # TON, in whatever spelling
+        address = addresses.ton_friendly(address) or address
+    return _KNOWN.get(address.lower())
+
+
 def attribution(address: str) -> Optional[dict]:
     """The label for an exact address match, in the order of design.md decision 2:
     known.json → official lists → self-published sets (imported, then OKX's
     signed addresses) → other imported attribution by strength. Heuristic rows
-    are never chosen; partial matches and explorer tags are not considered."""
+    and imported labels the user hid locally are never chosen; partial matches
+    and explorer tags are not considered. A disputed curated entry is still
+    shown, marked, with type `unknown` (decision 14)."""
     _load()
     if len(address) == 48 or ":" in address:          # TON, in whatever spelling
         address = addresses.ton_friendly(address) or address
     hit = _KNOWN.get(address.lower())
     if hit:
-        return hit
+        return as_disputed(hit)
     imported = bulk.lookup_imported(address)
     if imported and bulk.tier(imported) < bulk.OTHER_TIER:
         return imported

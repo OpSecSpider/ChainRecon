@@ -491,6 +491,9 @@ def label(
     if hit:
         console.print(f"{labels.icon(address)} [bold]{_t(hit['name'])}[/bold] "
                       f"— type: {_t(hit['type'])}, risk: {labels.risk_score(address)}/100")
+        if hit.get("disputed") is not None:
+            console.print(f"  [yellow]{_t(labels.describe_dispute(hit['disputed']))}[/yellow] — "
+                          f"recorded as {_t(hit['claimed_type'])}; not used for risk until reviewed")
     else:
         console.print(f"⚪ [dim]Unknown address[/dim] — no label, risk 0/100")
 
@@ -526,6 +529,13 @@ def labels_audit():
             console.print(f"     {p['address'][:24]}… — {p['issue']}")
     else:
         console.print("\n  [green]every address passes its checksum[/green]")
+
+    if a.get("disputed"):
+        console.print(f"\n  [yellow]{len(a['disputed'])} labels are disputed[/yellow] "
+                      "— shown marked, type unknown, no risk until reviewed")
+        for d in a["disputed"][:10]:
+            console.print(f"     [dim]{_t(d['name'])} ({_t(d['type'])}) — "
+                          f"{_t(labels.describe_dispute(d))}[/dim]")
 
     if a["unsourced"]:
         console.print(f"\n  [yellow]{len(a['unsourced'])} labels carry no source[/yellow] "
@@ -566,7 +576,8 @@ def labels_why(
             return
         console.print(f"\n  [bold]sources that know this address ({len(rows)})[/bold]")
         for r in rows:
-            mark = ("[green]shown[/green]" if r["shown"]
+            mark = ("[yellow]hidden on this machine[/yellow]" if r.get("hidden")
+                    else "[green]shown[/green]" if r["shown"]
                     else "[magenta]heuristic — not a label[/magenta]" if r["kind"] == "heuristic"
                     else "[dim]not shown[/dim]")
             what = escape(f"{r['name'] or '—'} ({r['type'] or '?'}"
@@ -584,6 +595,11 @@ def labels_why(
                           + (f", {escape(r['source_kind'])}" if r["source_kind"] else "") + weak)
             if r["actor"]:
                 console.print(f"      actor     : {escape(r['actor'])}")
+            if r.get("disputed") is not None:
+                console.print(f"      [yellow]dispute   : {escape(labels.describe_dispute(r['disputed']))}[/yellow]")
+            if r.get("hidden"):
+                console.print(f"      [yellow]hidden    : {escape(audit_mod.describe_hidden(r['hidden']))}[/yellow]"
+                              f" — `chainrecon labels unhide` shows it again")
     if not e["known"]:
         console.print("[dim]No label for this address — the tool makes no claim about it.[/dim]")
         console.print("[dim]Unlabelled does not mean innocent; it means unknown.[/dim]")
@@ -591,6 +607,10 @@ def labels_why(
         sources()
         raise typer.Exit()
     console.print(f"  claim   : [bold]{_t(e['name'])}[/bold] ({_t(e['type'])})")
+    if e.get("disputed") is not None:
+        console.print(f"  [yellow]dispute : {_t(labels.describe_dispute(e['disputed']))}[/yellow]")
+        console.print(f"            recorded as {_t(e['claimed_type'])}; shown as disputed, "
+                      "not used for risk until reviewed")
     console.print(f"  source  : {_t(e['source']) if e['source'] else '[yellow]none recorded[/yellow]'}")
     console.print(f"  kind    : {_t(e['source_kind'] or '—')}  (strength {e['strength']}/3)")
     if e.get("added"):
@@ -600,6 +620,58 @@ def labels_why(
     if not e["source"]:
         console.print("\n  [yellow]This claim is not evidenced in the database.[/yellow] "
                       "Verify it independently before acting on it.")
+
+
+@labels_app.command("hide")
+def labels_hide(
+    address: str = typer.Argument(..., help="Address whose imported label is wrong"),
+    dataset: str = typer.Option("*", "--dataset", "-d",
+                                help="Dataset to hide it from (see `labels why`); * hides every imported label"),
+    reason: str = typer.Option(..., "--reason", "-r", help="Why the label is wrong (kept in the hide list)"),
+):
+    """Hide a wrong imported label on this machine, until its upstream fixes it."""
+    from chainrecon.labels import bulk
+    if dataset == "known.json":
+        console.print("[yellow]Curated labels are not hidden locally: report the wrong label "
+                      "(README → \"Usage policy and wrong labels\") and it is marked disputed.[/yellow]")
+        raise typer.Exit(1)
+    known_ds = set(bulk.datasets()) | set(bulk.sets())
+    if dataset != bulk.ALL_DATASETS and dataset not in known_ds:
+        console.print(f"[yellow]No imported dataset named {_t(dataset)}.[/yellow] "
+                      f"Imported: {_t(', '.join(sorted(known_ds)) or 'none')}")
+        raise typer.Exit(1)
+    bulk.hide(address, dataset, reason)
+    console.print(f"Hidden {_t(dataset if dataset != bulk.ALL_DATASETS else 'every imported')} label "
+                  f"for {_t(address)} on this machine ({_t(str(bulk.HIDDEN_PATH))}).")
+    console.print("[dim]It stays in the database and in `labels why`, marked hidden; "
+                  "report it to the dataset's maintainers too.[/dim]")
+
+
+@labels_app.command("unhide")
+def labels_unhide(
+    address: str = typer.Argument(..., help="Address to show imported labels for again"),
+    dataset: Optional[str] = typer.Option(None, "--dataset", "-d",
+                                          help="Only this dataset (default: every hide entry)"),
+):
+    """Undo `labels hide`."""
+    from chainrecon.labels import bulk
+    n = bulk.unhide(address, dataset)
+    console.print(f"Removed {n} hide entr{'y' if n == 1 else 'ies'} for {_t(address)}."
+                  if n else f"[dim]Nothing hidden for {_t(address)}.[/dim]")
+
+
+@labels_app.command("hidden")
+def labels_hidden():
+    """List the imported labels hidden on this machine."""
+    from chainrecon.labels import bulk
+    found = bulk.hidden()
+    if not found:
+        console.print("[dim]No imported labels are hidden on this machine.[/dim]")
+        return
+    for addr, entries in sorted(found.items()):
+        for h in entries:
+            console.print(f"  {_t(addr)}  dataset {_t(h['dataset'])}, since {_t(h['added'] or '—')}: {_t(h['reason'])}",
+                          highlight=False)
 
 
 @labels_app.command("check")

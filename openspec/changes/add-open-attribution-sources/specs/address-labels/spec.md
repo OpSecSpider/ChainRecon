@@ -35,3 +35,21 @@ Names, categories and upstream URLs from imported datasets SHALL be treated as u
 - **AND** the user saves a case file, an evidence pack and a CSV export showing them
 - **THEN** the HTML shows the name as text and holds no `<script>` element
 - **AND** the CSV cell starts with an apostrophe, so a spreadsheet shows it as text
+
+### Requirement: Wrong labels can be disputed
+The README SHALL state that a label is what a named source says, not evidence of wrongdoing, and how to report a wrong label through an issue template (address, label, public counter-evidence). A curated label marked `disputed` in `known.json` SHALL be shown as disputed, with its reason, and SHALL NOT set a risk score or a trace decision until reviewed.
+
+#### Scenario: Disputed curated label
+- **WHEN** a `known.json` entry of type `scam` carries `"disputed": {"reason": "…", "issue": "#12"}`
+- **AND** the user runs `chainrecon label ADDRESS` or saves a case file for it
+- **THEN** the label is shown as "Name (disputed)" with the dispute
+- **AND** the risk score is 0 and the type is `unknown`
+
+### Requirement: Imported labels can be hidden locally
+A user SHALL be able to hide an imported label on their machine. A hidden label SHALL NOT be shown or set risk, SHALL survive `update-labels`, and SHALL stay listed as hidden in `labels why` and case files.
+
+#### Scenario: Hidden imported label
+- **WHEN** the user runs `chainrecon labels hide ADDRESS --dataset graphsense-tagpacks --reason "…"`
+- **THEN** that dataset's label is no longer shown for the address and the next source's label is
+- **AND** `labels why` lists the hidden row as "hidden on this machine" with the reason
+- **AND** the next `update-labels` does not bring it back

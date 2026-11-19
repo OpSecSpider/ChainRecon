@@ -31,7 +31,7 @@
 - [x] 3.2 Heuristic results (gas clusters, funder links, cluster-derived tags) are shown as heuristic and never stored or presented as labels.
 - [x] 3.3 Case files (HTML/JSON/MD) and evidence packs carry the provenance of every label they show, and mark strength-1 labels as weak.
 - [x] 3.4 Imported names, categories and URLs are untrusted text: escaped in HTML, neutralised in CSV. Verify with a fixture label containing `<script>` and `=HYPERLINK(`.
-- [ ] 3.5 Usage policy and wrong-label procedure (design.md decision 14): README section, issue template, `disputed` flag in `known.json` honoured by lookup and reports, local hide list for imported labels. Verify in `selftest.py` that a disputed label is shown as disputed and does not set risk.
+- [x] 3.5 Usage policy and wrong-label procedure (design.md decision 14): README section, issue template, `disputed` flag in `known.json` honoured by lookup and reports, local hide list for imported labels. Verify in `selftest.py` that a disputed label is shown as disputed and does not set risk.
 
 ## 4. Later phases (separate OpenSpec changes)
 

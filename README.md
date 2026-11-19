@@ -842,6 +842,46 @@ cases/             # worked investigations with their data
   deposit-address sets (OKX's is in). CryptoScamDB is gone (its API has been
   down since 2023); ScamSniffer's list took its place.
 
+## Usage policy and wrong labels
+
+A label says what a named source claims about an address: "on the OFAC SDN
+list", "reported as phishing by ScamSniffer", "published by Binance as its
+hot wallet". It is not a finding that the owner did anything wrong, and
+ChainRecon never calls an address "criminal". Labels come with their source,
+licence, dates and strength (`chainrecon labels why ADDRESS`); weak ones are
+marked. Check the source before you act on a label — a wrong label can get
+someone's withdrawal frozen.
+
+**If a label is wrong**, open a
+[Wrong label issue](../../issues/new?template=wrong-label.yml) with the address,
+the output of `chainrecon labels why ADDRESS` and public counter-evidence (no
+private data). Then:
+
+- **A curated label (dataset `known.json`)** is marked disputed in
+  `known.json` while it is reviewed:
+  `"disputed": {"reason": "…", "issue": "#12", "since": "2026-11-19"}`
+  (`"disputed": true` or a reason string also work). A disputed label is still
+  shown, as "Name (disputed)" with the dispute, but its type counts as
+  `unknown`: it sets no risk score and no trace decision. `labels audit` lists
+  disputed labels. After review it is corrected, removed, or the mark is
+  dropped.
+- **An imported label** (any other dataset) is fixed where it was published —
+  the dataset's maintainers; `labels why` names the dataset and its upstream.
+  ChainRecon re-imports what they publish. Until then you can hide it on your
+  machine:
+
+  ```
+  chainrecon labels hide ADDRESS --dataset graphsense-tagpacks --reason "…"
+  chainrecon labels hide ADDRESS --reason "…"      # every imported label
+  chainrecon labels hidden
+  chainrecon labels unhide ADDRESS
+  ```
+
+  The hide list is `~/.chainrecon/hidden_labels.json`. A hidden label is never
+  shown, never sets risk and gives no sanctions note; it survives
+  `update-labels` and still appears in `labels why` and case files, marked
+  "hidden on this machine".
+
 ## Contributing
 
 Label data is the highest-leverage contribution: exchange wallets, known scam

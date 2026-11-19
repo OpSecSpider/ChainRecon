@@ -2411,15 +2411,12 @@ try:
           not hev46["known"] and [r["kind"] for r in hev46["sources"]] == ["heuristic"]
           and not hev46["sources"][0]["shown"]
           and "No label" in hwhy46 and "heuristic — not a label" in hwhy46, hwhy46)
-    (dir46 / "known.json").write_text(json.dumps({KN46: {
+    labels._KNOWN.clear()
+    labels._load()            # evidence() reads the curated entry the label layer loaded
+    labels._KNOWN[KN46.lower()] = {
         "name": "Curated", "type": "exchange", "source": "known.json fixture",
-        "source_kind": "research", "added": "2026-01-01"}}), encoding="utf-8")
-    real_here46 = audit46._HERE
-    audit46._HERE = dir46
-    try:
-        kev46 = audit46.evidence(KN46)
-    finally:
-        audit46._HERE = real_here46
+        "source_kind": "research", "added": "2026-01-01"}
+    kev46 = audit46.evidence(KN46)
     check("a curated label is shown and the imported tag on the same address is still listed",
           [(r["dataset"], r["shown"]) for r in kev46["sources"]]
           == [("known.json", True), ("eth-labels", False)], str(kev46["sources"]))
@@ -3221,6 +3218,115 @@ try:
 finally:
     bulk51.DB_PATH, chains.transfers, prices.native_price, drain51.check = real51
     bulk51._reset()
+    labels._KNOWN.clear()
+
+
+# ---------------------------------------------------------------- wrong labels: disputed, hidden
+section("52. Wrong labels: a disputed curated label sets no risk; imported labels can be hidden locally (task 3.5)")
+import json as json52, pathlib as pathlib52
+from typer.testing import CliRunner as Runner52
+from chainrecon import report as report52, cli as cli52
+from chainrecon.labels import bulk as bulk52, audit as audit52
+dir52 = pathlib52.Path(tempfile.mkdtemp())
+real52 = (bulk52.DB_PATH, bulk52.HIDDEN_PATH, chains.transfers, prices.native_price)
+bulk52.DB_PATH, bulk52.HIDDEN_PATH = dir52 / "bulk_labels.sqlite", dir52 / "hidden_labels.json"
+bulk52._reset()
+bulk52._hidden_cache.clear()
+X52 = "bc1qwrong" + "0" * 33          # invented; what the fixtures say about it is invented
+try:
+    labels._KNOWN.clear()
+    labels._load()
+    labels._KNOWN[SUBJ] = {"name": "Fixture Drainer 52", "type": "scam", "source": "fixture report",
+                           "source_kind": "research",
+                           "disputed": {"reason": "owner shows the funds were his own", "issue": "#52",
+                                        "since": "2026-11-19"}}
+    labels._KNOWN[HOP] = {"name": "Fixture Mixer 52", "type": "mixer", "source": "fixture",
+                          "source_kind": "research", "disputed": "wrong mixer tag"}
+    hit52 = labels.lookup(SUBJ)
+    check("a disputed curated label is shown as disputed, keeps its recorded type, and sets no risk",
+          hit52["name"] == "Fixture Drainer 52 (disputed)" and hit52["type"] == "unknown"
+          and hit52["claimed_type"] == "scam" and labels.type_of(SUBJ) == "unknown"
+          and labels.risk_score(SUBJ) == 0 and labels.risk_score(HOP) == 0
+          and labels.disputed_info(labels._KNOWN[HOP]) == {"reason": "wrong mixer tag", "issue": "", "since": ""}
+          and labels.company(labels.label_of(SUBJ)) == "Fixture Drainer", str(hit52))
+    p52 = audit52.provenance(SUBJ)
+    check("provenance note says disputed, the issue, the recorded type and that it is not used for risk",
+          p52["disputed"]["issue"] == "#52" and p52["type"] == "unknown"
+          and "disputed since 2026-11-19 (issue #52): owner shows the funds were his own" in p52["note"]
+          and "recorded as scam, not used for risk until reviewed" in p52["note"]
+          and p52["sources"][0]["disputed"]["since"] == "2026-11-19", p52.get("note"))
+    a52 = audit52.audit()
+    check("labels audit: no shipped label is disputed yet (the list is empty, not missing)",
+          a52["disputed"] == [], str(a52["disputed"])[:300])
+    out52 = " ".join(Runner52().invoke(cli52.app, ["label", SUBJ]).output.split())
+    why52 = " ".join(Runner52().invoke(cli52.app, ["labels", "why", SUBJ]).output.split())
+    check("terminal: `label` and `labels why` show the dispute and risk 0",
+          "(disputed)" in out52 and "risk: 0/100" in out52 and "recorded as scam" in out52
+          and "dispute : disputed since 2026-11-19 (issue #52)" in why52
+          and "not used for risk until reviewed" in why52, out52 + why52[:500])
+
+    chains.transfers, prices.native_price = report_history, (lambda c="eth": None)
+    paths52 = report52.generate(SUBJ, "btc", 3, 3, dir52 / "reports")
+    md52 = paths52["md"].read_text(encoding="utf-8")
+    html52 = paths52["html"].read_text(encoding="utf-8")
+    check("case file: subject shown as disputed with risk 0; the dispute is in the provenance section",
+          "Risk score | 0/100" in md52 and "Fixture Drainer 52 (disputed)" in md52
+          and "disputed since 2026-11-19 (issue " in md52 and "owner shows the funds were his own" in md52
+          and "not used for risk until reviewed" in html52, md52[md52.find("## Where"):][:600])
+
+    meta52 = lambda ds, kind: {"dataset": ds, "title": ds, "source": "fixture", "source_kind": kind,
+                               "url": "", "licence": "CC0", "imported_at": "2026-11-19"}
+    row52 = lambda name, typ, strength, **kw: dict({"key": X52, "chain": "btc", "name": name, "type": typ,
+                                                     "category": "", "upstream": "", "lastmod": "",
+                                                     "confidence": "", "strength": strength,
+                                                     "kind": "attribution", "actor": ""}, **kw)
+    bulk52.replace_dataset(meta52("fixture-wrong52", "research"),
+                           [row52("Fixture Scam 52", "scam", 2,
+                                  sanction=json52.dumps({"list": "OFAC", "date": "2022-08-08"}))])
+    bulk52.replace_dataset(meta52("fixture-ok52", "community"), [row52("Fixture Exchange 52", "exchange", 1)])
+    before52 = labels.lookup(X52)
+    bulk52.hide(X52.upper().replace("BC1Q", "bc1q"), "fixture-wrong52", "funds were never stolen",
+                today="2026-11-19")
+    after52 = labels.lookup(X52)
+    pr52 = audit52.provenance(X52)
+    check("hiding one dataset's label: the next source is shown, the hidden row is listed and marked",
+          before52["dataset"] == "fixture-wrong52" and after52["dataset"] == "fixture-ok52"
+          and labels.risk_score(X52) == labels.RISK["exchange"]
+          and "hidden on this machine: fixture-wrong52" in pr52["note"]
+          and any(r["dataset"] == "fixture-wrong52" and r["hidden"] and not r["shown"] for r in pr52["sources"])
+          and pr52["sanctions"] == [], str(after52) + " | " + pr52.get("note", ""))
+    bulk52.replace_dataset(meta52("fixture-wrong52", "research"), [row52("Fixture Scam 52", "scam", 2)])
+    check("the hide list survives the next update-labels of that dataset",
+          labels.lookup(X52)["dataset"] == "fixture-ok52")
+    whyh52 = " ".join(Runner52().invoke(cli52.app, ["labels", "why", X52]).output.split())
+    check("`labels why` marks the hidden row with its reason",
+          "hidden on this machine" in whyh52 and "funds were never stolen" in whyh52, whyh52[:700])
+    bulk52.hide(X52, bulk52.ALL_DATASETS, "all wrong", today="2026-11-19")
+    check("`*` hides every imported label for the address",
+          labels.lookup(X52) is None and labels.risk_score(X52) == 0)
+    r52 = Runner52()
+    bad52 = r52.invoke(cli52.app, ["labels", "hide", X52, "-d", "no-such52", "-r", "x"])
+    cur52 = r52.invoke(cli52.app, ["labels", "hide", SUBJ, "-d", "known.json", "-r", "x"])
+    lst52 = " ".join(r52.invoke(cli52.app, ["labels", "hidden"]).output.split())
+    un52 = " ".join(r52.invoke(cli52.app, ["labels", "unhide", X52]).output.split())
+    check("CLI: unknown dataset and known.json refused; `hidden` lists; `unhide` restores the label",
+          bad52.exit_code == 1 and cur52.exit_code == 1 and "disputed" in " ".join(cur52.output.split())
+          and "fixture-wrong52" in lst52 and "all wrong" in lst52 and "Removed 2 hide entries" in un52
+          and labels.lookup(X52)["dataset"] == "fixture-wrong52" and bulk52.hidden() == {},
+          bad52.output + cur52.output + lst52 + un52)
+    bulk52.HIDDEN_PATH.write_text("{not json", encoding="utf-8")
+    check("an unreadable hide list hides nothing", labels.lookup(X52)["dataset"] == "fixture-wrong52")
+
+    root52 = pathlib52.Path(cli52.__file__).resolve().parents[2]
+    readme52 = (root52 / "README.md").read_text(encoding="utf-8")
+    tmpl52 = root52 / ".github" / "ISSUE_TEMPLATE" / "wrong-label.yml"
+    check("README has the usage policy and the wrong-label procedure; the issue template exists",
+          "## Usage policy and wrong labels" in readme52 and "labels hide" in readme52
+          and tmpl52.exists() and "counter-evidence" in tmpl52.read_text(encoding="utf-8").lower(), "")
+finally:
+    bulk52.DB_PATH, bulk52.HIDDEN_PATH, chains.transfers, prices.native_price = real52
+    bulk52._reset()
+    bulk52._hidden_cache.clear()
     labels._KNOWN.clear()
 
 
