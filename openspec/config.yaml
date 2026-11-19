@@ -14,6 +14,9 @@ context: |
 
   Read openspec/docs/architecture.md when a change adds a module, a CLI command, a web
   route, a chain, or a data file under ~/.chainrecon.
+  Read the "Resource limits" section of openspec/docs/architecture.md when a change
+  walks the transaction graph, grows clusters, draws a graph, or pulls a whole
+  contract's history (phase-4 items 4.6, 4.7, 4.13 and the like).
   Read openspec/docs/security.md when a change touches the network, the web server,
   HTML/CSV/PDF output, label sources, API keys, or dependencies.
 
@@ -24,11 +27,13 @@ rules:
   proposal:
     - State which CLI commands, web routes, and output files the change affects.
     - Say whether the change adds a network host, an API key, a dependency, or a file under ~/.chainrecon; each needs a reason.
+    - If the change walks the transaction graph, grows clusters, draws a graph, or pulls a whole contract's history, state its caps (defaults, maximums, the option that changes them), how reaching a cap is reported, and what it caches (see "Resource limits" in openspec/docs/architecture.md).
   specs:
     - Describe observable behaviour (command output, HTTP status and JSON, file contents), not internal functions.
     - Cover untrusted chain data where it reaches output, and the offline (--offline) and fresh (--fresh) modes where relevant.
   design:
     - For a new network host, list what is sent to it (addresses, keys) and why it is needed.
+    - For graph walks, clustering, graph rendering, or whole-history downloads, name the largest structure held in memory, the SQLite table that caches the result, how it is extended incrementally, and how --offline and --fresh treat it.
   tasks:
     - Run `python selftest.py` (offline, no API keys) and `openspec validate --strict`; add selftest checks for new behaviour instead of a new test framework.
     - Do not call live blockchain APIs in tests; stub fetchers the way selftest.py already does.
