@@ -4196,6 +4196,110 @@ check("only the swap case is synthetic; the Lightning and multisig cases are rea
       and all(json67.loads((FX67 / f"{t}.json").read_text(encoding="utf-8"))["status"]["confirmed"]
               for c, e in idx67.items() if not e.get("synthetic") for t in e["txids"]))
 
+
+section("68. Bitcoin rows carry dead-end marks; open channels from the Lightning index (add-trace-dead-ends 2.1)")
+from chainrecon.fetchers import http as http68
+from chainrecon import verify as verify68
+
+
+def fx68(case):
+    e = idx67[case]
+    return e["address"], [json67.loads((FX67 / f"{t}.json").read_text(encoding="utf-8")) for t in e["txids"]][::-1]
+
+
+CH68, H68 = fx68("force-close")            # newest first: closing, funding
+MS68, HMS68 = fx68("multisig-2of3")
+calls68 = []
+
+
+def index68(url, params=None, **k):
+    calls68.append((url, params))
+    if "lightning" not in url:
+        raise AssertionError("unexpected request " + url)
+    return [{"inputs": {}, "outputs": {"0": {"id": "1", "status": 1}}} if t == H68[1]["txid"]
+            else {"inputs": {}, "outputs": {}} for t in params["txId[]"]]
+
+
+saved68 = {n: getattr(bitcoin, n) for n in ("transfers", "raw_txs", "stats", "change")}
+store68, req68 = chains.USE_STORE, http68.request_json
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+hist68 = {"h": H68}
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": hist68["h"]
+http68.request_json = index68
+try:
+    chains.USE_STORE = False
+    rows68 = bitcoin.transfers(CH68, 100)
+    check("force-closed channel: every row of the address carries deadend lightning-channel, high",
+          rows68 and all((r.get("deadend"), r.get("deadend_confidence")) == ("lightning-channel", "high")
+                         for r in rows68), str(rows68[:1]))
+    check("a spent channel needs no Lightning index lookup", calls68 == [], str(calls68))
+    check("rows keep no kind and their coinjoin confidence field is untouched",
+          not any(r.get("kind") or r.get("confidence") for r in rows68))
+    real68 = bitcoin.dead_end
+    bitcoin.dead_end = lambda a, t: None
+    plain68 = bitcoin.transfers(CH68, 100)
+    flows_plain68 = (chains.flows(CH68, "btc", 50, "out"), chains.flows(CH68, "btc", 50, "in"))
+    bitcoin.dead_end = real68
+    strip68 = lambda rs: [{k: v for k, v in r.items() if not k.startswith("deadend")} for r in rs]
+    check("values, counterparties and hashes equal a run without the dead end",
+          strip68(rows68) == plain68, str(plain68[:1]))
+    check("chains.flows unchanged in both directions",
+          (chains.flows(CH68, "btc", 50, "out"), chains.flows(CH68, "btc", 50, "in")) == flows_plain68,
+          str(flows_plain68))
+    rec68 = sum(o["value"] for t in H68 for o in t["vout"] if o["scriptpubkey_address"] == CH68) / bitcoin.SATS
+    snt68 = sum(v["prevout"]["value"] for t in H68 for v in t["vin"]
+                if v["prevout"]["scriptpubkey_address"] == CH68) / bitcoin.SATS
+    bitcoin.stats = lambda address, chain="btc": {"received": rec68, "sent": snt68, "balance": rec68 - snt68,
+                                                  "tx_count": len(H68), "funded_outputs": None}
+    v68 = verify68.reconcile(CH68, "btc")
+    check("verify reconciles the channel address as before", v68["status"] == "verified",
+          str(v68["checks"]) + str(v68["notes"]))
+
+    hist68["h"] = H68[1:]                   # funding only: the channel is still open
+    rows68 = bitcoin.transfers(CH68, 100)
+    check("open channel listed by the index → lightning-channel, high",
+          rows68 and all((r.get("deadend"), r.get("deadend_confidence")) == ("lightning-channel", "high")
+                         for r in rows68), str(rows68[:1]))
+    check("the lookup sends the funding txid only, to mempool.space's Lightning path",
+          len(calls68) == 1 and calls68[0][0] == "https://mempool.space/api/v1/lightning/channels/txids"
+          and calls68[0][1] == {"txId[]": [H68[1]["txid"]]}, str(calls68))
+    calls68.clear()
+    check("unlisted unspent P2WSH → no marks",
+          bitcoin.dead_end("bc1qnotlisted68", [dict(H68[1], txid="ab" * 32,
+                           vout=[dict(H68[1]["vout"][0], scriptpubkey_address="bc1qnotlisted68")])]) is None
+          and len(calls68) == 1)
+    calls68.clear()
+    hist68["h"] = HMS68
+    check("an address spent with another script (2-of-3) → no marks, no lookup",
+          not any(r.get("deadend") for r in bitcoin.transfers(MS68, 100)) and calls68 == [], str(calls68))
+    hist68["h"] = H68[1:]
+    check("Litecoin rows are not checked and nothing is asked",
+          not any(r.get("deadend") for r in bitcoin.transfers(CH68, 100, chain="ltc")) and calls68 == [])
+    chains.OFFLINE = True
+    try:
+        check("--offline: no Lightning index request", bitcoin.lightning_channels([H68[1]["txid"]]) == {}
+              and calls68 == [], str(calls68))
+    finally:
+        chains.OFFLINE = False
+
+    def down68(url, params=None, **k):
+        raise requests67.ConnectionError("network is unavailable")
+    http68.request_json = down68
+    warn68 = len(bitcoin.WARNINGS)
+    rows68 = bitcoin.transfers(CH68, 100)
+    check("a failed lookup does not fail transfers: rows returned unmarked, one warning",
+          rows68 and not any(r.get("deadend") for r in rows68) and len(bitcoin.WARNINGS) == warn68 + 1
+          and "Lightning index" in bitcoin.WARNINGS[-1], str(bitcoin.WARNINGS[-1:]))
+
+    sizes68 = []
+    http68.request_json = lambda url, params=None, **k: sizes68.append(len(params["txId[]"])) or []
+    bitcoin.lightning_channels([f"{i:064x}" for i in range(320)] + ["0" * 64])
+    check("lookups are batched by at most 150 txids, duplicates sent once", sizes68 == [150, 150, 20], str(sizes68))
+finally:
+    for n, f in saved68.items():
+        setattr(bitcoin, n, f)
+    chains.USE_STORE, http68.request_json = store68, req68
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

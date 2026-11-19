@@ -19,11 +19,12 @@ forensics: common-input-ownership. If several addresses sign inputs of the
 same transaction, one party almost certainly controls all of them.
 """
 import datetime as dt
+import sys
 from typing import List, Dict, Optional, Tuple
 
 import requests
 
-from chainrecon import coinjoin
+from chainrecon import coinjoin, deadend
 from chainrecon.config import redact
 
 NETWORKS = {
@@ -38,6 +39,9 @@ UTXO_CHAINS = set(NETWORKS)
 BASE = NETWORKS["btc"]["base"]
 SATS = 100_000_000          # satoshis, litoshis and koinus alike
 BLOCKCYPHER_MAX_TXS = 200   # history read per Dogecoin address: the free tier is ~100 calls an hour
+LIGHTNING_INDEX = "https://mempool.space/api/v1/lightning/channels/txids"
+LIGHTNING_BATCH = 150       # txids per call (mempool backend channels.routes.ts)
+WARNINGS: List[str] = []    # non-fatal problems of this run, newest last
 
 
 class BitcoinError(RuntimeError):
@@ -217,6 +221,71 @@ def change(address: str, limit: int = 1000, chain: str = "btc") -> Dict[str, flo
     return {"received": received, "sent": sent}
 
 
+def _warn(text: str) -> None:
+    WARNINGS.append(text)
+    print(f"warning: {text}", file=sys.stderr)
+
+
+def lightning_channels(txids: List[str]) -> Dict[str, set]:
+    """Which outputs of `txids` mempool.space's Lightning index lists as channels.
+
+    Returns {txid: {vout, ...}} (design.md decision 2). Only transaction ids
+    are sent, in batches of at most LIGHTNING_BATCH, through the same cache and
+    pacing as other mempool.space calls. Nothing is asked with --offline. A
+    failed lookup is a warning and an empty answer: the outputs are then simply
+    not recognised, it never fails the caller.
+    """
+    from chainrecon import chains
+    from chainrecon.fetchers import http
+    ids = list(dict.fromkeys(t for t in txids or [] if t))
+    if not ids or chains.OFFLINE:
+        return {}
+    out: Dict[str, set] = {}
+    for i in range(0, len(ids), LIGHTNING_BATCH):
+        batch = ids[i:i + LIGHTNING_BATCH]
+        try:
+            data = http.request_json(LIGHTNING_INDEX, {"txId[]": batch},
+                                     cache_key=LIGHTNING_INDEX + "?" + ",".join(batch))
+        except (http.RateLimited, requests.RequestException, ValueError) as e:
+            _warn(redact(f"mempool.space Lightning index lookup failed ({e}); "
+                         "open channels are not recognised in this run"))
+            return out
+        if not isinstance(data, list):
+            continue          # 400/404: none of these is a known channel
+        for txid, entry in zip(batch, data):
+            outs = (entry or {}).get("outputs") if isinstance(entry, dict) else None
+            vouts = {int(k) for k, ch in (outs or {}).items() if ch and str(k).isdigit()}
+            if vouts:
+                out[txid] = vouts
+    return out
+
+
+def dead_end(address: str, txs: List[dict]) -> Optional[Dict]:
+    """Is this Bitcoin address a Lightning channel or a Monero swap lock?
+
+    First from how it was spent (`deadend.detect`); an address never spent
+    whose P2WSH funding outputs the Lightning index lists is an open channel,
+    confidence high (design.md decisions 1, 2).
+    """
+    found = deadend.detect(address, txs)
+    if found:
+        return found
+    if any((v.get("prevout") or {}).get("scriptpubkey_address") == address
+           for tx in txs for v in tx.get("vin") or []):
+        return None           # spent with some other script: not a channel
+    outs = [(tx.get("txid"), i) for tx in txs for i, o in enumerate(tx.get("vout") or [])
+            if (o or {}).get("scriptpubkey_address") == address
+            and o.get("scriptpubkey_type") == deadend.P2WSH and tx.get("txid")]
+    if not outs:
+        return None
+    listed = lightning_channels([t for t, _ in outs])
+    hits = [t for t, i in outs if i in listed.get(t, ())]
+    if not hits:
+        return None
+    return {"method": deadend.LIGHTNING, "confidence": "high",
+            "funding_txids": list(dict.fromkeys(hits)), "closing_txids": []}
+
+
 def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]:
     """Normalized {from,to,value,timestamp,hash,symbol} rows.
 
@@ -230,7 +299,11 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
     me = address
     sym = _net(chain)["symbol"]
     rows: List[Dict] = []
-    for tx in raw_txs(address, max_txs=_depth(limit, chain), chain=chain):
+    txs = raw_txs(address, max_txs=_depth(limit, chain), chain=chain)
+    # Is this address itself a door out of the chain (spec trace-dead-ends)?
+    # Marked on every row of the address; values and kinds stay as they are.
+    dead = dead_end(address, txs) if chain == "btc" else None
+    for tx in txs:
         ts = int((tx.get("status") or {}).get("block_time") or 0)
         h = tx.get("txid", "")
         # A CoinJoin round is many owners mixing, not payments between them: its
@@ -282,6 +355,9 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
                 r.update(mark)
         if len(rows) >= limit:
             break
+    if dead:
+        for r in rows:
+            r["deadend"], r["deadend_confidence"] = dead["method"], dead["confidence"]
     return rows
 
 
