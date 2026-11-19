@@ -13,7 +13,7 @@
 ## 3. Trace and output
 
 - [x] 3.1 `trace._expand` and `build_graph`: terminal dead-end step / node in both directions, heuristic findings, root not stopped (decisions 4, 5); `export.py` and web graph show the node. Verify: selftest tree text for both methods, `--direction in`, graph JSON fields, root-is-channel case, `--offline` over stored rows.
-- [ ] 3.2 Case files: dead-end findings in the heuristics place of MD/HTML/JSON with method, description, confidence, txids; no label, no risk. Verify: selftest report — wording appears, risk score and labels equal to a run without the dead end, `labels why` shows nothing for the channel address.
+- [x] 3.2 Case files: dead-end findings in the heuristics place of MD/HTML/JSON with method, description, confidence, txids; no label, no risk. Verify: selftest report — wording appears, risk score and labels equal to a run without the dead end, `labels why` shows nothing for the channel address.
 
 ## 4. Checks and docs
 

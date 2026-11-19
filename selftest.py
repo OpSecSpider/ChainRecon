@@ -4480,6 +4480,78 @@ finally:
     chains.USE_STORE, chains.OFFLINE, prices70.native_price, http68.request_json = store70, off70, price70, req70
     store.DB_PATH = store70_path
 
+section("71. Case files list dead ends as heuristics; no label, no risk (add-trace-dead-ends 3.2)")
+from chainrecon import report as report71, investigate as inv71
+import json as json71
+plain71 = dict(close70, vin=[dict(close70["vin"][0], inner_witnessscript_asm="", sequence=0xFFFFFFFF)],
+               locktime=0)     # the same spend without the channel script: not recognised
+saved71 = {n: getattr(bitcoin, n) for n in ("transfers", "raw_txs", "change", "stats", "balance")}
+state71 = (chains.USE_STORE, chains.OFFLINE, prices70.native_price, http68.request_json, store.DB_PATH)
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.stats = lambda address, chain="btc": {"received": 0.0, "sent": 0.0, "balance": 0.0,
+                                              "tx_count": 2, "funded_outputs": None}
+bitcoin.balance = lambda address, chain="btc": 0.0
+prices70.native_price = lambda chain: None
+http68.request_json = nonet70
+chains.USE_STORE, chains.OFFLINE = True, False
+
+
+def case71(hist):
+    store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr71-")) / "transfers.sqlite"
+    bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": hist.get(address, [])
+    p = report71.generate(ME70, "btc", 3, 5, Path60(tempfile.mkdtemp(prefix="cr71r-")))
+    return (p["md"].read_text(encoding="utf-8"), p["html"].read_text(encoding="utf-8"),
+            json71.loads(p["json"].read_text(encoding="utf-8")))
+
+
+try:
+    md71, html71, js71 = case71(HIST70)
+    want71 = "Lightning channel (confidence high) — heuristic: lightning-channel"
+    check("Markdown: the channel among the findings with method, description, confidence and txids",
+          want71 in md71 and heuristics.METHODS["lightning-channel"] in md71
+          and pay70["txid"][:16] in md71 and close70["txid"][:16] in md71
+          and md71.index("Where the trail leaves the chain") > md71.index("## Key findings"), md71[:2500])
+    check("HTML: the same section, escaped, with the funding and closing transactions linked",
+          "Where the trail leaves the chain" in html71 and want71 in html71
+          and f"mempool.space/tx/{pay70['txid']}" in html71 and f"mempool.space/tx/{close70['txid']}" in html71
+          and "Lightning channel or Monero swap (heuristic)" in html71, "")
+    jf71 = [f for f in js71["key_findings"] if f.get("method") == "lightning-channel"]
+    check("JSON: kind heuristic, method, confidence, funding/closing txids, risk 0",
+          len(jf71) == 1 and jf71[0]["kind"] == "heuristic" and jf71[0]["address"] == CH70
+          and jf71[0]["confidence"] == "high" and jf71[0]["risk"] == 0
+          and jf71[0]["funding_txids"] == [pay70["txid"]] and jf71[0]["closing_txids"] == [close70["txid"]],
+          str(jf71))
+    gn71 = next((n for n in js71["graph"]["nodes"] if n["id"] == CH70), {})
+    check("the channel stays an unlabelled graph node marked as a dead end; no label evidence for it",
+          gn71.get("deadend") == "lightning-channel" and not gn71.get("label")
+          and CH70 not in js71["label_evidence"] and PEER70 not in {n["id"] for n in js71["graph"]["nodes"]},
+          str(gn71))
+    md0_71, html0_71, js0_71 = case71(dict(HIST70, **{CH70: [plain71, pay70], PEER70: [plain71]}))
+    check("the run without a recognised channel has no dead end", "Where the trail leaves" not in md0_71
+          and not any(f.get("method") == "lightning-channel" for f in js0_71["key_findings"]), md0_71[:1500])
+    check("risk score, assessment and labels equal a run without the dead end",
+          js71["summary"]["risk_score"] == js0_71["summary"]["risk_score"]
+          and js71["summary"]["label"] == js0_71["summary"]["label"]
+          and js71["summary"]["type"] == js0_71["summary"]["type"]
+          and (js71["assessment"] or {}).get("risk") == (js0_71["assessment"] or {}).get("risk")
+          and [sg["name"] for sg in (js71["assessment"] or {}).get("signals") or []]
+          == [sg["name"] for sg in (js0_71["assessment"] or {}).get("signals") or []]
+          and sum(f["risk"] for f in js71["key_findings"]) == sum(f["risk"] for f in js0_71["key_findings"]),
+          f"{js71['summary']} {js0_71['summary']}")
+    g71 = inv71.build_guidance({"address": ME70, "chain": "btc", "exchanges": [], "mixers": [], "sanctioned": [],
+                                "bridges": [], "coinjoins": [], "deadends": jf71, "findings": jf71,
+                                "type": "unknown", "freeze": [], "freeze_facts": []})
+    check("investigate guidance says the trail leaves the chain at a Lightning channel, as a heuristic",
+          "Lightning channel" in g71["headline"] and "heuristic (lightning-channel)" in g71["headline"],
+          g71["headline"])
+    why71 = " ".join(CliRunner().invoke(cli64.app, ["labels", "why", CH70]).output.split())
+    check("labels why shows nothing for the channel address",
+          "lightning" not in why71.lower() and labels.lookup(CH70) is None, why71[-300:])
+finally:
+    for n, f in saved71.items():
+        setattr(bitcoin, n, f)
+    chains.USE_STORE, chains.OFFLINE, prices70.native_price, http68.request_json, store.DB_PATH = state71
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

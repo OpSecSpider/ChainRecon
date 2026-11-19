@@ -23,7 +23,7 @@ from typing import Dict, List, Optional
 
 from rich.console import Console
 
-from chainrecon import __version__, chains, heuristics, prices, untrusted
+from chainrecon import __version__, chains, deadend, heuristics, prices, untrusted
 from chainrecon import freeze as freeze_mod
 from chainrecon import trace as trace_mod
 from chainrecon.labels import audit, labels
@@ -71,6 +71,12 @@ def _headline(findings: list) -> str:
         return ("Funds from this address enter a **CoinJoin round** (heuristic: coinjoin), where the "
                 "path cannot be followed on-chain; no label or risk follows from it. Other flows are "
                 "traced as usual.")
+    dead = sorted(types & set(deadend.TITLES))
+    if dead:
+        what = " and ".join(f"**{deadend.TITLES[m]}**" for m in dead)
+        tags = ", ".join(heuristics.tag(m) for m in dead)
+        return (f"Funds from this address reach a {what} ({tags}), where the trail leaves the chain; "
+                "no label or risk follows from it. Other flows are traced as usual.")
     return ("No labelled entities were reached within the traced depth. Increase --depth or "
             "extend the label database, then re-run.")
 
@@ -308,6 +314,7 @@ def _render_md(d: dict, json_name: str) -> str:
             L.append(f"| {_md(f['label'])}{memo}{weak} | {_md(f['type'])}{kind} | {f['risk']}/100 | {f['value_reached']} "
                      f"{_md(f.get('symbol', ''))} | {prices.fmt_usd(f.get('usd_reached'))} |\n")
         L += _md_coinjoin(d)
+        L += _md_deadends(d)
     else:
         L.append("_None within the traced depth._\n")
     L += ["\n## Top counterparties\n", "| Address | Label | In | Out | Txs |\n|---|---|---|---|---|\n"]
@@ -343,6 +350,36 @@ def _md_coinjoin(d: dict) -> List[str]:
         txs = ", ".join(f"[{h[:16]}…]({chains.tx_url(h, d['chain'])})" for h in f["txids"][:10])
         L.append(f"- {_code(f['address'])}: {_coinjoin_text(f)}; {f['value_reached']} {_md(f.get('symbol', ''))} "
                  f"in {f['tx_count']} tx — {txs}\n")
+    return L
+
+
+def _deadends(d: dict) -> List[dict]:
+    return [f for f in d.get("key_findings") or [] if f.get("method") in deadend.TITLES]
+
+
+def _deadend_text(f: dict) -> str:
+    """'Lightning channel (confidence high) — heuristic: lightning-channel': words from the rules only."""
+    return f"{deadend.TITLES[f['method']]} (confidence {f['confidence']}) — {heuristics.tag(f['method'])}"
+
+
+def _deadend_txs(f: dict) -> List[tuple]:
+    """(role, txids) pairs of a dead-end finding, for the case file."""
+    return [(r, f.get(k) or []) for r, k in (("funding", "funding_txids"), ("closing", "closing_txids"))
+            if f.get(k)]
+
+
+def _md_deadends(d: dict) -> List[str]:
+    des = _deadends(d)
+    if not des:
+        return []
+    L = ["\n**Where the trail leaves the chain.** "
+         + " ".join(heuristics.describe(m) for m in dict.fromkeys(f["method"] for f in des))
+         + " The trail is not followed past these addresses; no address gets a label or risk points from them.\n\n"]
+    for f in des:
+        txs = "; ".join(f"{role} " + ", ".join(f"[{h[:16]}…]({chains.tx_url(h, d['chain'])})" for h in ids[:10])
+                        for role, ids in _deadend_txs(f))
+        L.append(f"- {_code(f['address'])}: {_deadend_text(f)}; {f['value_reached']} {_md(f.get('symbol', ''))}"
+                 + (f" — {txs}" if txs else "") + "\n")
     return L
 
 
@@ -406,7 +443,8 @@ _METHOD = (
 
 _TYPE_COLOUR = {"exchange": "#1f9d55", "offramp": "#1f9d55", "mixer": "#7c3aed",
                 "sanctioned": "#dc2626", "scam": "#dc2626", "bridge": "#0891b2",
-                "coinjoin": "#db2777", "unknown": "#64748b"}
+                "coinjoin": "#db2777", deadend.LIGHTNING: "#d97706", deadend.XMR_SWAP: "#ea580c",
+                "unknown": "#64748b"}
 
 
 def _node_url(n: dict, chain: str) -> str:
@@ -476,10 +514,12 @@ def _svg(graph: dict, chain: str, weak: frozenset = frozenset()) -> str:
                    f'class="edge">{_e(label)}</text>')
     for nid, (x, y) in xy.items():
         n = nodes[nid]
-        colour = _TYPE_COLOUR.get(n.get("type"), _TYPE_COLOUR["unknown"])
+        colour = _TYPE_COLOUR.get(n.get("deadend") or n.get("type"), _TYPE_COLOUR["unknown"])
         w = " (weak source)" if n.get("label") and nid in weak else ""
         title = (n.get("label") + w + "\n" if n.get("label") else "") + nid
-        name = n.get("label") or ("subject" if n.get("root") else "unlabelled")
+        # a dead end keeps its address and gets ChainRecon's own words, never a label
+        name = n.get("label") or ("subject" if n.get("root") else
+                                  deadend.TITLES.get(n.get("deadend"), "unlabelled"))
         name = name[:30 - len(w)] + w if w else name
         out.append(f'<a href="{_e(_node_url(n, chain))}" target="_blank" rel="noopener">'
                    f'<title>{_e(title)}</title>'
@@ -590,6 +630,20 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
                      f"{_e(_coinjoin_text(f))}; {_e(_amount(f['value_reached'], sym))} in {f['tx_count']} tx — "
                      f"{txs}</li>")
         P.append("</ul>")
+    des = _deadends(d)
+    if des:
+        P.append("<h2>Where the trail leaves the chain</h2>")
+        for m in dict.fromkeys(f["method"] for f in des):
+            P.append(f"<p><span class='pill'>{_e(heuristics.tag(m))}</span> {_e(heuristics.METHODS[m])}.</p>")
+        P.append("<p>A lead, not an attribution: the trail is not followed past these addresses, "
+                 "and no address gets a label or risk points from them.</p><ul>")
+        for f in des:
+            txs = "; ".join(f"{role} " + " ".join(_link(chains.tx_url(h, chain), h[:10] + "…") for h in ids[:10])
+                            for role, ids in _deadend_txs(f))
+            P.append(f"<li>{_link(chains.explorer_url(f['address'], chain), f['address'])}: "
+                     f"{_e(_deadend_text(f))}; {_e(_amount(f['value_reached'], sym))}"
+                     + (f" — {txs}" if txs else "") + "</li>")
+        P.append("</ul>")
 
     guidance = d.get("guidance")
     if guidance and guidance.get("steps"):
@@ -603,7 +657,7 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
     P.append(f"<h2>Where the money went (depth {d['trace_depth']})</h2>")
     P.append("<p class='muted'>Each box links to the address on a block explorer; hover for the full "
              "address. Green: exchange · purple: mixer · red: sanctioned or scam · teal: bridge · "
-             "grey: unlabelled.</p>")
+             "amber: Lightning channel or Monero swap (heuristic) · grey: unlabelled.</p>")
     P.append(f"<div class='graph'>{_svg(d['graph'], chain, frozenset(_weak_set(d)))}</div>")
 
     # transfers with hashes
@@ -617,6 +671,9 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
             n = gnodes.get(a) or {}
             if n.get("type") == "coinjoin":       # a CoinJoin step, not an address
                 return f"<b>{_e(n['label'])}</b> <span class='pill'>{_e(heuristics.tag('coinjoin'))}</span>"
+            if n.get("deadend"):                  # an address, with ChainRecon's words, not a label
+                return (_link(chains.explorer_url(a, chain), a) + f"<br><b>{_e(deadend.TITLES[n['deadend']])}</b> "
+                        f"<span class='pill'>{_e(heuristics.tag(n['deadend']))}</span>")
             lbl = labels.label_of(a)
             return (_link(chains.explorer_url(a, chain), a)
                     + (f"<br><b>{_e(lbl)}</b>" + _weak_pill(d, a) if lbl else ""))

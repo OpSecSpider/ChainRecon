@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from chainrecon import coinjoin, chains, prices, report as report_mod, trace as trace_mod
+from chainrecon import coinjoin, chains, deadend, prices, report as report_mod, trace as trace_mod
 from chainrecon import freeze as freeze_mod, funder as funder_mod, heuristics, offramp as offramp_mod, poisoning
 from chainrecon.labels import labels
 from chainrecon import untrusted
@@ -70,6 +70,7 @@ def analyse(address: str, chain: str = "eth", asset: Optional[dict] = None,
     result["sanctioned"] = [f for f in result["findings"] if f["type"] == "sanctioned"]
     result["bridges"] = [f for f in result["findings"] if f["type"] == "bridge"]
     result["coinjoins"] = [f for f in result["findings"] if f.get("method") == "coinjoin"]
+    result["deadends"] = [f for f in result["findings"] if f.get("method") in deadend.TITLES]
 
     try:
         result["funding"] = funder_mod.funding_chain(address, chain, 6)
@@ -136,6 +137,13 @@ def build_guidance(r: dict) -> dict:
                     "coins are mixed in one transaction, so the trail cannot be followed through it "
                     "with public data. That is a heuristic (coinjoin), not a label: it says nothing "
                     "about who the round's other participants are.")
+    elif r.get("deadends"):
+        names = " and ".join(deadend.TITLES[m] for m in dict.fromkeys(f["method"] for f in r["deadends"]))
+        methods = ", ".join(dict.fromkeys(f["method"] for f in r["deadends"]))
+        headline = (f"Some of the funds went into a {names}, where the trail leaves the Bitcoin chain "
+                    "(payments inside a Lightning channel are off-chain; the other side of a swap is on "
+                    f"Monero), so it cannot be followed further with public data. That is a heuristic "
+                    f"({methods}), not a label: it says nothing about who is on the other side.")
     elif r["sanctioned"]:
         headline = ("The funds moved to wallets on international sanctions lists, which "
                     "usually means an organised group. Law enforcement is the only "
