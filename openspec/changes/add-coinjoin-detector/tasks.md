@@ -8,7 +8,7 @@
 ## 2. Transfers and store
 
 - [x] 2.1 `bitcoin.transfers` (btc only): rows from a detected CoinJoin get `kind = "coinjoin"`, `coinjoin`, `confidence` (decision 2). Verify: selftest with stubbed `raw_txs` — `chains.flows` lists no round participant, `funder`/`analysis` ignore them, transfer export shows `kind` `coinjoin`, `verify` reconciliation unchanged.
-- [ ] 2.2 `store.py`: columns `coinjoin`, `confidence`; `user_version` step drops `btc` rows and `fetched` entries (decision 3); save/load carry the fields. Verify: selftest opens an old-schema store — btc rows gone, ton/eth rows kept; round-trip keeps `coinjoin`/`confidence`.
+- [x] 2.2 `store.py`: columns `coinjoin`, `confidence`; `user_version` step drops `btc` rows and `fetched` entries (decision 3); save/load carry the fields. Verify: selftest opens an old-schema store — btc rows gone, ton/eth rows kept; round-trip keeps `coinjoin`/`confidence`.
 
 ## 3. Trace, cluster, output
 

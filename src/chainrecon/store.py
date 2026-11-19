@@ -119,6 +119,17 @@ def _conn() -> sqlite3.Connection:
         c.execute("DELETE FROM fetched WHERE chain='btc'")
         c.execute("PRAGMA user_version=7")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 8:
+        # CoinJoin rounds on Bitcoin are marked (spec coinjoin-detection): rows stored
+        # before carry no mark, so the Bitcoin history is read again
+        cols = [r[1] for r in c.execute("PRAGMA table_info(transfers)")]
+        for col, typ in (("coinjoin", "TEXT"), ("confidence", "TEXT"), ("denomination", "INTEGER")):
+            if col not in cols:
+                c.execute(f"ALTER TABLE transfers ADD COLUMN {col} {typ}")
+        c.execute("DELETE FROM transfers WHERE chain='btc'")
+        c.execute("DELETE FROM fetched WHERE chain='btc'")
+        c.execute("PRAGMA user_version=8")
+        c.commit()
     return c
 
 
@@ -142,13 +153,16 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
     try:
         c.executemany(
             "INSERT OR REPLACE INTO transfers"
-            "(id,chain,tx_hash,from_addr,to_addr,value,symbol,contract,ts,fee_share,memo,kind,internal)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "(id,chain,tx_hash,from_addr,to_addr,value,symbol,contract,ts,fee_share,memo,kind,internal,"
+            "coinjoin,confidence,denomination)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [(_row_id(chain, r), chain, r.get("hash", ""), r.get("from", ""),
               r.get("to", ""), float(r.get("value", 0) or 0), r.get("symbol", ""),
               r.get("contract", ""), int(r.get("timestamp", 0) or 0),
               float(r.get("fee_share", 0) or 0), r.get("memo") or None,
-              r.get("kind") or None, 1 if r.get("internal") else None) for r in rows])
+              r.get("kind") or None, 1 if r.get("internal") else None,
+              r.get("coinjoin") or None, r.get("confidence") or None,
+              r.get("denomination")) for r in rows])
         c.execute("INSERT OR REPLACE INTO fetched(chain,address,asset,fetched_at,rows,complete)"
                   " VALUES (?,?,?,?,?,?)",
                   (chain, address, asset_key, int(time.time()), len(rows), int(complete)))
@@ -189,8 +203,8 @@ def is_complete(chain: str, address: str, asset_key: str = "") -> bool:
 def load(chain: str, address: str, contract: str = "", native_symbol: str = "") -> List[dict]:
     """Every stored transfer touching this address, newest first."""
     c = _conn()
-    cols = ("SELECT from_addr,to_addr,value,symbol,contract,ts,tx_hash,fee_share,memo,kind,internal"
-            " FROM transfers")
+    cols = ("SELECT from_addr,to_addr,value,symbol,contract,ts,tx_hash,fee_share,memo,kind,internal,"
+            "coinjoin,confidence,denomination FROM transfers")
     try:
         if contract == "*":
             # every token, whatever its contract (address-poisoning checks need fakes too)
@@ -216,7 +230,7 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
     finally:
         c.close()
     out = []
-    for f, t, v, sym, con, ts, h, fee, memo, kind, internal in rows:
+    for f, t, v, sym, con, ts, h, fee, memo, kind, internal, cj, conf, denom in rows:
         r = {"from": f, "to": t, "value": v, "symbol": sym,
              "timestamp": ts, "hash": h}
         if con:
@@ -229,6 +243,8 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
             r["kind"] = kind
         if internal:
             r["internal"] = True
+        if cj:
+            r.update(coinjoin=cj, confidence=conf, denomination=denom)
         out.append(r)
     return out
 
@@ -246,6 +262,7 @@ def sources_of(chain: str, addresses: List[str], min_value: float = 0.0) -> List
             f"SELECT from_addr, SUM(value), COUNT(*), MIN(ts), MAX(ts)"
             f" FROM transfers WHERE chain=? AND to_addr IN ({marks})"
             f" AND value >= ? AND from_addr NOT IN ({marks})"
+            f" AND (kind IS NULL OR kind='')"      # plumbing, notes, CoinJoin rounds: not payments
             f" GROUP BY from_addr ORDER BY SUM(value) DESC",
             (chain, *addresses, min_value, *addresses)).fetchall()
     finally:
@@ -266,7 +283,7 @@ def path_exists(chain: str, src: str, dst: str, max_hops: int = 4) -> Optional[L
             marks = ",".join("?" * len(frontier))
             rows = c.execute(
                 f"SELECT from_addr, to_addr FROM transfers"
-                f" WHERE chain=? AND from_addr IN ({marks})",
+                f" WHERE chain=? AND from_addr IN ({marks}) AND (kind IS NULL OR kind='')",
                 (chain, *frontier.keys())).fetchall()
             nxt = {}
             for f, t in rows:

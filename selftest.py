@@ -3867,6 +3867,56 @@ finally:
         setattr(bitcoin, n, f)
     chains.USE_STORE = store61
 
+
+section("62. Store keeps CoinJoin marks; an old store reads Bitcoin again (add-coinjoin-detector 2.2)")
+import sqlite3 as sqlite62
+real62 = store.DB_PATH
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr62-")) / "transfers.sqlite"
+try:
+    # a store as version 7 left it: no coinjoin columns, one row per chain
+    c62 = sqlite62.connect(store.DB_PATH)
+    c62.executescript("""
+        CREATE TABLE transfers (id TEXT PRIMARY KEY, chain TEXT NOT NULL, tx_hash TEXT, from_addr TEXT,
+            to_addr TEXT, value REAL, symbol TEXT, contract TEXT, ts INTEGER, fee_share REAL,
+            memo TEXT, kind TEXT, internal INTEGER);
+        CREATE TABLE fetched (chain TEXT NOT NULL, address TEXT NOT NULL, asset TEXT NOT NULL DEFAULT '',
+            fetched_at INTEGER, rows INTEGER, complete INTEGER, PRIMARY KEY (chain, address, asset));
+        INSERT INTO transfers VALUES ('b','btc','h1','bc1qa','bc1qb',1.0,'BTC','',1,0,NULL,NULL,NULL);
+        INSERT INTO transfers VALUES ('t','ton','h2','EQa','EQb',2.0,'TON','',1,0,NULL,NULL,NULL);
+        INSERT INTO transfers VALUES ('e','eth','h3','0xa','0xb',3.0,'ETH','',1,0,NULL,NULL,NULL);
+        INSERT INTO fetched VALUES ('btc','bc1qa','',1,1,1);
+        INSERT INTO fetched VALUES ('eth','0xa','',1,1,1);
+        PRAGMA user_version=7;
+    """)
+    c62.commit()
+    c62.close()
+    st62 = store.stats()
+    c62 = sqlite62.connect(store.DB_PATH)
+    left62 = sorted(r[0] for r in c62.execute("SELECT chain FROM transfers"))
+    fetched62 = sorted(r[0] for r in c62.execute("SELECT chain FROM fetched"))
+    cols62 = [r[1] for r in c62.execute("PRAGMA table_info(transfers)")]
+    ver62 = c62.execute("PRAGMA user_version").fetchone()[0]
+    c62.close()
+    check("old store: Bitcoin rows and fetch marks dropped, TON and Ethereum rows kept",
+          left62 == ["eth", "ton"] and fetched62 == ["eth"], f"{left62} {fetched62}")
+    check("new columns coinjoin, confidence, denomination; version 8",
+          {"coinjoin", "confidence", "denomination"} <= set(cols62) and ver62 == 8, f"{cols62} {ver62}")
+    store.save("btc", ME61, rows61)
+    back62 = store.load("btc", ME61, native_symbol="BTC")
+    cjb62 = [r for r in back62 if r.get("kind") == "coinjoin"]
+    check("round-trip keeps kind, coinjoin, confidence, denomination",
+          len(cjb62) == len(cj61) and all((r["coinjoin"], r["confidence"], r["denomination"])
+                                          == ("whirlpool", "high", POOL59) for r in cjb62)
+          and not any(r.get("coinjoin") for r in back62 if not r.get("kind")), str(cjb62[:1]))
+    so62 = store.sources_of("btc", [ME61])
+    check("case-wide sources from the store skip round participants",
+          [r["address"] for r in so62] == [FUND61], str(so62))
+    other62 = next(r["to"] for r in cj61 if r["from"] == ME61)
+    check("a stored path does not run through a CoinJoin round",
+          store.path_exists("btc", ME61, other62) is None and store.path_exists("btc", ME61, TO61) == [ME61, TO61])
+finally:
+    store.DB_PATH = real62
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

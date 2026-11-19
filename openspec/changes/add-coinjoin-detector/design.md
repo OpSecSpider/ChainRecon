@@ -49,6 +49,8 @@ Implemented (task 2.1): rows also carry `denomination` (sats, None for Wasabi 2)
 
 `transfers` gains columns `coinjoin TEXT` and `confidence TEXT` (`kind` exists). A `user_version` step deletes `chain='btc'` rows and their `fetched` entries so history is read again with marks — the same pattern as the TON upgrades. Cost: one refetch per Bitcoin address on next use; offline mode shows no stored Bitcoin history until then (said in `ЛОКАЛЬНІ-ЗМІНИ.md`).
 
+Implemented (task 2.2): `user_version` 8; a third column `denomination INTEGER` (sats) beside `coinjoin`/`confidence`, see decision 2. The two store queries that span a case, `sources_of` and `path_exists`, read SQL directly and so did not see `kind`; they now skip rows with a `kind` like every other counterparty view (this also leaves TON plumbing/notes out of them, which is the existing meaning of `kind`).
+
 ### 4. Trace and graph
 
 In `_expand`/`_walk`, for `btc`, CoinJoin rows of the address in the traced direction are grouped by protocol (value, tx count, denomination, txids). The tree gets one terminal line per protocol; the graph a synthetic node `coinjoin:<protocol>:<address>` with `type = "coinjoin"`, `terminal = True`, `protocol`, `confidence`, and an edge with value/tx. Findings get `heuristics.mark({...}, "coinjoin")` with `protocol`, `confidence`, `txids`, `value_reached`, `usd_reached`, risk 0. Reading these rows needs the address's transfers, which `flows` already loaded (same store read; no extra request).
