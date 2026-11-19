@@ -1852,7 +1852,9 @@ try:
               rows40[CJ40.lower()]["kind"] == "heuristic" and labels.type_of(CJ40) == "unknown")
         check("a stablecoin-blacklist tag, an XMR tag and an invalid address are counted and skipped",
               not bulk31.imported_rows(FROZEN40) and not bulk31.imported_rows(XMR40)
-              and "skipped 1 stablecoin-blacklist" in gs40[2]
+              and "skipped 1 stablecoin-blacklist tags (historical, unfreezes not applied; "
+                  "current blacklists come from wallet-attribution)" in gs40[2]
+              and bulk31.freezes(FROZEN40) == []
               and "(XMR 1)" in gs40[2] and "skipped 1 that are not valid addresses" in gs40[2], gs40[2])
         check("a pack that is not valid YAML is named, the rest are imported",
               "could not read 1 packs (broken.yaml)" in gs40[2], gs40[2])
@@ -2027,7 +2029,9 @@ try:
           res42[1] is None and res42[0] == 4
           and "skipped 3 rows citing a source imported directly (graphsense 2, ransomwhere 1)"
           in res42[2]
-          and "skipped 1 stablecoin freezes" in res42[2] and "(avalanche 1)" in res42[2]
+          and "kept 0 Tether and 0 Circle blacklist entries as facts (not labels)" in res42[2]
+          and "skipped 1 blacklist entries: 1 not valid addresses" in res42[2]
+          and "(avalanche 1)" in res42[2]
           and "skipped 1 that are not valid addresses" in res42[2], str(res42))
     check("a graphsense row and a row merged with graphsense are skipped (one piece of evidence)",
           not bulk31.imported_rows(GS42) and not bulk31.imported_rows(MERGED42))
@@ -3390,6 +3394,75 @@ finally:
     bulk53.DB_PATH, bulk53.HIDDEN_PATH = real53
     bulk53._reset()
     bulk53._hidden_cache.clear()
+
+
+# ---------------------------------------------------------------- stablecoin freezes: import
+section("54. update-labels keeps wallet-attribution's issuer blacklists as facts, not labels (add-stablecoin-freeze-facts 1.2)")
+import gzip as gzip54, pathlib as pathlib54
+from chainrecon.labels import bulk as bulk54
+dir54 = pathlib54.Path(tempfile.mkdtemp())
+real54 = (labels.requests.get, labels._IMPORTED, bulk54.DB_PATH, bulk54.HIDDEN_PATH)
+labels._IMPORTED = dir54 / "imported_labels.json"
+bulk54.DB_PATH, bulk54.HIDDEN_PATH = dir54 / "bulk_labels.sqlite", dir54 / "hidden_labels.json"
+bulk54._reset()
+WA54 = next(s for s in labels.SOURCES if s["format"] == "wallet-attribution-csv")
+# invented addresses (a valid Tron checksum over 0x54 bytes); what the fixture says is invented
+T54 = "THf6nUy5ffk6iBA2Q8yMzqcnTbv1j7uRoo"
+SANC54, ES54, BOTH54, POLY54, CEX54 = ("0x" + h * 20 for h in ("5a", "5b", "5c", "5d", "5e"))
+CSV54 = f"""address,network,entity,label,category,source,source_url,confidence,last_updated
+{T54},tron,,USDT blacklisted by Tether,frozen,tether-blacklist,https://tronscan.org/,high,2026-10-01
+{SANC54},ethereum,OFAC SDN,Fixture Sanctioned,sanctioned,ofac-sdn+graphsense+tether-blacklist,https://github.com/0xB10C/ofac-sanctioned-digital-currency-addresses,high,2026-10-01
+{ES54},ethereum,Fixture,Fixture Exploiter 54,hack,etherscan-labels+tether-blacklist,https://github.com/brianleect/etherscan-labels,high,2026-10-01
+{BOTH54},ethereum,,USDT blacklisted by Tether,frozen,tether-blacklist+circle-blacklist,https://etherscan.io/,high,2026-10-01
+{POLY54},polygon,,USDT blacklisted by Tether,frozen,tether-blacklist,https://polygonscan.com/,high,2026-10-01
+{CEX54},ethereum,Fixture,Fixture Exchange 54,exchange,defillama-cex,https://github.com/DefiLlama/DefiLlama-Adapters,high,2026-10-01
+"""
+answers54 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
+answers54.update({labels.SOURCES[0]["url"]: "[]",
+                  TP_URL: labels.requests.ConnectionError("not in this section"),
+                  EL_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"),
+                  WA54["url"]: gzip54.compress(CSV54.encode())})
+labels.requests.get = lambda url, timeout=30: (
+    (_ for _ in ()).throw(answers54[url]) if isinstance(answers54.get(url), Exception) else Resp40(answers54[url]))
+try:
+    res54 = {n: (c, e, note) for n, c, e, note in labels.update()}[WA54["name"]]
+    fz54 = lambda a: [(f["issuer"], f["token"], f["chain"]) for f in bulk54.freezes(a)]
+    check("the update line counts labels and kept blacklist facts apart, and the issuer-less chain",
+          res54[1] is None and res54[0] == 1
+          and "kept 4 Tether and 1 Circle blacklist entries as facts (not labels)" in res54[2]
+          and "skipped 1 blacklist entries: on chains where the issuer does not freeze (polygon 1)" in res54[2],
+          str(res54))
+    check("a frozen row: a fact, no label",
+          fz54(T54) == [("Tether", "USDT", "tron")] and not bulk54.imported_rows(T54)
+          and labels.lookup(T54) is None)
+    check("a row merged with a directly imported source still gives its freeze (the label is skipped)",
+          fz54(SANC54) == [("Tether", "USDT", "eth")] and not bulk54.imported_rows(SANC54))
+    check("an Etherscan-derived row without --etherscan-derived still gives its freeze",
+          fz54(ES54) == [("Tether", "USDT", "eth")] and not bulk54.imported_rows(ES54))
+    check("one row naming both issuers gives two facts",
+          fz54(BOTH54) == [("Circle", "USDC", "eth"), ("Tether", "USDT", "eth")])
+    check("no fact where the issuer does not freeze; a plain label row gives none",
+          fz54(POLY54) == [] and fz54(CEX54) == [] and labels.type_of(CEX54) == "exchange")
+    f54 = bulk54.freezes(T54)[0]
+    check("each fact keeps dataset, snapshot date, download date and upstream",
+          (f54["dataset"], f54["as_of"]) == ("wallet-attribution", "2026-10-01")
+          and f54["imported_at"] == labels.dt.date.today().isoformat()
+          and f54["upstream"].startswith("tether-blacklist (rebuilt from the issuer's contract events"),
+          str(f54))
+    check("a freeze sets no type and no risk", labels.risk_score(T54) == 0 and labels.risk_score(BOTH54) == 0)
+    answers54[WA54["url"]] = labels.requests.ConnectionError("down")
+    labels.update()
+    check("a failed download keeps the previous facts", fz54(T54) == [("Tether", "USDT", "tron")])
+    answers54[WA54["url"]] = gzip54.compress("\n".join(l for l in CSV54.splitlines()
+                                                        if not l.startswith(BOTH54)).encode() + b"\n")
+    labels.update()
+    check("an address unfrozen upstream (absent from the next download) loses its facts",
+          fz54(BOTH54) == [] and fz54(T54) == [("Tether", "USDT", "tron")])
+finally:
+    labels.requests.get, labels._IMPORTED, bulk54.DB_PATH, bulk54.HIDDEN_PATH = real54
+    bulk54._reset()
+    labels._KNOWN.clear()
 
 
 print("\n" + "=" * 72)

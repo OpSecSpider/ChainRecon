@@ -291,8 +291,17 @@ WA_NETWORKS = {"ethereum": "eth", "bsc": "bsc", "polygon": "polygon", "arbitrum"
 WA_TYPES = {"scam": "scam", "hack": "scam", "ransomware": "scam", "exchange": "exchange",
             "mixer": "mixer", "bridge": "bridge", "defi": "service", "gambling": "service",
             "mining": "service", "service": "service"}
-# A stablecoin freeze is a fact, not a label (decision 10, task 4.11).
+# A stablecoin freeze is a fact, not a label (decision 10, task 4.11): rows of
+# category `frozen` make no label; the freeze itself is kept apart (WA_FREEZES).
 WA_SKIP = {"frozen"}
+# wallet-attribution `source` parts that are an issuer's current blacklist,
+# rebuilt from the contract's own (un)blacklist events with unfreezes applied
+# → (issuer, token). Kept as freeze facts from any row naming them, whatever its
+# category or other sources (add-stablecoin-freeze-facts, design.md decision 1).
+WA_FREEZES = {"tether-blacklist": ("Tether", "USDT"), "circle-blacklist": ("Circle", "USDC")}
+# chains on which each issuer itself freezes its token (what wallet-attribution
+# replays: USDT on Ethereum and Tron, USDC on Ethereum); others are counted and skipped
+FREEZE_CHAINS = {"Tether": ("eth", "tron"), "Circle": ("eth",)}
 WA_CONFIDENCE = {"high": 2, "medium": 1}
 
 
@@ -616,7 +625,8 @@ def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml,
                      + ", ".join(f"{c} {n}" for c, n in top[:8])
                      + (", …" if len(top) > 8 else "") + ")")
     if frozen:
-        parts.append(f"skipped {frozen} stablecoin-blacklist tags (a freeze is not a label)")
+        parts.append(f"skipped {frozen} stablecoin-blacklist tags (historical, unfreezes not "
+                     "applied; current blacklists come from wallet-attribution)")
     if copied:
         parts.append(f"skipped {copied} tags copied from Etherscan label clouds "
                      "(run update-labels --etherscan-derived to include them)")
@@ -735,15 +745,44 @@ def _fetch_ethlabels(src: dict, today: str, timeout: int) -> tuple:
     return rows, note, None
 
 
+def _wa_freezes(r: dict, parts: List[str], today: str, facts: Dict[tuple, dict],
+                off_chain: Dict[str, int]) -> int:
+    """The issuer-blacklist facts one wallet-attribution row carries, added to
+    `facts` keyed by (address, chain, issuer); returns how many were invalid."""
+    issuers = [WA_FREEZES[p] for p in parts if p in WA_FREEZES]
+    if not issuers:
+        return 0
+    network = (r.get("network") or "").strip()
+    chain = WA_NETWORKS.get(network)
+    addr = (r.get("address") or "").strip()
+    bad = 0
+    for issuer, token in issuers:
+        if chain not in FREEZE_CHAINS[issuer]:
+            off_chain[network or "?"] = off_chain.get(network or "?", 0) + 1
+            continue
+        if not addresses.validate(addr, chain)[0]:
+            bad += 1
+            continue
+        part = next(p for p, v in WA_FREEZES.items() if v[0] == issuer)
+        facts.setdefault((addr.lower(), chain, issuer), {
+            "key": addr.lower(), "chain": chain, "issuer": issuer, "token": token,
+            "as_of": (r.get("last_updated") or "").strip(), "imported_at": today,
+            "upstream": f"{part} (rebuilt from the issuer's contract events by wallet-attribution)"})
+    return bad
+
+
 def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple:
     """wallet-attribution's CSV (address,network,entity,label,category,source,
-    source_url,confidence,last_updated) → (rows, note).
+    source_url,confidence,last_updated) → (rows, note, freezes).
 
     Rows with a source ChainRecon imports directly are skipped (WA_DIRECT), and
     so are stablecoin freezes and networks ChainRecon does not trace. The row's
     `source` and `source_url` become the upstream. One row per address: when it
     is listed on several networks, the riskiest type wins, then the higher
     confidence, then WA_NETWORKS order.
+
+    Issuer blacklists (WA_FREEZES) are read from every row before any of those
+    skips and returned apart as freeze facts, never as labels.
     """
     reader = csv.DictReader(io.StringIO(text))
     need = {"address", "network", "label", "category", "source", "source_url", "confidence"}
@@ -756,8 +795,12 @@ def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple
     untraced: Dict[str, int] = {}
     dup: Dict[str, int] = {}
     frozen = invalid = repeated = copied = 0
+    facts: Dict[tuple, dict] = {}
+    off_chain: Dict[str, int] = {}
+    bad_facts = 0
     for r in reader:
         parts = [p.strip() for p in (r.get("source") or "").split("+") if p.strip()]
+        bad_facts += _wa_freezes(r, parts, today, facts, off_chain)
         if not etherscan and WA_ETHERSCAN & set(parts):
             copied += 1
             continue
@@ -811,8 +854,22 @@ def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple
     if copied:
         parts_note.append(f"skipped {copied} rows copied from Etherscan label pages "
                           "(run update-labels --etherscan-derived to include them)")
-    if frozen:
-        parts_note.append(f"skipped {frozen} stablecoin freezes (a freeze is not a label)")
+    if facts or frozen:
+        by_issuer = {}
+        for f in facts.values():
+            by_issuer[f["issuer"]] = by_issuer.get(f["issuer"], 0) + 1
+        kept = " and ".join(f"{by_issuer.get(i, 0)} {i}" for i in ("Tether", "Circle"))
+        parts_note.append(f"kept {kept} blacklist entries as facts (not labels)")
+    if off_chain or bad_facts:
+        why = []
+        if off_chain:
+            why.append("on chains where the issuer does not freeze ("
+                       + ", ".join(f"{c} {n}" for c, n in sorted(off_chain.items(), key=lambda kv: -kv[1]))
+                       + ")")
+        if bad_facts:
+            why.append(f"{bad_facts} not valid addresses")
+        parts_note.append(f"skipped {sum(off_chain.values()) + bad_facts} blacklist entries: "
+                          + "; ".join(why))
     if untraced:
         top = sorted(untraced.items(), key=lambda kv: -kv[1])
         parts_note.append(f"skipped {sum(untraced.values())} on chains ChainRecon does not trace ("
@@ -822,7 +879,7 @@ def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple
         parts_note.append(f"skipped {invalid} that are not valid addresses")
     for key, claim in claims.items():
         rows[key][1]["sanction"] = claim
-    return [row for _, row in rows.values()], "; ".join(parts_note)
+    return [row for _, row in rows.values()], "; ".join(parts_note), list(facts.values())
 
 
 def _fetch_wa(src: dict, today: str, timeout: int, etherscan: bool = False) -> tuple:
@@ -832,11 +889,11 @@ def _fetch_wa(src: dict, today: str, timeout: int, etherscan: bool = False) -> t
         resp.raise_for_status()
         body = resp.content
         text = (gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body).decode("utf-8")
-        rows, note = _wa_rows(text, src, today, etherscan)
+        rows, note, facts = _wa_rows(text, src, today, etherscan)
     except (requests.RequestException, OSError, EOFError, UnicodeDecodeError, ValueError,
             csv.Error) as e:
         return [], "", f"{e}"
-    return rows, note, None
+    return rows, note, None, facts
 
 
 # Ransomwhere `blockchain` → ChainRecon chain; every record is Bitcoin today.
@@ -947,7 +1004,7 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
     today = dt.date.today().isoformat()
     results = []
     for src in SOURCES:
-        note = ""
+        note, facts = "", None
         if src.get("etherscan_derived") and not etherscan_derived:
             try:
                 gone = bulk.drop_dataset(src["dataset"])
@@ -959,7 +1016,10 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
             continue
         if src["format"] in FETCHERS:
             extra = {"etherscan": etherscan_derived} if src["format"] in ETHERSCAN_MIXED else {}
-            fresh, note, err = FETCHERS[src["format"]](src, today, timeout, **extra)
+            got = FETCHERS[src["format"]](src, today, timeout, **extra)
+            # a fetcher may return a 4th item: the dataset's stablecoin freeze facts
+            fresh, note, err = got[:3]
+            facts = got[3] if len(got) > 3 else None
             if err:
                 results.append((src["name"], 0, f"{err}; {_kept(src)}", ""))
                 continue
@@ -984,7 +1044,7 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
         # the list replaces its previous copy: an address taken off it (a false
         # positive corrected) loses the label here too
         try:
-            n = bulk.replace_dataset(_dataset_meta(src, today), fresh)
+            n = bulk.replace_dataset(_dataset_meta(src, today), fresh, facts)
         except sqlite3.Error as e:
             results.append((src["name"], 0, f"could not store the list: {e}; {_kept(src)}", note))
             continue
