@@ -3516,6 +3516,60 @@ finally:
     bulk55._reset()
 
 
+# ---------------------------------------------------------------- stablecoin freezes: labels why
+section("56. `labels why` lists stored blacklists beside the label, never as one (add-stablecoin-freeze-facts 3.1)")
+import pathlib as pathlib56
+from typer.testing import CliRunner as Runner56
+from chainrecon import cli as cli56
+from chainrecon.labels import bulk as bulk56, audit as audit56
+dir56 = pathlib56.Path(tempfile.mkdtemp())
+real56 = (bulk56.DB_PATH, bulk56.HIDDEN_PATH)
+bulk56.DB_PATH, bulk56.HIDDEN_PATH = dir56 / "bulk_labels.sqlite", dir56 / "hidden_labels.json"
+bulk56._reset()
+bulk56._hidden_cache.clear()
+FREE56, CEX56 = "0x" + "56" * 20, "0x" + "65" * 20     # invented
+try:
+    labels._KNOWN.clear()
+    meta56 = {"dataset": "wallet-attribution", "title": "fixture", "source": "fixture",
+              "source_kind": "research", "url": "", "licence": "CC0", "imported_at": "2026-11-19"}
+    fz56 = lambda key, issuer, token, **kw: dict({"key": key, "chain": "eth", "issuer": issuer, "token": token,
+                                                   "as_of": "2026-10-01", "imported_at": "2026-11-19",
+                                                   "upstream": "fixture"}, **kw)
+    bulk56.replace_dataset(meta56, [{"key": CEX56, "chain": "eth", "name": "Fixture Exchange 56",
+                                     "type": "exchange", "category": "exchange", "upstream": "fixture",
+                                     "lastmod": "", "confidence": "high", "strength": 2,
+                                     "kind": "attribution", "actor": ""}],
+                           [fz56(FREE56, "Tether", "USDT"), fz56(CEX56, "Circle", "USDC"),
+                            fz56(CEX56, "Tether", "USDT", as_of="2026-10-01[red]\x1b[2J")])
+    ev56 = audit56.evidence(FREE56)
+    out56 = " ".join(Runner56().invoke(cli56.app, ["labels", "why", FREE56]).output.split())
+    check("an unlabelled frozen address: no claim, the blacklist listed as a fact with risk 0",
+          not ev56["known"] and [f["issuer"] for f in ev56["freezes"]] == ["Tether"]
+          and "No label for this address" in out56
+          and ("blacklist: blacklisted by Tether (USDT on Ethereum) per wallet-attribution, snapshot "
+               "2026-10-01 (downloaded 2026-11-19); not checked live") in out56
+          and labels.risk_score(FREE56) == 0, out56)
+    ev56b = audit56.provenance(CEX56)
+    out56b = Runner56().invoke(cli56.app, ["labels", "why", CEX56]).output
+    check("a frozen exchange wallet keeps its label and type; both issuers listed beside it",
+          ev56b["type"] == "exchange" and labels.type_of(CEX56) == "exchange"
+          and [f["issuer"] for f in ev56b["freezes"]] == ["Circle", "Tether"]
+          and "Fixture Exchange 56" in out56b and "blacklisted by Circle (USDC on Ethereum)" in out56b,
+          out56b)
+    check("stored text reaches the terminal without control codes and as literal markup",
+          "\x1b" not in out56b and "[red]" in out56b, out56b)
+    bulk56.hide(FREE56, "wallet-attribution", "fixture: issuer unfroze it", today="2026-11-19")
+    out56c = " ".join(Runner56().invoke(cli56.app, ["labels", "why", FREE56]).output.split())
+    check("a hidden dataset's fact is marked hidden on this machine, and is not a stored fact any more",
+          "hidden on this machine" in out56c and "issuer unfroze it" in out56c
+          and audit56.evidence(FREE56)["freezes"][0]["hidden"] and bulk56.freezes(FREE56) == [], out56c)
+finally:
+    bulk56.DB_PATH, bulk56.HIDDEN_PATH = real56
+    bulk56._reset()
+    bulk56._hidden_cache.clear()
+    labels._KNOWN.clear()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

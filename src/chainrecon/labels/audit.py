@@ -102,10 +102,12 @@ def evidence(address: str) -> Dict:
     # another dataset's sanctions tag for an address the current official list
     # does not carry: shown, but it never sets the type (design.md decision 12)
     sanctions = bulk.sanctions_notes(address)
+    # stablecoin blacklists: facts beside the label, never the label
+    freezes = stored_freezes(address)
     sources = _sources(address, known=raw_meta, shown=meta)
     if not meta:
         return {"address": address, "known": False, "sanctions": sanctions,
-                "sources": sources}
+                "freezes": freezes, "sources": sources}
     # a disputed curated label: shown as disputed, type unknown (decision 14)
     meta = labels.as_disputed(meta)
     strength = meta.get("strength")
@@ -119,8 +121,22 @@ def evidence(address: str) -> Dict:
         else SOURCE_RANK.get(meta.get("source_kind", ""), 0),
         "added": meta.get("added", ""),
         "sanctions": sanctions,
+        "freezes": freezes,
         "sources": sources,
     }
+
+
+def stored_freezes(address: str) -> List[dict]:
+    """The stablecoin-blacklist facts stored for an address, each with its
+    snapshot wording (`text`); facts from a hidden dataset carry `hidden`."""
+    from chainrecon import freeze
+    from chainrecon.labels import bulk
+    out = []
+    for f in bulk.freezes(address, include_hidden=True):
+        out.append({k: f.get(k) for k in ("issuer", "token", "chain", "dataset", "as_of",
+                                          "imported_at", "upstream", "hidden")}
+                   | {"text": freeze.describe_stored(f)})
+    return out
 
 
 NO_UPSTREAM = "no upstream source cited"

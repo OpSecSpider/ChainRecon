@@ -568,6 +568,13 @@ def labels_why(
         # imported text: printed literally, never as rich markup
         for note in e.get("sanctions") or []:
             console.print(f"  sanctions: [yellow]{escape(note)}[/yellow]")
+        # stablecoin blacklists: a fact beside the label, never a label or a risk
+        for f in e.get("freezes") or []:
+            if f.get("hidden"):
+                console.print(f"  blacklist: [dim]{_t(f['text'])}[/dim]  [yellow]hidden on this "
+                              f"machine[/yellow] ({_t(audit_mod.describe_hidden(f['hidden']))})")
+            else:
+                console.print(f"  blacklist: {_t(f['text'])}")
     def sources():
         # every source that knows the address, the shown one first; imported text
         # is printed literally, never as rich markup
