@@ -4166,6 +4166,36 @@ check("heuristic methods 'lightning-channel' and 'xmr-atomic-swap' are known and
           for m in ("lightning-channel", "xmr-atomic-swap"))
       and "Lightning" in heuristics.describe("lightning-channel") and "Monero" in heuristics.describe("xmr-atomic-swap"))
 
+
+section("67. Dead-end detector over real Lightning closes and multisig spends, offline (add-trace-dead-ends 1.2)")
+import json as json67
+from pathlib import Path as Path67
+import requests as requests67
+FX67 = Path67(__file__).resolve().parent / "tools" / "fixtures" / "deadend"
+idx67 = json67.loads((FX67 / "index.json").read_text(encoding="utf-8"))
+real67 = (requests67.get, requests67.Session.request)
+requests67.get = requests67.Session.request = dead
+try:
+    got67 = {c: de66.detect(e["address"], [json67.loads((FX67 / f"{t}.json").read_text(encoding="utf-8"))
+                                            for t in e["txids"]])
+             for c, e in idx67.items()}
+finally:
+    requests67.get, requests67.Session.request = real67
+check("fixtures hold the cases of design decision 7",
+      set(idx67) == {"force-close", "cooperative-close", "xmr-swap", "multisig-2of3", "unsorted-2of2"}, str(sorted(idx67)))
+check("every case gives the expected method and confidence",
+      all((g or {}).get("method") == idx67[c]["expect"] and (g or {}).get("confidence") == idx67[c]["confidence"]
+          for c, g in got67.items()),
+      str({c: (idx67[c]["expect"], idx67[c]["confidence"], g and (g["method"], g["confidence"])) for c, g in got67.items()}))
+check("real force close: funding and closing txids from the channel index",
+      got67["force-close"]["funding_txids"] == ["f9a8ddf36fe02901ea501a3f7fb7bb896e6c1c8204f05d745760b2b0f2e2e8d1"]
+      and got67["force-close"]["closing_txids"] == ["9dea7e536cc90087ce71463bfea7f4b390a287d4ab545836ae8b1a9e308e9ed2"],
+      str(got67["force-close"]))
+check("only the swap case is synthetic; the Lightning and multisig cases are real transactions",
+      [c for c, e in idx67.items() if e.get("synthetic")] == ["xmr-swap"]
+      and all(json67.loads((FX67 / f"{t}.json").read_text(encoding="utf-8"))["status"]["confirmed"]
+              for c, e in idx67.items() if not e.get("synthetic") for t in e["txids"]))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

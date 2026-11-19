@@ -34,6 +34,7 @@
 6. **Store upgrade.** `user_version` 9 adds `deadend`, `deadend_confidence` columns and drops btc rows and `fetched` entries once, as step 8 did for CoinJoin.
 
 7. **Fixtures.** `tools/refresh_deadend_fixtures.py` freezes given txids as Esplora JSON into `tools/fixtures/deadend/` (by hand only). Wanted: one force close, one cooperative close, one XMR swap lock spend, one 2-of-3 multisig spend, one non-sorted 2-of-2. If no real swap txid can be confirmed from a public source, the swap case uses a synthetic transaction built from the template and design.md says so.
+   Outcome (task 1.2): the force and cooperative closes come from mempool.space's Lightning index (closing_reason 2 and 1), the 2-of-3 and unsorted 2-of-2 spends from a scan of blocks 976574–976575. No BTC→XMR swap txid could be confirmed from a public source, so the `xmr-swap` case is synthetic (eigenwallet template, keys G and 2G) and marked `synthetic` in `index.json`.
 
 ## Risks / Trade-offs
 

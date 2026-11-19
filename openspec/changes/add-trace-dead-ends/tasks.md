@@ -3,7 +3,7 @@
 ## 1. Detector and data
 
 - [x] 1.1 `src/chainrecon/deadend.py`: `detect(address, txs)` per design decision 1 (BOLT 3 funding script sorted keys, commitment markers; eigenwallet lock script), sources cited in the docstring; `heuristics.METHODS` gets `lightning-channel` and `xmr-atomic-swap`. Verify: selftest with synthetic Esplora transactions — force close `high`, cooperative close `medium`, swap `medium`; no match for 2-of-3, unsorted 2-of-2, single-key P2WSH, non-P2WSH.
-- [ ] 1.2 Fixtures: `tools/refresh_deadend_fixtures.py` (txids → Esplora JSON, by hand) and `tools/fixtures/deadend/` with the cases of decision 7. Verify: selftest runs `detect` over the fixtures with expected method/confidence; no network.
+- [x] 1.2 Fixtures: `tools/refresh_deadend_fixtures.py` (txids → Esplora JSON, by hand) and `tools/fixtures/deadend/` with the cases of decision 7. Verify: selftest runs `detect` over the fixtures with expected method/confidence; no network.
 
 ## 2. Transfers, Lightning index, store
 
