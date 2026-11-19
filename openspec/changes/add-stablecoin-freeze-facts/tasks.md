@@ -14,7 +14,7 @@
 
 - [x] 3.1 `audit.evidence()["freezes"]` and `cli labels why` (hidden ones marked "hidden on this machine"); `audit.provenance()["freezes"]`. Verify: selftest on `labels why` output for a frozen unlabelled address, a frozen exchange wallet (label unchanged) and a hidden dataset; control codes in stored text do not reach the terminal.
 - [x] 3.2 `report.collect`: subject uses `combine` (also for exchange wallets: stored facts only); every address in `label_evidence` gets its stored facts, and addresses with only a freeze fact are added; JSON `freezes` per address. Markdown/HTML "Stablecoin blacklists" section, escaped through `untrusted`. Verify: selftest case file (offline) with a frozen subject and a frozen counterparty — MD/HTML/JSON contain the spec wordings; risk scores unchanged by the facts.
-- [ ] 3.3 `investigate`: guidance falls back to the stored fact when the live check failed or is offline, worded as a snapshot. Verify: selftest with `chains.OFFLINE` and a stored fact.
+- [x] 3.3 `investigate`: guidance falls back to the stored fact when the live check failed or is offline, worded as a snapshot. Verify: selftest with `chains.OFFLINE` and a stored fact.
 
 ## 4. Checks and docs
 

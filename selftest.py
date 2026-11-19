@@ -3642,6 +3642,23 @@ finally:
     labels._KNOWN.clear()
 
 
+# ---------------------------------------------------------------- stablecoin freezes: investigate
+section("58. investigate falls back to the stored blacklist when the live check cannot run (add-stablecoin-freeze-facts 3.3)")
+from chainrecon import investigate as inv58
+F58 = {"key": "x", "chain": "tron", "issuer": "Tether", "token": "USDT", "dataset": "wallet-attribution",
+       "as_of": "2026-10-01", "imported_at": "2026-11-19"}
+live58 = [{"token": "USDT", "issuer": "Tether", "frozen": None, "error": "not checked: working offline",
+           "movable": None, "actionable": None}]
+r58 = {"type": "unknown", "freeze": live58, "freeze_facts": freeze.combine(live58, [F58])}
+g58 = inv58.build_guidance({**r58, "address": TG, "chain": "tron", "exchanges": [], "mixers": [],
+                            "sanctioned": [], "bridges": [], "findings": []})
+step58 = next((st for st in g58["steps"] if "stored snapshot" in st["title"]), None)
+check("offline: the guidance names the stored snapshot with its reason, not a live freeze",
+      step58 is not None and "not checked live: working offline" in step58["body"]
+      and "not a live reading" in step58["body"] and not step58["urgent"]
+      and not any(st["title"].endswith("is frozen by Tether") for st in g58["steps"]), str(g58["steps"])[:600])
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
