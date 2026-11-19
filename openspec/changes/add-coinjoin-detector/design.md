@@ -1,0 +1,75 @@
+# Design
+
+## Context
+
+Bitcoin history comes from mempool.space (Esplora) in `fetchers/bitcoin.py`. `raw_txs` returns full transactions (`vin[].prevout.{scriptpubkey_address,scriptpubkey_type,value}`, `vin[].is_coinbase`, `vout[].{scriptpubkey_address,scriptpubkey_type,value}`, `status.block_height`). `transfers` turns each into directional rows, splitting value in proportion over inputs and outputs; `chains.transfers` stores them in `store.sqlite` (columns include `kind`), and `chains.flows`, `analysis`, `assess`, `funder`, `drain`, `gascluster` already skip rows that have a `kind` (TON plumbing and notes). `trace._expand`/`build_graph` walk `chains.flows`. `bitcoin.cluster` is common-input ownership over `raw_txs`. `heuristics.py` marks heuristic results (`kind = "heuristic"`, `method`) and keeps them out of labels (address-labels "Attributions and heuristics stay apart").
+
+Sources reviewed for this change (2026-11-19):
+
+- Stütz et al., "Adoption and Actual Privacy of Decentralized CoinJoin Implementations in Bitcoin" (arXiv 2109.10229): Wasabi and Samourai detection with >99% accuracy; uses Dumplings-style rules.
+- Schnoering & Vazirgiannis (arXiv 2311.12491): CoinJoin detection and its pitfalls; reference for the generic rule.
+- Dumplings scanner (`nopara73/Dumplings`, `Scanning/Scanner.cs`): the rules below. **No licence file** — the rules are described in our own words and re-implemented, no code is copied.
+- crocs-muni/coinjoin-analysis (PETS 2026, **MIT**): `data/wasabi1/false_cjtxs.json`, `data/wasabi2/false_cjtxs.json`, `data/whirlpool/false_cjtxs.json` (empty) — transaction ids that Dumplings misdetected. Used as test data (ids only).
+- blocksecteam/bitcoinmixing (no licence): Wasabi transactions used only as an optional local benchmark, never committed.
+
+## Goals / Non-Goals
+
+Goals: recognise CoinJoin rounds on Bitcoin with published rules; stop trace and clustering from treating round participants as counterparties or co-owners; say clearly, as a heuristic, that the trail is obscured.
+
+Non-goals: de-anonymising CoinJoins (amount or timing linking through the round), post-mix/TX0 tagging, custodial mixers (4.14), Tornado Cash (4.13), Litecoin/Dogecoin, labelling coordinators.
+
+## Decisions
+
+### 1. Rules (one pure function over an Esplora transaction)
+
+`coinjoin.detect(tx) -> dict | None` returns `{"protocol", "confidence", "denomination" (sats or None), "equal_outputs", "inputs", "outputs"}`. Checked in this order, first match wins:
+
+Common precondition: no coinbase input; some output value appears more than once.
+
+- **wasabi2** (`high`): block height ≥ first Wasabi 2 round; every input P2WPKH or P2TR; ≥ 50 inputs; > 80% of outputs are standard denominations: within 5,000 sats … 1,343.75 BTC, values that are powers of 2, powers of 3, 2·3ⁱ, or 1/2/5·10ⁱ sats.
+- **wasabi1** (`high`): block height in the Wasabi 1 range; all inputs and outputs P2WPKH; the most frequent output value appears ≥ 10 times and is within the base-denomination precision of ~0.1 BTC; inputs ≥ that count; ≥ 2 outputs with a unique value. Rounds before the coordinator stopped using a fixed address: an output pays a known coordinator script and some value appears more than twice.
+- **whirlpool** (`high`): all P2WPKH; 5 ≤ inputs = outputs ≤ 10; all outputs equal and equal to a pool size; at least one input exactly the pool size; every other input in [pool, pool + 0.0011 BTC].
+- **equal-output** (`medium`, JoinMarket and others): exactly one group of equal outputs with ≥ 3 members (Dumplings uses ≥ 2; we raise it to 3 because two-equal-output payments are common and JoinMarket rounds almost always have ≥ 3 parties); count of other outputs ≤ group size; distinct input scripts and distinct output scripts ≥ group size; largest input ≤ equal value + largest other output − 0.0001 BTC (no single input could have paid it alone).
+
+Constants that implementation must pin from a primary source and cite in the module docstring, not from memory: first Wasabi 1 / Wasabi 2 / no-coordinator-address block heights, Wasabi 1 base denomination and precision, the Wasabi 1 coordinator scripts, the Whirlpool pool sizes (commonly 0.001 / 0.01 / 0.05 / 0.5 BTC). Where a constant cannot be confirmed, the rule is left out rather than guessed and the gap recorded here.
+
+Alternatives: an ML classifier (Schnoering) — rejected, needs training data and is opaque; Dumplings' "other" rule with groups of 2 — rejected, see above.
+
+### 2. Where detection happens: in `bitcoin.transfers`
+
+Each transaction is checked once while building rows; rows from a CoinJoin get `kind = "coinjoin"`, `coinjoin` = protocol and `confidence`. Because every consumer of counterparties already ignores rows with a `kind`, the semantic change ("not a payment") reaches `flows`, `analysis`, `assess`, `funder`, `drain` with no change to them. Rows keep their values, so exports and `verify` reconcile unchanged.
+
+Esplora gives script types; BlockCypher (Dogecoin) does not, and Dogecoin/Litecoin are not checked (`chain == "btc"` only).
+
+Alternative: detect in `trace` only — rejected, `profile`/`assess`/`funder` would still list round participants.
+
+### 3. Store
+
+`transfers` gains columns `coinjoin TEXT` and `confidence TEXT` (`kind` exists). A `user_version` step deletes `chain='btc'` rows and their `fetched` entries so history is read again with marks — the same pattern as the TON upgrades. Cost: one refetch per Bitcoin address on next use; offline mode shows no stored Bitcoin history until then (said in `ЛОКАЛЬНІ-ЗМІНИ.md`).
+
+### 4. Trace and graph
+
+In `_expand`/`_walk`, for `btc`, CoinJoin rows of the address in the traced direction are grouped by protocol (value, tx count, denomination, txids). The tree gets one terminal line per protocol; the graph a synthetic node `coinjoin:<protocol>:<address>` with `type = "coinjoin"`, `terminal = True`, `protocol`, `confidence`, and an edge with value/tx. Findings get `heuristics.mark({...}, "coinjoin")` with `protocol`, `confidence`, `txids`, `value_reached`, `usd_reached`, risk 0. Reading these rows needs the address's transfers, which `flows` already loaded (same store read; no extra request).
+
+### 5. Clustering
+
+`bitcoin.cluster` skips transactions where `coinjoin.detect` matches and returns the skipped count; `cli cluster` and `render.cluster_table` print it. For `ltc`/`doge` the CLI prints that CoinJoins are not detected there.
+
+### 6. Heuristic, not label
+
+`heuristics.METHODS["coinjoin"]` = "equal outputs and many unrelated inputs in one transaction mean a CoinJoin round, so the funds' path through it cannot be followed". Confidence is shown next to it. Nothing writes to the label database; coordinator scripts stay internal constants and are never shown as labels. Risk 0: mixing is a privacy practice, and risk from mixers stays with labelled custodial mixers (4.14) and the risk engine (4.8).
+
+### 7. Test data
+
+Selftest uses synthetic transactions for each rule and boundary (4 vs 5 inputs, 2 vs 3 equal outputs, coinbase, Taproot inputs) plus real ones frozen under `tools/fixtures/coinjoin/*.json` (Esplora shape): at least one round per protocol and a sample of ids from crocs-muni `false_cjtxs.json`. `tools/refresh_coinjoin_fixtures.py` fetches given txids from mempool.space by hand; tests never touch the network. Sends to mempool.space: transaction ids only (the host is already used for Bitcoin).
+
+## Risks / Trade-offs
+
+- False negatives (new Wasabi 2 coordinators with < 50 inputs, Whirlpool forks with other pool sizes): the trail continues as today — no worse than now. Recorded in the description so investigators know.
+- False positives on the generic rule (batch payouts with equal amounts): `medium` confidence and trace stops with an explicit note; the investigator can still read the transaction. Clustering loses links only through that transaction.
+- Store refetch on upgrade costs requests for big Bitcoin histories once.
+
+## Open Questions
+
+- Exact constants in decision 1 — to be pinned during task 1.1 with citations.
+- Whether to follow Whirlpool post-mix outputs one hop as "probably the same owner's remix" — out of scope; not a deterministic rule.
