@@ -1,0 +1,34 @@
+{
+ "locktime": 0,
+ "status": {
+  "block_height": 896907,
+  "block_time": 1747361131,
+  "confirmed": true
+ },
+ "txid": "f9a8ddf36fe02901ea501a3f7fb7bb896e6c1c8204f05d745760b2b0f2e2e8d1",
+ "vin": [
+  {
+   "inner_witnessscript_asm": null,
+   "prevout": {
+    "scriptpubkey_address": "bc1pkta7lvfq4w93627nt8af5t4x9ynahpgddq6qqshd7a0pk9matkeqcsch3p",
+    "scriptpubkey_type": "v1_p2tr",
+    "value": 11789427
+   },
+   "sequence": 0,
+   "txid": "07e8581630d8aee6b93ffd318b373fd909b9ad539c12def757b7bc70d1b17a46",
+   "vout": 0
+  }
+ ],
+ "vout": [
+  {
+   "scriptpubkey_address": "bc1qph2fvgr3wmee0wk3krj5xrzcscx0exhlkzl6m8ta5g7umtvz8qmq920n7g",
+   "scriptpubkey_type": "v0_p2wsh",
+   "value": 2000000
+  },
+  {
+   "scriptpubkey_address": "bc1pmrm89zy0h8cesk8p6kzpp60qdjq4wafjzmts2l9x9jzjjsaaxatqu867q2",
+   "scriptpubkey_type": "v1_p2tr",
+   "value": 9789272
+  }
+ ]
+}

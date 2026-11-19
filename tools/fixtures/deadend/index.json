@@ -1,0 +1,55 @@
+{
+ "cooperative-close": {
+  "address": "bc1q244clp2k6ud855r2z7vzutm97sxl6lnn4h3g4w49jp2lg24h98esf0fxa4",
+  "confidence": "medium",
+  "expect": "lightning-channel",
+  "source": "mempool.space Lightning index: channel 1053426697424863232, closing_reason 1 (mutual close)",
+  "synthetic": false,
+  "txids": [
+   "a988a11ead3cac03ea0c9e582aca9c75cadcea3c3028bdf9ea6ce5bdf9c6a613",
+   "2c05e0a092d0a1abe235fd855b23209c2218e7809d1c1368c64a64317a489e39"
+  ]
+ },
+ "force-close": {
+  "address": "bc1qph2fvgr3wmee0wk3krj5xrzcscx0exhlkzl6m8ta5g7umtvz8qmq920n7g",
+  "confidence": "high",
+  "expect": "lightning-channel",
+  "source": "mempool.space Lightning index: channel 986159675624194048, closing_reason 2 (force close)",
+  "synthetic": false,
+  "txids": [
+   "f9a8ddf36fe02901ea501a3f7fb7bb896e6c1c8204f05d745760b2b0f2e2e8d1",
+   "9dea7e536cc90087ce71463bfea7f4b390a287d4ab545836ae8b1a9e308e9ed2"
+  ]
+ },
+ "multisig-2of3": {
+  "address": "bc1qlyrue88c5fhpujf597e2lravkywhxpu9gvuy9ytjvgswt39zecxsls85gt",
+  "confidence": null,
+  "expect": null,
+  "source": "block 976575 scan: P2WSH 2-of-3 CHECKMULTISIG spend",
+  "synthetic": false,
+  "txids": [
+   "178ebb0259ef59379beb1fc469f8db52e269d64e39df0f581f8bc9d9fc1299e6"
+  ]
+ },
+ "unsorted-2of2": {
+  "address": "bc1qagukk7yn9ac64mx8ehjzcwr36mcdzrpmk3hcsew8d9r9730s6jfs8c8gk4",
+  "confidence": null,
+  "expect": null,
+  "source": "block 976574 scan: P2WSH 2-of-2 CHECKMULTISIG with keys not ascending",
+  "synthetic": false,
+  "txids": [
+   "90931f36baa4f62e7ffe0ddd6e8ae3a8fa245f89dabb9d43ea40f02c2720365a"
+  ]
+ },
+ "xmr-swap": {
+  "address": "synthetic-xmr-swap-lock",
+  "confidence": "medium",
+  "expect": "xmr-atomic-swap",
+  "source": "synthetic from eigenwallet/core swap-core/src/bitcoin.rs MINISCRIPT_TEMPLATE c:and_v(v:pk(A),pk_k(B)); no public swap txid confirmed",
+  "synthetic": true,
+  "txids": [
+   "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+   "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b"
+  ]
+ }
+}

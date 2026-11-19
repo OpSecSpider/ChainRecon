@@ -1,0 +1,29 @@
+{
+ "locktime": 0,
+ "status": {
+  "block_height": null,
+  "block_time": null,
+  "confirmed": false
+ },
+ "txid": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b",
+ "vin": [
+  {
+   "inner_witnessscript_asm": "OP_PUSHBYTES_33 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 OP_CHECKSIGVERIFY OP_PUSHBYTES_33 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 OP_CHECKSIG",
+   "prevout": {
+    "scriptpubkey_address": "synthetic-xmr-swap-lock",
+    "scriptpubkey_type": "v0_p2wsh",
+    "value": 2500000
+   },
+   "sequence": 4294967295,
+   "txid": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+   "vout": 0
+  }
+ ],
+ "vout": [
+  {
+   "scriptpubkey_address": "synthetic-swap-redeem",
+   "scriptpubkey_type": "v0_p2wpkh",
+   "value": 2499000
+  }
+ ]
+}

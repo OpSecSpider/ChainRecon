@@ -22,6 +22,8 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
 
   heuristics.py — marks inferred links (never labels)
   coinjoin.py — recognises Bitcoin CoinJoin rounds (heuristic: coinjoin)
+  deadend.py — recognises Lightning channels and Monero swap locks on Bitcoin
+               (heuristics: lightning-channel, xmr-atomic-swap)
   untrusted.py  — per-format escaping of text ChainRecon did not write
 ```
 
@@ -67,7 +69,8 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   dataset's sanctions tag is kept as a claim (`imported.sanction`) and shown as
   "listed by OFAC per …; not on the current list" (`bulk.sanctions_notes`).
 - **Heuristics.** `heuristics.py` names the inference methods (off-ramp forwarding,
-  bridge timing, first funder, gas funding, common input, coinjoin). Results of `offramp`,
+  bridge timing, first funder, gas funding, common input, coinjoin, lightning-channel,
+  xmr-atomic-swap). Results of `offramp`,
   `funder`, `gascluster` and `bridges` carry `kind = "heuristic"` and `method`; they
   are worded "probably" / "likely" and never written to the label database.
 - **Local hide list.** `labels hide` writes `hidden_labels.json`; hidden imported
@@ -103,6 +106,34 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   Fixtures: `tools/fixtures/coinjoin/` (real rounds and listed false positives,
   Esplora shape), refreshed by hand with `tools/refresh_coinjoin_fixtures.py`.
 
+- **Where a Bitcoin trail leaves the chain.** `bitcoin.transfers` (btc only, not
+  Litecoin or Dogecoin) asks `bitcoin.dead_end(address, txs)` once per address and
+  puts `deadend` (method) and `deadend_confidence` on every row it returns; `kind`
+  stays unset, so flows, balances and exports are unchanged. `deadend.detect` reads
+  the witness script an input reveals when it spends the address as P2WSH:
+  a sorted 2-of-2 `OP_CHECKMULTISIG` (BOLT 3 funding script) is `lightning-channel`,
+  `high` when spent by a commitment transaction (locktime upper byte 0x20, sequence
+  upper byte 0x80: force close), else `medium` (cooperative close, or a BIP67 2-of-2
+  wallet); `<A> OP_CHECKSIGVERIFY <B> OP_CHECKSIG` (eigenwallet / COMIT
+  `c:and_v(v:pk(A),pk_k(B))`) is `xmr-atomic-swap`, `medium` (a refunded swap and
+  other two-key protocols look the same). A P2WSH address never spent is checked
+  against mempool.space's Lightning index (`bitcoin.lightning_channels`,
+  `/api/v1/lightning/channels/txids`, funding txids only, ≤150 per call, cached and
+  paced like other mempool.space calls); a listed output is an open channel, `high`.
+  Not asked with `--offline`; a failed lookup is a warning in `bitcoin.WARNINGS`,
+  never an error. Private (unannounced) open channels and Taproot channels are not
+  recognised. `trace` (both directions, offline too, never at the root) reads the
+  mark with `deadend.of(address, chain)` from the same rows and ends there with one
+  step ("Lightning channel (confidence high) — payments inside the channel are
+  off-chain; trail ends here [heuristic: lightning-channel]"), a terminal graph node
+  that keeps its address id (`deadend`, `confidence`, `kind: heuristic`, `txids`;
+  coloured by method in the web UI and exports) and a `heuristic` finding with
+  funding and closing txids, risk 0. Case files (MD/HTML/JSON) show them under
+  "Where the trail leaves the chain", `investigate` in its headline. No label, no
+  risk. Fixtures: `tools/fixtures/deadend/` (real force and cooperative closes,
+  2-of-3 and unsorted 2-of-2 spends; the swap case is synthetic, no public swap txid
+  could be confirmed), refreshed by hand with `tools/refresh_deadend_fixtures.py`.
+
 ## Chains and their sources
 
 | Chain | Fetcher | Host | Key |
@@ -131,7 +162,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | File | Written by | Holds |
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
-| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; Bitcoin rows stored before are dropped and read again once) |
+| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once) |
 | `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`) |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |

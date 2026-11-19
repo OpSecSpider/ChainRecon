@@ -59,6 +59,17 @@ def _conn() -> sqlite3.Connection:
             complete   INTEGER,
             PRIMARY KEY (chain, address, asset)
         );
+
+        -- a dead end (Lightning channel, swap lock) is a fact about one address,
+        -- not about a row: the row A->X is shared by A and X, so a mark in the
+        -- row would show on A too and be wiped when A is fetched again
+        CREATE TABLE IF NOT EXISTS deadends (
+            chain      TEXT NOT NULL,
+            address    TEXT NOT NULL,
+            method     TEXT NOT NULL,
+            confidence TEXT,
+            PRIMARY KEY (chain, address)
+        );
     """)
     if c.execute("PRAGMA user_version").fetchone()[0] < 1:
         # 0.12.0 stored a TON transfer once per side (two transaction hashes),
@@ -130,6 +141,13 @@ def _conn() -> sqlite3.Connection:
         c.execute("DELETE FROM fetched WHERE chain='btc'")
         c.execute("PRAGMA user_version=8")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 9:
+        # Lightning channels and swap locks end a Bitcoin trail (spec trace-dead-ends):
+        # rows stored before were never checked, so the Bitcoin history is read again
+        c.execute("DELETE FROM transfers WHERE chain='btc'")
+        c.execute("DELETE FROM fetched WHERE chain='btc'")
+        c.execute("PRAGMA user_version=9")
+        c.commit()
     return c
 
 
@@ -163,6 +181,15 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
               r.get("kind") or None, 1 if r.get("internal") else None,
               r.get("coinjoin") or None, r.get("confidence") or None,
               r.get("denomination")) for r in rows])
+        if not asset_key:
+            # the latest read of the address decides; rows of an address carry one mark
+            mark = next((r for r in rows if r.get("deadend")), None)
+            if mark:
+                c.execute("INSERT OR REPLACE INTO deadends(chain,address,method,confidence)"
+                          " VALUES (?,?,?,?)",
+                          (chain, address, mark["deadend"], mark.get("deadend_confidence")))
+            else:
+                c.execute("DELETE FROM deadends WHERE chain=? AND address=?", (chain, address))
         c.execute("INSERT OR REPLACE INTO fetched(chain,address,asset,fetched_at,rows,complete)"
                   " VALUES (?,?,?,?,?,?)",
                   (chain, address, asset_key, int(time.time()), len(rows), int(complete)))
@@ -227,6 +254,9 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
         # Stores written before 0.5.0 hold Tron Approval events read as transfers of
         # ~1e59 tokens (an unlimited allowance). No real transfer comes near 1e30.
         rows = [r for r in c.execute(q, args).fetchall() if (r[2] or 0) < 1e30]
+        dead = None if contract else c.execute(
+            "SELECT method, confidence FROM deadends WHERE chain=? AND address=?",
+            (chain, address)).fetchone()
     finally:
         c.close()
     out = []
@@ -245,6 +275,8 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
             r["internal"] = True
         if cj:
             r.update(coinjoin=cj, confidence=conf, denomination=denom)
+        if dead:
+            r.update(deadend=dead[0], deadend_confidence=dead[1])
         out.append(r)
     return out
 
@@ -318,7 +350,7 @@ def stats() -> Dict:
 def clear() -> None:
     c = _conn()
     try:
-        c.executescript("DELETE FROM transfers; DELETE FROM fetched;")
+        c.executescript("DELETE FROM transfers; DELETE FROM fetched; DELETE FROM deadends;")
         c.commit()
     finally:
         c.close()

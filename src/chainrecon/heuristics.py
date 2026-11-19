@@ -27,6 +27,10 @@ METHODS: Dict[str, str] = {
                      "a bridge deposit is probably the same funds",
     "coinjoin": "equal outputs and many unrelated inputs in one transaction mean a CoinJoin round, "
                 "so the funds' path through it cannot be followed",
+    "lightning-channel": "a P2WSH output spent with a sorted 2-of-2 multisig script (BOLT 3 funding script) "
+                         "is a Lightning channel, so payments inside it are off-chain",
+    "xmr-atomic-swap": "a P2WSH output spent with the script <A> CHECKSIGVERIFY <B> CHECKSIG is the lock "
+                       "of a BTC→Monero atomic swap, so the other side of the trade is on Monero",
 }
 
 

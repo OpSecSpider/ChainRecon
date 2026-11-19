@@ -82,6 +82,12 @@ zenodo.org and, with `--okx`, www.okx.com / static.okx.com. This is inherent and
 but a change must not add a host that receives addresses without saying so in
 its design.
 
+When it reads the history of a Bitcoin P2WSH address that was never spent,
+ChainRecon also calls mempool.space's Lightning index
+(`/api/v1/lightning/channels/txids`) with the address's funding transaction ids — public data, sent to the host that already
+received the address; no address is in that request. It is not called with
+`--offline`, nor for Litecoin or Dogecoin.
+
 **Known gap:** `--offline` covers transfer histories and freeze checks only.
 Balances (`chains.balance`), CoinGecko prices and tonapi/Tronscan enrichment still
 contact the network, so an "offline" run can still send the address out. See

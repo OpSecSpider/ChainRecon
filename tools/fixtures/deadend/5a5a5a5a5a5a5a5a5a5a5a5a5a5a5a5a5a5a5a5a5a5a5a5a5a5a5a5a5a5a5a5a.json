@@ -1,0 +1,17 @@
+{
+ "locktime": 0,
+ "status": {
+  "block_height": null,
+  "block_time": null,
+  "confirmed": false
+ },
+ "txid": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+ "vin": [],
+ "vout": [
+  {
+   "scriptpubkey_address": "synthetic-xmr-swap-lock",
+   "scriptpubkey_type": "v0_p2wsh",
+   "value": 2500000
+  }
+ ]
+}

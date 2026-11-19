@@ -3899,8 +3899,8 @@ try:
     c62.close()
     check("old store: Bitcoin rows and fetch marks dropped, TON and Ethereum rows kept",
           left62 == ["eth", "ton"] and fetched62 == ["eth"], f"{left62} {fetched62}")
-    check("new columns coinjoin, confidence, denomination; version 8",
-          {"coinjoin", "confidence", "denomination"} <= set(cols62) and ver62 == 8, f"{cols62} {ver62}")
+    check("new columns coinjoin, confidence, denomination; version 8 or later",
+          {"coinjoin", "confidence", "denomination"} <= set(cols62) and ver62 >= 8, f"{cols62} {ver62}")
     store.save("btc", ME61, rows61)
     back62 = store.load("btc", ME61, native_symbol="BTC")
     cjb62 = [r for r in back62 if r.get("kind") == "coinjoin"]
@@ -4105,6 +4105,452 @@ finally:
     for n, f in saved65.items():
         setattr(bitcoin, n, f)
     chains.USE_STORE, chains.OFFLINE, prices63.native_price, store.DB_PATH = state65
+
+
+section("66. Lightning channels and Monero swap locks are recognised from the spending script (add-trace-dead-ends 1.1)")
+from chainrecon import deadend as de66
+K66 = ["02" + "11" * 32, "03" + "22" * 32, "02" + "33" * 32]   # ascending
+CH66 = "bc1qchannel66"
+
+
+def ms66(*keys, m=2):
+    n = len(keys)
+    return " ".join([f"OP_PUSHNUM_{m}"] + sum([["OP_PUSHBYTES_33", k] for k in keys], [])
+                    + [f"OP_PUSHNUM_{n}", "OP_CHECKMULTISIG"])
+
+
+def hist66(asm, locktime=0, sequence=0xFFFFFFFD, kind="v0_p2wsh", addr=CH66):
+    fund = {"txid": "f" * 64, "locktime": 0, "vin": [],
+            "vout": [{"scriptpubkey_address": addr, "scriptpubkey_type": kind, "value": 5_000_000}]}
+    spend = {"txid": "c" * 64, "locktime": locktime,
+             "vin": [{"prevout": {"scriptpubkey_address": addr, "scriptpubkey_type": kind, "value": 5_000_000},
+                      "inner_witnessscript_asm": asm, "sequence": sequence}],
+             "vout": [{"scriptpubkey_address": "bc1qpeer66", "scriptpubkey_type": "v0_p2wpkh", "value": 4_990_000}]}
+    return [spend, fund]
+
+
+SWAP66 = f"OP_PUSHBYTES_33 {K66[1]} OP_CHECKSIGVERIFY OP_PUSHBYTES_33 {K66[0]} OP_CHECKSIG"
+d66 = de66.detect(CH66, hist66(ms66(K66[0], K66[1]), locktime=0x20ABCDEF, sequence=0x80123456))
+check("force close (sorted 2-of-2, locktime 0x20…, sequence 0x80…) → lightning-channel, high, txids",
+      d66 == {"method": "lightning-channel", "confidence": "high",
+              "funding_txids": ["f" * 64], "closing_txids": ["c" * 64]}, str(d66))
+d66 = de66.detect(CH66, hist66(ms66(K66[0], K66[1])))
+check("cooperative close (no commitment markers) → lightning-channel, medium",
+      d66 and (d66["method"], d66["confidence"]) == ("lightning-channel", "medium"), str(d66))
+check("only one marker (locktime 0x20…, ordinary sequence) → medium",
+      (de66.detect(CH66, hist66(ms66(K66[0], K66[1]), locktime=0x20000001)) or {}).get("confidence") == "medium")
+d66 = de66.detect(CH66, hist66(SWAP66))
+check("swap lock (<A> CHECKSIGVERIFY <B> CHECKSIG) → xmr-atomic-swap, medium",
+      d66 and (d66["method"], d66["confidence"], d66["closing_txids"]) == ("xmr-atomic-swap", "medium", ["c" * 64]),
+      str(d66))
+check("2-of-3 multisig → no match", de66.detect(CH66, hist66(ms66(*K66))) is None)
+check("2-of-2 with keys not ascending → no match", de66.detect(CH66, hist66(ms66(K66[1], K66[0]))) is None)
+check("2-of-2 with the same key twice → no match", de66.detect(CH66, hist66(ms66(K66[0], K66[0]))) is None)
+check("single-key P2WSH (<A> CHECKSIG) → no match",
+      de66.detect(CH66, hist66(f"OP_PUSHBYTES_33 {K66[0]} OP_CHECKSIG")) is None)
+check("sorted 2-of-2 script on a non-P2WSH input → no match",
+      de66.detect(CH66, hist66(ms66(K66[0], K66[1]), kind="v0_p2wpkh")) is None)
+check("a spend of another address does not classify this one",
+      de66.detect("bc1qother66", hist66(ms66(K66[0], K66[1]))) is None)
+check("unspent address (funding only) → no match from scripts", de66.detect(CH66, hist66("")[1:]) is None)
+check("uncompressed / malformed keys → no match",
+      de66.detect(CH66, hist66(ms66("04" + "11" * 32, K66[1]))) is None
+      and de66.detect(CH66, hist66(SWAP66.replace(K66[0], "zz" * 33))) is None)
+check("terminal wording comes from ChainRecon",
+      de66.line("lightning-channel", "high") == "Lightning channel (confidence high) — payments inside the "
+      "channel are off-chain; trail ends here [heuristic: lightning-channel]"
+      and de66.line("xmr-atomic-swap", "medium") == "Monero atomic swap (confidence medium) — the other side of "
+      "the trade is on Monero; trail ends here [heuristic: xmr-atomic-swap]")
+check("heuristic methods 'lightning-channel' and 'xmr-atomic-swap' are known and described",
+      all(m in heuristics.METHODS and heuristics.mark({}, m)["method"] == m
+          for m in ("lightning-channel", "xmr-atomic-swap"))
+      and "Lightning" in heuristics.describe("lightning-channel") and "Monero" in heuristics.describe("xmr-atomic-swap"))
+
+
+section("67. Dead-end detector over real Lightning closes and multisig spends, offline (add-trace-dead-ends 1.2)")
+import json as json67
+from pathlib import Path as Path67
+import requests as requests67
+FX67 = Path67(__file__).resolve().parent / "tools" / "fixtures" / "deadend"
+idx67 = json67.loads((FX67 / "index.json").read_text(encoding="utf-8"))
+real67 = (requests67.get, requests67.Session.request)
+requests67.get = requests67.Session.request = dead
+try:
+    got67 = {c: de66.detect(e["address"], [json67.loads((FX67 / f"{t}.json").read_text(encoding="utf-8"))
+                                            for t in e["txids"]])
+             for c, e in idx67.items()}
+finally:
+    requests67.get, requests67.Session.request = real67
+check("fixtures hold the cases of design decision 7",
+      set(idx67) == {"force-close", "cooperative-close", "xmr-swap", "multisig-2of3", "unsorted-2of2"}, str(sorted(idx67)))
+check("every case gives the expected method and confidence",
+      all((g or {}).get("method") == idx67[c]["expect"] and (g or {}).get("confidence") == idx67[c]["confidence"]
+          for c, g in got67.items()),
+      str({c: (idx67[c]["expect"], idx67[c]["confidence"], g and (g["method"], g["confidence"])) for c, g in got67.items()}))
+check("real force close: funding and closing txids from the channel index",
+      got67["force-close"]["funding_txids"] == ["f9a8ddf36fe02901ea501a3f7fb7bb896e6c1c8204f05d745760b2b0f2e2e8d1"]
+      and got67["force-close"]["closing_txids"] == ["9dea7e536cc90087ce71463bfea7f4b390a287d4ab545836ae8b1a9e308e9ed2"],
+      str(got67["force-close"]))
+check("only the swap case is synthetic; the Lightning and multisig cases are real transactions",
+      [c for c, e in idx67.items() if e.get("synthetic")] == ["xmr-swap"]
+      and all(json67.loads((FX67 / f"{t}.json").read_text(encoding="utf-8"))["status"]["confirmed"]
+              for c, e in idx67.items() if not e.get("synthetic") for t in e["txids"]))
+
+
+section("68. Bitcoin rows carry dead-end marks; open channels from the Lightning index (add-trace-dead-ends 2.1)")
+from chainrecon.fetchers import http as http68
+from chainrecon import verify as verify68
+
+
+def fx68(case):
+    e = idx67[case]
+    return e["address"], [json67.loads((FX67 / f"{t}.json").read_text(encoding="utf-8")) for t in e["txids"]][::-1]
+
+
+CH68, H68 = fx68("force-close")            # newest first: closing, funding
+MS68, HMS68 = fx68("multisig-2of3")
+calls68 = []
+
+
+def index68(url, params=None, **k):
+    calls68.append((url, params))
+    if "lightning" not in url:
+        raise AssertionError("unexpected request " + url)
+    return [{"inputs": {}, "outputs": {"0": {"id": "1", "status": 1}}} if t == H68[1]["txid"]
+            else {"inputs": {}, "outputs": {}} for t in params["txId[]"]]
+
+
+saved68 = {n: getattr(bitcoin, n) for n in ("transfers", "raw_txs", "stats", "change")}
+store68, req68 = chains.USE_STORE, http68.request_json
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+hist68 = {"h": H68}
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": hist68["h"]
+http68.request_json = index68
+try:
+    chains.USE_STORE = False
+    rows68 = bitcoin.transfers(CH68, 100)
+    check("force-closed channel: every row of the address carries deadend lightning-channel, high",
+          rows68 and all((r.get("deadend"), r.get("deadend_confidence")) == ("lightning-channel", "high")
+                         for r in rows68), str(rows68[:1]))
+    check("a spent channel needs no Lightning index lookup", calls68 == [], str(calls68))
+    check("rows keep no kind and their coinjoin confidence field is untouched",
+          not any(r.get("kind") or r.get("confidence") for r in rows68))
+    real68 = bitcoin.dead_end
+    bitcoin.dead_end = lambda a, t: None
+    plain68 = bitcoin.transfers(CH68, 100)
+    flows_plain68 = (chains.flows(CH68, "btc", 50, "out"), chains.flows(CH68, "btc", 50, "in"))
+    bitcoin.dead_end = real68
+    strip68 = lambda rs: [{k: v for k, v in r.items() if not k.startswith("deadend")} for r in rs]
+    check("values, counterparties and hashes equal a run without the dead end",
+          strip68(rows68) == plain68, str(plain68[:1]))
+    check("chains.flows unchanged in both directions",
+          (chains.flows(CH68, "btc", 50, "out"), chains.flows(CH68, "btc", 50, "in")) == flows_plain68,
+          str(flows_plain68))
+    rec68 = sum(o["value"] for t in H68 for o in t["vout"] if o["scriptpubkey_address"] == CH68) / bitcoin.SATS
+    snt68 = sum(v["prevout"]["value"] for t in H68 for v in t["vin"]
+                if v["prevout"]["scriptpubkey_address"] == CH68) / bitcoin.SATS
+    bitcoin.stats = lambda address, chain="btc": {"received": rec68, "sent": snt68, "balance": rec68 - snt68,
+                                                  "tx_count": len(H68), "funded_outputs": None}
+    v68 = verify68.reconcile(CH68, "btc")
+    check("verify reconciles the channel address as before", v68["status"] == "verified",
+          str(v68["checks"]) + str(v68["notes"]))
+
+    hist68["h"] = H68[1:]                   # funding only: the channel is still open
+    rows68 = bitcoin.transfers(CH68, 100)
+    check("open channel listed by the index → lightning-channel, high",
+          rows68 and all((r.get("deadend"), r.get("deadend_confidence")) == ("lightning-channel", "high")
+                         for r in rows68), str(rows68[:1]))
+    check("the lookup sends the funding txid only, to mempool.space's Lightning path",
+          len(calls68) == 1 and calls68[0][0] == "https://mempool.space/api/v1/lightning/channels/txids"
+          and calls68[0][1] == {"txId[]": [H68[1]["txid"]]}, str(calls68))
+    calls68.clear()
+    check("unlisted unspent P2WSH → no marks",
+          bitcoin.dead_end("bc1qnotlisted68", [dict(H68[1], txid="ab" * 32,
+                           vout=[dict(H68[1]["vout"][0], scriptpubkey_address="bc1qnotlisted68")])]) is None
+          and len(calls68) == 1)
+    calls68.clear()
+    hist68["h"] = HMS68
+    check("an address spent with another script (2-of-3) → no marks, no lookup",
+          not any(r.get("deadend") for r in bitcoin.transfers(MS68, 100)) and calls68 == [], str(calls68))
+    hist68["h"] = H68[1:]
+    check("Litecoin rows are not checked and nothing is asked",
+          not any(r.get("deadend") for r in bitcoin.transfers(CH68, 100, chain="ltc")) and calls68 == [])
+    chains.OFFLINE = True
+    try:
+        check("--offline: no Lightning index request", bitcoin.lightning_channels([H68[1]["txid"]]) == {}
+              and calls68 == [], str(calls68))
+    finally:
+        chains.OFFLINE = False
+
+    def down68(url, params=None, **k):
+        raise requests67.ConnectionError("network is unavailable")
+    http68.request_json = down68
+    warn68 = len(bitcoin.WARNINGS)
+    rows68 = bitcoin.transfers(CH68, 100)
+    check("a failed lookup does not fail transfers: rows returned unmarked, one warning",
+          rows68 and not any(r.get("deadend") for r in rows68) and len(bitcoin.WARNINGS) == warn68 + 1
+          and "Lightning index" in bitcoin.WARNINGS[-1], str(bitcoin.WARNINGS[-1:]))
+
+    sizes68 = []
+    http68.request_json = lambda url, params=None, **k: sizes68.append(len(params["txId[]"])) or []
+    bitcoin.lightning_channels([f"{i:064x}" for i in range(320)] + ["0" * 64])
+    check("lookups are batched by at most 150 txids, duplicates sent once", sizes68 == [150, 150, 20], str(sizes68))
+finally:
+    for n, f in saved68.items():
+        setattr(bitcoin, n, f)
+    chains.USE_STORE, http68.request_json = store68, req68
+
+
+section("69. Store keeps dead-end marks per address; an old store reads Bitcoin again (add-trace-dead-ends 2.2)")
+import sqlite3 as sqlite69
+real69, store69 = store.DB_PATH, chains.USE_STORE
+saved69 = {n: getattr(bitcoin, n) for n in ("transfers", "raw_txs", "change")}
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr69-")) / "transfers.sqlite"
+try:
+    # a store as version 8 left it: coinjoin columns, no dead ends
+    c69 = sqlite69.connect(store.DB_PATH)
+    c69.executescript("""
+        CREATE TABLE transfers (id TEXT PRIMARY KEY, chain TEXT NOT NULL, tx_hash TEXT, from_addr TEXT,
+            to_addr TEXT, value REAL, symbol TEXT, contract TEXT, ts INTEGER, fee_share REAL,
+            memo TEXT, kind TEXT, internal INTEGER, coinjoin TEXT, confidence TEXT, denomination INTEGER);
+        CREATE TABLE fetched (chain TEXT NOT NULL, address TEXT NOT NULL, asset TEXT NOT NULL DEFAULT '',
+            fetched_at INTEGER, rows INTEGER, complete INTEGER, PRIMARY KEY (chain, address, asset));
+        INSERT INTO transfers VALUES ('b','btc','h1','bc1qa','bc1qb',1.0,'BTC','',1,0,NULL,NULL,NULL,NULL,NULL,NULL);
+        INSERT INTO transfers VALUES ('t','ton','h2','EQa','EQb',2.0,'TON','',1,0,NULL,NULL,NULL,NULL,NULL,NULL);
+        INSERT INTO transfers VALUES ('e','eth','h3','0xa','0xb',3.0,'ETH','',1,0,NULL,NULL,NULL,NULL,NULL,NULL);
+        INSERT INTO fetched VALUES ('btc','bc1qa','',1,1,1);
+        INSERT INTO fetched VALUES ('ton','EQa','',1,1,1);
+        PRAGMA user_version=8;
+    """)
+    c69.commit()
+    c69.close()
+    store.stats()
+    c69 = sqlite69.connect(store.DB_PATH)
+    left69 = sorted(r[0] for r in c69.execute("SELECT chain FROM transfers"))
+    fetched69 = sorted(r[0] for r in c69.execute("SELECT chain FROM fetched"))
+    ver69 = c69.execute("PRAGMA user_version").fetchone()[0]
+    c69.close()
+    check("version-8 store: Bitcoin rows and fetch marks dropped, TON and Ethereum kept; version 9",
+          left69 == ["eth", "ton"] and fetched69 == ["ton"] and ver69 == 9, f"{left69} {fetched69} {ver69}")
+
+    bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H68
+    chains.USE_STORE = False
+    rows69 = bitcoin.transfers(CH68, 100)          # force close: no index lookup
+    bitcoin.raw_txs = saved69["raw_txs"]
+    store.save("btc", CH68, rows69)
+    back69 = store.load("btc", CH68, native_symbol="BTC")
+    key69 = lambda rs: sorted((r["hash"], r["from"], r["to"], round(r["value"], 8)) for r in rs)
+    check("round-trip keeps deadend and deadend_confidence on every row of the channel",
+          key69(back69) == key69(rows69) and all((r.get("deadend"), r.get("deadend_confidence"))
+                                                 == ("lightning-channel", "high") for r in back69), str(back69[:1]))
+    fund69 = next(r for r in rows69 if r["to"] == CH68)
+    plain69 = {k: v for k, v in fund69.items() if not k.startswith("deadend")}
+    store.save("btc", fund69["from"], [plain69])   # the funder's own read of the shared row
+    check("the funder's rows carry no mark, and its read does not wipe the channel's",
+          not any(r.get("deadend") for r in store.load("btc", fund69["from"], native_symbol="BTC"))
+          and all(r.get("deadend") == "lightning-channel" for r in store.load("btc", CH68, native_symbol="BTC")))
+
+    def net69(*a, **k):
+        raise AssertionError("network used offline")
+    bitcoin.raw_txs = net69
+    chains.USE_STORE, chains.OFFLINE = True, True
+    try:
+        off69 = chains.transfers(CH68, "btc")
+    finally:
+        chains.OFFLINE = False
+    check("--offline: chains.transfers gives the stored marks without a request",
+          off69 and all(r.get("deadend") == "lightning-channel" for r in off69), str(off69[:1]))
+    store.save("btc", CH68, [{k: v for k, v in r.items() if not k.startswith("deadend")} for r in rows69])
+    check("a later read without a dead end clears the mark",
+          not any(r.get("deadend") for r in store.load("btc", CH68, native_symbol="BTC")))
+    store.clear()
+    c69 = sqlite69.connect(store.DB_PATH)
+    check("clear empties the dead-end table", c69.execute("SELECT COUNT(*) FROM deadends").fetchone()[0] == 0)
+    c69.close()
+finally:
+    for n, f in saved69.items():
+        setattr(bitcoin, n, f)
+    store.DB_PATH, chains.USE_STORE = real69, store69
+
+section("70. Trace stops at a dead end and says so: tree, graph, export, backward, root, offline (add-trace-dead-ends 3.1)")
+from chainrecon import trace as trace70, export as export70, prices as prices70, deadend as de70
+from rich.console import Console as Console70
+import io as io70
+ME70, TO70, CH70, PEER70 = "bc1qme70" + "q" * 34, "bc1qto70" + "q" * 34, "bc1qch70" + "q" * 54, "bc1qpeer70" + "q" * 32
+LOCK70, BUYER70 = "bc1qlock70" + "q" * 52, "bc1qbuyer70" + "q" * 31
+
+
+def tx70(n, ins, outs, t, locktime=0):
+    """Esplora-shaped tx: ins = [(addr, sats, kind, asm, sequence)], outs = [(addr, sats, kind)]."""
+    return {"txid": f"{n:064x}", "locktime": locktime, "status": {"confirmed": True, "block_time": t},
+            "vin": [{"prevout": {"scriptpubkey_address": a, "scriptpubkey_type": k, "value": v},
+                     "inner_witnessscript_asm": asm, "sequence": seq} for a, v, k, asm, seq in ins],
+            "vout": [{"scriptpubkey_address": a, "scriptpubkey_type": k, "value": v} for a, v, k in outs]}
+
+
+W70, S70 = "v0_p2wpkh", "v0_p2wsh"
+# BUYER locks 0.3 BTC in a swap; the lock pays ME; ME pays 0.05 into a channel and 0.2 to TO;
+# the channel is force-closed to PEER
+lockfund70 = tx70(701, [(BUYER70, 40_000_000, W70, "", 0xFFFFFFFD)],
+                  [(LOCK70, 30_000_000, S70), (BUYER70, 9_990_000, W70)], 1_700_000_000)
+swap70 = tx70(702, [(LOCK70, 30_000_000, S70, SWAP66, 0xFFFFFFFF)], [(ME70, 29_990_000, W70)], 1_700_000_600)
+pay70 = tx70(703, [(ME70, 29_990_000, W70, "", 0xFFFFFFFD)],
+             [(CH70, 5_000_000, S70), (TO70, 20_000_000, W70), (ME70, 4_980_000, W70)], 1_700_001_200)
+close70 = tx70(704, [(CH70, 5_000_000, S70, ms66(K66[0], K66[1]), 0x80123456)],
+               [(PEER70, 4_990_000, W70)], 1_700_001_800, locktime=0x20ABCDEF)
+HIST70 = {ME70: [pay70, swap70], CH70: [close70, pay70], TO70: [pay70], LOCK70: [swap70, lockfund70],
+          PEER70: [close70], BUYER70: [lockfund70]}
+saved70 = {n: getattr(bitcoin, n) for n in ("transfers", "raw_txs", "change")}
+store70, off70, price70, req70 = chains.USE_STORE, chains.OFFLINE, prices70.native_price, http68.request_json
+store70_path = store.DB_PATH
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr70-")) / "transfers.sqlite"
+
+
+def nonet70(*a, **k):
+    raise AssertionError("network used")
+
+
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": HIST70.get(address, [])
+http68.request_json = nonet70                     # no unspent P2WSH here: the index is never asked
+prices70.native_price = lambda chain: None
+try:
+    chains.USE_STORE = True
+
+    def text70(tree):
+        c = Console70(record=True, width=240, file=io70.StringIO())
+        c.print(tree)
+        return c.export_text()
+
+    LN70 = ("↳ Lightning channel (confidence high) — payments inside the channel are off-chain; "
+            "trail ends here [heuristic: lightning-channel]")
+    tree70, find70 = trace70.build(ME70, "btc", 3, 5)
+    t70 = text70(tree70)
+    check("tree: the channel is a terminal step with the spec wording, no children",
+          t70.count(LN70) == 1 and CH70[:10] in t70 and PEER70[:10] not in t70, t70)
+    check("tree: the ordinary payee is followed as before", TO70[:10] in t70, t70)
+    df70 = [f for f in find70 if f.get("method") == "lightning-channel"]
+    check("findings: one heuristic entry with method, confidence, value, txids, risk 0",
+          len(df70) == 1 and heuristics.is_heuristic(df70[0]) and df70[0]["address"] == CH70
+          and (df70[0]["confidence"], df70[0]["risk"], df70[0]["value_reached"]) == ("high", 0, 0.05)
+          and df70[0]["funding_txids"] == [pay70["txid"]] and df70[0]["closing_txids"] == [close70["txid"]],
+          str(df70))
+    back70 = text70(trace70.build_tree(ME70, "btc", 3, 5, direction="in"))
+    check("--direction in: the swap lock is a terminal step; the buyer behind it is not followed",
+          "↳ Monero atomic swap (confidence medium) — the other side of the trade is on Monero; "
+          "trail ends here [heuristic: xmr-atomic-swap]" in back70
+          and LOCK70[:10] in back70 and BUYER70[:10] not in back70, back70)
+    g70 = trace70.build_graph(ME70, "btc", 3, 5)
+    ch70 = next((n for n in g70["nodes"] if n["id"] == CH70), {})
+    check("graph JSON: the channel node keeps its address, terminal, deadend, confidence, kind, txids",
+          ch70.get("terminal") and ch70.get("deadend") == "lightning-channel" and ch70.get("confidence") == "high"
+          and ch70.get("kind") == heuristics.HEURISTIC and set(ch70.get("txids", [])) == {pay70["txid"], close70["txid"]}
+          and ch70.get("note") == LN70[2:], str(ch70))
+    check("graph: nothing beyond the channel; the payee is an ordinary node",
+          {n["id"] for n in g70["nodes"]} == {ME70, CH70, TO70}
+          and not next(n for n in g70["nodes"] if n["id"] == TO70).get("deadend"), str(g70["nodes"]))
+    gin70 = trace70.build_graph(ME70, "btc", 3, 5, direction="in")
+    lk70 = next((n for n in gin70["nodes"] if n["id"] == LOCK70), {})
+    check("backward graph: the lock node is a terminal xmr-atomic-swap, medium; edge lock → ME",
+          lk70.get("terminal") and (lk70.get("deadend"), lk70.get("confidence")) == ("xmr-atomic-swap", "medium")
+          and any(e["from"] == LOCK70 and e["to"] == ME70 for e in gin70["edges"])
+          and BUYER70 not in {n["id"] for n in gin70["nodes"]}, str(gin70))
+    gml70, csv70 = export70.render(g70, "btc", "graphml"), export70.render(g70, "btc", "csv")
+    check("GraphML and CSV name the node kind lightning-channel and colour it",
+          ">lightning-channel<" in gml70 and ",lightning-channel," in csv70
+          and export70._node_attrs(ch70, "btc", (0, 0))["r"] == export70.COLORS["lightning-channel"][0], csv70)
+    root70 = text70(trace70.build_tree(CH70, "btc", 2, 5))
+    groot70 = trace70.build_graph(CH70, "btc", 2, 5)
+    check("the traced address itself being a channel: its flows are traced as for any address",
+          PEER70[:10] in root70 and "trail ends here [heuristic" not in root70
+          and PEER70 in {n["id"] for n in groot70["nodes"]}
+          and not next(n for n in groot70["nodes"] if n["id"] == CH70).get("deadend"), root70)
+    check("another chain shows no dead end", de70.of(CH70, "ltc") is None)
+    # offline: the same steps from stored rows, with the network gone
+    chains.OFFLINE = True
+    bitcoin.raw_txs = nonet70
+    offt70 = text70(trace70.build_tree(ME70, "btc", 3, 5))
+    offb70 = text70(trace70.build_tree(ME70, "btc", 3, 5, direction="in"))
+    check("--offline: the same channel and swap steps from the store, no request",
+          LN70 in offt70 and "[heuristic: xmr-atomic-swap]" in offb70, offt70 + offb70)
+finally:
+    for n, f in saved70.items():
+        setattr(bitcoin, n, f)
+    chains.USE_STORE, chains.OFFLINE, prices70.native_price, http68.request_json = store70, off70, price70, req70
+    store.DB_PATH = store70_path
+
+section("71. Case files list dead ends as heuristics; no label, no risk (add-trace-dead-ends 3.2)")
+from chainrecon import report as report71, investigate as inv71
+import json as json71
+plain71 = dict(close70, vin=[dict(close70["vin"][0], inner_witnessscript_asm="", sequence=0xFFFFFFFF)],
+               locktime=0)     # the same spend without the channel script: not recognised
+saved71 = {n: getattr(bitcoin, n) for n in ("transfers", "raw_txs", "change", "stats", "balance")}
+state71 = (chains.USE_STORE, chains.OFFLINE, prices70.native_price, http68.request_json, store.DB_PATH)
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.stats = lambda address, chain="btc": {"received": 0.0, "sent": 0.0, "balance": 0.0,
+                                              "tx_count": 2, "funded_outputs": None}
+bitcoin.balance = lambda address, chain="btc": 0.0
+prices70.native_price = lambda chain: None
+http68.request_json = nonet70
+chains.USE_STORE, chains.OFFLINE = True, False
+
+
+def case71(hist):
+    store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr71-")) / "transfers.sqlite"
+    bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": hist.get(address, [])
+    p = report71.generate(ME70, "btc", 3, 5, Path60(tempfile.mkdtemp(prefix="cr71r-")))
+    return (p["md"].read_text(encoding="utf-8"), p["html"].read_text(encoding="utf-8"),
+            json71.loads(p["json"].read_text(encoding="utf-8")))
+
+
+try:
+    md71, html71, js71 = case71(HIST70)
+    want71 = "Lightning channel (confidence high) — heuristic: lightning-channel"
+    check("Markdown: the channel among the findings with method, description, confidence and txids",
+          want71 in md71 and heuristics.METHODS["lightning-channel"] in md71
+          and pay70["txid"][:16] in md71 and close70["txid"][:16] in md71
+          and md71.index("Where the trail leaves the chain") > md71.index("## Key findings"), md71[:2500])
+    check("HTML: the same section, escaped, with the funding and closing transactions linked",
+          "Where the trail leaves the chain" in html71 and want71 in html71
+          and f"mempool.space/tx/{pay70['txid']}" in html71 and f"mempool.space/tx/{close70['txid']}" in html71
+          and "Lightning channel or Monero swap (heuristic)" in html71, "")
+    jf71 = [f for f in js71["key_findings"] if f.get("method") == "lightning-channel"]
+    check("JSON: kind heuristic, method, confidence, funding/closing txids, risk 0",
+          len(jf71) == 1 and jf71[0]["kind"] == "heuristic" and jf71[0]["address"] == CH70
+          and jf71[0]["confidence"] == "high" and jf71[0]["risk"] == 0
+          and jf71[0]["funding_txids"] == [pay70["txid"]] and jf71[0]["closing_txids"] == [close70["txid"]],
+          str(jf71))
+    gn71 = next((n for n in js71["graph"]["nodes"] if n["id"] == CH70), {})
+    check("the channel stays an unlabelled graph node marked as a dead end; no label evidence for it",
+          gn71.get("deadend") == "lightning-channel" and not gn71.get("label")
+          and CH70 not in js71["label_evidence"] and PEER70 not in {n["id"] for n in js71["graph"]["nodes"]},
+          str(gn71))
+    md0_71, html0_71, js0_71 = case71(dict(HIST70, **{CH70: [plain71, pay70], PEER70: [plain71]}))
+    check("the run without a recognised channel has no dead end", "Where the trail leaves" not in md0_71
+          and not any(f.get("method") == "lightning-channel" for f in js0_71["key_findings"]), md0_71[:1500])
+    check("risk score, assessment and labels equal a run without the dead end",
+          js71["summary"]["risk_score"] == js0_71["summary"]["risk_score"]
+          and js71["summary"]["label"] == js0_71["summary"]["label"]
+          and js71["summary"]["type"] == js0_71["summary"]["type"]
+          and (js71["assessment"] or {}).get("risk") == (js0_71["assessment"] or {}).get("risk")
+          and [sg["name"] for sg in (js71["assessment"] or {}).get("signals") or []]
+          == [sg["name"] for sg in (js0_71["assessment"] or {}).get("signals") or []]
+          and sum(f["risk"] for f in js71["key_findings"]) == sum(f["risk"] for f in js0_71["key_findings"]),
+          f"{js71['summary']} {js0_71['summary']}")
+    g71 = inv71.build_guidance({"address": ME70, "chain": "btc", "exchanges": [], "mixers": [], "sanctioned": [],
+                                "bridges": [], "coinjoins": [], "deadends": jf71, "findings": jf71,
+                                "type": "unknown", "freeze": [], "freeze_facts": []})
+    check("investigate guidance says the trail leaves the chain at a Lightning channel, as a heuristic",
+          "Lightning channel" in g71["headline"] and "heuristic (lightning-channel)" in g71["headline"],
+          g71["headline"])
+    why71 = " ".join(CliRunner().invoke(cli64.app, ["labels", "why", CH70]).output.split())
+    check("labels why shows nothing for the channel address",
+          "lightning" not in why71.lower() and labels.lookup(CH70) is None, why71[-300:])
+finally:
+    for n, f in saved71.items():
+        setattr(bitcoin, n, f)
+    chains.USE_STORE, chains.OFFLINE, prices70.native_price, http68.request_json, store.DB_PATH = state71
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
