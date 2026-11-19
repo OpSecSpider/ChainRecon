@@ -7,7 +7,7 @@ State on 2026-11-19 (after tasks 3.1, 0.5, 2.9, 2.6, 3.2, 3.3, 3.4, 3.5, 5.1 and
 - Git repo: `chainrecon/` (the parent `ChainRecon/` folder and `SDD&&Skills/` are not in it). No remote.
 - `main` = initial import (`bef7d69`). Work happens on branch **`feat/open-attribution-sources`**; commit there, one commit per step.
 - Git author is set locally in this repo only.
-- The change: `openspec/changes/add-open-attribution-sources/`
+- The change (archived): `openspec/changes/archive/2026-11-19-add-open-attribution-sources/`
   - `proposal.md` — why, the 32 candidate sources, target architecture, affected commands.
   - `design.md` — four source surveys (licences, formats, freshness, verdicts), provenance model, confidence → strength/kind mapping, **decisions 1–14**.
   - `tasks.md` — the work list. Phase 0 (0.1–0.5) done (0.5: commit `2d8b5d2`); 1.1 done (commit `7bf739c`); 1.2 done (commit `2b73dfe`); 2.1 done (commit `79c5a2c`); 2.2 done (commit `c0895f6`); 2.3 done (commit `e1a9933`); 2.4 done (commit `e028c3f`); 2.7 done (commit `a36e999`); 2.8 done (commit `baaf289`); 2.5 done (commit `bc66e1d`); 3.1 done (commit `7fe8cbe`); 2.9 done (commit `5ae4b4f`); 2.6 done (commit `2a3dc7a`); 3.2 done (commit `a073e2a`); 3.3 done (commit `91ee431`); 3.4 done (commit `fbd6e80`); 3.5 done (commit `a020f35`); 5.1 and 5.2 done (commit `1adea14`). Progress 23/42; the 19 open items are phase 4, each a separate OpenSpec change.
@@ -52,12 +52,12 @@ Task 5.1 (checks) is done: selftest 416 passed, 0 failed (venv with `.[web,pdf,l
 
 Task 5.2 (docs) is done: `openspec/docs/architecture.md` has a "Labels" section (lookup order, importers, provenance, sanctions claims, heuristics, hide list), `untrusted.py`/`heuristics.py` in the layer diagram, the hosts `update-labels` contacts (raw.githubusercontent.com, github.com/codeload.github.com, zenodo.org, OKX with `--okx`; no address sent), `hidden_labels.json` in local data, the selftest extras and stub rule. `openspec/docs/security.md`: the output table now points at `untrusted.py` (HTML, Markdown, CSV, XML, terminal, PDF), the old "known gap" about unescaped `cli.py` labels is removed (fixed by 3.4, `cli._t`), new section "Imported label data is attacker-controlled too", privacy note for `update-labels`, PyYAML as optional extra. ЛОКАЛЬНІ-ЗМІНИ.md needed nothing new (docs only; user-visible changes were recorded per task).
 
-Next: every task outside phase 4 is done. **Ask the owner** whether to archive the change (`/opsx:archive`, which syncs the delta spec into `openspec/specs/address-labels/`) and whether to merge `feat/open-attribution-sources` into `main`. Phase 4 items each become their own OpenSpec change. Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44/45/47.
+Archived on 2026-11-19 at the owner's request: the delta spec's five requirements were synced into `openspec/specs/address-labels/spec.md`, the change moved to `openspec/changes/archive/2026-11-19-add-open-attribution-sources/`. The 19 phase-4 items stayed unchecked on purpose; each becomes its own OpenSpec change. Still open: whether to merge `feat/open-attribution-sources` into `main` (ask the owner). Phase 4 items each become their own OpenSpec change. Every new source with a live URL needs a stub in sections 31/39/40/41/42/43/44/45/47.
 
 ## How to start a new session
 
 - Open the Claude session in **`chainrecon/`** (not the parent `ChainRecon/`): the `/opsx:*` commands and `openspec-*` skills live in `chainrecon/.claude/`, and `openspec` finds its root from there.
-- First message: `Прочитай openspec/changes/add-open-attribution-sources/HANDOFF.md і спитай про архівацію зміни (усі задачі, крім фази 4, виконані)`.
+- The change is archived; new work (phase 4 items) starts as a new OpenSpec change (`/opsx:propose`), reading this file and design.md for background.
 
 ## Environment
 
