@@ -16,13 +16,19 @@ Everything is read from the issuers' own contracts, not from third-party lists:
 
 Other chains carry bridged or third-party versions of these tokens that the
 issuers cannot freeze in the same way, so they are not checked.
+
+`update-labels` also stores the issuers' blacklists as wallet-attribution
+rebuilds them from the same contracts' events (`stored`): a snapshot, used for
+addresses the live check does not reach and when it cannot run. A freeze is a
+fact about an address, never a label, and carries no risk
+(add-stablecoin-freeze-facts).
 """
 import os
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import requests
 
-from chainrecon import addresses, assets
+from chainrecon import addresses, assets, untrusted
 from chainrecon.config import redact
 from chainrecon.fetchers import solana
 
@@ -49,6 +55,7 @@ ISSUERS = {
 }
 
 SUPPORTED = ("eth", "tron", "sol")
+CHAIN_NAMES = {"eth": "Ethereum", "tron": "Tron", "sol": "Solana"}
 MIN_ACTIONABLE = 1.0          # USDT/USDC below this is dust
 
 
@@ -161,3 +168,74 @@ def check(address: str, chain: str) -> List[Dict]:
         out.append(entry)
     return out
 
+
+
+# ---------------------------------------------------------------- stored blacklists
+def stored(address: str, chain: Optional[str] = None) -> List[Dict]:
+    """Blacklist facts `update-labels` stored for an address (on one chain when
+    given); a dataset the user hid for it gives none. Empty without a database."""
+    from chainrecon.labels import bulk
+    try:
+        facts = bulk.freezes(address)
+    except Exception:            # an unreadable database is no fact, never a crash
+        return []
+    return [f for f in facts if chain is None or f["chain"] == chain]
+
+
+def _what(f: Dict) -> str:
+    chain = CHAIN_NAMES.get(f.get("chain") or "", f.get("chain") or "?")
+    return f"{f.get('issuer')} ({f.get('token')} on {chain})"
+
+
+def _source(f: Dict) -> str:
+    text = f"per {f.get('dataset')}"
+    if f.get("as_of"):
+        text += f", snapshot {f['as_of']}"
+    if f.get("imported_at") and f.get("imported_at") != f.get("as_of"):
+        text += f" (downloaded {f['imported_at']})"
+    return untrusted.plain(text)
+
+
+def _reason(error: Optional[str]) -> str:
+    """'not checked: working offline' → 'working offline'."""
+    e = (error or "").strip()
+    return e[len("not checked:"):].strip() if e.lower().startswith("not checked:") else e
+
+
+def describe_stored(f: Dict, reason: Optional[str] = None) -> str:
+    """'blacklisted by Tether (USDT on Tron) per wallet-attribution, snapshot
+    2026-10-01 (downloaded 2026-11-19); not checked live[: <reason>]'. The
+    snapshot date is the dataset's, never presented as the date of the freeze."""
+    why = _reason(reason)
+    return (f"blacklisted by {_what(f)} {_source(f)}; not checked live"
+            + (f": {why}" if why else ""))
+
+
+def describe_history(f: Dict) -> str:
+    """A stored fact the live check contradicts: the address was listed, is not frozen now."""
+    return f"listed as blacklisted by {_what(f)} {_source(f)}; not frozen now (live check)"
+
+
+def combine(live: List[Dict], facts: List[Dict], reason: Optional[str] = None) -> List[Dict]:
+    """What to say about each stored fact next to the live check's entries.
+
+    Per fact (matched to a live entry by token): live frozen → state
+    `confirmed`; live not frozen → `history` (listed then, not frozen now);
+    live failed, or no live entry (not checked; `reason` says why) → `snapshot`.
+    Each note: issuer, token, chain, dataset, as_of, imported_at, state, text.
+    """
+    out = []
+    by_token = {e.get("token"): e for e in live or []}
+    for f in facts or []:
+        e = by_token.get(f.get("token"))
+        if e is not None and e.get("frozen") is True:
+            state, text = "confirmed", (f"blacklisted by {_what(f)} {_source(f)}; "
+                                        "the live check agrees")
+        elif e is not None and e.get("frozen") is False:
+            state, text = "history", describe_history(f)
+        else:
+            why = (e or {}).get("error") or reason or "the live check did not run"
+            state, text = "snapshot", describe_stored(f, why)
+        out.append({k: f.get(k) for k in ("issuer", "token", "chain", "dataset", "as_of",
+                                          "imported_at")} | {"state": state, "text": text})
+    return out

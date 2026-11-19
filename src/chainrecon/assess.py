@@ -252,9 +252,11 @@ def assess(address: str, chain: str = "eth", asset: Optional[dict] = None,
         signals.append(Signal(
             name="frozen by issuer",
             observed=freeze.describe_frozen(e),
-            implication="the issuer blocked it — usually at the request of law enforcement "
-                        "or under sanctions",
-            confidence="high", weight=40, evidence={"freezes": frozen}))
+            implication="the issuer blocked it — at the request of law enforcement, under "
+                        "sanctions, or to protect a victim or an exchange; a fact, not a risk",
+            # a freeze is a fact, not a risk: issuers also freeze victims' and
+            # exchanges' addresses (add-stablecoin-freeze-facts, decision 6)
+            confidence="high", weight=0, evidence={"freezes": frozen}))
 
     # --- holding behaviour ---------------------------------------------
     if received > 0 and sent == 0 and len(inbound) >= 3:
@@ -337,8 +339,9 @@ def _statement(signals: List[Signal], risk: int, confidence: str, hit) -> str:
         parts.append("This wallet sent money to a look-alike of an address it had used "
                      "before — the signature of an address-poisoning theft.")
     if "frozen by issuer" in names:
-        parts.append("Stablecoins here are frozen by their issuer, which usually follows a "
-                     "law-enforcement request or a sanctions listing.")
+        parts.append("Stablecoins here are frozen by their issuer. Issuers freeze on "
+                     "law-enforcement requests and sanctions listings, but also to protect "
+                     "victims and exchanges, so the freeze adds no risk by itself.")
     if "funds held" in names:
         parts.append("The proceeds have not been spent, so intervention is still possible.")
     parts.append(f"Overall risk {risk}/100, confidence {confidence}.")

@@ -232,6 +232,18 @@ check("the assessment's burst agrees with the timeline's",
       assess.burst(batch) == w, f"{assess.burst(batch)} vs {w}")
 
 a = assess.assess(COLLECTOR, "btc")
+# add-stablecoin-freeze-facts 2.2: an issuer freeze is a fact, it adds no risk
+real_fcheck = assess.freeze.check
+assess.freeze.check = lambda addr, chain: [{"token": "USDT", "issuer": "Tether", "frozen": True,
+                                            "frozen_amount": 500.0, "balance": 500.0, "movable": 0.0}]
+try:
+    a_frozen = assess.assess(COLLECTOR, "btc")
+finally:
+    assess.freeze.check = real_fcheck
+sig_frozen = [s for s in a_frozen["signals"] if s["name"] == "frozen by issuer"]
+check("a live issuer freeze is listed with weight 0 and leaves the score unchanged",
+      len(sig_frozen) == 1 and sig_frozen[0]["weight"] == 0 and a_frozen["risk"] == a["risk"]
+      and "adds no risk by itself" in a_frozen["assessment"], f"{sig_frozen} {a_frozen['risk']} vs {a['risk']}")
 print("\n        ASSESSMENT:")
 for line in a["assessment"].split(". "):
     if line.strip():
@@ -3463,6 +3475,45 @@ finally:
     labels.requests.get, labels._IMPORTED, bulk54.DB_PATH, bulk54.HIDDEN_PATH = real54
     bulk54._reset()
     labels._KNOWN.clear()
+
+
+# ---------------------------------------------------------------- stablecoin freezes: wording
+section("55. Stored blacklist facts are worded as a snapshot; the live check wins (add-stablecoin-freeze-facts 2.1)")
+from chainrecon import freeze as freeze55
+F55 = {"key": "t55", "chain": "tron", "issuer": "Tether", "token": "USDT", "dataset": "wallet-attribution",
+       "as_of": "2026-10-01", "imported_at": "2026-11-19", "upstream": "tether-blacklist"}
+C55 = dict(F55, chain="eth", issuer="Circle", token="USDC")
+check("the stored wording names issuer, token, chain, dataset, snapshot and download dates; no freeze date",
+      freeze55.describe_stored(F55) == ("blacklisted by Tether (USDT on Tron) per wallet-attribution, "
+                                        "snapshot 2026-10-01 (downloaded 2026-11-19); not checked live"),
+      freeze55.describe_stored(F55))
+live_frozen55 = [{"token": "USDT", "issuer": "Tether", "frozen": True}]
+live_free55 = [{"token": "USDC", "issuer": "Circle", "frozen": False}]
+live_err55 = [{"token": "USDT", "issuer": "Tether", "frozen": None, "error": "not checked: working offline"}]
+st55 = lambda live, facts, **kw: [(n["state"], n["text"]) for n in freeze55.combine(live, facts, **kw)]
+check("live frozen + stored → confirmed",
+      st55(live_frozen55, [F55])[0][0] == "confirmed" and "the live check agrees" in st55(live_frozen55, [F55])[0][1])
+check("live not frozen + stored → history: listed then, not frozen now",
+      st55(live_free55, [C55]) == [("history", "listed as blacklisted by Circle (USDC on Ethereum) per "
+                                    "wallet-attribution, snapshot 2026-10-01 (downloaded 2026-11-19); "
+                                    "not frozen now (live check)")], str(st55(live_free55, [C55])))
+check("live check failed (offline) + stored → snapshot with the reason",
+      st55(live_err55, [F55])[0] == ("snapshot", freeze55.describe_stored(F55) + ": working offline"),
+      str(st55(live_err55, [F55])))
+check("no live check + stored → snapshot saying why",
+      st55([], [F55], reason="exchange wallet, the issuer is not asked")[0][1].endswith(
+          "not checked live: exchange wallet, the issuer is not asked")
+      and st55([], [F55])[0][1].endswith("not checked live: the live check did not run"))
+check("nothing stored → nothing to say", freeze55.combine(live_frozen55, []) == [])
+from chainrecon.labels import bulk as bulk55
+real55 = bulk55.DB_PATH
+bulk55.DB_PATH = Path(tempfile.mkdtemp()) / "bulk_labels.sqlite"
+bulk55._reset()
+try:
+    check("without a labels database there are no stored facts", freeze55.stored("0x" + "55" * 20) == [])
+finally:
+    bulk55.DB_PATH = real55
+    bulk55._reset()
 
 
 print("\n" + "=" * 72)

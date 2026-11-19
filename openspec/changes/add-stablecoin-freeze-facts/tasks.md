@@ -7,8 +7,8 @@
 
 ## 2. Wording and live check
 
-- [ ] 2.1 `freeze.py`: `stored(address, chain)`, `describe_stored(f, reason=None)`, `combine(live, stored)` (decision 5) with the spec's wordings (snapshot, "not checked live: <reason>", history when live disagrees). Verify: selftest cases for live frozen + stored, live not frozen + stored (history), live error + stored, no live + stored, stored absent.
-- [ ] 2.2 `assess.py`: "frozen by issuer" weight 0 (decision 6). Verify: selftest — stubbed live freeze gives the signal with weight 0 and the same score as without it.
+- [x] 2.1 `freeze.py`: `stored(address, chain)`, `describe_stored(f, reason=None)`, `combine(live, stored)` (decision 5) with the spec's wordings (snapshot, "not checked live: <reason>", history when live disagrees). Verify: selftest cases for live frozen + stored, live not frozen + stored (history), live error + stored, no live + stored, stored absent.
+- [x] 2.2 `assess.py`: "frozen by issuer" weight 0 (decision 6). Verify: selftest — stubbed live freeze gives the signal with weight 0 and the same score as without it.
 
 ## 3. Output
 
