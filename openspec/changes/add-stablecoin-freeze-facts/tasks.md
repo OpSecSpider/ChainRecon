@@ -2,7 +2,7 @@
 
 ## 1. Storage and import
 
-- [ ] 1.1 `bulk.py`: table `freezes` (design decision 3) created by `_create`/`_upgrade`; `replace_dataset(meta, rows, freezes=None)` replaces a dataset's facts in the same transaction; `drop_dataset` removes them; `bulk.freezes(address, include_hidden=False)` honours the hide list. Verify: new selftest section — a fresh and an old-schema database both get the table, a failed replace keeps previous facts, a successful one drops an absent address, a hidden dataset's facts are not returned.
+- [x] 1.1 `bulk.py`: table `freezes` (design decision 3) created by `_create`/`_upgrade`; `replace_dataset(meta, rows, freezes=None)` replaces a dataset's facts in the same transaction; `drop_dataset` removes them; `bulk.freezes(address, include_hidden=False)` honours the hide list. Verify: new selftest section — a fresh and an old-schema database both get the table, a failed replace keeps previous facts, a successful one drops an absent address, a hidden dataset's facts are not returned.
 - [ ] 1.2 `labels._wa_rows`: collect facts from `tether-blacklist`/`circle-blacklist` source parts before every skip (decision 1), map issuer/token/chain, validate, count unsupported chains; `_fetch_wa`/`update()` pass them to `replace_dataset`; update note "kept N Tether and M Circle blacklist entries as facts (not labels)". GraphSense note for `black_list` reworded (decision 2). Verify: selftest fixture with `frozen`, merged `ofac-sdn+graphsense+tether-blacklist`, `etherscan-labels+tether-blacklist` (no `--etherscan-derived`), `tether-blacklist+circle-blacklist` and polygon rows → expected facts, labels and note; sections stubbing `WA_URL` still pass.
 
 ## 2. Wording and live check

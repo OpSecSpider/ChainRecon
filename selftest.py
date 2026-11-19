@@ -3330,6 +3330,68 @@ finally:
     labels._KNOWN.clear()
 
 
+# ---------------------------------------------------------------- stablecoin freezes: storage
+section("53. Stablecoin freezes are stored per dataset, replaced with it, and honour the hide list (add-stablecoin-freeze-facts 1.1)")
+import sqlite3 as sqlite53, pathlib as pathlib53
+from chainrecon.labels import bulk as bulk53
+dir53 = pathlib53.Path(tempfile.mkdtemp())
+real53 = (bulk53.DB_PATH, bulk53.HIDDEN_PATH)
+bulk53.DB_PATH, bulk53.HIDDEN_PATH = dir53 / "bulk_labels.sqlite", dir53 / "hidden_labels.json"
+bulk53._reset()
+bulk53._hidden_cache.clear()
+T53 = "TFixtureFrozen53" + "x" * 18      # invented keys: the store does not validate them
+E53 = "0x" + "53" * 20
+try:
+    old53 = sqlite53.connect(bulk53.DB_PATH)      # a database from before this change
+    old53.execute("CREATE TABLE imported (key TEXT NOT NULL, dataset TEXT NOT NULL, chain TEXT, "
+                  "name TEXT, type TEXT, category TEXT, upstream TEXT, licence TEXT, imported_at TEXT, "
+                  "lastmod TEXT, confidence TEXT, strength INTEGER, kind TEXT, actor TEXT, sanction TEXT, "
+                  "PRIMARY KEY (key, dataset)) WITHOUT ROWID")
+    old53.commit()
+    old53.close()
+    check("an older database has no freezes yet and gains the table on open",
+          bulk53.freezes(E53) == [] and bulk53._has_table(bulk53._db(), "freezes"))
+    meta53 = {"dataset": "fixture-wa53", "title": "fixture", "source": "fixture", "source_kind": "research",
+              "url": "", "licence": "CC0", "imported_at": "2026-11-19"}
+    fz53 = lambda key, chain, issuer, token: {"key": key, "chain": chain, "issuer": issuer, "token": token,
+                                              "as_of": "2026-10-01", "imported_at": "2026-11-19",
+                                              "upstream": "tether-blacklist\x1b[31m (contract events)"}
+    n53 = bulk53.replace_dataset(meta53, [], [fz53(T53, "tron", "Tether", "USDT"),
+                                              fz53(E53.upper().replace("0X", "0x"), "eth", "Tether", "USDT"),
+                                              fz53(E53, "eth", "Circle", "USDC")])
+    f53 = bulk53.freezes(E53)
+    check("facts stored per chain and issuer, keys lower-cased, control codes stripped, no label rows",
+          n53 == 0 and [(f["issuer"], f["token"], f["chain"]) for f in f53]
+          == [("Circle", "USDC", "eth"), ("Tether", "USDT", "eth")]
+          and f53[0]["dataset"] == "fixture-wa53" and f53[0]["as_of"] == "2026-10-01"
+          and "\x1b" not in f53[0]["upstream"] and bulk53.imported_rows(E53) == [], str(f53))
+    bulk53.replace_dataset(meta53, [])
+    check("a replace without freezes (None) leaves the stored facts alone",
+          len(bulk53.freezes(E53)) == 2 and len(bulk53.freezes(T53)) == 1)
+    try:
+        # the broken fact fails after the old facts were deleted, inside the transaction
+        bulk53.replace_dataset(meta53, [], [fz53(E53, "eth", "Tether", "USDT"), {"key": None}])
+        failed53 = False
+    except Exception:
+        failed53 = True
+    check("a failed replace keeps the previous facts",
+          failed53 and len(bulk53.freezes(E53)) == 2 and len(bulk53.freezes(T53)) == 1)
+    bulk53.replace_dataset(meta53, [], [fz53(E53, "eth", "Tether", "USDT")])
+    check("a successful replace drops addresses and issuers no longer listed",
+          bulk53.freezes(T53) == [] and [f["issuer"] for f in bulk53.freezes(E53)] == ["Tether"])
+    bulk53.hide(E53, "fixture-wa53", "fixture", today="2026-11-19")
+    hid53 = bulk53.freezes(E53, include_hidden=True)
+    check("a hidden dataset's facts are left out, and marked when asked for",
+          bulk53.freezes(E53) == [] and len(hid53) == 1 and hid53[0]["hidden"]["dataset"] == "fixture-wa53")
+    bulk53.unhide(E53)
+    bulk53.drop_dataset("fixture-wa53")
+    check("dropping the dataset drops its facts", bulk53.freezes(E53, include_hidden=True) == [])
+finally:
+    bulk53.DB_PATH, bulk53.HIDDEN_PATH = real53
+    bulk53._reset()
+    bulk53._hidden_cache.clear()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
