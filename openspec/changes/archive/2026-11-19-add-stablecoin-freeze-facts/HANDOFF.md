@@ -17,4 +17,4 @@ All tasks done, one commit per step: proposal 2911446; 1.1 4a866a6; 1.2 2026c24;
 - `update-labels` not run against a real `~/.chainrecon` (counts come from parsing the downloaded snapshot).
 - Web UI shows case-file JSON as before; no dedicated blacklist panel.
 - Freeze dates (contract logs) — Open Questions in design.md.
-- Next: `/opsx:archive` (syncs `stablecoin-freezes` as a new spec and the modified "Updating imported lists"), then merge into `main` when the owner asks.
+- Archived 2026-11-19 at the owner's request: `openspec/specs/stablecoin-freezes/spec.md` created (5 requirements); `address-labels` gained "Freeze facts travel with their list" (split out of "Updating imported lists", which would have exceeded the strict 500-character limit). Next: merge `feat/stablecoin-freeze-facts` into `main` when the owner asks.

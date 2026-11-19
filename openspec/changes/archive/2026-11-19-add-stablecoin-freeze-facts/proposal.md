@@ -22,7 +22,7 @@ Affected: CLI `update-labels`, `labels why`, `investigate`, `assess`, `report`; 
 - `stablecoin-freezes`: what ChainRecon says about issuer blacklists (Tether, Circle) — where the facts come from, how they are worded and dated, how stored and live readings combine, and that they carry no risk.
 
 ### Modified Capabilities
-- `address-labels`: "Updating imported lists" — the update report states the freeze facts kept from wallet-attribution instead of skipping them.
+- `address-labels`: new requirement "Freeze facts travel with their list" — the update report states the freeze facts kept from wallet-attribution instead of skipping them, apart from the label count.
 
 ## Impact
 
