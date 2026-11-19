@@ -21,6 +21,7 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
                               (etherscan.py keeps its own cache and throttle)
 
   heuristics.py — marks inferred links (never labels)
+  coinjoin.py — recognises Bitcoin CoinJoin rounds (heuristic: coinjoin)
   untrusted.py  — per-format escaping of text ChainRecon did not write
 ```
 
@@ -66,7 +67,7 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   dataset's sanctions tag is kept as a claim (`imported.sanction`) and shown as
   "listed by OFAC per …; not on the current list" (`bulk.sanctions_notes`).
 - **Heuristics.** `heuristics.py` names the inference methods (off-ramp forwarding,
-  bridge timing, first funder, gas funding, common input). Results of `offramp`,
+  bridge timing, first funder, gas funding, common input, coinjoin). Results of `offramp`,
   `funder`, `gascluster` and `bridges` carry `kind = "heuristic"` and `method`; they
   are worded "probably" / "likely" and never written to the label database.
 - **Local hide list.** `labels hide` writes `hidden_labels.json`; hidden imported
@@ -83,6 +84,24 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   blacklists", JSON `freeze_facts` and `label_evidence[…].freezes`) and
   `investigate`. Neither the live freeze nor a stored fact adds risk (`assess`
   "frozen by issuer" has weight 0); a hidden dataset's facts are not shown.
+
+- **CoinJoin on Bitcoin.** `coinjoin.detect(tx)` applies the published Dumplings
+  rules (Whirlpool, Wasabi 1.x, Wasabi 2.x: confidence `high`; generic
+  equal-output / JoinMarket-like: `medium`) to every Bitcoin transaction
+  `bitcoin.transfers` reads (not Litecoin or Dogecoin). Transactions crocs-muni
+  lists as misdetected (`coinjoin_false.json`, MIT, txid prefixes) are not called
+  rounds of that protocol. Rows of a round get `kind = "coinjoin"`, `coinjoin`
+  (protocol), `confidence`, `denomination`: like other rows with a `kind` they are
+  no payment (`flows`, `analysis`, `assess`, `funder`, `drain`, `offramp`,
+  `poisoning`, profile and case-file counterparties, `store.sources_of` /
+  `path_exists` skip them) but stay in the store and in `verify`'s totals. `trace`
+  ends there with one step per protocol ("CoinJoin (Whirlpool, 0.01 BTC, 2 tx) —
+  trail obscured, not followed [heuristic: coinjoin]"), a terminal graph node
+  `coinjoin:<protocol>:<address>` (type `coinjoin`, exported as that node kind) and
+  a `heuristic` finding with method `coinjoin`, risk 0. `bitcoin.cluster` skips
+  rounds and `cli cluster` says how many. No label, no risk, coordinators included.
+  Fixtures: `tools/fixtures/coinjoin/` (real rounds and listed false positives,
+  Esplora shape), refreshed by hand with `tools/refresh_coinjoin_fixtures.py`.
 
 ## Chains and their sources
 
@@ -112,7 +131,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | File | Written by | Holds |
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
-| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` |
+| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; Bitcoin rows stored before are dropped and read again once) |
 | `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`) |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |

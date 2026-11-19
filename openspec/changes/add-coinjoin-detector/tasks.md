@@ -18,8 +18,8 @@
 
 ## 4. Checks and docs
 
-- [ ] 4.1 `openspec/docs/architecture.md` (Bitcoin tracing, heuristics, store upgrade); `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian (CoinJoin stops the trail, cluster skips rounds, one-time Bitcoin refetch). Verify: docs mention `coinjoin` method and the refetch.
-- [ ] 4.2 Full checks: `python3 selftest.py` in a scratch venv with `.[web,pdf,labels]` (0 failed) and `openspec validate add-coinjoin-detector --strict`; HANDOFF.md in the change folder. Verify: both pass.
+- [x] 4.1 `openspec/docs/architecture.md` (Bitcoin tracing, heuristics, store upgrade); `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian (CoinJoin stops the trail, cluster skips rounds, one-time Bitcoin refetch). Verify: docs mention `coinjoin` method and the refetch.
+- [x] 4.2 Full checks: `python3 selftest.py` in a scratch venv with `.[web,pdf,labels]` (0 failed) and `openspec validate add-coinjoin-detector --strict`; HANDOFF.md in the change folder. Verify: both pass.
 
 ## Workflow follow-up
 
