@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from chainrecon import __version__, chains, drain
-from chainrecon.labels import labels
+from chainrecon.labels import audit, labels
 
 # law-enforcement request portals, only where checked against the exchange's own site
 LE_PORTALS = {"KuCoin": "https://www.kucoin.com/legal/requests",
@@ -58,6 +58,9 @@ def build(address: str, chain: str) -> Dict:
         company = labels.company(d["exchange"])
         doc["deposits"].append({**d, "company": company, "portal": LE_PORTALS.get(company),
                                 "via": hops})
+    # where every label the pack names comes from (task 3.3)
+    shown = ([dest] if res.get("to_label") else []) + [d["exchange_address"] for d in doc["deposits"]]
+    doc["label_evidence"] = {a: audit.provenance(a) for a in dict.fromkeys(shown)}
     return doc
 
 
@@ -95,6 +98,11 @@ T = {
                         "Exchange names are explorer tags; the account behind a memo can be confirmed only by the "
                         "exchange. To reproduce: {cmd}"),
         "sign": "Signature / date", "nothing": "No drain was found for this wallet in the history read.",
+        "labels": "Where the labels come from",
+        "labels_text": ("Each name above is a label from a dataset, not a finding of this report. A label marked "
+                        "\"weak source\" rests on a single weak source (strength 1 of 3) and must be checked "
+                        "independently before it is relied on."),
+        "weak": "weak source", "no_source": "source not recorded",
     },
     "ru": {
         "title": "Хищение криптовалюты — сводка доказательств",
@@ -128,6 +136,12 @@ T = {
                         "проверена любым лицом. Названия бирж — метки обозревателей; владельца аккаунта по memo "
                         "может подтвердить только биржа. Проверка: {cmd}"),
         "sign": "Подпись / дата", "nothing": "Для этого кошелька хищение в прочитанной истории не обнаружено.",
+        "labels": "Откуда взяты метки",
+        "labels_text": ("Каждое название выше — метка из набора данных, а не вывод этого отчёта. Метка с пометкой "
+                        "«слабый источник» опирается на один слабый источник (сила 1 из 3) и требует независимой "
+                        "проверки, прежде чем на неё полагаться. Сведения об источнике приведены на английском, "
+                        "как в наборе данных."),
+        "weak": "слабый источник", "no_source": "источник не записан",
     },
 }
 
@@ -137,7 +151,11 @@ def _facts(doc: Dict, lang: str) -> Dict:
     taken = ", ".join(f"{v:,.4f} {k}" for k, v in res.get("assets", {}).items())
     if res.get("nfts"):
         taken += f"{', ' if taken else ''}{res['nfts']} NFT"
+    ev = doc.get("label_evidence") or {}
+    weak = lambda a: f", {t['weak']}" if (ev.get(a) or {}).get("weak") else ""
     lab = res.get("to_label")
+    if lab:
+        lab += weak(res["to"])
     paras = [t["summary_text"].format(start=_utc(res["start"]), n=res["transfers"], taken=taken or "—",
                                       victim=res["address"], to=res["to"], to_label=f" ({lab})" if lab else "",
                                       mins=max(1, (res["end"] - res["start"]) // 60))]
@@ -151,7 +169,8 @@ def _facts(doc: Dict, lang: str) -> Dict:
         hops = [res["address"], res["to"]] + [h["to"] for h in d["via"]] + [d["exchange_address"]]
         deps.append({
             "text": t["deposit"].format(amount=f"{d['value']:,.4f} {d['symbol']}", time=_utc(d["last_ts"]),
-                                        exchange=d["exchange"], hot=d["exchange_address"], memo=d["memo"],
+                                        exchange=d["exchange"], hot=d["exchange_address"] + weak(d["exchange_address"]),
+                                        memo=d["memo"],
                                         company=d["company"]),
             "via": t["via"].format(chain_text=" → ".join(hops)),
             "links": [h["hash"] for h in d["via"]] + [d["hash"]],
@@ -162,7 +181,15 @@ def _facts(doc: Dict, lang: str) -> Dict:
     method = t["method_text"].format(chain=chain.upper(), sources=SOURCES.get(chain, "public node APIs"),
                                      tool=doc["tool"], generated=doc["generated"],
                                      cmd=f"chainrecon check {res['address']} --chain {chain}")
-    return {"paras": paras, "rows": rows, "deps": deps, "method": method}
+    labels_ = []
+    for a in ([res["to"]] if res.get("to_label") else []) + [d["exchange_address"] for d in doc["deposits"]]:
+        e = ev.get(a)
+        if e is None or a in [x[0] for x in labels_]:
+            continue                      # a pack built before task 3.3 has no provenance
+        name = e.get("name") if e.get("known") else (res.get("to_label") if a == res["to"] else "")
+        labels_.append((a, name or "", e.get("note") or t["no_source"],
+                        [n for n in e.get("sanctions") or []], bool(e.get("weak"))))
+    return {"paras": paras, "rows": rows, "deps": deps, "method": method, "labels": labels_}
 
 
 def render_markdown(doc: Dict, lang: str = "en") -> str:
@@ -184,6 +211,11 @@ def render_markdown(doc: Dict, lang: str = "en") -> str:
         L += [f"## {t['requests']}\n"] + [f"- {d['req_exchange']}\n- {d['req_police']}\n" for d in f["deps"]]
     else:
         L.append(t["none"] + "\n")
+    if f["labels"]:
+        L += [f"\n## {t['labels']}\n", t["labels_text"] + "\n\n"]
+        for a, name, note, sanctions, weak in f["labels"]:
+            L.append(f"- `{a}` — {name}" + (f" (**{t['weak']}**)" if weak else "") + f": {note}\n")
+            L += [f"  - {n}\n" for n in sanctions]
     L += [f"\n## {t['method']}\n", f["method"] + "\n", f"\n{t['sign']}: ____________________\n"]
     return "".join(L)
 
@@ -219,6 +251,13 @@ def render_html(doc: Dict, lang: str = "en") -> str:
                  + "".join(f"<li>{e(d['req_exchange'])}</li><li>{e(d['req_police'])}</li>" for d in f["deps"]) + "</ol>")
     else:
         P.append(f"<p>{e(t['none'])}</p>")
+    if f["labels"]:
+        P.append(f"<h2>{e(t['labels'])}</h2><p>{e(t['labels_text'])}</p><ul>")
+        for adr, name, note, sanctions, weak in f["labels"]:
+            P.append(f"<li><span class='mono'>{e(adr)}</span> — {e(name)}"
+                     + (f" (<b>{e(t['weak'])}</b>)" if weak else "") + f": {e(note)}"
+                     + "".join(f"<br>{e(n)}" for n in sanctions) + "</li>")
+        P.append("</ul>")
     P.append(f"<h2>{e(t['method'])}</h2><p>{e(f['method'])}</p>")
     P.append(f"<p style='margin-top:40px'>{e(t['sign'])}: <span class='blank'>&nbsp;</span></p></body></html>")
     return "".join(P)
@@ -317,6 +356,15 @@ def render_pdf(doc: Dict, lang: str = "en") -> bytes:
                 para(f"{n}. {req}")
     else:
         para(t["none"])
+
+    if f["labels"]:
+        h2(t["labels"])
+        para(t["labels_text"])
+        for adr, name, note, sanctions, weak in f["labels"]:
+            mono(adr)
+            para(name + (f" ({t['weak']})" if weak else "") + f": {note}", bold=weak)
+            for n in sanctions:
+                para(n)
 
     h2(t["method"])
     para(f["method"])

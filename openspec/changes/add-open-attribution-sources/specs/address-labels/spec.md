@@ -14,6 +14,11 @@ Every label imported from an open dataset SHALL record the dataset name, the ups
 - **WHEN** an imported label has no upstream source in its dataset
 - **THEN** `labels why` shows the dataset and "no upstream source cited"
 
+#### Scenario: Case file shows a weak label
+- **WHEN** a case file (HTML, Markdown or JSON) or an evidence pack shows a label whose only source has strength 1
+- **THEN** the label is marked "weak source" where it is shown
+- **AND** the file names the label's dataset, upstream source, licence and import date
+
 ### Requirement: Attributions and heuristics stay apart
 Results of heuristics (address clusters, common-funder links, gas clustering) SHALL NOT be stored or shown as labels. Wherever both appear (terminal, `/api/*` JSON, case files), a heuristic result SHALL be marked as heuristic and name its method.
 

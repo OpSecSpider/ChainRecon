@@ -86,9 +86,23 @@ def audit() -> Dict:
     }
 
 
+_KNOWN_CACHE: Dict[tuple, dict] = {}
+
+
+def _known() -> dict:
+    """known.json, parsed once per version of the file (a case file asks for every node)."""
+    path = _HERE / "known.json"
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _KNOWN_CACHE:
+        _KNOWN_CACHE.clear()
+        _KNOWN_CACHE[key] = json.loads(path.read_text(encoding="utf-8"))
+    return _KNOWN_CACHE[key]
+
+
 def evidence(address: str) -> Dict:
     """Why do we claim this address is what we say it is?"""
-    raw = json.loads((_HERE / "known.json").read_text(encoding="utf-8"))
+    raw = _known()
     # Tron/Solana keys keep their case (it carries the checksum), but callers
     # often pass addresses already lower-cased by the label layer.
     meta = raw.get(address) or {k.lower(): v for k, v in raw.items()}.get(address.lower())
@@ -158,3 +172,69 @@ def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List
                     "kind": "attribution", "source_kind": held.get("source_kind", ""),
                     "actor": "", "shown": held.get("dataset") == shown_ds})
     return out
+
+
+WEAK = "weak source"
+
+
+def is_weak(strength, kind: str = "attribution") -> bool:
+    """A strength-1 attribution (community list, explorer label cloud, `medium`
+    confidence): shown, but marked weak wherever it appears (design.md decision 3)."""
+    return strength == 1 and kind != "heuristic"
+
+
+def provenance(address: str) -> Dict:
+    """The label a report shows for an address and where it comes from (task 3.3).
+
+    `evidence()` plus what a case file or an evidence pack needs: the label that
+    `labels.lookup()` shows even when it is a partial match or a cached explorer
+    tag (`match`), the shown source's provenance (`shown_source`), `weak` for a
+    strength-1 label and `note`, one line naming dataset, upstream, licence,
+    dates and strength. Heuristic rows stay in `sources`, never shown."""
+    from chainrecon.labels import labels
+    e = evidence(address)
+    if e["known"]:
+        e["match"] = "exact"
+    else:
+        hit = labels.lookup(address)      # truncated-address match or explorer tag
+        if hit:
+            kind = hit.get("source_kind", "")
+            e.update(known=True, name=hit.get("name", ""), type=hit.get("type", ""),
+                     source=hit.get("source", ""), source_kind=kind,
+                     strength=SOURCE_RANK.get(kind, 0), added="",
+                     match="partial" if hit.get("partial") else "explorer-tag")
+    shown = next((r for r in e.get("sources") or [] if r["shown"]), None)
+    e["shown_source"] = shown
+    e["weak"] = bool(e["known"] and is_weak(e.get("strength")))
+    e["note"] = describe(e) if e["known"] else ""
+    return e
+
+
+def describe(e: Dict) -> str:
+    """One line: where the shown label comes from (plain text; the caller escapes)."""
+    s = e.get("shown_source")
+    parts: List[str] = []
+    if s:
+        parts.append(f"dataset {s['dataset']}")
+        parts.append(f"upstream {s['upstream']}" if s["upstream"] else NO_UPSTREAM)
+        parts.append(f"licence {s['licence']}" if s["licence"] else "licence not recorded")
+        dates = f"imported {s['imported_at'] or '—'}"
+        if s["lastmod"]:
+            dates += f", upstream date {s['lastmod']}"
+        parts.append(dates)
+        if s["confidence"]:
+            parts.append(f"confidence {s['confidence']}")
+    else:
+        if e.get("match") == "partial":
+            parts.append("partial (truncated-address) match")
+        parts.append(f"source {e['source']}" if e.get("source") else "no source recorded")
+        if e.get("added"):
+            parts.append(f"added {e['added']}")
+    kind = e.get("source_kind") or (s or {}).get("source_kind") or ""
+    parts.append(f"strength {e.get('strength', 0)}/3" + (f" ({kind})" if kind else ""))
+    if e.get("weak"):
+        parts.append(WEAK)
+    others = [r["dataset"] for r in e.get("sources") or [] if not r["shown"] and r["kind"] != "heuristic"]
+    if others:
+        parts.append("also listed by " + ", ".join(dict.fromkeys(others)))
+    return "; ".join(parts)

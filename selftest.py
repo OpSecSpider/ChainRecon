@@ -3028,6 +3028,98 @@ finally:
 labels._KNOWN.clear()
 
 
+# ---------------------------------------------------------------- provenance in case files
+section("50. Case files and evidence packs carry label provenance; weak labels marked (task 3.3)")
+import json as json50, pathlib as pathlib50
+from chainrecon import report as report50, evidence as ev50, drain as drain50
+from chainrecon.labels import bulk as bulk50, audit as audit50, tronscan as ts50
+dir50 = pathlib50.Path(tempfile.mkdtemp())
+real50 = (bulk50.DB_PATH, chains.transfers, prices.native_price, drain50.check)
+bulk50.DB_PATH = dir50 / "bulk_labels.sqlite"
+bulk50._reset()
+try:
+    meta50 = lambda ds, kind, lic: {"dataset": ds, "title": ds, "source": "fixture", "source_kind": kind,
+                                    "url": "", "licence": lic, "imported_at": "2026-11-18"}
+    bulk50.replace_dataset(meta50("fixture-weak50", "community", "CC BY 4.0"), [
+        {"key": HOP, "chain": "btc", "name": "Fixture | Phish 50", "type": "scam", "category": "phishing",
+         "upstream": "https://example.org/r50?<b>x</b>", "lastmod": "2026-10-01", "confidence": "web_crawl",
+         "strength": 1, "kind": "attribution", "actor": "", "licence": "CC BY 4.0", "imported_at": "2026-11-18",
+         "sanction": json50.dumps({"list": "OFAC", "date": "2022-08-08", "name": "Fixture SDN"})}])
+    bulk50.replace_dataset(meta50("fixture-heur50", "research", "MIT"), [
+        {"key": HOP, "chain": "btc", "name": "Fixture cluster", "type": "exchange", "category": "",
+         "upstream": "", "lastmod": "", "confidence": "heuristic", "strength": 1, "kind": "heuristic",
+         "actor": ""}])
+    labels._KNOWN.clear()
+    p50 = audit50.provenance(HOP)
+    check("provenance: the shown label is the weak dataset's, with its licence and dates; heuristic row not 'also listed'",
+          p50["known"] and p50["weak"] and p50["match"] == "exact"
+          and p50["shown_source"]["dataset"] == "fixture-weak50" and p50["shown_source"]["licence"] == "CC BY 4.0"
+          and "imported 2026-11-18, upstream date 2026-10-01" in p50["note"] and "weak source" in p50["note"]
+          and "strength 1/3 (community)" in p50["note"] and "fixture-heur50" not in p50["note"]
+          and p50["sanctions"], p50.get("note"))
+    pb50 = audit50.provenance(BINANCE_COLD)
+    check("a curated known.json label is not weak and names known.json",
+          pb50["known"] and not pb50["weak"] and "dataset known.json" in pb50["note"], pb50.get("note"))
+    TAG50 = "TTaggedTaggedTaggedTaggedTagged150"
+    ts50._load()[TAG50] = {"at": time.time(), "day": "2026-11-18", "label": {"name": "Bybit-Hot", "type": "exchange"}}
+    pt50 = audit50.provenance(TAG50)
+    check("an explorer tag shown by lookup has provenance too (match explorer-tag)",
+          pt50["known"] and pt50["match"] == "explorer-tag" and "Tronscan" in pt50["note"]
+          and "strength 2/3 (explorer-tag)" in pt50["note"], pt50.get("note"))
+    ts50._load().pop(TAG50, None)
+
+    chains.transfers, prices.native_price = report_history, (lambda c="eth": None)
+    paths50 = report50.generate(SUBJ, "btc", 3, 3, dir50 / "reports")
+    d50 = json50.loads(paths50["json"].read_text(encoding="utf-8"))
+    md50 = paths50["md"].read_text(encoding="utf-8")
+    html50 = paths50["html"].read_text(encoding="utf-8")
+    ev50j = d50["label_evidence"]
+    check("JSON case file: every labelled node has provenance; the weak one is marked weak",
+          ev50j[HOP]["weak"] and ev50j[HOP]["shown_source"]["licence"] == "CC BY 4.0"
+          and not ev50j[BINANCE_COLD]["weak"]
+          and all(n["id"] in ev50j for n in d50["graph"]["nodes"] if n.get("label")), str(list(ev50j))[:200])
+    check("JSON case file: the sanctions claim of another dataset is carried as a note",
+          any("listed by OFAC per fixture-weak50" in n for n in ev50j[HOP]["sanctions"]), str(ev50j[HOP]["sanctions"]))
+    check("Markdown: a provenance section with dataset and licence, weak label marked, pipe escaped",
+          "## Where each label comes from" in md50 and "dataset fixture-weak50" in md50 and "licence CC BY 4.0" in md50
+          and "Fixture \\| Phish 50 (scam) **(weak source)**" in md50
+          and "## Sanctions claims not on the current list" in md50, md50[md50.find("## Where"):][:500])
+    check("Markdown: key findings mark the weak label",
+          "Fixture \\| Phish 50 (weak source) |" in md50, md50[md50.find("## Key"):][:300])
+    check("HTML: provenance table, weak pill, sanctions note; imported text escaped",
+          "Where each label comes from" in html50 and "<span class='pill'>weak source</span>" in html50
+          and "licence CC BY 4.0" in html50 and "Sanctions claims not on the current list" in html50
+          and "<b>x</b>" not in html50 and "&lt;b&gt;x&lt;/b&gt;" in html50
+          and "Fixture | Phish 50 (weak source)" in html50, "")
+
+    drain50.check = lambda address, chain, limit=1000: {
+        "address": SUBJ, "chain": "btc", "verdict": "drained", "reasons": [], "to": HOP,
+        "to_label": labels.label_of(HOP), "to_type": "scam", "start": T0, "end": T0 + 60, "transfers": 1,
+        "assets": {"BTC": 1.5}, "nfts": 0, "other_wallets_same_hour": 0, "resweeps": 0,
+        "drain_txs": [{"timestamp": T0, "value": 1.5, "symbol": "BTC", "hash": "aa" * 32}],
+        "next": [{"exchange_address": BINANCE_COLD, "exchange": labels.label_of(BINANCE_COLD), "memo": "50505",
+                  "value": 1.4, "txs": 1, "symbol": "BTC", "last_ts": T0 + 600, "hash": "bb" * 32, "from": HOP}]}
+    chains.transfers = lambda *a, **k: []
+    doc50 = ev50.build(SUBJ, "btc")
+    en50, ru50 = ev50.render_markdown(doc50, "en"), ev50.render_html(doc50, "ru")
+    check("evidence pack JSON carries provenance for the receiving address and the exchange",
+          set(doc50["label_evidence"]) == {HOP, BINANCE_COLD} and doc50["label_evidence"][HOP]["weak"],
+          str(list(doc50["label_evidence"])))
+    check("evidence pack (en): the weak label is marked where it is named and in the provenance list",
+          f"to {HOP} (Fixture | Phish 50, weak source)" in en50 and "## Where the labels come from" in en50
+          and "(**weak source**): dataset fixture-weak50" in en50 and "listed by OFAC per fixture-weak50" in en50
+          and "dataset known.json" in en50, en50[en50.find("## Where the"):][:600])
+    check("evidence pack (ru): the section and the weak marker are in Russian; imported text escaped",
+          "Откуда взяты метки" in ru50 and "слабый источник" in ru50 and "<b>x</b>" not in ru50, "")
+    check("an evidence pack without provenance (built before task 3.3) still renders",
+          "Where the labels come from" not in ev50.render_markdown({k: v for k, v in doc50.items()
+                                                                    if k != "label_evidence"}, "en"))
+finally:
+    bulk50.DB_PATH, chains.transfers, prices.native_price, drain50.check = real50
+    bulk50._reset()
+    labels._KNOWN.clear()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

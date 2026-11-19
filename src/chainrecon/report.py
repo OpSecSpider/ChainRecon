@@ -27,7 +27,7 @@ from rich.console import Console
 from chainrecon import __version__, chains, heuristics, prices
 from chainrecon import freeze as freeze_mod
 from chainrecon import trace as trace_mod
-from chainrecon.labels import labels
+from chainrecon.labels import audit, labels
 
 SOURCES = {"btc": "mempool.space", "tron": "TronGrid", "sol": "Solana JSON-RPC",
            "ton": "toncenter"}
@@ -145,9 +145,22 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         errors.append(f"assessment: {e}")
 
     hit = labels.lookup(address)
-    evidence = {n["id"]: audit.evidence(n["id"]) for n in graph["nodes"] if n.get("label")}
-    if hit and me not in evidence:
-        evidence[me] = audit.evidence(address)
+    counterparties = _counterparties(me, rows)
+    # provenance of every label the case file shows (task 3.3): graph nodes, the
+    # subject, attribution findings, counterparties — and sanctions claims of other
+    # datasets for addresses the current official list does not carry
+    shown = ([n["id"] for n in graph["nodes"]] + [address]
+             + [f["address"] for f in findings if not heuristics.is_heuristic(f)]
+             + [c["address"] for c in counterparties if c.get("label")])
+    evidence: Dict[str, dict] = {}
+    for a in dict.fromkeys(shown):
+        key = me if a == address else a
+        if key in evidence:
+            continue
+        e = audit.provenance(a)
+        if e["known"] or e.get("sanctions"):
+            evidence[key] = e
+    subject_ev = evidence.get(me) or {}
 
     return {
         "tool": f"ChainRecon v{__version__}",
@@ -162,6 +175,8 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
             "first_seen": _ts(rows[-1]["timestamp"]) if rows else None,
             "last_seen": _ts(rows[0]["timestamp"]) if rows else None,
             "label": hit["name"] if hit else None,
+            "label_source": subject_ev.get("note") or None,
+            "label_weak": bool(subject_ev.get("weak")),
             "type": labels.type_of(address),
             "risk_score": labels.risk_score(address),
         },
@@ -170,7 +185,7 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         "key_findings": findings,
         "graph": graph,
         "label_evidence": evidence,
-        "top_counterparties": _counterparties(me, rows),
+        "top_counterparties": counterparties,
         "tree_text": tree_text,
         "errors": errors,
     }
@@ -205,6 +220,27 @@ def build(address: str, chain: str, depth: int, branching: int, asset=None,
     return data, raw, hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+# ------------------------------------------------------------- provenance
+
+def _ev(d: dict, address: str) -> dict:
+    """The provenance entry collect() stored for an address shown in the case file."""
+    ev = d.get("label_evidence") or {}
+    return ev.get(address) or ev.get(address.lower()) or {}
+
+
+def _weak(d: dict, address: str) -> bool:
+    return bool(_ev(d, address).get("weak"))
+
+
+def _weak_set(d: dict) -> set:
+    return {a for a, v in (d.get("label_evidence") or {}).items() if v.get("weak")}
+
+
+def _md(v) -> str:
+    """A Markdown table cell: imported text cannot break the row or start a new one."""
+    return " ".join(("" if v is None else str(v)).replace("|", "\\|").split())
+
+
 # ------------------------------------------------------------------ markdown
 
 def _render_md(d: dict, json_name: str) -> str:
@@ -227,25 +263,49 @@ def _render_md(d: dict, json_name: str) -> str:
           f"| Balance | {s['balance_native']} {s['native_symbol']} |\n",
           f"| Transfers analysed | {s['transfers_analysed']} |\n",
           f"| First seen | {s['first_seen']} |\n", f"| Last seen | {s['last_seen']} |\n",
-          f"| Label | {s['label'] or '—'} |\n", f"| Risk score | {s['risk_score']}/100 |\n",
+          f"| Label | {_md(s['label']) or '—'}{' (' + audit.WEAK + ')' if s.get('label_weak') else ''} |\n",
+          f"| Risk score | {s['risk_score']}/100 |\n",
           "\n## Key findings\n"]
     if d["key_findings"]:
         L.append("| Entity | Type | Risk | Value reached | ≈ USD |\n|---|---|---|---|---|\n")
         for f in d["key_findings"]:
             memo = f" (deposit memo {f['memo']})" if f.get("memo") else ""
-            kind = f" ({heuristics.tag(f['method'])})" if heuristics.is_heuristic(f) else ""
-            L.append(f"| {f['label']}{memo} | {f['type']}{kind} | {f['risk']}/100 | {f['value_reached']} "
+            heur = heuristics.is_heuristic(f)
+            kind = f" ({heuristics.tag(f['method'])})" if heur else ""
+            weak = f" ({audit.WEAK})" if not heur and _weak(d, f["address"]) else ""
+            L.append(f"| {_md(f['label'])}{memo}{weak} | {f['type']}{kind} | {f['risk']}/100 | {f['value_reached']} "
                      f"{f.get('symbol', '')} | {prices.fmt_usd(f.get('usd_reached'))} |\n")
     else:
         L.append("_None within the traced depth._\n")
     L += ["\n## Top counterparties\n", "| Address | Label | In | Out | Txs |\n|---|---|---|---|---|\n"]
     for c in d["top_counterparties"]:
-        L.append(f"| `{c['address']}` | {c['label'] or '—'} | {c['in']} | {c['out']} | {c['txs']} |\n")
+        weak = f" ({audit.WEAK})" if c.get("label") and _weak(d, c["address"]) else ""
+        L.append(f"| `{c['address']}` | {_md(c['label']) or '—'}{weak} | {c['in']} | {c['out']} | {c['txs']} |\n")
+    L += _md_provenance(d)
     L += [f"\n## Fund-flow trace (depth {d['trace_depth']})\n",
           "```\n" + (d["tree_text"] or "").rstrip() + "\n```\n",
           "\n## Methodology & limitations\n", _METHOD + "\n",
           f"\n---\n_Raw structured data: `{json_name}` (same folder)._\n"]
     return "".join(L)
+
+
+def _md_provenance(d: dict) -> List[str]:
+    ev = d.get("label_evidence") or {}
+    known = [v for v in ev.values() if v.get("known")]
+    notes = [(v["address"], n) for v in ev.values() for n in v.get("sanctions") or []]
+    L: List[str] = []
+    if known:
+        L += ["\n## Where each label comes from\n",
+              f"Labels marked _{audit.WEAK}_ rest on a single weak source (strength 1/3): verify them "
+              "independently before acting on them.\n\n",
+              "| Address | Label | Where it comes from |\n|---|---|---|\n"]
+        for v in known:
+            weak = f" **({audit.WEAK})**" if v.get("weak") else ""
+            L.append(f"| `{_md(v['address'])}` | {_md(v['name'])} ({_md(v['type'])}){weak} | {_md(v.get('note'))} |\n")
+    if notes:
+        L.append("\n## Sanctions claims not on the current list\n")
+        L += [f"- `{_md(a)}`: {_md(n)}\n" for a, n in notes]
+    return L
 
 
 _METHOD = (
@@ -254,8 +314,9 @@ _METHOD = (
     "wallets). Exchange deposit addresses are recognised either from lists exchanges publish "
     "themselves or by behaviour (forwarding most funds to one exchange), which is a strong "
     "lead, not proof. The blockchain is pseudonymous: reaching an address does not identify "
-    "its owner — an exchange can, on a legal request. Mixers sever the trail. This report is "
-    "an investigative aid, not proof of wrongdoing.")
+    "its owner — an exchange can, on a legal request. Mixers sever the trail. Every label "
+    "names the dataset it comes from; a label from a single weak source (strength 1/3) is "
+    "marked as such. This report is an investigative aid, not proof of wrongdoing.")
 
 
 # ---------------------------------------------------------------------- html
@@ -280,7 +341,7 @@ def _amount(v, symbol="") -> str:
     return f"{v:,.4f}".rstrip("0").rstrip(".") + (f" {symbol}" if symbol else "")
 
 
-def _svg(graph: dict, chain: str) -> str:
+def _svg(graph: dict, chain: str, weak: frozenset = frozenset()) -> str:
     """Left-to-right layered drawing: one column per hop from the subject."""
     nodes = {n["id"]: n for n in graph["nodes"]}
     if not nodes:
@@ -327,13 +388,15 @@ def _svg(graph: dict, chain: str) -> str:
     for nid, (x, y) in xy.items():
         n = nodes[nid]
         colour = _TYPE_COLOUR.get(n.get("type"), _TYPE_COLOUR["unknown"])
-        title = (n.get("label") + "\n" if n.get("label") else "") + nid
+        w = " (weak source)" if n.get("label") and nid in weak else ""
+        title = (n.get("label") + w + "\n" if n.get("label") else "") + nid
         name = n.get("label") or ("subject" if n.get("root") else "unlabelled")
+        name = name[:30 - len(w)] + w if w else name
         out.append(f'<a href="{_e(chains.explorer_url(nid, chain))}" target="_blank" rel="noopener">'
                    f'<title>{_e(title)}</title>'
                    f'<rect x="{x}" y="{y}" width="{W}" height="{H}" rx="8" fill="{colour}" '
                    f'fill-opacity="0.12" stroke="{colour}" stroke-width="{3 if n.get("root") else 1.4}"/>'
-                   f'<text x="{x + 10}" y="{y + 19}" class="nname">{_e(name[:30])}</text>'
+                   f'<text x="{x + 10}" y="{y + 19}" class="nname">{_e(name[:30 + len(w)])}</text>'
                    f'<text x="{x + 10}" y="{y + 36}" class="naddr">{_e(n["short"])}</text></a>')
     out.append("</svg>")
     return "".join(out)
@@ -359,6 +422,10 @@ a{color:#2563eb}ol li{margin-bottom:8px}.pill{display:inline-block;padding:1px 8
 """
 
 
+def _weak_pill(d: dict, address: str) -> str:
+    return f" <span class='pill'>{audit.WEAK}</span>" if _weak(d, address) else ""
+
+
 def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
     s, a, chain = d["summary"], d.get("assessment") or {}, d["chain"]
     sym = d["traced_asset"]
@@ -370,7 +437,10 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
         f"<p class='muted'>Generated {_e(d['generated'])} by {_e(d['tool'])} · chain {_e(chain)} · "
         f"traced asset {_e(sym)} · data from {_e(d['data_source'])}</p>",
         f"<div class='box'><b>Subject address</b><br>{_link(chains.explorer_url(d['subject'], chain), d['subject'])}"
-        + (f"<br>Known as: <b>{_e(s['label'])}</b>" if s["label"] else "") + "</div>",
+        + (f"<br>Known as: <b>{_e(s['label'])}</b>" + (f" <span class='pill'>{audit.WEAK}</span>"
+                                                       if s.get("label_weak") else "")
+           + (f"<br><span class='muted'>{_e(s['label_source'])}</span>" if s.get("label_source") else "")
+           if s["label"] else "") + "</div>",
     ]
 
     # in short
@@ -430,7 +500,7 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
     P.append("<p class='muted'>Each box links to the address on a block explorer; hover for the full "
              "address. Green: exchange · purple: mixer · red: sanctioned or scam · teal: bridge · "
              "grey: unlabelled.</p>")
-    P.append(f"<div class='graph'>{_svg(d['graph'], chain)}</div>")
+    P.append(f"<div class='graph'>{_svg(d['graph'], chain, frozenset(_weak_set(d)))}</div>")
 
     # transfers with hashes
     edges = d["graph"]["edges"]
@@ -442,7 +512,7 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
             hashes = " ".join(_link(chains.tx_url(h, chain), h[:10] + "…") for h in e.get("hashes", []))
             P.append(f"<tr><td>{_link(chains.explorer_url(e['from'], chain), e['from'])}</td>"
                      f"<td>{_link(chains.explorer_url(e['to'], chain), e['to'])}"
-                     + (f"<br><b>{_e(to_lbl)}</b>" if to_lbl else "") + "</td>"
+                     + (f"<br><b>{_e(to_lbl)}</b>" + _weak_pill(d, e["to"]) if to_lbl else "") + "</td>"
                      f"<td class='num'>{_e(_amount(e['value'], sym))}</td><td class='num'>{e['tx']}</td>"
                      f"<td>{_e(_ts(e.get('first_ts')))}<br>{_e(_ts(e.get('last_ts')))}</td>"
                      f"<td>{hashes or '—'}</td></tr>")
@@ -460,15 +530,25 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
         P.append(f"<p class='muted'>Caveat: {_e(c)}</p>")
 
     # label evidence
-    ev = [v for v in (d.get("label_evidence") or {}).values() if v.get("known")]
+    allev = list((d.get("label_evidence") or {}).values())
+    ev = [v for v in allev if v.get("known")]
     if ev:
-        P.append("<h2>Where each label comes from</h2><table><tr><th>Address</th><th>Label</th>"
-                 "<th>Source</th><th>Kind</th></tr>")
+        P.append("<h2>Where each label comes from</h2>"
+                 f"<p class='muted'>Labels marked <span class='pill'>{audit.WEAK}</span> rest on a single "
+                 "weak source (strength 1/3): verify them independently before acting on them.</p>"
+                 "<table><tr><th>Address</th><th>Label</th><th>Where it comes from</th><th>Strength</th></tr>")
         for v in ev:
             P.append(f"<tr><td>{_link(chains.explorer_url(v['address'], chain), v['address'])}</td>"
-                     f"<td>{_e(v['name'])}</td><td>{_e(v['source']) or '<i>none recorded</i>'}</td>"
-                     f"<td>{_e(v['source_kind']) or '—'}</td></tr>")
+                     f"<td>{_e(v['name'])} ({_e(v['type'])})"
+                     + (f" <span class='pill'>{audit.WEAK}</span>" if v.get("weak") else "") + "</td>"
+                     f"<td>{_e(v.get('note')) or '<i>none recorded</i>'}</td>"
+                     f"<td>{_e(v.get('strength', 0))}/3 {_e(v.get('source_kind') or '')}</td></tr>")
         P.append("</table>")
+    notes = [(v["address"], n) for v in allev for n in v.get("sanctions") or []]
+    if notes:
+        P.append("<h2>Sanctions claims not on the current list</h2><ul>"
+                 + "".join(f"<li>{_link(chains.explorer_url(a, chain), a)}: {_e(n)}</li>" for a, n in notes)
+                 + "</ul>")
 
     # summary + counterparties
     P.append("<h2>Subject address</h2><table>")
@@ -482,7 +562,8 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
                  f"<th>In ({_e(sym)})</th><th>Out ({_e(sym)})</th><th>Txs</th></tr>")
         for c in d["top_counterparties"]:
             P.append(f"<tr><td>{_link(chains.explorer_url(c['address'], chain), c['address'])}</td>"
-                     f"<td>{_e(c['label']) or '—'}</td><td class='num'>{_e(_amount(c['in']))}</td>"
+                     f"<td>{_e(c['label']) or '—'}{_weak_pill(d, c['address']) if c.get('label') else ''}</td>"
+                     f"<td class='num'>{_e(_amount(c['in']))}</td>"
                      f"<td class='num'>{_e(_amount(c['out']))}</td><td class='num'>{c['txs']}</td></tr>")
         P.append("</table>")
 
