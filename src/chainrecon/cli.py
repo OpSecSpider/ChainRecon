@@ -14,7 +14,7 @@ import requests
 import typer
 from rich.console import Console
 
-from chainrecon import __version__, config
+from chainrecon import __version__, config, untrusted
 from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
 import time
@@ -53,6 +53,8 @@ def _main(
     chains_mod.OFFLINE = offline
 
 from chainrecon import chains as chains_mod
+
+_t = untrusted.rich      # label names, notes and memos are untrusted text (design.md decision 9)
 
 CHAIN_OPT = typer.Option("eth", "--chain", "-c",
                          help=f"One of: {chains_mod.ALL_CHAINS}")
@@ -97,7 +99,7 @@ def investigate(
     console.print(f"  Balance still on this address: {bal}")
     console.print(f"  Transfers analysed: {r['transfers']}")
     if r["label"]:
-        console.print(f"  This address is known: [bold red]{r['label']}[/bold red]")
+        console.print(f"  This address is known: [bold red]{_t(r['label'])}[/bold red]")
 
     if r["tree"] is not None and r["findings"]:
         console.print("\n[bold]Where the money went[/bold]")
@@ -113,19 +115,19 @@ def investigate(
             amount = f"{f['value_reached']} {f.get('symbol','')}"
             if f.get("usd_reached") is not None:
                 amount += f" ≈ {prices.fmt_usd(f['usd_reached'])}"
-            console.print(f"  [{colour}]{f['label']}[/{colour}] — {amount}")
+            console.print(f"  [{colour}]{_t(f['label'])}[/{colour}] — {_t(amount)}")
 
     # --- guidance ---
     g = r["guidance"]
-    console.print(Panel(g["headline"], title="[bold]In plain terms[/bold]",
+    console.print(Panel(_t(g["headline"]), title="[bold]In plain terms[/bold]",
                         border_style="cyan", padding=(1, 2)))
 
     console.print("\n[bold]What to do next[/bold]\n")
     for i, s in enumerate(g["steps"], 1):
         tag = " [bold red](do this first)[/bold red]" if s.get("urgent") else ""
-        console.print(f"[bold]{i}. {s['title']}[/bold]{tag}")
+        console.print(f"[bold]{i}. {_t(s['title'])}[/bold]{tag}")
         for line in s["body"].split("\n"):
-            console.print(f"   {line}")
+            console.print(f"   {_t(line)}")
         console.print()
 
     console.print(Panel(g["warning"], title="[bold red]Beware of recovery scams[/bold red]",
@@ -487,8 +489,8 @@ def label(
     """Look up what an address is (from the local label DB) and its risk score."""
     hit = labels.lookup(address)
     if hit:
-        console.print(f"{labels.icon(address)} [bold]{hit['name']}[/bold] "
-                      f"— type: {hit['type']}, risk: {labels.risk_score(address)}/100")
+        console.print(f"{labels.icon(address)} [bold]{_t(hit['name'])}[/bold] "
+                      f"— type: {_t(hit['type'])}, risk: {labels.risk_score(address)}/100")
     else:
         console.print(f"⚪ [dim]Unknown address[/dim] — no label, risk 0/100")
 
@@ -529,7 +531,7 @@ def labels_audit():
         console.print(f"\n  [yellow]{len(a['unsourced'])} labels carry no source[/yellow] "
                       "— they are inherited, not evidenced. Treat them as weaker.")
         for u in a["unsourced"][:8]:
-            console.print(f"     [dim]{u['name']} ({u['type']})[/dim]")
+            console.print(f"     [dim]{_t(u['name'])} ({_t(u['type'])})[/dim]")
 
     from chainrecon.labels import bulk
     downloaded = bulk.sets()
@@ -588,11 +590,11 @@ def labels_why(
         sanctions_notes()
         sources()
         raise typer.Exit()
-    console.print(f"  claim   : [bold]{e['name']}[/bold] ({e['type']})")
-    console.print(f"  source  : {e['source'] or '[yellow]none recorded[/yellow]'}")
-    console.print(f"  kind    : {e['source_kind'] or '—'}  (strength {e['strength']}/3)")
+    console.print(f"  claim   : [bold]{_t(e['name'])}[/bold] ({_t(e['type'])})")
+    console.print(f"  source  : {_t(e['source']) if e['source'] else '[yellow]none recorded[/yellow]'}")
+    console.print(f"  kind    : {_t(e['source_kind'] or '—')}  (strength {e['strength']}/3)")
     if e.get("added"):
-        console.print(f"  added   : {e['added']}")
+        console.print(f"  added   : {_t(e['added'])}")
     sanctions_notes()
     sources()
     if not e["source"]:
@@ -643,11 +645,11 @@ def update_labels(
         if cnt is None:
             console.print(f"  [dim]–[/dim] {name}")
         elif err:
-            console.print(f"  [red]✗[/red] {name}: {err}")
+            console.print(f"  [red]✗[/red] {name}: {_t(err)}")
         else:
             console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] addresses")
         if note:
-            console.print(f"    [dim]{note}[/dim]")
+            console.print(f"    [dim]{_t(note)}[/dim]")
     if okx or okx_file:
         try:
             n, snap = bulk.import_okx(str(okx_file) if okx_file else None,
@@ -788,16 +790,16 @@ def assess(
         raise typer.Exit(1)
 
     colour = "red" if a["risk"] >= 60 else "yellow" if a["risk"] >= 25 else "green"
-    console.print(Panel(a["assessment"], title="[bold]Assessment[/bold]",
+    console.print(Panel(_t(a["assessment"]), title="[bold]Assessment[/bold]",
                         border_style=colour, padding=(1, 2)))
 
     if a["signals"]:
         console.print("\n[bold]What this rests on[/bold]\n")
         for s in a["signals"]:
             c = {"high": "green", "medium": "yellow", "low": "dim"}[s["confidence"]]
-            console.print(f"  [bold]{s['name']}[/bold]  [{c}]{s['confidence']} confidence[/{c}]")
-            console.print(f"    observed : {s['observed']}")
-            console.print(f"    means    : {s['implication']}")
+            console.print(f"  [bold]{_t(s['name'])}[/bold]  [{c}]{s['confidence']} confidence[/{c}]")
+            console.print(f"    observed : {_t(s['observed'])}")
+            console.print(f"    means    : {_t(s['implication'])}")
             console.print()
 
     console.print(f"  risk       : [{colour}]{a['risk']}/100[/{colour}]")
@@ -1182,8 +1184,8 @@ def case_show(name: str = CASE_ARG):
                 f"{chains_mod.symbol(a['chain'])} · seen "
                 + (render._ts(str(s['last_seen'])) if s.get("last_seen") else "never")
                 + f" · taken {render._ts(str(s['at']))}")
-            t.add_row(a["role"], a["chain"], a["address"], labels.label_of(a["address"]) or "",
-                      a.get("note") or "", snap)
+            t.add_row(_t(a["role"]), _t(a["chain"]), _t(a["address"]), _t(labels.label_of(a["address"]) or ""),
+                      _t(a.get("note") or ""), snap)
         console.print(t)
     else:
         console.print("[dim]No addresses yet.[/dim]")

@@ -22,9 +22,9 @@ import io
 import math
 from collections import defaultdict
 from typing import Dict, Tuple
-from xml.sax.saxutils import escape, quoteattr
+from xml.sax.saxutils import quoteattr as _quoteattr
 
-from chainrecon import chains
+from chainrecon import chains, untrusted
 
 # the web UI's colours for each kind of address; "unknown" is darker than the web
 # UI's grey, which vanishes on Gephi's white background
@@ -44,17 +44,15 @@ EDGE_KEYS = [("amount", "double"), ("symbol", "string"), ("usd", "double"), ("tr
 CSV_HEAD = ["from", "from_label", "from_kind", "to", "to_label", "to_kind", "amount", "symbol",
             "usd", "transfers", "memo", "chain", "from_explorer", "to_explorer"]
 
-# A spreadsheet runs a cell that starts with one of these as a formula. Memos and
-# explorer names come from the chain, where anyone can write "=HYPERLINK(...)".
-_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+# Memos, labels and explorer names come from the chain or from imported datasets,
+# where anyone can write "=HYPERLINK(...)" or "<script>": cells go through
+# untrusted.csv, XML text through untrusted.xml (design.md decision 9).
+csv_safe = untrusted.csv
+escape = untrusted.xml
 
 
-def csv_safe(value):
-    """A cell a spreadsheet shows as text: text that would start a formula gets a
-    leading apostrophe. Numbers are left alone, so amounts stay numbers."""
-    if isinstance(value, str) and value.startswith(_FORMULA_START):
-        return "'" + value
-    return value
+def quoteattr(v) -> str:
+    return _quoteattr(untrusted.xml_text(v))
 
 
 def layout(graph: dict) -> Dict[str, Tuple[float, float]]:

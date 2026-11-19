@@ -10,12 +10,11 @@ left blank to fill in.
 English for exchanges' compliance teams, Russian for a police report.
 """
 import datetime as dt
-import html
 import json
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from chainrecon import __version__, chains, drain
+from chainrecon import __version__, chains, drain, untrusted
 from chainrecon.labels import audit, labels
 
 # law-enforcement request portals, only where checked against the exchange's own site
@@ -197,31 +196,32 @@ def render_markdown(doc: Dict, lang: str = "en") -> str:
     if res["verdict"] == "no_drain":
         return f"# {t['title']}\n\n{t['nothing']}\n"
     f = _facts(doc, lang)
+    m, code = untrusted.md, untrusted.md_code       # labels, memos and notes are untrusted text
     tx = lambda h: f"[{h[:16]}…]({chains.tx_url(h, doc['chain'])})"
     L = [f"# {t['title']}\n", f"## {t['victim']}\n",
          f"- {t['name']}: ____________________\n", f"- {t['contact']}: ____________________\n",
-         f"- {t['wallet']}: `{res['address']}` ({doc['chain'].upper()})\n", f"- {t['discovered']}: __________\n",
-         f"\n## {t['summary']}\n"] + [p + "\n\n" for p in f["paras"]]
+         f"- {t['wallet']}: {code(res['address'])} ({m(doc['chain'].upper())})\n", f"- {t['discovered']}: __________\n",
+         f"\n## {t['summary']}\n"] + [m(p) + "\n\n" for p in f["paras"]]
     L += [f"## {t['chronology']}\n", f"| {' | '.join(t['cols'])} |\n|---|---|---|\n"]
-    L += [f"| {a} | {b} | {tx(h)} |\n" for a, b, h in f["rows"]]
+    L += [f"| {m(a)} | {m(b)} | {tx(h)} |\n" for a, b, h in f["rows"]]
     L += [f"\n## {t['path']}\n"]
     if f["deps"]:
         for d in f["deps"]:
-            L += [d["text"] + "\n\n", d["via"] + "\n\n", " · ".join(tx(h) for h in d["links"] if h) + "\n\n"]
-        L += [f"## {t['requests']}\n"] + [f"- {d['req_exchange']}\n- {d['req_police']}\n" for d in f["deps"]]
+            L += [m(d["text"]) + "\n\n", m(d["via"]) + "\n\n", " · ".join(tx(h) for h in d["links"] if h) + "\n\n"]
+        L += [f"## {t['requests']}\n"] + [f"- {m(d['req_exchange'])}\n- {m(d['req_police'])}\n" for d in f["deps"]]
     else:
         L.append(t["none"] + "\n")
     if f["labels"]:
         L += [f"\n## {t['labels']}\n", t["labels_text"] + "\n\n"]
         for a, name, note, sanctions, weak in f["labels"]:
-            L.append(f"- `{a}` — {name}" + (f" (**{t['weak']}**)" if weak else "") + f": {note}\n")
-            L += [f"  - {n}\n" for n in sanctions]
-    L += [f"\n## {t['method']}\n", f["method"] + "\n", f"\n{t['sign']}: ____________________\n"]
+            L.append(f"- {code(a)} — {m(name)}" + (f" (**{t['weak']}**)" if weak else "") + f": {m(note)}\n")
+            L += [f"  - {m(n)}\n" for n in sanctions]
+    L += [f"\n## {t['method']}\n", m(f["method"]) + "\n", f"\n{t['sign']}: ____________________\n"]
     return "".join(L)
 
 
 def render_html(doc: Dict, lang: str = "en") -> str:
-    t, res, e = T[lang], doc["check"], html.escape
+    t, res, e = T[lang], doc["check"], untrusted.html
     head = (f"<!doctype html><html lang='{lang}'><head><meta charset='utf-8'><title>{e(t['title'])}</title>"
             "<style>body{font:15px/1.55 Georgia,'Times New Roman',serif;max-width:860px;margin:32px auto;padding:0 20px;"
             "color:#111}h1{font-size:24px}h2{font-size:18px;margin-top:28px;border-bottom:1px solid #999}"

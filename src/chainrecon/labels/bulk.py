@@ -30,7 +30,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 import requests
 
-from chainrecon import addresses, config
+from chainrecon import addresses, config, untrusted
 
 DB_PATH: Path = config.DATA_DIR / "bulk_labels.sqlite"
 
@@ -103,6 +103,10 @@ def _has_table(c: sqlite3.Connection, name: str) -> bool:
                      (name,)).fetchone() is not None
 
 
+def _clean(v):
+    return untrusted.plain(v) if isinstance(v, str) else v
+
+
 def replace_dataset(meta: dict, rows: Iterable[dict]) -> int:
     """Store one dataset's rows, replacing its previous copy in one transaction.
 
@@ -114,8 +118,10 @@ def replace_dataset(meta: dict, rows: Iterable[dict]) -> int:
     fresh: Dict[str, tuple] = {}
     for r in rows:
         key = r["key"].strip().lower()
-        fresh[key] = tuple(key if col == "key" else name if col == "dataset" else r.get(col)
-                           for col in IMPORTED_COLS)
+        # imported text is untrusted: control codes (terminal escapes) never reach the DB;
+        # markup and formulas are neutralised by each output (design.md decision 9)
+        fresh[key] = tuple(key if col == "key" else name if col == "dataset"
+                           else _clean(r.get(col)) for col in IMPORTED_COLS)
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(DB_PATH)
     try:

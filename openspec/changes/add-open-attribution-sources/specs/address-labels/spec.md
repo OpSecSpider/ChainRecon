@@ -26,3 +26,12 @@ Results of heuristics (address clusters, common-funder links, gas clustering) SH
 - **WHEN** a heuristic groups an unlabelled address with a labelled exchange address
 - **THEN** the unlabelled address stays unlabelled
 - **AND** the report shows the grouping as heuristic with its method
+
+### Requirement: Imported label text is shown as text
+Names, categories and upstream URLs from imported datasets SHALL be treated as untrusted text: escaped in HTML, unable to open raw HTML, a link or a table cell in Markdown, shown as text in the terminal, and unable to start a formula in CSV. URLs from datasets SHALL be shown as text, not as links.
+
+#### Scenario: Label with markup and a formula
+- **WHEN** an imported label is named `<script>alert(1)</script>` and another `=HYPERLINK("https://evil.example","x")`
+- **AND** the user saves a case file, an evidence pack and a CSV export showing them
+- **THEN** the HTML shows the name as text and holds no `<script>` element
+- **AND** the CSV cell starts with an apostrophe, so a spreadsheet shows it as text

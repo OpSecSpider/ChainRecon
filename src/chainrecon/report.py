@@ -16,7 +16,6 @@ The same data is written as JSON (for analysts) and Markdown. Everything is read
 through the shared chain layer, so reports work on every supported chain.
 """
 import hashlib
-import html
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,7 +23,7 @@ from typing import Dict, List, Optional
 
 from rich.console import Console
 
-from chainrecon import __version__, chains, heuristics, prices
+from chainrecon import __version__, chains, heuristics, prices, untrusted
 from chainrecon import freeze as freeze_mod
 from chainrecon import trace as trace_mod
 from chainrecon.labels import audit, labels
@@ -236,9 +235,8 @@ def _weak_set(d: dict) -> set:
     return {a for a, v in (d.get("label_evidence") or {}).items() if v.get("weak")}
 
 
-def _md(v) -> str:
-    """A Markdown table cell: imported text cannot break the row or start a new one."""
-    return " ".join(("" if v is None else str(v)).replace("|", "\\|").split())
+# Markdown text and cells: imported text cannot break a row, open a link or raw HTML
+_md, _code = untrusted.md, untrusted.md_code
 
 
 # ------------------------------------------------------------------ markdown
@@ -248,17 +246,17 @@ def _render_md(d: dict, json_name: str) -> str:
     a = d.get("assessment") or {}
     L = [f"# ChainRecon investigation report\n\n",
          f"**Generated:** {d['generated']}  •  **Tool:** {d['tool']}  \n",
-         f"**Subject:** `{d['subject']}`  •  **Chain:** {d['chain']}  •  "
-         f"**Traced asset:** {d['traced_asset']}\n",
-         "\n## Assessment\n", (a.get("assessment") or _headline(d["key_findings"])) + "\n"]
+         f"**Subject:** {_code(d['subject'])}  •  **Chain:** {_md(d['chain'])}  •  "
+         f"**Traced asset:** {_md(d['traced_asset'])}\n",
+         "\n## Assessment\n", (_md(a["assessment"]) if a.get("assessment") else _headline(d["key_findings"])) + "\n"]
     if a.get("risk") is not None:
         L.append(f"\nRisk {a['risk']}/100, confidence {a.get('confidence')}.\n")
     for f in d.get("freeze") or []:
         if f.get("frozen"):
-            L.append(f"\n**{freeze_mod.describe_frozen(f)}.**\n")
+            L.append(f"\n**{_md(freeze_mod.describe_frozen(f))}.**\n")
         elif f.get("actionable"):
-            L.append(f"\n**{f['movable']:,.2f} {f['token']} is still at this address and not "
-                     f"frozen.** {f['how']}\n")
+            L.append(f"\n**{f['movable']:,.2f} {_md(f['token'])} is still at this address and not "
+                     f"frozen.** {_md(f['how'])}\n")
     L += ["\n## Summary\n", "| Field | Value |\n|---|---|\n",
           f"| Balance | {s['balance_native']} {s['native_symbol']} |\n",
           f"| Transfers analysed | {s['transfers_analysed']} |\n",
@@ -269,21 +267,21 @@ def _render_md(d: dict, json_name: str) -> str:
     if d["key_findings"]:
         L.append("| Entity | Type | Risk | Value reached | ≈ USD |\n|---|---|---|---|---|\n")
         for f in d["key_findings"]:
-            memo = f" (deposit memo {f['memo']})" if f.get("memo") else ""
+            memo = f" (deposit memo {_md(f['memo'])})" if f.get("memo") else ""
             heur = heuristics.is_heuristic(f)
             kind = f" ({heuristics.tag(f['method'])})" if heur else ""
             weak = f" ({audit.WEAK})" if not heur and _weak(d, f["address"]) else ""
-            L.append(f"| {_md(f['label'])}{memo}{weak} | {f['type']}{kind} | {f['risk']}/100 | {f['value_reached']} "
-                     f"{f.get('symbol', '')} | {prices.fmt_usd(f.get('usd_reached'))} |\n")
+            L.append(f"| {_md(f['label'])}{memo}{weak} | {_md(f['type'])}{kind} | {f['risk']}/100 | {f['value_reached']} "
+                     f"{_md(f.get('symbol', ''))} | {prices.fmt_usd(f.get('usd_reached'))} |\n")
     else:
         L.append("_None within the traced depth._\n")
     L += ["\n## Top counterparties\n", "| Address | Label | In | Out | Txs |\n|---|---|---|---|---|\n"]
     for c in d["top_counterparties"]:
         weak = f" ({audit.WEAK})" if c.get("label") and _weak(d, c["address"]) else ""
-        L.append(f"| `{c['address']}` | {_md(c['label']) or '—'}{weak} | {c['in']} | {c['out']} | {c['txs']} |\n")
+        L.append(f"| {_code(c['address'])} | {_md(c['label']) or '—'}{weak} | {c['in']} | {c['out']} | {c['txs']} |\n")
     L += _md_provenance(d)
     L += [f"\n## Fund-flow trace (depth {d['trace_depth']})\n",
-          "```\n" + (d["tree_text"] or "").rstrip() + "\n```\n",
+          untrusted.fence(d["tree_text"] or ""),
           "\n## Methodology & limitations\n", _METHOD + "\n",
           f"\n---\n_Raw structured data: `{json_name}` (same folder)._\n"]
     return "".join(L)
@@ -301,10 +299,10 @@ def _md_provenance(d: dict) -> List[str]:
               "| Address | Label | Where it comes from |\n|---|---|---|\n"]
         for v in known:
             weak = f" **({audit.WEAK})**" if v.get("weak") else ""
-            L.append(f"| `{_md(v['address'])}` | {_md(v['name'])} ({_md(v['type'])}){weak} | {_md(v.get('note'))} |\n")
+            L.append(f"| {_code(v['address'])} | {_md(v['name'])} ({_md(v['type'])}){weak} | {_md(v.get('note'))} |\n")
     if notes:
         L.append("\n## Sanctions claims not on the current list\n")
-        L += [f"- `{_md(a)}`: {_md(n)}\n" for a, n in notes]
+        L += [f"- {_code(a)}: {_md(n)}\n" for a, n in notes]
     return L
 
 
@@ -326,8 +324,7 @@ _TYPE_COLOUR = {"exchange": "#1f9d55", "offramp": "#1f9d55", "mixer": "#7c3aed",
                 "unknown": "#64748b"}
 
 
-def _e(v) -> str:
-    return html.escape("" if v is None else str(v), quote=True)
+_e = untrusted.html             # every value placed in the HTML report
 
 
 def _link(url: str, text: str, mono: bool = True) -> str:

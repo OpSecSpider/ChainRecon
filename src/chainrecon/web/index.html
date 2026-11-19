@@ -814,12 +814,15 @@ $('#exp-csv').addEventListener('click',()=>downloadGraph('csv'));
 
 function downloadCsv(){
   const head=['address','hop',`amount_sent_${victimSym}`,'transactions','first_seen_utc','last_seen_utc','label','explorer'];
-  // a cell starting with = + - @ is run as a formula by spreadsheets; labels can come
-  // from explorer tags anyone sets, so such text gets a leading apostrophe
-  const cell=v=>{ const s=String(v??''); return /^[=+\-@\t\r]/.test(s)?"'"+s:s; };
+  // labels come from imported datasets and explorer tags anyone can set (design.md
+  // decision 9): text that would start a formula, also after spaces, gets a leading
+  // apostrophe (as untrusted.csv does), and every cell is quoted
+  const cell=v=>{ let s=String(v??'').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g,'');
+    if(typeof v==='string' && /^[\s]*[=+\-@\t\r\n]/.test(s)) s="'"+s;
+    return '"'+s.replace(/"/g,'""')+'"'; };
   const body=victimRows.map(r=>[r.address,r.hop,r.value,r.txs,dstamp(r.first_seen),dstamp(r.last_seen),
-    cell((r.label||'').replace(/,/g,';')),r.explorer].join(','));
-  const blob=new Blob([[head.join(','),...body].join('\n')],{type:'text/csv;charset=utf-8'});
+    r.label||'',r.explorer].map(cell).join(','));
+  const blob=new Blob([[head.map(cell).join(','),...body].join('\n')],{type:'text/csv;charset=utf-8'});
   const u=URL.createObjectURL(blob), l=document.createElement('a');
   l.href=u; l.download=`sources_${chain()}_${$('#addr').value.trim().slice(0,12)}.csv`;
   l.click(); URL.revokeObjectURL(u);
