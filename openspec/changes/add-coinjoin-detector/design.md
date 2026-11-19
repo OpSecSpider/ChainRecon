@@ -69,7 +69,9 @@ Selftest uses synthetic transactions for each rule and boundary (4 vs 5 inputs, 
 - False positives on the generic rule (batch payouts with equal amounts): `medium` confidence and trace stops with an explicit note; the investigator can still read the transaction. Clustering loses links only through that transaction.
 - Store refetch on upgrade costs requests for big Bitcoin histories once.
 
+Constants pinned in task 1.1 (2026-11-19) from Dumplings `Constants.cs` (commit fcf00a0) and `Scanner.cs` (0addd31), each start height cited there to the project's announcement; all confirmed, none left out: first Wasabi 1 block 530500, no-coordinator-address block 610000, two Wasabi 1 coordinator addresses, base denomination 0.1 BTC ± 0.02 BTC; first Wasabi 2 block 741213; first Whirlpool block 570000, pools 0.001/0.01/0.05/0.5 BTC. Two details read from `Scanner.cs` that the wording above left out and that the implementation keeps: a Wasabi 2 round has its inputs and its outputs sorted by value, descending; Whirlpool also requires the round mined at or after block 570000. A missing `block_height` (unconfirmed) counts as newer than every start height.
+
 ## Open Questions
 
-- Exact constants in decision 1 — to be pinned during task 1.1 with citations.
+- Exact constants in decision 1 — answered in task 1.1, see above.
 - Whether to follow Whirlpool post-mix outputs one hop as "probably the same owner's remix" — out of scope; not a deterministic rule.

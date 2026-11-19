@@ -2,7 +2,7 @@
 
 ## 1. Detector and data
 
-- [ ] 1.1 `src/chainrecon/coinjoin.py`: `detect(tx)` with the four rules of design decision 1; pin the constants (Wasabi block heights, Wasabi 1 base denomination/precision and coordinator scripts, Whirlpool pool sizes) from primary sources cited in the docstring, leaving out any that cannot be confirmed and noting it in design.md. `heuristics.METHODS["coinjoin"]`. Verify: selftest section with synthetic transactions — one match per protocol, and non-matches for coinbase, 4-input Whirlpool look-alike, two equal outputs, a single input paying an equal output plus change.
+- [x] 1.1 `src/chainrecon/coinjoin.py`: `detect(tx)` with the four rules of design decision 1; pin the constants (Wasabi block heights, Wasabi 1 base denomination/precision and coordinator scripts, Whirlpool pool sizes) from primary sources cited in the docstring, leaving out any that cannot be confirmed and noting it in design.md. `heuristics.METHODS["coinjoin"]`. Verify: selftest section with synthetic transactions — one match per protocol, and non-matches for coinbase, 4-input Whirlpool look-alike, two equal outputs, a single input paying an equal output plus change.
 - [ ] 1.2 Fixtures: `tools/refresh_coinjoin_fixtures.py` (txids → Esplora JSON, by hand only) and `tools/fixtures/coinjoin/` with at least one real Whirlpool, Wasabi 1, Wasabi 2 and JoinMarket-like round and a sample of crocs-muni `false_cjtxs.json` ids; crocs-muni MIT notice in `licenses-third-party`. Verify: selftest runs `detect` over the fixtures — rounds match their protocol, listed false positives do not match that protocol; no network.
 
 ## 2. Transfers and store

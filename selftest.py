@@ -3659,6 +3659,101 @@ check("offline: the guidance names the stored snapshot with its reason, not a li
       and not any(st["title"].endswith("is frozen by Tether") for st in g58["steps"]), str(g58["steps"])[:600])
 
 
+
+# ---------------------------------------------------------------- CoinJoin detector
+section("59. CoinJoin rounds are recognised by published rules (add-coinjoin-detector 1.1)")
+from chainrecon import coinjoin as cj59
+_n59 = [0]
+
+
+def _o59(value, kind="v0_p2wpkh", addr=None):
+    _n59[0] += 1
+    a = addr or f"bc1qcj{_n59[0]:06d}"
+    return {"scriptpubkey": "0014" + format(_n59[0], "040x"), "scriptpubkey_type": kind,
+            "scriptpubkey_address": a, "value": value}
+
+
+def tx59(ins, outs, height=800_000, in_kind="v0_p2wpkh", out_kind="v0_p2wpkh", coinbase=False):
+    return {"txid": f"{_n59[0]:064x}", "status": {"confirmed": True, "block_height": height},
+            "vin": [{"is_coinbase": coinbase, "prevout": _o59(v, in_kind)} for v in ins],
+            "vout": [_o59(v, out_kind) for v in outs]}
+
+
+POOL59 = 1_000_000                                  # 0.01 BTC
+whirl59 = tx59([POOL59, POOL59, POOL59 + 50_000, POOL59 + 100_000, POOL59 + 110_000], [POOL59] * 5)
+d59 = cj59.detect(whirl59)
+check("Whirlpool 5×5 at a pool size → whirlpool, high, pool as denomination",
+      d59 and (d59["protocol"], d59["confidence"], d59["denomination"], d59["equal_outputs"])
+      == ("whirlpool", "high", POOL59, 5), str(d59))
+check("4-input Whirlpool look-alike is no Whirlpool round",
+      (cj59.detect(tx59([POOL59] * 4, [POOL59] * 4)) or {}).get("protocol") != "whirlpool")
+check("Whirlpool pool size not in the list → not whirlpool",
+      (cj59.detect(tx59([2_000_000] * 5, [2_000_000] * 5)) or {}).get("protocol") != "whirlpool")
+check("Whirlpool input beyond pool + 0.0011 BTC → not whirlpool",
+      (cj59.detect(tx59([POOL59] * 4 + [POOL59 + 120_000], [POOL59] * 5)) or {}).get("protocol") != "whirlpool")
+check("Whirlpool before its launch height → not whirlpool",
+      (cj59.detect(tx59([POOL59] * 5, [POOL59] * 5, height=560_000)) or {}).get("protocol") != "whirlpool")
+
+# Wasabi 2: 60 inputs (P2WPKH and Taproot), outputs mostly standard denominations, both sorted descending
+den59 = sorted(cj59.WASABI2_DENOMINATIONS)
+std59 = [v for v in den59 if 100_000 <= v <= 50_000_000][:30]
+outs59 = sorted(std59 + std59[:10] + [1_234_567, 987_654], reverse=True)
+ins59 = sorted(range(1_000_000, 1_000_000 + 60 * 7919, 7919), reverse=True)
+w2 = tx59(ins59, outs59)
+for i, v in enumerate(w2["vin"]):
+    if i % 3 == 0:
+        v["prevout"]["scriptpubkey_type"] = "v1_p2tr"
+d59 = cj59.detect(w2)
+check("Wasabi 2 round (60 inputs, P2WPKH + Taproot, standard denominations) → wasabi2, high",
+      d59 and (d59["protocol"], d59["confidence"], d59["denomination"]) == ("wasabi2", "high", None), str(d59))
+check("Wasabi 2 denominations: 5,000 sats … 1,343.75 BTC; 2ⁱ, 3ⁱ, 2·3ⁱ, 1/2/5·10ⁱ",
+      min(den59) == 5_000 and max(den59) <= 134_375_000_000 < 3 * max(den59) and 2 ** 20 in den59 and 3 ** 12 in den59
+      and 2 * 3 ** 10 in den59 and 5 * 10 ** 6 in den59 and 7_000 not in den59)
+check("the same round before Wasabi 2 started → not wasabi2",
+      (cj59.detect(tx59(ins59, outs59, height=741_000)) or {}).get("protocol") != "wasabi2")
+check("the same round with 49 inputs → not wasabi2",
+      (cj59.detect(tx59(ins59[:49], outs59)) or {}).get("protocol") != "wasabi2")
+check("the same round with a P2SH input → not wasabi2",
+      (cj59.detect(tx59(ins59, outs59, in_kind="p2sh")) or {}).get("protocol") != "wasabi2")
+
+# Wasabi 1: ≥ 10 equal ~0.1 BTC outputs, change and coordinator fee unique
+w1 = tx59([10_500_000 + i * 1000 for i in range(12)], [10_000_000] * 12 + [300_000, 250_000, 30_000],
+          height=650_000)
+d59 = cj59.detect(w1)
+check("Wasabi 1 round (12 × 0.1 BTC, unique change) → wasabi1, high",
+      d59 and (d59["protocol"], d59["confidence"], d59["denomination"]) == ("wasabi1", "high", 10_000_000), str(d59))
+early59 = tx59([10_500_000] * 4, [10_000_000] * 3 + [400_000])
+early59["status"]["block_height"] = 560_000
+early59["vout"][3]["scriptpubkey_address"] = sorted(cj59.WASABI1_COORDINATOR_ADDRESSES)[0]
+check("early Wasabi 1 round: pays a coordinator address and has 3 equal outputs → wasabi1",
+      (cj59.detect(early59) or {}).get("protocol") == "wasabi1", str(cj59.detect(early59)))
+
+# generic / JoinMarket-like
+jm59 = tx59([30_000_000, 25_000_000, 40_000_000], [20_000_000] * 3 + [9_900_000, 4_900_000, 20_900_000],
+            out_kind="v0_p2wsh")
+d59 = cj59.detect(jm59)
+check("JoinMarket-like: 3 equal outputs, 3 changes, 3 makers → equal-output, medium",
+      d59 and (d59["protocol"], d59["confidence"], d59["denomination"]) == ("equal-output", "medium", 20_000_000),
+      str(d59))
+check("two equal outputs from two inputs → not a CoinJoin",
+      cj59.detect(tx59([30_000_000, 25_000_000], [20_000_000] * 2 + [14_900_000])) is None)
+check("one input paying two equal amounts → not a CoinJoin",
+      cj59.detect(tx59([50_000_000], [20_000_000] * 2 + [9_900_000])) is None)
+check("a single input that could pay an equal output plus change by itself → not a CoinJoin",
+      cj59.detect(tx59([30_000_000, 25_000_000, 60_000_000],
+                       [20_000_000] * 3 + [9_900_000, 4_900_000, 20_900_000])) is None)
+check("one owner's three inputs (same script) → not a CoinJoin",
+      (lambda t: (t["vin"][1]["prevout"].update(scriptpubkey=t["vin"][0]["prevout"]["scriptpubkey"]),
+                  t["vin"][2]["prevout"].update(scriptpubkey=t["vin"][0]["prevout"]["scriptpubkey"]),
+                  cj59.detect(t))[2])(tx59([30_000_000, 25_000_000, 41_000_000],
+                                            [20_000_000] * 3 + [9_900_000, 4_900_000, 20_900_000])) is None)
+cb59 = tx59([POOL59] * 5, [POOL59] * 5, coinbase=True)
+check("a coinbase transaction is never a CoinJoin", cj59.detect(cb59) is None)
+check("no equal outputs → not a CoinJoin", cj59.detect(tx59([5_000_000, 6_000_000], [4_000_000, 6_900_000])) is None)
+check("heuristic method 'coinjoin' is known and described",
+      "coinjoin" in heuristics.METHODS and "CoinJoin" in heuristics.describe("coinjoin")
+      and heuristics.mark({}, "coinjoin")["method"] == "coinjoin")
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

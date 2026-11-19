@@ -25,6 +25,8 @@ METHODS: Dict[str, str] = {
     "common-input": "addresses that co-sign inputs of one transaction are probably one owner's",
     "bridge-timing": "a same-address arrival on another chain with a matching amount soon after "
                      "a bridge deposit is probably the same funds",
+    "coinjoin": "equal outputs and many unrelated inputs in one transaction mean a CoinJoin round, "
+                "so the funds' path through it cannot be followed",
 }
 
 
