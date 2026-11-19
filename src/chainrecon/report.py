@@ -67,6 +67,10 @@ def _headline(findings: list) -> str:
         return ("Funds from this address probably reach a **centralised exchange** through a deposit "
                 "address (heuristic: offramp-forwarding, not a label) — check the forwarding "
                 "transactions before a legal request to that exchange.")
+    if "coinjoin" in types:
+        return ("Funds from this address enter a **CoinJoin round** (heuristic: coinjoin), where the "
+                "path cannot be followed on-chain; no label or risk follows from it. Other flows are "
+                "traced as usual.")
     return ("No labelled entities were reached within the traced depth. Increase --depth or "
             "extend the label database, then re-run.")
 
@@ -76,7 +80,7 @@ def _counterparties(me: str, rows: List[dict], top: int = 15) -> List[dict]:
     for r in rows:
         frm, to = r.get("from") or "", r.get("to") or ""
         other = to if frm == me else frm if to == me else ""
-        if not other or other == me:
+        if not other or other == me or r.get("kind"):    # plumbing, notes, CoinJoin rounds
             continue
         rec = agg.setdefault(other, [0.0, 0.0, 0])
         rec[1 if frm == me else 0] += r.get("value", 0) or 0
@@ -92,7 +96,20 @@ def _edge_evidence(graph: dict, chain: str, asset) -> None:
 
     The history is already in the local store from the trace, so this costs no
     requests."""
+    cj = {n["id"]: n for n in graph["nodes"] if n.get("type") == "coinjoin"}
     for e in graph["edges"]:
+        round_ = cj.get(e["to"]) or cj.get(e["from"])
+        if round_:
+            # a CoinJoin step is no address: its transactions are the rounds themselves
+            addr = e["from"] if e["to"] in cj else e["to"]
+            try:
+                rows = chains.transfers(addr, chain, 1000, asset=asset)
+            except chains.ChainError:
+                rows = []
+            ts = sorted(r.get("timestamp", 0) for r in rows if r.get("hash") in round_["txids"])
+            e["hashes"] = list(round_["txids"])[:10]
+            e["first_ts"], e["last_ts"] = (ts[0], ts[-1]) if ts else (None, None)
+            continue
         try:
             rows = chains.transfers(e["from"], chain, 1000, asset=asset)
         except chains.ChainError:
@@ -127,10 +144,12 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
     try:
         tree, found = trace_mod.build(address, chain, depth, branching, asset)
         tree_text = _tree_text(tree)
-        best: Dict[str, dict] = {}
+        best: Dict[tuple, dict] = {}
         for f in found:
-            if f["address"] not in best or f["value_reached"] > best[f["address"]]["value_reached"]:
-                best[f["address"]] = f
+            # a CoinJoin step is its own finding beside whatever else the address is
+            k = (f["address"], f.get("protocol") if f.get("method") == "coinjoin" else None)
+            if k not in best or f["value_reached"] > best[k]["value_reached"]:
+                best[k] = f
         findings = sorted(best.values(), key=lambda f: f["risk"], reverse=True)
         graph = trace_mod.build_graph(address, chain, depth, branching, asset)
         _edge_evidence(graph, chain, asset)
@@ -148,7 +167,7 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
     # provenance of every label the case file shows (task 3.3): graph nodes, the
     # subject, attribution findings, counterparties — and sanctions claims of other
     # datasets for addresses the current official list does not carry
-    shown = ([n["id"] for n in graph["nodes"]] + [address]
+    shown = ([n["id"] for n in graph["nodes"] if n.get("type") != "coinjoin"] + [address]
              + [f["address"] for f in findings if not heuristics.is_heuristic(f)]
              + [c["address"] for c in counterparties if c.get("label")])
     evidence: Dict[str, dict] = {}
@@ -288,6 +307,7 @@ def _render_md(d: dict, json_name: str) -> str:
             weak = f" ({audit.WEAK})" if not heur and _weak(d, f["address"]) else ""
             L.append(f"| {_md(f['label'])}{memo}{weak} | {_md(f['type'])}{kind} | {f['risk']}/100 | {f['value_reached']} "
                      f"{_md(f.get('symbol', ''))} | {prices.fmt_usd(f.get('usd_reached'))} |\n")
+        L += _md_coinjoin(d)
     else:
         L.append("_None within the traced depth._\n")
     L += ["\n## Top counterparties\n", "| Address | Label | In | Out | Txs |\n|---|---|---|---|---|\n"]
@@ -300,6 +320,30 @@ def _render_md(d: dict, json_name: str) -> str:
           "\n## Methodology & limitations\n", _METHOD + "\n",
           f"\n---\n_Raw structured data: `{json_name}` (same folder)._\n"]
     return "".join(L)
+
+
+def _coinjoins(d: dict) -> List[dict]:
+    return [f for f in d.get("key_findings") or [] if f.get("method") == "coinjoin"]
+
+
+def _coinjoin_text(f: dict) -> str:
+    """'CoinJoin (Wasabi 2.x, confidence high) — heuristic: coinjoin': words from the rules only."""
+    from chainrecon import coinjoin
+    return (f"CoinJoin ({coinjoin.name(f['protocol'])}, confidence {f['confidence']}) — "
+            f"{heuristics.tag('coinjoin')}")
+
+
+def _md_coinjoin(d: dict) -> List[str]:
+    cjs = _coinjoins(d)
+    if not cjs:
+        return []
+    L = [f"\n**{heuristics.describe('coinjoin')}** The trail is not followed through these rounds; "
+         "no address gets a label or risk points from them.\n\n"]
+    for f in cjs:
+        txs = ", ".join(f"[{h[:16]}…]({chains.tx_url(h, d['chain'])})" for h in f["txids"][:10])
+        L.append(f"- {_code(f['address'])}: {_coinjoin_text(f)}; {f['value_reached']} {_md(f.get('symbol', ''))} "
+                 f"in {f['tx_count']} tx — {txs}\n")
+    return L
 
 
 def _blacklists(d: dict) -> List[tuple]:
@@ -362,7 +406,14 @@ _METHOD = (
 
 _TYPE_COLOUR = {"exchange": "#1f9d55", "offramp": "#1f9d55", "mixer": "#7c3aed",
                 "sanctioned": "#dc2626", "scam": "#dc2626", "bridge": "#0891b2",
-                "unknown": "#64748b"}
+                "coinjoin": "#db2777", "unknown": "#64748b"}
+
+
+def _node_url(n: dict, chain: str) -> str:
+    """Explorer link for a graph node; a CoinJoin step links its first round transaction."""
+    if n.get("type") == "coinjoin":
+        return chains.tx_url(n["txids"][0], chain) if n.get("txids") else "#"
+    return chains.explorer_url(n["id"], chain)
 
 
 _e = untrusted.html             # every value placed in the HTML report
@@ -430,7 +481,7 @@ def _svg(graph: dict, chain: str, weak: frozenset = frozenset()) -> str:
         title = (n.get("label") + w + "\n" if n.get("label") else "") + nid
         name = n.get("label") or ("subject" if n.get("root") else "unlabelled")
         name = name[:30 - len(w)] + w if w else name
-        out.append(f'<a href="{_e(chains.explorer_url(nid, chain))}" target="_blank" rel="noopener">'
+        out.append(f'<a href="{_e(_node_url(n, chain))}" target="_blank" rel="noopener">'
                    f'<title>{_e(title)}</title>'
                    f'<rect x="{x}" y="{y}" width="{W}" height="{H}" rx="8" fill="{colour}" '
                    f'fill-opacity="0.12" stroke="{colour}" stroke-width="{3 if n.get("root") else 1.4}"/>'
@@ -527,6 +578,18 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
                     "the forwarding transactions before asking the exchange's compliance team.</div>")
     if acts:
         P.append("<h2>Act now</h2>" + "".join(acts))
+    cjs = _coinjoins(d)
+    if cjs:
+        P.append("<h2>Where the trail is obscured</h2>"
+                 f"<p><span class='pill'>{_e(heuristics.tag('coinjoin'))}</span> "
+                 f"{_e(heuristics.METHODS['coinjoin'])}. A lead, not an attribution: the trail is not "
+                 "followed through these rounds, and no address gets a label or risk points from them.</p><ul>")
+        for f in cjs:
+            txs = " ".join(_link(chains.tx_url(h, chain), h[:10] + "…") for h in f["txids"][:10])
+            P.append(f"<li>{_link(chains.explorer_url(f['address'], chain), f['address'])}: "
+                     f"{_e(_coinjoin_text(f))}; {_e(_amount(f['value_reached'], sym))} in {f['tx_count']} tx — "
+                     f"{txs}</li>")
+        P.append("</ul>")
 
     guidance = d.get("guidance")
     if guidance and guidance.get("steps"):
@@ -548,12 +611,19 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
     if edges:
         P.append("<h2>Transfers along the trace</h2><table><tr><th>From</th><th>To</th>"
                  "<th>Amount</th><th>Txs</th><th>First / last (UTC)</th><th>Transactions</th></tr>")
+        gnodes = {n["id"]: n for n in d["graph"]["nodes"]}
+
+        def end(a):
+            n = gnodes.get(a) or {}
+            if n.get("type") == "coinjoin":       # a CoinJoin step, not an address
+                return f"<b>{_e(n['label'])}</b> <span class='pill'>{_e(heuristics.tag('coinjoin'))}</span>"
+            lbl = labels.label_of(a)
+            return (_link(chains.explorer_url(a, chain), a)
+                    + (f"<br><b>{_e(lbl)}</b>" + _weak_pill(d, a) if lbl else ""))
+
         for e in edges:
-            to_lbl = labels.label_of(e["to"])
             hashes = " ".join(_link(chains.tx_url(h, chain), h[:10] + "…") for h in e.get("hashes", []))
-            P.append(f"<tr><td>{_link(chains.explorer_url(e['from'], chain), e['from'])}</td>"
-                     f"<td>{_link(chains.explorer_url(e['to'], chain), e['to'])}"
-                     + (f"<br><b>{_e(to_lbl)}</b>" + _weak_pill(d, e["to"]) if to_lbl else "") + "</td>"
+            P.append(f"<tr><td>{end(e['from'])}</td><td>{end(e['to'])}</td>"
                      f"<td class='num'>{_e(_amount(e['value'], sym))}</td><td class='num'>{e['tx']}</td>"
                      f"<td>{_e(_ts(e.get('first_ts')))}<br>{_e(_ts(e.get('last_ts')))}</td>"
                      f"<td>{hashes or '—'}</td></tr>")

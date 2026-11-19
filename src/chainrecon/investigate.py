@@ -13,18 +13,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from chainrecon import chains, prices, report as report_mod, trace as trace_mod
+from chainrecon import coinjoin, chains, prices, report as report_mod, trace as trace_mod
 from chainrecon import freeze as freeze_mod, funder as funder_mod, heuristics, offramp as offramp_mod, poisoning
 from chainrecon.labels import labels
 from chainrecon import untrusted
 
 
 def _dedupe(findings: List[dict]) -> List[dict]:
-    best: Dict[str, dict] = {}
+    best: Dict[tuple, dict] = {}
     for f in findings:
-        cur = best.get(f["address"])
+        # a CoinJoin step is its own finding beside whatever else the address is
+        k = (f["address"], f.get("protocol") if f.get("method") == "coinjoin" else None)
+        cur = best.get(k)
         if cur is None or f["value_reached"] > cur["value_reached"]:
-            best[f["address"]] = f
+            best[k] = f
     return sorted(best.values(), key=lambda f: f["risk"], reverse=True)
 
 
@@ -67,6 +69,7 @@ def analyse(address: str, chain: str = "eth", asset: Optional[dict] = None,
     result["mixers"] = [f for f in result["findings"] if f["type"] == "mixer"]
     result["sanctioned"] = [f for f in result["findings"] if f["type"] == "sanctioned"]
     result["bridges"] = [f for f in result["findings"] if f["type"] == "bridge"]
+    result["coinjoins"] = [f for f in result["findings"] if f.get("method") == "coinjoin"]
 
     try:
         result["funding"] = funder_mod.funding_chain(address, chain, 6)
@@ -127,6 +130,12 @@ def build_guidance(r: dict) -> dict:
         headline = ("The funds were sent into a mixer (a privacy service). On-chain the "
                     "trail effectively ends there — this is the hardest outcome, and "
                     "tracing further is not reliably possible with public data.")
+    elif r.get("coinjoins"):
+        names = ", ".join(sorted({coinjoin.name(f["protocol"]) for f in r["coinjoins"]}))
+        headline = (f"Some of the funds went into a CoinJoin round ({names}), where many people's "
+                    "coins are mixed in one transaction, so the trail cannot be followed through it "
+                    "with public data. That is a heuristic (coinjoin), not a label: it says nothing "
+                    "about who the round's other participants are.")
     elif r["sanctioned"]:
         headline = ("The funds moved to wallets on international sanctions lists, which "
                     "usually means an organised group. Law enforcement is the only "

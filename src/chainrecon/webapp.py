@@ -149,7 +149,9 @@ def create_app(allowed_hosts=None) -> Flask:
             "balance": round(bal, 8),
             "balance_usd": prices.usd(bal, price),
             "symbol": chains.symbol(chain),
-            "txs": len(rows),
+            # rows of CoinJoin rounds are mixing, not transfers to counterparties
+            "txs": sum(1 for r in rows if r.get("kind") != "coinjoin"),
+            "coinjoin_txs": len({r.get("hash") for r in rows if r.get("kind") == "coinjoin"}),
             "first_seen": rows[-1]["timestamp"] if rows else None,
             "last_seen": rows[0]["timestamp"] if rows else None,
             "label": hit["name"] if hit else None,

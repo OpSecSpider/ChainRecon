@@ -4025,6 +4025,87 @@ try:
 finally:
     bitcoin.raw_txs = saved64
 
+
+section("65. Case files list CoinJoin findings as heuristics; no label, no risk (add-coinjoin-detector 3.3)")
+from chainrecon import report as report65, investigate as inv65
+import json as json65
+w2_65 = json65.loads(json65.dumps(w2_64))
+w2_65["txid"] = f"{65:064x}"
+w2_65["status"]["block_time"] = 1_700_000_000 + 5_000
+H65 = [w2_65, H61[0], H61[3]]
+saved65 = {n: getattr(bitcoin, n) for n in ("transfers", "raw_txs", "stats", "balance")}
+state65 = (chains.USE_STORE, chains.OFFLINE, prices63.native_price, store.DB_PATH)
+bitcoin.transfers = REAL_UTXO["transfers"]
+bitcoin.stats = lambda address, chain="btc": {"received": 0.0, "sent": 0.0, "balance": 0.0,
+                                              "tx_count": 3, "funded_outputs": None}
+bitcoin.balance = lambda address, chain="btc": 0.0
+prices63.native_price = lambda chain: None
+chains.USE_STORE = True
+
+
+def case65(history):
+    store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr65-")) / "transfers.sqlite"
+    bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": history if address == ME61 else []
+    chains.OFFLINE = False
+    out = Path60(tempfile.mkdtemp(prefix="cr65r-"))
+    p = report65.generate(ME61, "btc", 2, 5, out)
+    return (p["md"].read_text(encoding="utf-8"), p["html"].read_text(encoding="utf-8"),
+            json65.loads(p["json"].read_text(encoding="utf-8")))
+
+
+try:
+    md65, html65, js65 = case65(H65)
+    want65 = "CoinJoin (Wasabi 2.x, confidence high) — heuristic: coinjoin"
+    check("Markdown: the finding with method, description and transaction id",
+          want65 in md65 and heuristics.METHODS["coinjoin"] in md65 and w2_65["txid"][:16] in md65
+          and "## Key findings" in md65 and md65.index(want65) > md65.index("## Key findings"), md65[:1500])
+    check("HTML: the same, escaped, with its transaction linked",
+          want65 in html65 and f"mempool.space/tx/{w2_65['txid']}" in html65
+          and "Where the trail is obscured" in html65 and "coinjoin:" not in html65.split("<svg")[0][-2000:], "")
+    cjf65 = [f for f in js65["key_findings"] if f.get("method") == "coinjoin"]
+    check("JSON: kind heuristic, method coinjoin, protocol, confidence, txids, risk 0",
+          len(cjf65) == 1 and cjf65[0]["kind"] == "heuristic" and cjf65[0]["protocol"] == "wasabi2"
+          and cjf65[0]["confidence"] == "high" and cjf65[0]["txids"] == [w2_65["txid"]] and cjf65[0]["risk"] == 0,
+          str(cjf65))
+    check("no participant of the round is a counterparty, a graph node or a label",
+          not any(c["address"] == w2_65["vout"][0]["scriptpubkey_address"] for c in js65["top_counterparties"])
+          and all(not n["id"].startswith("bc1qcj") for n in js65["graph"]["nodes"])
+          and not any(k.startswith("coinjoin:") or k.startswith("bc1qcj") for k in js65["label_evidence"]),
+          str([c["address"] for c in js65["top_counterparties"]]))
+    md0, html0, js0 = case65([H61[0], H61[3]])
+    check("risk score, assessment and labels equal a run without the round",
+          js65["summary"]["risk_score"] == js0["summary"]["risk_score"]
+          and js65["summary"]["label"] == js0["summary"]["label"] and js65["summary"]["type"] == js0["summary"]["type"]
+          and (js65["assessment"] or {}).get("risk") == (js0["assessment"] or {}).get("risk")
+          and [sg["name"] for sg in (js65["assessment"] or {}).get("signals") or []]
+          == [sg["name"] for sg in (js0["assessment"] or {}).get("signals") or []],
+          f"{js65['summary']} {js0['summary']} {(js65['assessment'] or {}).get('risk')} {(js0['assessment'] or {}).get('risk')}")
+    store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr65i-")) / "transfers.sqlite"
+    bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H65 if address == ME61 else []
+    g65 = inv65.build_guidance({"address": ME61, "chain": "btc", "exchanges": [], "mixers": [], "sanctioned": [],
+                                "bridges": [], "coinjoins": cjf65, "findings": cjf65, "type": "unknown",
+                                "freeze": [], "freeze_facts": []})
+    check("investigate guidance says the trail is obscured by a CoinJoin, as a heuristic",
+          "CoinJoin round (Wasabi 2.x)" in g65["headline"] and "heuristic (coinjoin)" in g65["headline"], str(g65)[:400])
+    rows65 = chains.transfers(ME61, "btc")
+    c65 = Console63(record=True, width=220, file=io63.StringIO())
+    c65.print(render.profile_rows_table(ME61, "btc", 0.0, rows65, None, "BTC"))
+    c65.print(render.counterparties_rows_table(ME61, "btc", rows65))
+    prof65 = c65.export_text()
+    check("profile: transfers exclude the round, the round is counted apart, no participant listed",
+          __import__("re").search(r"Transfers \(fetched\)\s*│\s*2\s", prof65) is not None
+          and "CoinJoin rounds" in prof65 and "1 (heuristic: coinjoin" in prof65 and "bc1qcj" not in prof65, prof65)
+    off65 = offramp.detect(ME61, "btc") if hasattr(offramp, "detect") else None
+    check("off-ramp detection ignores the round's rows", off65 is None, str(off65))
+    part65 = w2_65["vin"][0]["prevout"]["scriptpubkey_address"]
+    why65 = " ".join(CliRunner().invoke(cli64.app, ["labels", "why", part65]).output.split())
+    check("labels why shows no CoinJoin label for a participant",
+          "coinjoin" not in why65.lower() and labels.lookup(part65) is None, why65[-300:])
+finally:
+    for n, f in saved65.items():
+        setattr(bitcoin, n, f)
+    chains.USE_STORE, chains.OFFLINE, prices63.native_price, store.DB_PATH = state65
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

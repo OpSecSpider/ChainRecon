@@ -92,7 +92,11 @@ def profile_rows_table(address: str, chain: str, balance: float, rows: list,
     if bal_usd is not None:
         bal_str += f"  ≈ {prices.fmt_usd(bal_usd)}"
     t.add_row("Balance", bal_str)
-    t.add_row("Transfers (fetched)", str(len(rows)))
+    t.add_row("Transfers (fetched)", str(sum(1 for r in rows if r.get("kind") != "coinjoin")))
+    rounds = {r.get("hash") for r in rows if r.get("kind") == "coinjoin"}
+    if rounds:
+        t.add_row("CoinJoin rounds", f"{len(rounds)} (heuristic: coinjoin — mixing, not payments; "
+                                     "not counted as transfers or counterparties)")
     if rows:
         t.add_row("First seen", _ts(str(rows[-1].get("timestamp", 0))))
         t.add_row("Last seen", _ts(str(rows[0].get("timestamp", 0))))
@@ -111,7 +115,7 @@ def counterparties_rows_table(address: str, chain: str, rows: list, top: int = 1
     for r in rows:
         frm, to = r.get("from", ""), r.get("to", "")
         other = to if frm == me else frm
-        if not other:
+        if not other or r.get("kind"):       # plumbing, notes, CoinJoin rounds: not payments
             continue
         rec = agg.setdefault(other, [0.0, 0.0, 0])
         if frm == me:

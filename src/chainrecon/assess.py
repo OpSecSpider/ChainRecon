@@ -121,8 +121,9 @@ def assess(address: str, chain: str = "eth", asset: Optional[dict] = None,
         return {"address": address, "chain": chain, "error": str(e),
                 "signals": [], "risk": 0, "confidence": "none"}
 
-    inbound = [r for r in rows if r.get("to") == me]
-    outbound = [r for r in rows if r.get("from") == me]
+    # a CoinJoin round is mixing, not payments in or out (spec coinjoin-detection)
+    inbound = [r for r in rows if r.get("to") == me and r.get("kind") != "coinjoin"]
+    outbound = [r for r in rows if r.get("from") == me and r.get("kind") != "coinjoin"]
     received = sum(r.get("value", 0) for r in inbound)
     sent = sum(r.get("value", 0) for r in outbound)
 
