@@ -86,6 +86,12 @@ def analyse(address: str, chain: str = "eth", asset: Optional[dict] = None,
 
     # an exchange's own wallet is the exchange's to freeze, not the issuer's
     result["freeze"] = [] if result["type"] == "exchange" else freeze_mod.check(address, chain)
+    # what the stored blacklists say beside it: a snapshot, used when the live
+    # check could not run (add-stablecoin-freeze-facts)
+    result["freeze_facts"] = freeze_mod.combine(
+        result["freeze"], freeze_mod.stored(address, chain),
+        reason=("exchange wallet, ask the exchange rather than the issuer"
+                if result["type"] == "exchange" else None))
 
     result["guidance"] = build_guidance(result)
     return result
@@ -159,6 +165,23 @@ def build_guidance(r: dict) -> dict:
             "urgent": False,
         })
 
+    for n in r.get("freeze_facts") or []:
+        if n["state"] == "snapshot":
+            steps.insert(0, {
+                "title": f"Listed as blacklisted by {n['issuer']} ({n['token']}) in a stored snapshot",
+                "body": (f"{n['text'][0].upper() + n['text'][1:]}. This is the issuer's list as of "
+                         "that snapshot, not a live reading: check the address again online before "
+                         f"telling the police or {n['issuer']} that it is frozen. A blacklisting is "
+                         "not evidence that the owner did anything wrong."),
+                "urgent": False,
+            })
+        elif n["state"] == "history":
+            steps.insert(0, {
+                "title": f"No longer frozen by {n['issuer']}",
+                "body": (f"{n['text'][0].upper() + n['text'][1:]}. Any {n['token']} here can move "
+                         "again."),
+                "urgent": False,
+            })
     for e in r.get("freeze") or []:
         if e.get("frozen"):
             steps.insert(0, {

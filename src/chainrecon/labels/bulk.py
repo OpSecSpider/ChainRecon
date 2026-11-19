@@ -17,6 +17,11 @@ known to several datasets, and each row keeps its provenance — the dataset, th
 upstream source the dataset cites, the licence, the import date, the upstream's
 own confidence, ChainRecon's strength (0-3) and whether it is an attribution or
 a heuristic. A heuristic row is never shown as an address's label.
+
+Stablecoin freezes (Tether, Circle) that a dataset carries are kept in the
+`freezes` table, one row per (address, chain, issuer, dataset), replaced with
+that dataset. A freeze is a fact about an address, never a label: it sets no
+type and no risk (add-stablecoin-freeze-facts, design.md decisions 3 and 6).
 """
 import csv
 import io
@@ -75,6 +80,12 @@ def _create(c: sqlite3.Connection) -> None:
     _upgrade(c)
 
 
+_FREEZES_SQL = ("CREATE TABLE IF NOT EXISTS freezes (key TEXT NOT NULL, chain TEXT NOT NULL, "
+                "issuer TEXT NOT NULL, token TEXT, dataset TEXT NOT NULL, as_of TEXT, "
+                "imported_at TEXT, upstream TEXT, "
+                "PRIMARY KEY (key, chain, issuer, dataset)) WITHOUT ROWID")
+
+
 def _upgrade(c: sqlite3.Connection) -> None:
     """Add columns that later versions introduced to an existing `imported` table."""
     if _has_table(c, "imported"):
@@ -82,12 +93,17 @@ def _upgrade(c: sqlite3.Connection) -> None:
         if "sanction" not in cols:      # task 2.8: a dataset's sanctions claim
             with c:
                 c.execute("ALTER TABLE imported ADD COLUMN sanction TEXT")
+    if not _has_table(c, "freezes"):    # add-stablecoin-freeze-facts
+        with c:
+            c.execute(_FREEZES_SQL)
 
 
 # columns of an imported row, in table order
 IMPORTED_COLS = ("key", "dataset", "chain", "name", "type", "category", "upstream", "licence",
                  "imported_at", "lastmod", "confidence", "strength", "kind", "actor",
                  "sanction")
+# columns of a stored stablecoin freeze, in table order
+FREEZE_COLS = ("key", "chain", "issuer", "token", "dataset", "as_of", "imported_at", "upstream")
 DATASET_COLS = ("dataset", "title", "source", "source_kind", "url", "licence", "count",
                 "imported_at")
 
@@ -109,12 +125,15 @@ def _clean(v):
     return untrusted.plain(v) if isinstance(v, str) else v
 
 
-def replace_dataset(meta: dict, rows: Iterable[dict]) -> int:
+def replace_dataset(meta: dict, rows: Iterable[dict],
+                    freezes: Optional[Iterable[dict]] = None) -> int:
     """Store one dataset's rows, replacing its previous copy in one transaction.
 
     `meta` holds the DATASET_COLS (count is filled in); each row the IMPORTED_COLS
-    except `dataset`. A failure leaves the previous copy in place. Returns the
-    number of addresses stored.
+    except `dataset`. `freezes` (FREEZE_COLS except `dataset`) replace the
+    dataset's stored stablecoin freezes in the same transaction; None leaves them
+    as they are. A failure leaves the previous copy in place. Returns the number
+    of addresses stored.
     """
     name = meta["dataset"]
     fresh: Dict[str, tuple] = {}
@@ -132,6 +151,13 @@ def replace_dataset(meta: dict, rows: Iterable[dict]) -> int:
             c.execute("DELETE FROM imported WHERE dataset = ?", (name,))
             c.executemany(f"INSERT INTO imported VALUES ({','.join('?' * len(IMPORTED_COLS))})",
                           fresh.values())
+            if freezes is not None:
+                c.execute("DELETE FROM freezes WHERE dataset = ?", (name,))
+                c.executemany(f"INSERT OR REPLACE INTO freezes VALUES "
+                              f"({','.join('?' * len(FREEZE_COLS))})",
+                              [tuple(f["key"].strip().lower() if col == "key"
+                                     else name if col == "dataset" else _clean(f.get(col))
+                                     for col in FREEZE_COLS) for f in freezes])
             c.execute(f"INSERT OR REPLACE INTO datasets VALUES "
                       f"({','.join('?' * len(DATASET_COLS))})",
                       tuple(len(fresh) if col == "count" else meta.get(col, "")
@@ -152,6 +178,8 @@ def drop_dataset(name: str) -> int:
             return 0
         with c:
             gone = c.execute("DELETE FROM imported WHERE dataset = ?", (name,)).rowcount
+            if _has_table(c, "freezes"):
+                c.execute("DELETE FROM freezes WHERE dataset = ?", (name,))
             if _has_table(c, "datasets"):
                 c.execute("DELETE FROM datasets WHERE dataset = ?", (name,))
     finally:
@@ -271,6 +299,24 @@ def imported_rows(address: str) -> List[dict]:
     for r in rows:
         r["hidden"] = hidden_entry(r["key"], r["dataset"])
     return rows
+
+
+def freezes(address: str, include_hidden: bool = False) -> List[dict]:
+    """Stored stablecoin freezes of an address (FREEZE_COLS), by chain and issuer.
+    Facts from a dataset the user hid for this address are left out, or with
+    `include_hidden` returned with the hide-list entry in `hidden`."""
+    c = _db()
+    if c is None or not _has_table(c, "freezes"):
+        return []
+    found = c.execute(f"SELECT {', '.join(FREEZE_COLS)} FROM freezes WHERE key = ? "
+                      "ORDER BY chain, issuer, dataset", (address.strip().lower(),)).fetchall()
+    out = []
+    for r in found:
+        f = dict(zip(FREEZE_COLS, r))
+        f["hidden"] = hidden_entry(f["key"], f["dataset"])
+        if include_hidden or not f["hidden"]:
+            out.append(f)
+    return out
 
 
 # Lookup tiers among imported rows (design.md decision 2): official lists first,
