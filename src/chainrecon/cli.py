@@ -965,15 +965,18 @@ def cluster(
         raise typer.Exit(1)
     from chainrecon.fetchers import bitcoin
     try:
-        peers = bitcoin.cluster(address, chain)
+        peers, skipped = bitcoin.cluster(address, chain)
     except bitcoin.BitcoinError as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
+    cj_note = render.coinjoin_cluster_note(chain, skipped)
     if not peers:
         console.print("[dim]No co-spending found — this address never signed inputs "
                       "alongside others (or has too little history).[/dim]")
+        console.print(f"[dim]{cj_note}[/dim]")
         return
     console.print(render.cluster_table(address, peers))
+    console.print(f"[dim]{cj_note}[/dim]")
     console.print("\n[dim]Heuristic (common-input): addresses that co-sign inputs of one transaction are "
                   "almost always controlled by the same party. Strong lead, not proof; "
                   "no address gets a label from it.[/dim]")

@@ -19,7 +19,7 @@ forensics: common-input-ownership. If several addresses sign inputs of the
 same transaction, one party almost certainly controls all of them.
 """
 import datetime as dt
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Tuple
 
 import requests
 
@@ -285,16 +285,23 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
     return rows
 
 
-def cluster(address: str, chain: str = "btc") -> List[tuple]:
+def cluster(address: str, chain: str = "btc") -> Tuple[List[tuple], int]:
     """Common-input-ownership: addresses that co-signed inputs with `address`.
 
-    Returns [(address, times_seen_together)] — likely the same owner's wallets.
+    Returns ([(address, times_seen_together)], coinjoins_skipped) — likely the
+    same owner's wallets. A CoinJoin round's inputs belong to many owners by
+    design, so on Bitcoin recognised rounds link nothing and are counted
+    instead (spec coinjoin-detection). Litecoin and Dogecoin are not checked.
     """
     peers: Dict[str, int] = {}
+    skipped = 0
     for tx in raw_txs(address, chain=chain):
         ins = _in_addrs(tx)
         if address in ins and len(set(ins)) > 1:
+            if chain == "btc" and coinjoin.detect(tx):
+                skipped += 1
+                continue
             for a in set(ins):
                 if a != address:
                     peers[a] = peers.get(a, 0) + 1
-    return sorted(peers.items(), key=lambda kv: kv[1], reverse=True)
+    return sorted(peers.items(), key=lambda kv: kv[1], reverse=True), skipped

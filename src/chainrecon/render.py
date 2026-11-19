@@ -180,6 +180,17 @@ def cluster_table(address: str, peers: list) -> Table:
     return t
 
 
+def coinjoin_cluster_note(chain: str, skipped: int) -> str:
+    """What common-input clustering did with CoinJoin rounds (spec coinjoin-detection)."""
+    from chainrecon.fetchers import bitcoin
+    if chain != "btc":
+        return f"CoinJoin transactions are not detected on {bitcoin.NETWORKS[chain]['name']}."
+    if not skipped:
+        return "No CoinJoin transaction among the co-spends (heuristic: coinjoin)."
+    return (f"skipped {skipped} CoinJoin transaction{'s' if skipped != 1 else ''} (heuristic: coinjoin) "
+            "— a round's inputs belong to many owners, so they link nothing.")
+
+
 def gas_cluster_report(res: dict, symbol: str = "ETH"):
     """EVM clustering by gas funding: the funder, siblings and children, with the caveat."""
     from rich.console import Group

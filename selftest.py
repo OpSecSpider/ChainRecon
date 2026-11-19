@@ -3997,6 +3997,34 @@ finally:
     chains.USE_STORE, chains.OFFLINE, prices63.native_price = store63, off63, price63
     store.DB_PATH = store63_path
 
+
+section("64. Common-input clustering skips CoinJoin rounds (add-coinjoin-detector 3.2)")
+import chainrecon.cli as cli64
+A64 = "bc1qcosigner" + "q" * 30
+co64 = tx59([3_000_000, 2_000_000], [4_900_000], height=800_100)
+co64["vin"][0]["prevout"]["scriptpubkey_address"] = ME61
+co64["vin"][1]["prevout"]["scriptpubkey_address"] = A64
+w2_64 = tx59(sorted(range(2_000_000, 2_000_000 + 81 * 7919, 7919), reverse=True), outs59, height=800_200)
+w2_64["vin"][40]["prevout"]["scriptpubkey_address"] = ME61
+check("the fixture round is a Wasabi 2 round with 80 other inputs",
+      (cj59.detect(w2_64) or {}).get("protocol") == "wasabi2" and len(w2_64["vin"]) == 81)
+saved64 = bitcoin.raw_txs
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": [w2_64, co64]
+try:
+    peers64, skipped64 = bitcoin.cluster(ME61)
+    check("cluster: only the ordinary co-signer, one CoinJoin skipped",
+          peers64 == [(A64, 1)] and skipped64 == 1, f"{peers64[:3]} {skipped64}")
+    out64 = " ".join(CliRunner().invoke(cli64.app, ["cluster", ME61, "--chain", "btc"]).output.split())
+    check("cli cluster lists A and says it skipped the round",
+          A64[:10] in out64 and "skipped 1 CoinJoin transaction (heuristic: coinjoin)" in out64
+          and w2_64["vin"][0]["prevout"]["scriptpubkey_address"][:10] not in out64, out64[-400:])
+    ltc64 = " ".join(CliRunner().invoke(cli64.app, ["cluster", ME61, "--chain", "ltc"]).output.split())
+    check("on Litecoin the round is not detected, and the output says so",
+          "CoinJoin transactions are not detected on Litecoin" in ltc64, ltc64[-300:])
+    check("Dogecoin says the same", "not detected on Dogecoin" in render.coinjoin_cluster_note("doge", 0))
+finally:
+    bitcoin.raw_txs = saved64
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
