@@ -17,4 +17,4 @@ All tasks done, one commit per step: proposal 7a2fc1d; 1.1 8a09f44; 1.2 9d15d8f;
 - The `xmr-swap` fixture is synthetic: no BTC→XMR swap txid could be confirmed from a public source (design.md decision 7). Worth replacing with a real lock spend if one turns up.
 - Not recognised by design: private (unannounced) open channels, Taproot channels, Litecoin/Dogecoin, swaps through instant-exchange services.
 - Not run against a real `~/.chainrecon` store or live mempool.space Lightning index beyond fixture fetching.
-- Workflow: archive (`/opsx:archive`, creates `openspec/specs/trace-dead-ends/spec.md`) and merge into `main` when the owner asks.
+- Archived 2026-11-19 at the owner's request: `openspec/specs/trace-dead-ends/spec.md` created (5 requirements); merged into `main` the same day.
