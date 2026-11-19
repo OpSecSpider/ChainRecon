@@ -157,9 +157,20 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         if key in evidence:
             continue
         e = audit.provenance(a)
-        if e["known"] or e.get("sanctions"):
+        # stablecoin blacklists: facts beside the label; a hidden dataset's are not shown
+        e["freezes"] = [f for f in e.get("freezes") or [] if not f.get("hidden")]
+        if e["known"] or e.get("sanctions") or e["freezes"]:
             evidence[key] = e
     subject_ev = evidence.get(me) or {}
+
+    # the subject: the issuers' contracts read live, and what the stored
+    # blacklists say beside it (an exchange's own wallet is the exchange's to
+    # freeze, so the issuer is not asked)
+    exchange = labels.type_of(address) == "exchange"
+    live = [] if exchange else freeze_mod.check(address, chain)
+    freeze_facts = freeze_mod.combine(
+        live, freeze_mod.stored(address, chain),
+        reason="exchange wallet, ask the exchange rather than the issuer" if exchange else None)
 
     return {
         "tool": f"ChainRecon v{__version__}",
@@ -180,7 +191,8 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
             "risk_score": labels.risk_score(address),
         },
         "assessment": assessment,
-        "freeze": [] if labels.type_of(address) == "exchange" else freeze_mod.check(address, chain),
+        "freeze": live,
+        "freeze_facts": freeze_facts,
         "key_findings": findings,
         "graph": graph,
         "label_evidence": evidence,
@@ -257,6 +269,9 @@ def _render_md(d: dict, json_name: str) -> str:
         elif f.get("actionable"):
             L.append(f"\n**{f['movable']:,.2f} {_md(f['token'])} is still at this address and not "
                      f"frozen.** {_md(f['how'])}\n")
+    for n in d.get("freeze_facts") or []:
+        if n["state"] != "confirmed":     # the live line above already says it
+            L.append(f"\n{_md(n['text'][0].upper() + n['text'][1:])}.\n")
     L += ["\n## Summary\n", "| Field | Value |\n|---|---|\n",
           f"| Balance | {s['balance_native']} {s['native_symbol']} |\n",
           f"| Transfers analysed | {s['transfers_analysed']} |\n",
@@ -287,6 +302,28 @@ def _render_md(d: dict, json_name: str) -> str:
     return "".join(L)
 
 
+def _blacklists(d: dict) -> List[tuple]:
+    """(address, text) for the "Stablecoin blacklists" section: the subject's
+    stored facts as combined with its live check, then every other shown
+    address's stored facts (one line per address and issuer)."""
+    out = [(d["subject"], n["text"]) for n in d.get("freeze_facts") or []]
+    said = {(n["issuer"], n["chain"]) for n in d.get("freeze_facts") or []}
+    me = chains.norm_addr(d["subject"], d["chain"])
+    for key, v in (d.get("label_evidence") or {}).items():
+        for f in v.get("freezes") or []:
+            if f.get("hidden") or (key == me and (f["issuer"], f["chain"]) in said):
+                continue
+            out.append((v["address"], f["text"]))
+    return out
+
+
+_BLACKLIST_INTRO = ("Tether and Circle freeze stablecoins at an address on law-enforcement "
+                    "requests and sanctions listings, but also to protect victims and exchanges. "
+                    "A blacklisting is a fact about the address, not evidence of wrongdoing, and "
+                    "adds no risk. Stored entries are a snapshot of the issuers' lists, not a live "
+                    "reading.")
+
+
 def _md_provenance(d: dict) -> List[str]:
     ev = d.get("label_evidence") or {}
     known = [v for v in ev.values() if v.get("known")]
@@ -303,6 +340,10 @@ def _md_provenance(d: dict) -> List[str]:
     if notes:
         L.append("\n## Sanctions claims not on the current list\n")
         L += [f"- {_code(a)}: {_md(n)}\n" for a, n in notes]
+    black = _blacklists(d)
+    if black:
+        L.append(f"\n## Stablecoin blacklists\n\n{_BLACKLIST_INTRO}\n\n")
+        L += [f"- {_code(a)}: {_md(n)}\n" for a, n in black]
     return L
 
 
@@ -459,6 +500,9 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
             acts.append(f"<div class='box alert'><b>{f['movable']:,.2f} {_e(f['token'])} is still at this "
                         f"address and not frozen.</b> {_e(f['how'])} "
                         f"{_link(f['url'], f['issuer'] + ' policy', mono=False)}</div>")
+    for n in d.get("freeze_facts") or []:
+        if n["state"] != "confirmed":
+            acts.append(f"<div class='box'>{_e(n['text'][0].upper() + n['text'][1:])}.</div>")
     for sig in a.get("signals") or []:
         if sig["name"] in ("address poisoning", "paid a look-alike"):
             acts.append(f"<div class='box alert'><b>Address poisoning.</b> {_e(sig['observed'])} — "
@@ -545,6 +589,11 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
     if notes:
         P.append("<h2>Sanctions claims not on the current list</h2><ul>"
                  + "".join(f"<li>{_link(chains.explorer_url(a, chain), a)}: {_e(n)}</li>" for a, n in notes)
+                 + "</ul>")
+    black = _blacklists(d)
+    if black:
+        P.append(f"<h2>Stablecoin blacklists</h2><p>{_e(_BLACKLIST_INTRO)}</p><ul>"
+                 + "".join(f"<li>{_link(chains.explorer_url(a, chain), a)}: {_e(n)}</li>" for a, n in black)
                  + "</ul>")
 
     # summary + counterparties

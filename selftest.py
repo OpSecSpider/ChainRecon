@@ -3570,6 +3570,78 @@ finally:
     labels._KNOWN.clear()
 
 
+# ---------------------------------------------------------------- stablecoin freezes: case files
+section("57. Case files list stored blacklists for the subject and shown addresses (add-stablecoin-freeze-facts 3.2)")
+import json as json57, pathlib as pathlib57
+from chainrecon import report as report57, freeze as freeze57
+from chainrecon.labels import bulk as bulk57
+dir57 = pathlib57.Path(tempfile.mkdtemp())
+real57 = (bulk57.DB_PATH, bulk57.HIDDEN_PATH, chains.transfers, prices.native_price, chains.OFFLINE,
+          freeze57._eth_call)
+bulk57.DB_PATH, bulk57.HIDDEN_PATH = dir57 / "bulk_labels.sqlite", dir57 / "hidden_labels.json"
+bulk57._reset()
+bulk57._hidden_cache.clear()
+S57, C57 = "0x" + "57" * 20, "0x" + "75" * 20      # invented subject and counterparty
+ROWS57 = [{"from": S57, "to": C57, "value": 2.0, "timestamp": T0, "hash": "57" * 32, "symbol": "ETH"}]
+try:
+    labels._KNOWN.clear()
+    chains.transfers = lambda addr, chain="eth", limit=1000, asset=None, **kw: (
+        [] if asset else [r for r in ROWS57 if addr in (r["from"], r["to"])])
+    prices.native_price = lambda c="eth": None
+    meta57 = {"dataset": "wallet-attribution", "title": "fixture", "source": "fixture",
+              "source_kind": "research", "url": "", "licence": "CC0", "imported_at": "2026-11-19"}
+    fz57 = lambda key, issuer, token: {"key": key, "chain": "eth", "issuer": issuer, "token": token,
+                                       "as_of": "2026-10-01", "imported_at": "2026-11-19", "upstream": "fixture"}
+    bulk57.replace_dataset(meta57, [{"key": C57, "chain": "eth", "name": "Fixture <b>Exchange</b> 57",
+                                     "type": "exchange", "category": "exchange", "upstream": "fixture",
+                                     "lastmod": "", "confidence": "high", "strength": 2,
+                                     "kind": "attribution", "actor": ""}],
+                           [fz57(S57, "Tether", "USDT"), fz57(C57, "Tether", "USDT")])
+    chains.OFFLINE = True
+    p57 = report57.generate(S57, "eth", 2, 3, dir57 / "reports")
+    md57 = p57["md"].read_text(encoding="utf-8")
+    html57 = p57["html"].read_text(encoding="utf-8")
+    js57 = json57.loads(p57["json"].read_text(encoding="utf-8"))
+    snap57 = ("blacklisted by Tether (USDT on Ethereum) per wallet-attribution, snapshot 2026-10-01 "
+              "(downloaded 2026-11-19); not checked live: working offline")
+    check("offline: the subject's stored blacklist is shown as a snapshot with the reason",
+          "## Stablecoin blacklists" in md57 and snap57 in md57
+          and [n["state"] for n in js57["freeze_facts"]] == ["snapshot"], md57[md57.find("## Stablecoin"):][:700])
+    cp57 = js57["label_evidence"].get(C57) or {}
+    check("a frozen counterparty is listed with its fact; JSON carries it as fields",
+          "blacklisted by Tether (USDT on Ethereum) per wallet-attribution, snapshot 2026-10-01 "
+          "(downloaded 2026-11-19); not checked live" in md57.split("## Stablecoin blacklists")[1]
+          and C57 in md57.split("## Stablecoin blacklists")[1]
+          and [(f["issuer"], f["token"], f["chain"], f["dataset"], f["as_of"], f["imported_at"])
+               for f in cp57.get("freezes", [])]
+          == [("Tether", "USDT", "eth", "wallet-attribution", "2026-10-01", "2026-11-19")], str(cp57)[:400])
+    check("HTML has the section, escaped", "<h2>Stablecoin blacklists</h2>" in html57
+          and "not evidence of wrongdoing" in html57 and "<b>Exchange</b>" not in html57)
+    check("the facts change no risk: subject unlabelled at 0, counterparty keeps its exchange type",
+          js57["summary"]["risk_score"] == 0 and labels.type_of(C57) == "exchange"
+          and labels.risk_score(C57) == labels.RISK["exchange"]
+          and not any("frozen" in sg["name"] or "blacklist" in sg["name"]
+                      for sg in js57["assessment"].get("signals") or []),
+          str(js57["summary"]) + str([sg["name"] for sg in js57["assessment"].get("signals") or []]))
+    # online: the live check says not frozen now → history
+    chains.OFFLINE = False
+    freeze57._eth_call = lambda contract, sel, addr: 0
+    d57 = report57.collect(S57, "eth", 1, 3)
+    check("live check not frozen + stored → shown as history ('not frozen now')",
+          [n["state"] for n in d57["freeze_facts"]] == ["history"]
+          and "not frozen now (live check)" in d57["freeze_facts"][0]["text"], str(d57["freeze_facts"]))
+    bulk57.hide(C57, "wallet-attribution", "fixture", today="2026-11-19")
+    d57b = report57.collect(S57, "eth", 1, 3)
+    check("a dataset hidden for an address gives no blacklist line for it",
+          all(a != C57 for a, _ in report57._blacklists(d57b)), str(report57._blacklists(d57b)))
+finally:
+    (bulk57.DB_PATH, bulk57.HIDDEN_PATH, chains.transfers, prices.native_price, chains.OFFLINE,
+     freeze57._eth_call) = real57
+    bulk57._reset()
+    bulk57._hidden_cache.clear()
+    labels._KNOWN.clear()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
