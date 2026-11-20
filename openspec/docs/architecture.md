@@ -25,6 +25,8 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
   deadend.py — recognises Lightning channels and Monero swap locks on Bitcoin
                (heuristics: lightning-channel, xmr-atomic-swap)
   untrusted.py  — per-format escaping of text ChainRecon did not write
+  steptrace.py  — transfer keys, direction, counterparty groups and panel-only
+                  noise for GET /api/transfers (step-by-step tracing in the page)
 ```
 
 - **Analysis modules talk to `chains.py`, not to fetchers.** A new chain is added
@@ -34,6 +36,22 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
 - **Native coins and tokens are never mixed.** A caller asks for one asset at a
   time (`asset=None` for the native coin, a registry entry from `assets.py`, or
   `{"contract": None, "symbol": "*"}` for every token).
+- **Step-by-step tracing** (`add-step-trace-ui`). `GET /api/transfers` (parameters
+  `address`, `chain`, `asset`, `pages` as `/api/trace`, plus `page`, `per_page` 1–200,
+  `view` `chronology` | `counterparty`, `direction` `both` | `in` | `out`,
+  `counterparty`, `noise` `hide` | `show`; 400 on a bad value before any read, same-origin
+  checks as the other routes) reads `chains.transfers(limit=1000)` under
+  `chains.pages_cap(pages)` and hands the rows to `steptrace.listing`: each row gets a
+  key `<hash>:<from>:<to>:<contract or ''>:<n>` (CoinJoin `coinjoin:<hash>:<n>`), its
+  direction and counterparty; rows classed `fake_token`, `lookalike` or `dust` are hidden
+  and counted in `hidden` unless `noise=show`. The classification is read only by the
+  panel, never by the graph, exports, `/api/trace` or case files. The graph itself lives
+  in the page as a journal of steps (seed + chosen rows, an auto trace as step 0) and is
+  redrawn from it, so *Undo* is exact; the server keeps no step state.
+  *Save investigation* downloads `chainrecon-steps_<chain>_<seed[:12]>.json`
+  (`{"chainrecon_steps": 1, chain, asset, seed, saved, steps, notes}`); *Open* reads it in
+  the browser with no request, checks its shape and caps and refuses it whole otherwise,
+  and draws its text through `esc`/`safeUrl` like chain data.
 - **Output modules render data and do not fetch:** `render.py` (terminal),
   `report.py` (HTML/Markdown/JSON case file), `evidence.py` (HTML/Markdown/JSON/PDF
   evidence pack), `export.py` (GEXF/GraphML/CSV graph), `analysis.export_csv`
@@ -260,6 +278,19 @@ reached the stored part the stored pages, oldest date and cut hold (native Tron 
 up transactions, dust and calls; TRC-20 recomputes dust from the rows, as ERC-20);
 a cut increment leaves a gap and the record becomes the increment's, cut. Records
 without `newest_ts` are read once from the top; `--fresh` reads from the top.
+
+**Step graphs** (`add-step-trace-ui`). A step-by-step graph holds at most 300
+addresses and 3000 transfers; an addition (ticked rows or groups, *Add all outgoing /
+incoming*) that would pass either is refused whole before any change ("the graph holds
+at most 300 addresses (N now); nothing added"). A saved file over the caps, or with a
+note over 2000 characters, is refused whole on *Open*. Per click the server holds one
+address's rows for one asset (at most `--history-pages` × 1000 on EVM, as `trace`);
+`/api/transfers` returns at most 200 rows or groups a page, and the page reads a group's
+or a direction's rows 200 a request. Exchange, mixer and bridge nodes and nodes with
+`history_cut` load transfers only on *Load transfers*; the page caches each listing by
+its URL. Under `--offline` the route lists stored rows only (an address never stored
+gives an empty listing with "offline: nothing stored for this address"); `--fresh` reads
+around the store.
 
 A change that walks the transaction graph, grows a cluster, draws a graph or pulls
 a whole contract's history states in its proposal and design:
