@@ -11,7 +11,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 `openspec/docs/architecture.md` (Resource limits: TRC-20 pages, `contract_address`, cap in requests), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs say Tron token histories page and how a cut is shown.
+- [x] 3.1 `openspec/docs/architecture.md` (Resource limits: TRC-20 pages, `contract_address`, cap in requests), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs say Tron token histories page and how a cut is shown.
 - [ ] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-trc20-history-paging --strict`; HANDOFF.md. Verify: both pass.
 
 ## Workflow follow-up

@@ -223,7 +223,21 @@ The record is stored under the asset key (contract, or `*` for all tokens) in th
 same version-10 columns, with the same incremental, `--fresh` and `--offline`
 rules; `chains.history_cut(address, chain, asset_key)` answers it. `token_holdings`
 reads through `transfers(asset=*)` (store reuse), and `tokens` prints the cut line
-when that read was cut. TRC-20 (Tron) histories are not paged yet.
+when that read was cut.
+
+**TRC-20 token history pages** (`add-trc20-history-paging`). The same poisoning
+fills Tron histories. One-token reads send `contract_address` (the base58 contract
+as written in `assets.py`; base58 is case-sensitive) to TronGrid's
+`/v1/accounts/{address}/transactions/trc20`; all-token reads send today's first
+request. `chains._tron_token` follows TronGrid's fingerprint cursor with the ERC-20
+counting rule (`_token_counter`, which compares the sender case-sensitively on Tron;
+row key `(transaction_id, contract, from, to, value)`). TronGrid gives at most 200
+items a request, so one history page is ceil(limit / 200) requests and the cap is
+`--history-pages` × that many requests (default 5 × 5 = 25) and pages × limit rows
+per address and asset. A cut is reported, stored (version-10 columns, blocks NULL:
+TRC-20 items carry no block number) and read offline exactly as an ERC-20 cut; a
+stale Tron record is read again from the top (no incremental read yet). Native TRX
+history is not paged past dust yet.
 
 A change that walks the transaction graph, grows a cluster, draws a graph or pulls
 a whole contract's history states in its proposal and design:
