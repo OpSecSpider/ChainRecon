@@ -1,0 +1,44 @@
+{
+ "title": "DMM Bitcoin theft, May 2024 (4,502.9 BTC)",
+ "seed": "1B6rJRfjTXwEy36SCs5zofGMmdv2kdZw7P",
+ "chain": "btc",
+ "from": "2024-05-31",
+ "until": "2024-08-31",
+ "direction": "out",
+ "depth": 3,
+ "branching": 3,
+ "sources": [
+  {
+   "title": "Beosin, analysis of the 4,502.9 BTC abnormal outflow on DMM Bitcoin (June 2024): attack address and 10 storage addresses",
+   "url": "https://beosin.com/resources/more-than-300-million-in-losses-analysis-of-45029-btc-abnormal-outflow-on-dmm-bitcoin-exchange"
+  },
+  {
+   "title": "FBI, DC3 and NPA attribute the DMM Bitcoin theft to TraderTraitor (December 2024), as reported by The Hacker News",
+   "url": "https://thehackernews.com/2024/12/north-korean-hackers-pull-off-308m.html"
+  },
+  {
+   "title": "ZachXBT via CryptoPotato (July 2024): mixer, THORChain, Huione Guarantee; no addresses cited here",
+   "url": "https://cryptopotato.com/over-35m-laundered-from-dmm-bitcoin-hack-through-huione-guarantee-data/"
+  }
+ ],
+ "facts": [
+  {
+   "kind": "sends-to",
+   "addresses": [
+    "bc1qx6jpnnfjrfcx9ehhdmj7qqyzpyd8pek00trrq7",
+    "bc1qrtltlc7zjzj3knde2tqjt7tl2p5l2keh4l2uka",
+    "bc1qr4vnu4f4tl3gwfxt6a5hgt6vuusgsd0j2cnz74",
+    "bc1qgcv2j80009apvjekph40wagwutfu6l3gcm2fw0",
+    "bc1qegcazuxnp5wxxxamdqvjv345fpve6656vpjln4",
+    "bc1q7p3atj3v95k4pd7qxnnqlhjwu843ty2hqn9gy0",
+    "bc1q3ur23g02rq5w0x6y8vek3xradjgs080nzksfje",
+    "bc1q2u9m2eqy8glvrjeqr5sceqngpad6dnxrtyxlf3",
+    "bc1q2tu4dxyvnaquar96mj99yqjanfzgg3fv4gzytd",
+    "bc1q7pdecv2raf3x84unxlv9ghtpjfpwlam6dx27xd"
+   ],
+   "source": "https://beosin.com/resources/more-than-300-million-in-losses-analysis-of-45029-btc-abnormal-outflow-on-dmm-bitcoin-exchange"
+  }
+ ],
+ "truncated": [],
+ "notes": "Checked 2026-11-19 at depth 4 / branching 5 as well: past the 10 Beosin addresses the trail is a chain of 500 -> 250 -> 100-130 BTC splits between unlabelled addresses inside the window; no exchange, mixer, CoinJoin, dead end or off-ramp is reached. The case therefore checks the split and that none of these heuristics fires falsely on large, plain peel transactions. The mixer and THORChain steps the sources describe lie deeper."
+}

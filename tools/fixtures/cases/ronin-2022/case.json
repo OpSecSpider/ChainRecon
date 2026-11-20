@@ -1,0 +1,38 @@
+{
+ "title": "Ronin Bridge theft, March 2022 (173,600 ETH and 25.5M USDC)",
+ "seed": "0x098B716B8Aaf21512996dC57EB0615e2383E2f96",
+ "chain": "eth",
+ "from": "2022-03-23",
+ "until": "2022-04-20",
+ "direction": "out",
+ "depth": 3,
+ "branching": 3,
+ "sources": [
+  {
+   "title": "US Treasury OFAC SDN list, Lazarus Group entry (address added 2022-04-14); github.com/0xB10C/ofac-sanctioned-digital-currency-addresses",
+   "url": "https://github.com/0xB10C/ofac-sanctioned-digital-currency-addresses"
+  },
+  {
+   "title": "TRM Labs, North Korea's Lazarus Group moves funds through Tornado Cash (April 2022)",
+   "url": "https://www.trmlabs.com/resources/blog/north-koreas-lazarus-group-moves-funds-through-tornado-cash"
+  },
+  {
+   "title": "Elliptic, Lazarus identified as exploiters behind the Ronin bridge heist (April 2022)",
+   "url": "https://www.elliptic.co/insights/540-million-stolen-from-the-ronin-defi-bridge/"
+  }
+ ],
+ "facts": [
+  {
+   "kind": "root-type",
+   "type": "sanctioned",
+   "source": "https://github.com/0xB10C/ofac-sanctioned-digital-currency-addresses"
+  },
+  {
+   "kind": "reaches-type",
+   "type": "mixer",
+   "source": "https://www.trmlabs.com/resources/blog/north-koreas-lazarus-group-moves-funds-through-tornado-cash"
+  }
+ ],
+ "truncated": [],
+ "notes": "Inside the window the seed's three largest payments are 18,256.81 ETH (0xa0e1…0e4b, 2022-04-19), 10,129.94 ETH (0x3cff…e073, 2022-04-18) and 3,302.6 ETH (0x1bf5…18d6), which pays 3,300 ETH in 33 transactions to the Tornado Cash router 0xd90e…f31b, where the trail stops as a labelled mixer. The first two had not moved their ETH by 2022-04-20, so they are leaves here."
+}
