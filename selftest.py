@@ -5487,6 +5487,81 @@ try:
 finally:
     (es73.get_token_txs, chains.USE_STORE, chains.HISTORY_PAGES) = saved83
 
+section("84. ERC-20 histories are stored with their History under the asset key; extended, --offline, --fresh (add-erc20-history-paging 2.1)")
+real84 = store.DB_PATH
+saved84 = (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+           chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr84-")) / "transfers.sqlite"
+SEED84 = "0x" + "e4" * 20
+USDT84 = assets83.resolve_asset("usdt", "eth")
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
+    chains._READS.clear()
+    prices73.native_price = lambda chain: None
+    # a native record of the same address first: it must not be touched by token reads
+    es73.get_txs = server75([raw73(i, "0x" + "e5" * 20, SEED84, 3 * WEI73, 50 + i) for i in range(3)], [])
+    es73.get_internal_txs = no_internal73
+    chains.transfers(SEED84, "eth", limit=1000)
+    native84 = store.history("eth", SEED84, "")
+
+    # 30 real USDT payouts (blocks 100-129) under 6000 zero-value USDT rows (blocks 200-6199)
+    HIST84 = [tok83(i, SEED84, PAYEES83[i], 10_000, 100 + i) for i in range(30)]
+    HIST84 += [tok83(10_000 + i, LOOK83[i % 30], SEED84, 0, 200 + i) for i in range(6000)]
+    calls84 = []
+    es73.get_token_txs = server83(HIST84, calls84)
+    first84 = chains.transfers(SEED84, "eth", limit=1000, asset=USDT84)
+    rec84 = store.history("eth", SEED84, USDT83)
+    check("token read: five pages, cut, its History stored under the contract key",
+          len(calls84) == 5 and rec84 and rec84["cut"] and rec84["pages"] == 5
+          and rec84["newest_block"] == 6199 and rec84["dust"] == rec84["rows"] == len(first84), f"{rec84}")
+    check("history_cut answers the token key from this process's read",
+          (chains._READS.get(("eth", SEED84, USDT83)) or {}).get("pages") == 5
+          and (chains.history_cut(SEED84, "eth", USDT83.upper().replace("0X", "0x")) or {}).get("cut"))
+
+    # offline after the cut read, record aged: same rows, same cut, zero calls (from the store)
+    es73.get_token_txs = es73.get_txs = es73.get_internal_txs = dead75
+    age75(2 * 86400)
+    chains._READS.clear()
+    chains.OFFLINE = True
+    off84 = chains.transfers(SEED84, "eth", limit=1000, asset=USDT84)
+    cut84 = chains.history_cut(SEED84, "eth", USDT83)
+    check("--offline: same token rows and the same cut, no request",
+          len(off84) == len(first84) and cut84 and (cut84["pages"], cut84["rows"]) == (5, len(first84)), str(cut84))
+    chains.OFFLINE = False
+
+    # aged record: only blocks from the stored newest one on are read; stored rows kept
+    NEW84 = [tok83(20_000 + i, "0x" + "e6" * 20, SEED84, 7, 7000 + i) for i in range(3)]
+    calls84b = []
+    es73.get_token_txs = server83(HIST84 + NEW84, calls84b)
+    ext84 = chains.transfers(SEED84, "eth", limit=1000, asset=USDT84)
+    rec84b = store.history("eth", SEED84, USDT83)
+    check("aged token record: first call startblock = newest block, contractaddress kept",
+          calls84b and calls84b[0]["startblock"] == 6199 and calls84b[0]["contract"] == USDT83
+          and len(calls84b) == 1, str(calls84b))
+    hashes84 = {r["hash"] for r in ext84}
+    check("aged token record: old and new rows; the record keeps its cut start, newest block moves up",
+          all(t["hash"] in hashes84 for t in NEW84) and len(ext84) == len(first84) + 3
+          and rec84b["cut"] and rec84b["pages"] == 5 and rec84b["newest_block"] == 7002
+          and rec84b["oldest_block"] == rec84["oldest_block"] and rec84b["dust"] == len(first84), str(rec84b))
+
+    # --fresh: read from the top, no startblock
+    calls84c = []
+    es73.get_token_txs = server83(HIST84 + NEW84, calls84c)
+    chains.FORCE_FRESH = True
+    chains.transfers(SEED84, "eth", limit=1000, asset=USDT84)
+    chains.FORCE_FRESH = False
+    check("FORCE_FRESH: the first token call has no startblock", calls84c and calls84c[0]["startblock"] is None
+          and calls84c[0]["endblock"] is None and len(calls84c) == 5, str(calls84c[:2]))
+    check("the native record of the same address is untouched (only aged by the test); no native cut",
+          {k: v for k, v in store.history("eth", SEED84, "").items() if k != "fetched_at"}
+          == {k: v for k, v in native84.items() if k != "fetched_at"} and chains.history_cut(SEED84, "eth") is None
+          and chains.history_cut(SEED84, "eth", "*") is None, f"{native84}")
+finally:
+    store.DB_PATH = real84
+    (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+     chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, reads84) = saved84
+    chains._READS.clear(); chains._READS.update(reads84)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -418,15 +418,16 @@ def _sol_rows(address: str, limit: int, token: bool, contract: Optional[str]) ->
 
 
 def _extend(address: str, chain: str, new: List[Dict], inc: History,
-            prior: Dict) -> Tuple[List[Dict], History]:
+            prior: Dict, asset_key: str = "") -> Tuple[List[Dict], History]:
     """Join an incremental read (blocks from the stored newest block on) with the
-    stored rows. Stored rows are kept — confirmed transfers are final. When the
+    stored rows of the same asset key ("" native, a contract, "*" every token). Stored rows are kept — confirmed transfers are final. When the
     increment reached the stored part, the stored record's start (oldest block,
     pages, cut, complete) still holds and only the newest block moves up. When the
     increment was itself cut there is a gap below it: the record then describes the
     increment (its pages, rows, dust, oldest block and date) and is cut there."""
     from chainrecon import store
-    stored = store.load(chain=chain, address=address, contract="", native_symbol=symbol(chain))
+    stored = store.load(chain=chain, address=address, contract=asset_key,
+                        native_symbol=symbol(chain))
     seen = {store._row_id(chain, r) for r in new}
     rows = list(new) + [r for r in stored if store._row_id(chain, r) not in seen]
     newest = [b for b in (inc.newest_block, prior.get("newest_block")) if b is not None]
@@ -434,10 +435,16 @@ def _extend(address: str, chain: str, new: List[Dict], inc: History,
         hist = History(**inc.as_dict())
         hist.complete = False
     else:
-        me, threshold = address.lower(), _spam.dust_threshold(chain)
+        if asset_key:
+            counts = _token_counter(address, chain)
+        else:
+            me, threshold = address.lower(), _spam.dust_threshold(chain)
+
+            def counts(r):
+                return _counts(r, me, threshold)
         stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
         hist = History(pages=prior.get("pages") or inc.pages, rows=len(rows),
-                       dust=sum(1 for r in rows if not _counts(r, me, threshold)),
+                       dust=sum(1 for r in rows if not counts(r)),
                        oldest_ts=min(stamps) if stamps else None,
                        oldest_block=prior.get("oldest_block"),
                        cut=bool(prior.get("cut")), complete=bool(prior.get("complete")))
@@ -445,23 +452,25 @@ def _extend(address: str, chain: str, new: List[Dict], inc: History,
     return rows, hist
 
 
-# What this process's own EVM native reads covered, by (chain, address): the record
-# when cut, None when read and not cut. Asked before the store, so a run without the
-# store (USE_STORE off) still reports its cuts and never reads someone else's record.
-_READS: Dict[Tuple[str, str], Optional[Dict]] = {}
+# What this process's own EVM reads covered, by (chain, address, asset key — "" native,
+# a contract, "*" every token): the record when cut, None when read and not cut. Asked
+# before the store, so a run without the store (USE_STORE off) still reports its cuts
+# and never reads someone else's record.
+_READS: Dict[Tuple[str, str, str], Optional[Dict]] = {}
 
 
-def _remember_read(chain: str, address: str, hist: "History") -> None:
-    _READS[(chain, address.lower())] = hist.as_dict() if hist.cut else None
+def _remember_read(chain: str, address: str, hist: "History", asset_key: str = "") -> None:
+    _READS[(chain, address.lower(), asset_key)] = hist.as_dict() if hist.cut else None
 
 
 def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Optional[Dict]:
     """The record of a history that was cut (pages, rows, dust, oldest block and
     date), or None — not cut, never read, or read before records said so. A read made
     by this process answers first; otherwise the store, so it works offline."""
-    if not is_evm(chain) or asset_key:
+    if not is_evm(chain):
         return None
-    key = (chain, address.lower())
+    asset_key = (asset_key or "").lower()
+    key = (chain, address.lower(), asset_key)
     if key in _READS:
         return _READS[key]
     if not USE_STORE:
@@ -546,19 +555,23 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     # asked for fresh data: skip the HTTP-level caches too, not just the store
     was_fresh = _http.FRESH
     _http.FRESH = was_fresh or fresh or FORCE_FRESH
-    hist = None          # what an EVM native read covered (blocks, pages, cut)
+    hist = None          # what an EVM read covered (blocks, pages, cut)
     prior = None         # a stale stored record with block info: read only what is newer
-    if USE_STORE and not skip_read and is_evm(chain) and not asset:
+    if USE_STORE and not skip_read and is_evm(chain):
         try:
-            prior = store.history(chain, address, "")
+            prior = store.history(chain, address, asset_key)
         except Exception:
             prior = None
         if not prior or prior.get("newest_block") is None:
             prior = None
     try:
         if is_evm(chain):
-            if asset:
-                rows, _ = _evm_token(address, chain, contract, limit)
+            if asset and prior:
+                rows, hist = _evm_token(address, chain, contract, limit,
+                                        since=prior["newest_block"])
+                rows, hist = _extend(address, chain, rows, hist, prior, asset_key)
+            elif asset:
+                rows, hist = _evm_token(address, chain, contract, limit)
             elif prior:
                 rows, hist = _evm_native(address, chain, limit, since=prior["newest_block"])
                 rows, hist = _extend(address, chain, rows, hist, prior)
@@ -586,7 +599,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
         _http.FRESH = was_fresh
 
     if hist is not None:
-        _remember_read(chain, address, hist)
+        _remember_read(chain, address, hist, asset_key)
     if USE_STORE:
         try:
             store.save(chain, address, rows, asset_key, complete=len(rows) < limit, history=hist)
