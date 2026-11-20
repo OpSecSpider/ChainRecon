@@ -15,7 +15,7 @@
 
 - [x] 3.1 `selftest.py` section: replay every case (decision 2), check sources, window, facts, accepted output with diff and re-accept command, show truncation; replay one case again with `--offline` from the store. Verify: green on the committed fixtures; a deliberate edit of one expected line fails with the diff and the command (checked once by hand, not committed).
 - [x] 3.2 Docs: `openspec/docs/architecture.md` (testing: reference cases, how to refresh and re-accept), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name the three cases, the tool and the re-accept command.
-- [ ] 3.3 Full checks: `python3 selftest.py` in a scratch venv with `.[web,pdf,labels]` (0 failed) and `openspec validate add-reference-cases --strict`; HANDOFF.md in the change folder. Verify: both pass.
+- [x] 3.3 Full checks: `python3 selftest.py` in a scratch venv with `.[web,pdf,labels]` (0 failed) and `openspec validate add-reference-cases --strict`; HANDOFF.md in the change folder. Verify: both pass.
 
 ## Workflow follow-up
 
