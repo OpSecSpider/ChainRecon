@@ -204,6 +204,22 @@
   .spin{display:inline-block;width:11px;height:11px;margin-right:6px;vertical-align:-1px;
     border:2px solid rgba(255,255,255,.2);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite}
   @keyframes sp{to{transform:rotate(360deg)}}
+  /* side panel: Overview / Transfers of the clicked address */
+  .sidetabs{margin-bottom:12px}
+  .sidetabs .tab{flex:1;text-align:center;padding:7px 10px}
+  .txctl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+  .txctl select,.txctl input{font-size:12px;padding:6px 8px;border-radius:9px;flex:1 1 30%;min-width:0}
+  .txctl input{flex-basis:100%}
+  table.txgrid{font-size:12px;margin-top:8px}
+  table.txgrid td,table.txgrid th{padding:6px 5px}
+  table.txgrid tr.noise td{opacity:.55}
+  table.txgrid td:first-child{white-space:nowrap}
+  table.txgrid td.num b{font-weight:600;white-space:nowrap}
+  table.txgrid td.num .muted{font-size:11px}
+  table.txgrid .pill{font-size:10px;padding:1px 6px;margin-top:2px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+  table.txgrid a{color:var(--accent);text-decoration:none}
+  .txpager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;font-size:12px;color:var(--dim)}
+  .txpager button{padding:6px 12px;font-size:12px}
 </style>
 </head>
 <body>
@@ -368,6 +384,12 @@ const explorer=()=>EXPLORER[chain()]||EXPLORER.eth;
 const addrUrl=a=>NON_EVM[chain()]?NON_EVM[chain()](a):`${explorer()}/address/${a}`;
 // EVM: advanced filter shows all transfers A→B. Non-EVM: fall back to the recipient's page.
 const edgeUrl=(f,t)=>NON_EVM[chain()]?NON_EVM[chain()](t):`${explorer()}/advanced-filter?fadd=${f}&tadd=${t}`;
+// one transaction on the chain's explorer (as chains.TX_EXPLORER)
+const TX_EXPLORER={eth:'https://etherscan.io/tx/',bsc:'https://bscscan.com/tx/',polygon:'https://polygonscan.com/tx/',
+  arbitrum:'https://arbiscan.io/tx/',optimism:'https://optimistic.etherscan.io/tx/',base:'https://basescan.org/tx/',
+  btc:'https://mempool.space/tx/',ltc:'https://litecoinspace.org/tx/',doge:'https://blockchair.com/dogecoin/transaction/',
+  tron:'https://tronscan.org/#/transaction/',sol:'https://solscan.io/tx/',ton:'https://tonviewer.com/transaction/'};
+const txUrl=(h,c)=>(TX_EXPLORER[c]||TX_EXPLORER.eth)+encodeURIComponent(String(h??''));
 
 function setStatus(t,err,busy){
   const s=$('#status');
@@ -598,9 +620,12 @@ function inspectDeadend(n){
   $('#deInspect').onclick=e=>{e.preventDefault(); inspect(n.id);};
 }
 
+let inspectSeq=0;
 async function inspect(addr){
-  const c=chain();
-  $('#side').innerHTML=`<div class="card"><div class="muted"><span class="spin"></span>Loading ${esc(short(addr))}…</div></div>`;
+  const c=chain(), seq=++inspectSeq;
+  $('#side').innerHTML=sideTabs()+`<div id="sideOverview"><div class="card"><div class="muted"><span class="spin"></span>Loading ${esc(short(addr))}…</div></div></div>
+    <div id="sideTransfers" hidden></div>`;
+  bindSideTabs(addr);
   try{
     const [p,f,o,fz]=await Promise.all([
       api(`/api/profile?address=${q(addr)}&chain=${c}`),
@@ -611,6 +636,7 @@ async function inspect(addr){
     // A label is a claim about who controls an address — show what backs it.
     let ev={known:false};
     try{ ev=await api(`/api/evidence?address=${q(addr)}`); }catch{}
+    if(seq!==inspectSeq) return;       // another node was clicked meanwhile
     const basis = ev.known
       ? (ev.source
           ? `<div class="vfy-note"><b>basis:</b> ${esc(ev.source)}</div>`
@@ -661,8 +687,139 @@ async function inspect(addr){
         f.hops.map(x=>kv('◀ funded by',
           `<span class="mono">${esc(short(x.funder))}</span> · ${x.value.toFixed(3)} ${x.terminal?pill(x.funder_type,x.funder_label||x.funder_type):''}`)).join(''));
     }
-    $('#side').innerHTML=h;
-  }catch(e){ $('#side').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
+    if(seq===inspectSeq) $('#sideOverview').innerHTML=h;
+  }catch(e){ if(seq===inspectSeq) $('#sideOverview').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
+}
+
+// ---------- side panel: Overview / Transfers (add-step-trace-ui decision 5) ----------
+// The Transfers tab lists /api/transfers for the clicked address: by time or by
+// counterparty, filters, paging, hidden noise counted by reason. Exchanges, mixers,
+// bridges and addresses with a cut history load only on request. Every value in a
+// listing comes from the chain and goes through esc / safeUrl.
+const HEAVY_TYPES=['exchange','mixer','bridge'];
+const TX_PER_PAGE=50, TX_CACHE_MAX=200;
+const txCache=new Map();            // request URL -> response, for this page's lifetime
+let txs=null;                       // listing state of the open address; replaced, never mutated
+const NOISE_NAME={dust:'dust',lookalike:'lookalike',fake_token:'fake token'};
+
+function sideTabs(){
+  return `<div class="tabs sidetabs"><div class="tab on" data-st="overview">Overview</div><div class="tab" data-st="transfers">Transfers</div></div>`;
+}
+function bindSideTabs(addr){
+  txs={addr,view:'chronology',direction:'both',counterparty:'',noise:'hide',page:1,asked:false};
+  document.querySelectorAll('#side .sidetabs .tab').forEach(t=>t.onclick=()=>showSideTab(t.dataset.st));
+}
+function showSideTab(which){
+  document.querySelectorAll('#side .sidetabs .tab').forEach(t=>t.classList.toggle('on',t.dataset.st===which));
+  $('#sideOverview').hidden=which!=='overview';
+  $('#sideTransfers').hidden=which!=='transfers';
+  if(which==='transfers') openTransfers();
+}
+const graphNode=id=>((lastGraph&&lastGraph.nodes)||[]).find(n=>n.id===id)||null;
+// an exchange's listing runs to thousands of transfers; a cut history was already too long to read whole
+function heavyNode(id){ const n=graphNode(id); return !!n&&(HEAVY_TYPES.includes(n.type)||!!n.history_cut); }
+const listAsset=()=>journal?journal.asset:$('#asset').value;
+function transfersUrl(s){
+  const p=new URLSearchParams({address:s.addr,chain:chain(),asset:listAsset(),view:s.view,direction:s.direction,
+                               noise:s.noise,page:s.page,per_page:TX_PER_PAGE});
+  if(s.counterparty) p.set('counterparty',s.counterparty);
+  return '/api/transfers?'+p;
+}
+function openTransfers(){
+  if(!txs) return;
+  if(heavyNode(txs.addr)&&!txs.asked&&!txCache.has(transfersUrl(txs))){   // already read: no need to ask again
+    const n=graphNode(txs.addr);
+    const what=n.history_cut?'This address has more history than one read takes'
+      :`This is ${n.type==='exchange'?'an exchange':'a '+esc(n.type)} address`;
+    $('#sideTransfers').innerHTML=card('Transfers',`<div class="muted">${what}: its listing can run to
+      thousands of transfers and many requests, so it is read only when you ask.</div>
+      <a class="btnlink" href="#" id="txLoad">Load transfers</a>`);
+    $('#txLoad').onclick=e=>{e.preventDefault(); txs={...txs,asked:true}; loadTransfers();};
+    return;
+  }
+  loadTransfers();
+}
+async function loadTransfers(){
+  const s=txs, url=transfersUrl(s), el=$('#sideTransfers');
+  let r=txCache.get(url);
+  if(!r){
+    el.innerHTML=txControls(s)+`<div class="muted"><span class="spin"></span>Reading transfers of ${esc(short(s.addr))}…</div>`;
+    bindTransfers();
+    try{
+      r=await api(url);
+      txCache.set(url,r);
+      if(txCache.size>TX_CACHE_MAX) txCache.delete(txCache.keys().next().value);
+    }catch(e){
+      if(txs===s){ el.innerHTML=txControls(s)+`<div class="err">${esc(e.message)}</div>`; bindTransfers(); }
+      return;
+    }
+  }
+  if(txs!==s) return;                // another node, filter or page was chosen meanwhile
+  el.innerHTML=txControls(s)+transfersHtml(r,s);
+  bindTransfers();
+}
+function bindTransfers(){
+  const s=txs, set=ch=>{ txs={...s,...ch}; loadTransfers(); };
+  const on=(id,ev,f)=>{ const x=$('#'+id); if(x) x['on'+ev]=f; };
+  on('txView','change',e=>set({view:e.target.value,page:1}));
+  on('txDir','change',e=>set({direction:e.target.value,page:1}));
+  on('txNoise','change',e=>set({noise:e.target.value,page:1}));
+  on('txCp','change',e=>set({counterparty:e.target.value.trim(),page:1}));
+  on('txPrev','click',()=>set({page:s.page-1}));
+  on('txNext','click',()=>set({page:s.page+1}));
+  document.querySelectorAll('#sideTransfers a.txcp').forEach(a=>a.onclick=e=>{
+    e.preventDefault(); set({counterparty:a.dataset.cp,view:'chronology',page:1}); });
+}
+
+function txControls(s){
+  const sel=(id,cur,opts)=>`<select id="${id}">`+
+    opts.map(([v,l])=>`<option value="${v}"${v===cur?' selected':''}>${l}</option>`).join('')+'</select>';
+  return `<div class="txctl">`+
+    sel('txView',s.view,[['chronology','By time'],['counterparty','By counterparty']])+
+    sel('txDir',s.direction,[['both','In and out'],['out','Outgoing'],['in','Incoming']])+
+    sel('txNoise',s.noise,[['hide','Hide noise'],['show','Show noise']])+
+    `<input id="txCp" class="mono" placeholder="only this counterparty (address)" value="${esc(s.counterparty)}">`+
+    `</div>`;
+}
+const fmtVal=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:8});
+const shortCp=a=>{ a=String(a??''); return a.length>14?a.slice(0,7)+'…'+a.slice(-5):a; };
+// noise rows by reason: hidden by default, listed and marked when noise is shown
+function hiddenText(h,shown){
+  const parts=Object.entries(h||{}).filter(([,n])=>Number(n)>0).map(([k,n])=>`${Number(n)} ${NOISE_NAME[k]||k}`);
+  return parts.length?(shown?'noise shown: ':'hidden: ')+parts.join(', '):'';
+}
+// a counterparty cell; clicking it lists only the transfers with that address
+function cpCell(x){
+  if(!x.counterparty) return '<span class="muted">CoinJoin round</span>';
+  const tag=x.cp_label?pill(x.cp_type,x.cp_label):(x.cp_type&&x.cp_type!=='unknown'?pill(x.cp_type):'');
+  return `<a href="#" class="txcp mono" data-cp="${esc(x.counterparty)}" title="${esc(x.counterparty)}">${esc(shortCp(x.counterparty))}</a> ${tag}`;
+}
+// One page of the listing as HTML. Pure: r is the /api/transfers response, s the state.
+function transfersHtml(r,s){
+  const hid=hiddenText(r.hidden,s.noise==='show'), groups=s.view==='counterparty', total=Number(r.total)||0;
+  const items=(groups?r.groups:r.rows)||[];
+  let h=(r.note?`<div class="warn">${esc(r.note)}</div>`:'')+
+    (r.history_cut?`<div class="vfy-note" style="color:#ffc857"><b>History cut</b> — ${esc(r.history_cut.note)}</div>`:'')+
+    `<div class="muted">${total} ${groups?(total===1?'counterparty':'counterparties'):(total===1?'transfer':'transfers')} · ${esc(r.symbol)}`+
+    (hid?` · ${esc(hid)}`:'')+`</div>`;
+  if(!items.length){
+    if(!r.note) h+=`<div class="muted">No transfers${s.direction!=='both'||s.counterparty?' match these filters':''}.</div>`;
+    return card('Transfers',h);
+  }
+  const dir=d=>d==='out'?'<span title="outgoing">→</span>':'<span title="incoming">←</span>';
+  h+=groups
+    ? `<table class="grid txgrid"><tr><th class="num">tx</th><th>counterparty</th><th class="num">total</th></tr>`+
+      items.map(g=>`<tr title="${esc(fmtTs(g.first))} – ${esc(fmtTs(g.last))}"><td class="num">${Number(g.count)||0}</td>
+        <td>${dir(g.direction)} ${cpCell(g)}</td>
+        <td class="num"><b>${esc(fmtVal(g.total))}</b><br><span class="muted">${esc(g.symbol)}</span></td></tr>`).join('')+'</table>'
+    : `<table class="grid txgrid"><tr><th>date</th><th>counterparty</th><th class="num">value</th></tr>`+
+      items.map(x=>`<tr${x.noise?' class="noise"':''} title="${esc(fmtTs(x.timestamp))}"><td>${esc(fmtTs(x.timestamp).slice(2,10))}</td>
+        <td>${dir(x.direction)} ${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
+        <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b>${esc(fmtVal(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td></tr>`).join('')+'</table>';
+  const n=Number(r.pages_total)||1, p=Number(r.page)||1;
+  if(n>1) h+=`<div class="txpager"><button class="ghost" id="txPrev"${p<=1?' disabled':''}>← ${groups?'Previous':'Newer'}</button>
+    <span>page ${p} of ${n}</span><button class="ghost" id="txNext"${p>=n?' disabled':''}>${groups?'Next':'Older'} →</button></div>`;
+  return card('Transfers',h);
 }
 
 async function run(){

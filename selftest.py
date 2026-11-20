@@ -6526,6 +6526,72 @@ check("the arrows stretch and compress along the flow around the investigated ad
       and "spread(1.3)" in html99 and "spread(1/1.3)" in html99)
 
 
+# ---------------------------------------------------------------- add-step-trace-ui 2.2
+section("100. Step tracing: the panel's Overview / Transfers tabs (add-step-trace-ui 2.2)")
+import json as json100, shutil as shutil100, subprocess as sp100
+html100 = html99
+
+def js_decl100(name):
+    """A top-level `const name=` or `function name(` of the page script, up to the next top-level line."""
+    m = re99.search(r"\n((?:const |async function |function )" + name + r"\b.*?)(?=\n(?:async function |function |const |let |//|\$\())",
+                    html100, re99.S)
+    return m.group(1) if m else ""
+
+insp100, open100, load100 = js_fn99("inspect"), js_fn99("openTransfers"), js_fn99("loadTransfers")
+check("clicking an address opens the panel with an Overview and a Transfers tab; the profile cards fill Overview",
+      "sideTabs()" in insp100 and "bindSideTabs(addr)" in insp100 and "$('#sideOverview').innerHTML=h" in insp100
+      and 'data-st="overview">Overview<' in html100 and 'data-st="transfers">Transfers<' in html100)
+check("a response for a node no longer open is dropped (Overview and Transfers)",
+      "if(seq!==inspectSeq) return;" in insp100 and "if(txs!==s) return;" in load100)
+check("exchanges, mixers, bridges and cut histories read the listing only on Load transfers",
+      "HEAVY_TYPES=['exchange','mixer','bridge']" in html100 and "!!n.history_cut" in js_fn99("heavyNode")
+      and "heavyNode(txs.addr)&&!txs.asked" in open100 and "Load transfers" in open100
+      and open100.find("return;") < open100.rfind("loadTransfers()"))
+check("the listing asks /api/transfers with view, direction, noise, page and counterparty; repeat asks use the cache",
+      all(k in js_fn99("transfersUrl") for k in ("'/api/transfers?'", "view:s.view", "direction:s.direction",
+                                                  "noise:s.noise", "page:s.page", "p.set('counterparty'"))
+      and "txCache.get(url)" in load100 and "txCache.set(url,r)" in load100)
+
+defs100 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "hiddenText", "cpCell", "transfersHtml"))
+EVIL100 = "<img src=x onerror=alert(1)>"
+listing100 = {"chain": "eth", "symbol": EVIL100, "total": 2, "page": 1, "pages_total": 3,
+              "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0}, "note": None,
+              "history_cut": {"note": "cut " + EVIL100},
+              "rows": [{"key": "k", "hash": '"><script>alert(2)</script>', "from": "0xa", "to": EVIL100,
+                        "direction": "out", "counterparty": EVIL100, "value": 2, "symbol": EVIL100,
+                        "timestamp": 1708000000, "noise": None, "cp_label": EVIL100, "cp_type": "exchange"},
+                       {"key": "k2", "hash": "0xh", "from": "0xb", "to": "0xa", "direction": "in",
+                        "counterparty": "0xb", "value": 0.00001, "symbol": "ETH", "timestamp": 1707000000,
+                        "noise": "dust", "cp_label": None, "cp_type": "unknown"}],
+              "groups": [{"counterparty": EVIL100, "direction": "out", "count": 3, "total": 40.0,
+                          "symbol": EVIL100, "first": 1, "last": 2, "cp_label": EVIL100, "cp_type": EVIL100,
+                          "keys": []}]}
+state100 = {"view": "chronology", "direction": "both", "counterparty": "", "noise": "hide", "page": 1}
+node100 = shutil100.which("node")
+if node100 and "function transfersHtml(" in defs100:
+    script100 = (defs100 + "\nconst r=" + json100.dumps(listing100) + ", s=" + json100.dumps(state100) + ";\n"
+                 "process.stdout.write(JSON.stringify([transfersHtml(r,s), transfersHtml(r,{...s,view:'counterparty'}),"
+                 " transfersHtml(r,{...s,noise:'show'})]));")
+    out100 = sp100.run([node100, "-"], input=script100, capture_output=True, text=True, timeout=30)
+    chrono100, groups100, shown100 = (json100.loads(out100.stdout) if out100.returncode == 0 else ["", "", ""])
+    check("the Transfers tab shows a hostile symbol, label, address and hash as text (both views)",
+          chrono100 and groups100 and "<img" not in chrono100 + groups100 and "<script" not in chrono100
+          and "&lt;img src=x onerror=alert(1)&gt;" in chrono100 and "&lt;img" in groups100,
+          out100.stderr[:300] or chrono100[:300])
+    check("hidden rows counted by reason, cut note, noise marked, explorer link and paging shown",
+          "hidden: 640 dust, 9 lookalike" in chrono100 and "fake token" not in chrono100
+          and "History cut" in chrono100 and 'class="noise"' in chrono100
+          and 'href="https://etherscan.io/tx/0xh"' in chrono100 and "page 1 of 3" in chrono100
+          and 'id="txPrev" disabled' in chrono100, chrono100[:400])
+    check("with noise shown the counts say shown, not hidden",
+          "noise shown: 640 dust, 9 lookalike" in shown100 and "hidden:" not in shown100, shown100[:300])
+else:
+    check("the Transfers tab escapes chain text (node not found: source check only)",
+          "esc(x.symbol)" in defs100 and "safeUrl(txUrl(x.hash,r.chain))" in defs100 and "esc(r.note)" in defs100)
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
