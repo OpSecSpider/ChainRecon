@@ -2641,7 +2641,7 @@ csv34 = list(csv.reader(io.StringIO(export34.render(G34, "eth", "csv"))))
 check("CSV: one row per edge, both ends labelled, explorer links included",
       csv34[0][:6] == ["from", "from_label", "from_kind", "to", "to_label", "to_kind"] and len(csv34) == 2
       and csv34[1][4] == "Some & <Exchange>" and csv34[1][5] == "exchange"
-      and csv34[1][-1].startswith("https://etherscan.io/address/"), str(csv34))
+      and csv34[1][csv34[0].index("to_explorer")].startswith("https://etherscan.io/address/"), str(csv34))
 try:
     export34.render(G34, "eth", "pdf")
     fmt34 = "accepted"
@@ -4945,6 +4945,81 @@ try:
           seen76[-1:] == [5] and chains.history_pages() == 5 and chains.HISTORY_PAGES == 5, str(seen76))
 finally:
     chains.HISTORY_PAGES, trace76.build_graph, report76.build = saved76
+
+# ---------------------------------------------------------------- add-evm-history-paging 3.2
+section("77. A cut history is said in the tree, the graph, the web page and the exports (add-evm-history-paging 3.2)")
+from rich.console import Console as Console77
+from xml.etree import ElementTree as ET77
+from chainrecon import export as export77
+SEED77 = "0x" + "c3" * 20
+saved77 = (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH,
+           chains.HISTORY_PAGES, prices73.native_price, dict(chains._READS))
+
+
+def tree77(addr):
+    c = Console77(record=True, width=400, file=io.StringIO())
+    c.print(trace73.build_tree(addr, "eth", 1, 3))
+    return " ".join(c.export_text().split())
+
+
+def endless77(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+    if address.lower() != SEED77:
+        return []
+    top = 10_000_000 if endblock is None else endblock - 1
+    return [raw73(top - i, SPAM73, SEED77, 1, top - i, ts=1_740_200_000) for i in range(limit)]
+
+
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = False, False, False, 5
+    prices73.native_price = lambda chain: None
+    chains._READS.clear()
+    es73.get_txs, es73.get_internal_txs = server73(BYBIT73, []), no_internal73
+    t77 = tree77(SEED73)
+    g77 = trace73.build_graph(SEED73, "eth", 1, 3)
+    check("Bybit shape: no cut note in the tree, none on the graph",
+          "history cut" not in t77 and g77["history_cut"] == []
+          and not any(n.get("history_cut") for n in g77["nodes"]), t77[:300])
+
+    es73.get_txs = endless77
+    t77 = tree77(SEED77)
+    check("endless dust: the tree says how far the read went",
+          "history cut: read 5 pages (5000 transactions, 5000 of them dust) back to 2025-02-22" in t77
+          and "raise --history-pages" in t77, t77[:400])
+    g77 = trace73.build_graph(SEED77, "eth", 1, 3)
+    root77 = next(n for n in g77["nodes"] if n["root"])
+    c77 = root77.get("history_cut") or {}
+    check("the graph node carries the cut: pages, rows, dust, oldest date, note",
+          (c77.get("pages"), c77.get("rows"), c77.get("dust"), c77.get("oldest_date")) == (5, 5000, 5000, "2025-02-22")
+          and c77.get("note", "").startswith("history cut: read 5 pages"), str(c77))
+    check("the graph lists the cut address at the top level",
+          [c["address"] for c in g77["history_cut"]] == [SEED77] and g77["history_cut"][0]["dust"] == 5000,
+          str(g77["history_cut"]))
+
+    gexf77 = ET77.fromstring(export77.render(g77, "eth", "gexf"))
+    vals77 = [a.get("value") for a in gexf77.iter("{http://gexf.net/1.3}attvalue") if a.get("for") == "history_cut"] \
+        or [a.get("value") for a in gexf77.iter() if a.tag.endswith("attvalue") and a.get("for") == "history_cut"]
+    check("GEXF: the node has a history_cut attribute", "5 pages, 5000 tx, 5000 dust, back to 2025-02-22" in vals77,
+          str(vals77))
+    gml77 = export77.render(g77, "eth", "graphml")
+    check("GraphML: a history_cut key and the node's value",
+          'attr.name="history_cut"' in gml77 and "5 pages, 5000 tx, 5000 dust, back to 2025-02-22" in gml77)
+    g77["edges"].append({"from": SEED77, "to": SPAM73, "value": 1, "tx": 1, "usd": None})
+    csv77 = list(csv.reader(io.StringIO(export77.render(g77, "eth", "csv"))))
+    check("CSV: from_history_cut / to_history_cut columns, the cut end filled",
+          csv77[1][csv77[0].index("from_history_cut")].startswith("5 pages, 5000 tx")
+          and csv77[1][csv77[0].index("to_history_cut")] == "", str(csv77))
+
+    # the store answers when this process has not read the address (offline, another run)
+    chains._READS.clear()
+    check("not read here and the store off: no cut claimed", chains.history_cut(SEED77, "eth") is None)
+
+    html77 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+    check("web: the node tooltip and the banner show the note, escaped",
+          "n.history_cut.note" in html77 and "esc(c.note)" in html77 and 'id="cutBanner"' in html77)
+finally:
+    (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH,
+     chains.HISTORY_PAGES, prices73.native_price, reads77) = saved77
+    chains._READS.clear(); chains._READS.update(reads77)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

@@ -14,7 +14,7 @@
 ## 3. Caps and output
 
 - [x] 3.1 `cli._main`: global `--history-pages` (default 5, `min=1`, `max=20`) sets `chains.HISTORY_PAGES`; `webapp` `/api/trace` and `/api/report` read `pages`, 400 JSON outside 1–20 (decision 4). Verify: selftest `CliRunner` with `--history-pages 0` / `21` exits non-zero naming 1–20; Flask test client `/api/trace?pages=50` → 400 with `error`; `pages=7` reaches the reader.
-- [ ] 3.2 `trace._expand` cut line; `build_graph` node `history_cut` and top-level `history_cut`; web graph note and banner (escaped); `export.render` node attribute (decision 5). Verify: selftest tree text contains "history cut: read 5 pages (5000 transactions, 5000 of them dust)", graph JSON fields, GEXF/CSV carry the attribute; no cut note for the Bybit-shape address.
+- [x] 3.2 `trace._expand` cut line; `build_graph` node `history_cut` and top-level `history_cut`; web graph note and banner (escaped); `export.render` node attribute (decision 5). Verify: selftest tree text contains "history cut: read 5 pages (5000 transactions, 5000 of them dust)", graph JSON fields, GEXF/CSV carry the attribute; no cut note for the Bybit-shape address.
 - [ ] 3.3 `report.build`: "History cut" list in MD/HTML/JSON case files (`report`, `investigate`, `/api/report`) (decision 5). Verify: selftest report JSON lists the cut address with pages/rows/dust/oldest date; a run without a cut has no such section.
 
 ## 4. Checks and docs

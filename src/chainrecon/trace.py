@@ -82,6 +82,16 @@ def deadend_finding(address, dead, symbol, price):
         "tx_count": len(dead["funding_txids"]) + len(dead["closing_txids"])}, m)
 
 
+def history_cut(address, chain, asset=None):
+    """The cut summary of an EVM native history read past its page cap, or None
+    (spec: add-evm-history-paging decision 5). Tokens are not paged yet."""
+    if asset is not None:
+        return None
+    from chainrecon import chains
+    rec = chains.history_cut(address, chain)
+    return chains.cut_summary(rec) if rec else None
+
+
 class _Ctx:
     """Holds constant tracing context so it isn't threaded through every arg."""
     def __init__(self, chain, branching, asset, symbol, price, direction="out"):
@@ -178,6 +188,9 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
         if findings is not None:
             findings.append(coinjoin_finding(address, step, ctx.symbol, ctx.price))
     outs = _outflows(address, ctx.chain, ctx.branching, ctx.asset, ctx.direction)
+    cut = history_cut(address, ctx.chain, ctx.asset)
+    if cut:
+        node.add(Text(f"↳ {cut['note']}", style="yellow"))
     labels.enrich([to for to, _, _ in outs], ctx.chain)
     for to, val, cnt in outs:
         memos = _deposit_memos(address, to, ctx)
@@ -231,6 +244,7 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
 
     nodes = {}
     edges = []
+    cuts = []           # addresses whose history was cut at the page cap
 
     def _node(addr, hop, is_root=False):
         key = _norm(addr)
@@ -278,6 +292,10 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
             edges.append({"from": src, "to": dst, "value": round(step["value"], 8), "tx": step["tx_count"],
                           "usd": prices.usd(step["value"], price)})
         outs = _outflows(addr, chain, branching, asset, direction)
+        cut = history_cut(addr, chain, asset)
+        if cut:
+            nodes[key]["history_cut"] = cut
+            cuts.append({"address": key, **cut})
         labels.enrich([to for to, _, _ in outs], chain)
         for to, val, cnt in outs:
             _node(to, hop + 1)
@@ -298,4 +316,4 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
         if n["type"] != "coinjoin":
             n["type"], n["label"] = labels.type_of(n["id"]), labels.label_of(n["id"])
     return {"nodes": list(nodes.values()), "edges": edges,
-            "symbol": symbol, "direction": direction}
+            "symbol": symbol, "direction": direction, "history_cut": cuts}

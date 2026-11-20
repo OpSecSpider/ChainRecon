@@ -13,6 +13,7 @@ would be meaningless, so a caller always asks for one asset at a time.
 import contextlib
 import contextvars
 from dataclasses import dataclass, asdict
+from datetime import datetime, timezone
 from typing import List, Dict, Optional, Tuple
 
 from chainrecon import config
@@ -378,10 +379,26 @@ def _extend(address: str, chain: str, new: List[Dict], inc: History,
     return rows, hist
 
 
+# What this process's own EVM native reads covered, by (chain, address): the record
+# when cut, None when read and not cut. Asked before the store, so a run without the
+# store (USE_STORE off) still reports its cuts and never reads someone else's record.
+_READS: Dict[Tuple[str, str], Optional[Dict]] = {}
+
+
+def _remember_read(chain: str, address: str, hist: "History") -> None:
+    _READS[(chain, address.lower())] = hist.as_dict() if hist.cut else None
+
+
 def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Optional[Dict]:
-    """The stored record of a history that was cut (pages, rows, dust, oldest block and
-    date), or None — not cut, never read, or read before records said so. Works offline."""
+    """The record of a history that was cut (pages, rows, dust, oldest block and
+    date), or None — not cut, never read, or read before records said so. A read made
+    by this process answers first; otherwise the store, so it works offline."""
     if not is_evm(chain) or asset_key:
+        return None
+    key = (chain, address.lower())
+    if key in _READS:
+        return _READS[key]
+    if not USE_STORE:
         return None
     from chainrecon import store
     try:
@@ -389,6 +406,26 @@ def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Option
     except Exception:
         return None
     return rec if rec and rec.get("cut") else None
+
+
+def cut_summary(rec: Dict) -> Dict:
+    """The numbers of a cut, for a graph node, an export or a case file: pages, rows,
+    dust, oldest block and date (UTC), and the note. Formatted by ChainRecon only."""
+    ts = rec.get("oldest_ts")
+    date = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d") if ts else None
+    out = {"pages": int(rec.get("pages") or 0), "rows": int(rec.get("rows") or 0),
+           "dust": int(rec.get("dust") or 0), "oldest_block": rec.get("oldest_block"),
+           "oldest_date": date}
+    out["note"] = cut_note(out)
+    return out
+
+
+def cut_note(c: Dict) -> str:
+    """'history cut: read 5 pages (5000 transactions, 4982 of them dust) back to
+    2025-02-22 — older transfers not read; raise --history-pages'."""
+    back = f" back to {c['oldest_date']}" if c.get("oldest_date") else ""
+    return (f"history cut: read {c['pages']} pages ({c['rows']} transactions, "
+            f"{c['dust']} of them dust){back} — older transfers not read; raise --history-pages")
 
 
 USE_STORE = True      # keep a local copy of what we fetch
@@ -482,6 +519,8 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     finally:
         _http.FRESH = was_fresh
 
+    if hist is not None:
+        _remember_read(chain, address, hist)
     if USE_STORE:
         try:
             store.save(chain, address, rows, asset_key, complete=len(rows) < limit, history=hist)
