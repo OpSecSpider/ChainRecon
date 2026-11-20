@@ -18,6 +18,7 @@ from typing import List, Dict, Optional, Tuple
 
 from chainrecon import config
 from chainrecon import addresses as _addresses
+from chainrecon import assets
 from chainrecon import spam as _spam
 from chainrecon.labels import labels as _labels
 from chainrecon.fetchers import etherscan, bitcoin, http as _http, tron, solana, ton
@@ -204,13 +205,19 @@ def _counts(row: Dict, me: str, threshold: float) -> bool:
     return row["from"] == me or (row["value"] > 0 and row["value"] >= threshold)
 
 
-def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
-              max_pages: int, since: Optional[int] = None) -> Tuple[List[Dict], Dict]:
-    """One Etherscan list (txlist or txlistinternal), newest first, page by page.
+def _evm_list(fetch, address: str, chain: str, limit: int, max_pages: int,
+              since: Optional[int] = None, *, build, key, counts,
+              contract: Optional[str] = None) -> Tuple[List[Dict], Dict]:
+    """One Etherscan list (txlist, txlistinternal or tokentx), newest first, page by page.
+
+    `build(tx)` makes the normalised row (None: nothing moved, not kept); `key(tx)`
+    says when two list entries are the same entry; `counts(row)` whether a row
+    counts toward --limit (native: `_counts`; token: `_token_counts`). `contract`
+    is passed to the fetcher (Etherscan's contractaddress) only when set.
 
     Another page is read only while the last one was full and fewer than `limit`
-    rows count — the address's own sends, whatever the value, or anything at or
-    above the dust threshold — up to `max_pages`. Page 1 is exactly the call
+    rows count — for native lists the address's own sends, whatever the value, or
+    anything at or above the dust threshold — up to `max_pages`. Page 1 is exactly the call
     ChainRecon always made; page k+1 passes `endblock` = the lowest block of page
     k. That boundary block comes back again, so entries are de-duplicated; a page
     with nothing new ends the list as cut (it is also what a fetcher that ignores
@@ -219,8 +226,6 @@ def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
     `since` (a stored newest block) reads only blocks from there on, every page
     passing `startblock`: the list then goes on until a page is short — the stored
     part is reached — whatever counts, and is cut (a gap) only at the page cap."""
-    me = address.lower()
-    threshold = _spam.dust_threshold(chain)
     page_size = max(1, min(int(limit), etherscan.MAX_OFFSET))
     seen = set()
     rows: List[Dict] = []
@@ -229,10 +234,13 @@ def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
     counting = 0
     endblock = None
     while True:
+        # only the keywords in use: page 1 of a plain read is the call old fetchers take
         kw = {} if endblock is None else {"endblock": endblock}
         if since is not None:
             kw["startblock"] = since
-        raw = fetch(address, chain, limit=limit, sort="desc", **kw)
+        if contract:
+            kw["contract"] = contract
+        raw = fetch(address, chain, limit=limit, **kw)
         info["pages"] += 1
         full = len(raw) >= page_size
         new = 0
@@ -248,16 +256,16 @@ def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
                     info["newest_block"] = blk
                 if info["oldest_block"] is None or blk < info["oldest_block"]:
                     info["oldest_block"] = blk
-            key = _tx_key(tx, internal)
-            if key in seen:
+            k = key(tx)
+            if k in seen:
                 continue
-            seen.add(key)
+            seen.add(k)
             new += 1
-            row = _evm_row(tx, chain, internal)
+            row = build(tx)
             if row is None:
                 continue
             rows.append(row)
-            if _counts(row, me, threshold):
+            if counts(row):
                 counting += 1
             else:
                 info["dust"] += 1
@@ -296,8 +304,16 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
         hist.pages = 1
     else:
         pages = history_pages()
-        normal, a = _evm_list(etherscan.get_txs, address, chain, limit, False, pages, since)
-        inner, b = _evm_list(etherscan.get_internal_txs, address, chain, limit, True, pages, since)
+        me, threshold = address.lower(), _spam.dust_threshold(chain)
+
+        def counts(row):
+            return _counts(row, me, threshold)
+        normal, a = _evm_list(etherscan.get_txs, address, chain, limit, pages, since,
+                              build=lambda tx: _evm_row(tx, chain, False),
+                              key=lambda tx: _tx_key(tx, False), counts=counts)
+        inner, b = _evm_list(etherscan.get_internal_txs, address, chain, limit, pages, since,
+                             build=lambda tx: _evm_row(tx, chain, True),
+                             key=lambda tx: _tx_key(tx, True), counts=counts)
         rows = normal + inner
         hist.pages = max(a["pages"], b["pages"])
         hist.dust = a["dust"] + b["dust"]
@@ -313,23 +329,73 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
     return rows, hist
 
 
-def _evm_token(address: str, chain: str, contract: Optional[str], limit: int) -> List[Dict]:
-    rows = []
+def _token_row(tx: dict, chain: str, want: str = "") -> Optional[Dict]:
+    """One normalised ERC-20 row, or None for another token than `want` (a fetcher
+    that ignores contractaddress) or an amount that cannot be read."""
+    c = (tx.get("contractAddress") or "").lower()
+    if want and c != want:
+        return None
+    try:
+        dec = int(tx.get("tokenDecimal") or 18)
+        val = int(tx.get("value", 0)) / (10 ** dec)
+    except (TypeError, ValueError):
+        return None
+    return {"from": (tx.get("from") or "").lower(), "to": (tx.get("to") or "").lower(),
+            "value": val, "timestamp": int(tx.get("timeStamp", "0") or 0),
+            "hash": tx.get("hash", ""), "symbol": tx.get("tokenSymbol", "?"),
+            "name": tx.get("tokenName", ""), "contract": c}
+
+
+def _token_key(tx: dict):
+    """tokentx rows carry no log index: one transaction moving the same amount of the
+    same token between the same addresses twice is one row (as in the store)."""
+    return (tx.get("hash", ""), (tx.get("contractAddress") or "").lower(),
+            (tx.get("from") or "").lower(), (tx.get("to") or "").lower(), str(tx.get("value", "")))
+
+
+def _token_counter(address: str, chain: str):
+    """`counts(row)` for token rows (design decision 3): only a positive amount of a token
+    `spam.verdict` does not mark as junk; then the address's own sends at any amount,
+    anything else at or above that token's dust threshold (1 unit for a known stablecoin,
+    0 for an unknown token). Zero-value transfers and fake tokens never count, not even
+    "from" the address — poisoning `transferFrom(victim, lookalike, 0)` calls and
+    fake-token events name the victim as sender. Verdicts are kept per token."""
+    me = address.lower()
+    known = {t["contract"].lower(): t for t in assets.tokens_for(chain).values()}
+    junk: Dict[Tuple[str, str, str], bool] = {}
+
+    def counts(row: Dict) -> bool:
+        if not row["value"] > 0:
+            return False
+        c = row.get("contract") or ""
+        k = (c, row.get("symbol") or "", row.get("name") or "")
+        if k not in junk:
+            junk[k] = _spam.verdict(chain, c, k[1], k[2]) is not None
+        if junk[k]:
+            return False
+        if row["from"] == me:
+            return True
+        a = known.get(c)
+        return row["value"] >= (_spam.dust_threshold(chain, a) if a else 0.0)
+    return counts
+
+
+def _evm_token(address: str, chain: str, contract: Optional[str], limit: int,
+               since: Optional[int] = None) -> Tuple[List[Dict], History]:
+    """ERC-20 transfers, newest first: of one token (`contract`, filtered by Etherscan
+    and checked again here) or of every token (None). Pages back past zero-value and
+    fake-token rows like the native lists (see `_evm_list`), up to HISTORY_PAGES;
+    every row is returned, the History says how far the read got."""
     want = (contract or "").lower()
-    for t in etherscan.get_token_txs(address, chain, limit=limit):
-        c = (t.get("contractAddress") or "").lower()
-        if want and c != want:
-            continue
-        try:
-            dec = int(t.get("tokenDecimal") or 18)
-            val = int(t.get("value", 0)) / (10 ** dec)
-        except (TypeError, ValueError):
-            continue
-        rows.append({"from": t.get("from", "").lower(), "to": t.get("to", "").lower(),
-                     "value": val, "timestamp": int(t.get("timeStamp", "0") or 0),
-                     "hash": t.get("hash", ""), "symbol": t.get("tokenSymbol", "?"),
-                     "name": t.get("tokenName", ""), "contract": c})
-    return rows
+    rows, info = _evm_list(etherscan.get_token_txs, address, chain, limit, history_pages(), since,
+                           build=lambda tx: _token_row(tx, chain, want), key=_token_key,
+                           counts=_token_counter(address, chain), contract=want or None)
+    stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
+    hist = History(pages=info["pages"], rows=len(rows), dust=info["dust"],
+                   oldest_ts=min(stamps) if stamps else None,
+                   oldest_block=info["oldest_block"], newest_block=info["newest_block"],
+                   cut=info["cut"], complete=info["complete"])
+    return rows, hist
 
 
 def _tron_token(address: str, contract: Optional[str], limit: int) -> List[Dict]:
@@ -492,7 +558,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     try:
         if is_evm(chain):
             if asset:
-                rows = _evm_token(address, chain, contract, limit)
+                rows, _ = _evm_token(address, chain, contract, limit)
             elif prior:
                 rows, hist = _evm_native(address, chain, limit, since=prior["newest_block"])
                 rows, hist = _extend(address, chain, rows, hist, prior)
@@ -623,7 +689,7 @@ def token_holdings(address: str, chain: str = "eth", limit: int = 1000) -> List[
     me = norm_addr(address, chain)
     try:
         if is_evm(chain):
-            rows = _evm_token(address, chain, None, limit)
+            rows, _ = _evm_token(address, chain, None, limit)
         elif chain == "tron":
             rows = _tron_token(address, None, limit)
         elif chain == "ton":

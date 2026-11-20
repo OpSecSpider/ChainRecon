@@ -17,11 +17,15 @@ A read of one token's history (`--asset` naming a token or a contract) SHALL ask
 - **THEN** the `tokentx` request carries the real USDT contract as `contractaddress`
 
 ### Requirement: Spam does not use up the token history limit
-A token row SHALL count toward `--limit` when the address sent it, or when it carries a positive amount of a token that ChainRecon does not mark as junk and, for a stablecoin, at least 1 unit. Zero-value transfers and transfers of junk tokens SHALL still be returned and stored but SHALL NOT count.
+A token row SHALL count toward `--limit` only when it carries a positive amount of a token that ChainRecon does not mark as junk, and either the address sent it (any amount) or, for a stablecoin, it moves at least 1 unit. Zero-value transfers and transfers of junk tokens SHALL still be returned and stored but SHALL NOT count, also when they name the address as the sender (poisoning `transferFrom` calls and fake-token events do).
 
 #### Scenario: Real USDT outflows older than poisoning spam are traced
 - **WHEN** an Ethereum address sent 30 transfers of 10,000 USDT and afterwards received 2,500 zero-value USDT transfers and 1,500 transfers of a fake token named "USDT", and `trace --asset usdt` is run on it with the defaults
 - **THEN** the tree lists the USDT recipients as outflows of the address and no history-cut note is shown for it
+
+#### Scenario: Zero-value transfers sent in the address's name do not count
+- **WHEN** the newest page of a USDT history is full of zero-value transfers from the address to look-alike addresses (third-party `transferFrom` calls) and `trace --asset usdt` is run on it
+- **THEN** ChainRecon reads older pages and lists the real USDT recipients
 
 #### Scenario: Spam is kept for the poisoning check
 - **WHEN** `poisoning` is run on the same address

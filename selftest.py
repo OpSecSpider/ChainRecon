@@ -5374,6 +5374,119 @@ finally:
     (requests72.get, config72.ETHERSCAN_API_KEY, config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL) = state82
     shutil.rmtree(tmp82, ignore_errors=True)
 
+# ---------------------------------------------------------------- add-erc20-history-paging 1.2
+section("83. ERC-20 history pages back past poisoning spam; zero-value and fake tokens do not count (add-erc20-history-paging 1.2)")
+from chainrecon import assets as assets83
+SEED83 = "0x" + "e3" * 20
+USDT83 = "0xdac17f958d2ee523a2206206994597c13d831ec7"
+FAKE83 = "0x" + "fa" * 20
+PAYEES83 = ["0x" + f"{i + 0x8300:040x}" for i in range(30)]
+LOOK83 = ["0x" + f"{i + 0x5300:040x}" for i in range(30)]
+
+
+def tok83(n, frm, to, units, block, contract=USDT83, symbol="USDT", name="Tether USD", dec=6):
+    return {"from": frm, "to": to, "value": str(int(units * 10 ** dec)), "blockNumber": str(block),
+            "timeStamp": str(1_700_000_000 + block), "hash": f"0x{n:064x}", "contractAddress": contract,
+            "tokenSymbol": symbol, "tokenName": name, "tokenDecimal": str(dec)}
+
+
+# 30 real outflows of 10,000 USDT (blocks 100-129); then 2,500 zero-value USDT transferFrom rows
+# (blocks 200-2699; half "from" the address to look-alikes, as poisoning calls make them, half to it);
+# then 1,500 transfers of a fake "USDT" "from" the address (blocks 2700-4199)
+POISON83 = [tok83(i, SEED83, PAYEES83[i], 10_000, 100 + i) for i in range(30)]
+POISON83 += [tok83(1000 + i, SEED83, LOOK83[i % 30], 0, 200 + i) if i % 2 == 0
+             else tok83(1000 + i, LOOK83[i % 30], SEED83, 0, 200 + i) for i in range(2500)]
+POISON83 += [tok83(5000 + i, SEED83, LOOK83[i % 30], 10_000, 2700 + i, contract=FAKE83) for i in range(1500)]
+
+
+def server83(history, calls):
+    """A tokentx that honours contractaddress, endblock and offset, newest first."""
+    def get(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
+        calls.append({"contract": contract, "startblock": startblock, "endblock": endblock})
+        rows = [t for t in history if (contract is None or t["contractAddress"] == contract)
+                and (endblock is None or int(t["blockNumber"]) <= endblock)
+                and (startblock is None or int(t["blockNumber"]) >= startblock)]
+        rows.sort(key=lambda t: int(t["blockNumber"]), reverse=True)
+        return rows[:limit]
+    return get
+
+
+saved83 = (es73.get_token_txs, chains.USE_STORE, chains.HISTORY_PAGES)
+try:
+    chains.USE_STORE, chains.HISTORY_PAGES = False, 5
+    calls83 = []
+    es73.get_token_txs = server83(POISON83, calls83)
+    rows83, hist83 = chains._evm_token(SEED83, "eth", USDT83, 1000)
+    check("poisoned USDT, one-token read: every call carries contractaddress, 3 pages by block cursor",
+          [c["contract"] for c in calls83] == [USDT83] * 3 and [c["endblock"] for c in calls83] == [None, 1700, 701],
+          str(calls83))
+    check("poisoned USDT: complete, not cut; 2,530 rows, the 2,500 zero-value ones (also those 'from' it) are dust",
+          hist83.complete and not hist83.cut and (hist83.pages, hist83.rows, hist83.dust) == (3, 2530, 2500)
+          and hist83.oldest_block == 100 and hist83.newest_block == 2699, str(hist83))
+    check("poisoned USDT: no fake-token row in a one-token read", all(r["contract"] == USDT83 for r in rows83))
+    out83 = chains.flows(SEED83, "eth", 50, "out", 1000, asset=assets83.resolve_asset("usdt", "eth"))
+    real83 = {o: v for o, v, _ in out83 if o in PAYEES83}
+    check("poisoned USDT: flows lists all 30 recipients with 10,000 USDT each",
+          len(real83) == 30 and all(abs(v - 10_000) < 1e-6 for v in real83.values()), f"{len(real83)} {out83[:3]}")
+
+    del calls83[:]
+    rows83b, hist83b = chains._evm_token(SEED83, "eth", None, 1000)
+    check("poisoned, all-token read: no contractaddress, 5 pages, reaches the real transfers",
+          all(c["contract"] is None for c in calls83) and len(calls83) == 5 and hist83b.complete
+          and not hist83b.cut, f"{calls83} {hist83b}")
+    check("poisoned, all-token read: zero-value and fake rows are returned and counted as dust (4,000)",
+          hist83b.rows == 4030 and hist83b.dust == 4000
+          and sum(1 for r in rows83b if r["contract"] == FAKE83) == 1500
+          and sum(1 for r in rows83b if r["value"] == 0) == 2500, str(hist83b))
+
+    # endless spam: every page a full page of fresh zero-value USDT rows below the cursor
+    calls83c = []
+
+    def endless83(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
+        calls83c.append(endblock)
+        top = 10_000_000 if endblock is None else endblock - 1
+        return [tok83(top - i, LOOK83[i % 30], SEED83, 0, top - i) for i in range(limit)]
+    es73.get_token_txs = endless83
+    _, hist83c = chains._evm_token(SEED83, "eth", USDT83, 1000)
+    check("endless token spam: 5 calls, cut with pages=5, rows=5000, dust=5000",
+          len(calls83c) == 5 and hist83c.cut and not hist83c.complete
+          and (hist83c.pages, hist83c.rows, hist83c.dust) == (5, 5000, 5000), f"{calls83c} {hist83c}")
+
+    # busy token wallet: a full first page of transfers that count
+    calls83d = []
+    BUSY83 = [tok83(i, SEED83, PAYEES83[i % 30], 5, 9000 - i) for i in range(1000)]
+    BUSY83 += [tok83(2000 + i, PAYEES83[i % 30], SEED83, 0.5, 100 + i) for i in range(500)]
+    es73.get_token_txs = server83(BUSY83, calls83d)
+    _, hist83d = chains._evm_token(SEED83, "eth", USDT83, 1000)
+    check("busy token wallet: one call, not cut", len(calls83d) == 1 and not hist83d.cut
+          and hist83d.dust == 0 and hist83d.rows == 1000, f"{calls83d} {hist83d}")
+    del calls83d[:]
+    es73.get_token_txs = server83([tok83(i, PAYEES83[i % 30], SEED83, 0.5, 9000 - i) for i in range(1000)]
+                                  + [tok83(3000 + i, SEED83, PAYEES83[0], 5, 100 + i) for i in range(5)], calls83d)
+    _, hist83e = chains._evm_token(SEED83, "eth", USDT83, 1000)
+    check("a full page of USDT under 1 unit received is dust: page 2 is read",
+          len(calls83d) == 2 and hist83e.dust == 1000 and hist83e.complete, f"{calls83d} {hist83e}")
+    del calls83d[:]
+    UNK83 = "0x" + "0c" * 20
+    es73.get_token_txs = server83([tok83(i, PAYEES83[i % 30], SEED83, 0.001, 9000 - i, contract=UNK83,
+                                         symbol="ZRX2", name="Some Token", dec=18) for i in range(1000)], calls83d)
+    _, hist83f = chains._evm_token(SEED83, "eth", None, 1000)
+    check("any positive amount of an unknown, unflagged token counts (threshold 0): one call",
+          len(calls83d) == 1 and hist83f.dust == 0, f"{calls83d} {hist83f}")
+
+    # an old stub without keywords serving a short all-token page
+    es73.get_token_txs = lambda address, chain="eth", limit=1000: POISON83[:3]
+    rows83g, hist83g = chains._evm_token(SEED83, "eth", None, 1000)
+    check("an old stub (address, chain, limit) still serves a short all-token read: complete",
+          len(rows83g) == 3 and hist83g.complete and hist83g.pages == 1 and not hist83g.cut, str(hist83g))
+    es73.get_token_txs = lambda address, chain="eth", limit=1000, **kw: [
+        t for t in POISON83[:3] + POISON83[-2:] if not kw.get("contract") or t["contractAddress"] == kw["contract"]]
+    rows83h, _ = chains._evm_token(SEED83, "eth", USDT83, 1000)
+    check("a fetcher row of another token is still dropped from a one-token read",
+          len(rows83h) == 3 and all(r["contract"] == USDT83 for r in rows83h))
+finally:
+    (es73.get_token_txs, chains.USE_STORE, chains.HISTORY_PAGES) = saved83
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
