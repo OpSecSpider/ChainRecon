@@ -4330,8 +4330,8 @@ try:
     fetched69 = sorted(r[0] for r in c69.execute("SELECT chain FROM fetched"))
     ver69 = c69.execute("PRAGMA user_version").fetchone()[0]
     c69.close()
-    check("version-8 store: Bitcoin rows and fetch marks dropped, TON and Ethereum kept; version 9",
-          left69 == ["eth", "ton"] and fetched69 == ["ton"] and ver69 == 9, f"{left69} {fetched69} {ver69}")
+    check("version-8 store: Bitcoin rows and fetch marks dropped, TON and Ethereum kept; version 9 or later",
+          left69 == ["eth", "ton"] and fetched69 == ["ton"] and ver69 >= 9, f"{left69} {fetched69} {ver69}")
 
     bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
     bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H68
@@ -4733,6 +4733,71 @@ try:
     check("the oldest-first read stays one page", len(rows73g) == 3 and hist73g.pages == 1 and not hist73g.cut)
 finally:
     (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price) = saved73
+
+section("74. The store keeps what an EVM native read covered: blocks, pages, cut (add-evm-history-paging 2.1)")
+real74 = store.DB_PATH
+saved74 = (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH,
+           chains.HISTORY_PAGES, prices73.native_price)
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr74-")) / "transfers.sqlite"
+try:
+    # a store as version 9 left it: fetched has no history columns
+    store._conn().close()
+    c74 = sqlite62.connect(store.DB_PATH)
+    c74.executescript("""
+        DROP TABLE fetched;
+        CREATE TABLE fetched (chain TEXT NOT NULL, address TEXT NOT NULL, asset TEXT NOT NULL DEFAULT '',
+            fetched_at INTEGER, rows INTEGER, complete INTEGER, PRIMARY KEY (chain, address, asset));
+        INSERT INTO fetched VALUES ('eth','0xold','',1,3,1);
+        PRAGMA user_version=9;
+    """)
+    c74.commit()
+    c74.close()
+    old74 = store.history("eth", "0xold")
+    c74 = sqlite62.connect(store.DB_PATH)
+    cols74 = [r[1] for r in c74.execute("PRAGMA table_info(fetched)")]
+    c74.close()
+    check("old store: fetched gains newest_block, oldest_block, pages, cut, dust, oldest_ts",
+          set(store.HISTORY_COLUMNS) <= set(cols74), str(cols74))
+    check("an old record still loads: rows and complete kept, no block info, no cut",
+          old74 is not None and old74["rows"] == 3 and old74["complete"] is True
+          and old74["newest_block"] is None and old74["cut"] is None, str(old74))
+    check("an address never fetched has no record", store.history("eth", "0xnever") is None)
+
+    cut74 = chains.History(pages=5, rows=5000, dust=5000, oldest_ts=1_700_000_200,
+                           oldest_block=200, newest_block=5199, cut=True, complete=False)
+    store.save("eth", SEED73, [], "", complete=True, history=cut74)
+    rec74 = store.history("eth", SEED73)
+    check("a cut record round-trips: pages, rows, dust, blocks, oldest date, cut",
+          rec74 and (rec74["pages"], rec74["dust"], rec74["oldest_block"], rec74["newest_block"],
+                     rec74["oldest_ts"], rec74["cut"]) == (5, 5000, 200, 5199, 1_700_000_200, True),
+          str(rec74))
+    check("complete comes from the record, not from the row count",
+          rec74["complete"] is False and not store.is_complete("eth", SEED73), str(rec74))
+    store.save("btc", "bc1qnohist", [], complete=True)
+    check("a read without a History (not EVM native) keeps complete and has no block info",
+          store.history("btc", "bc1qnohist")["complete"] is True
+          and store.history("btc", "bc1qnohist")["cut"] is None)
+
+    # chains.transfers stores the History of the read it made
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
+    prices73.native_price = lambda chain: None
+    es73.get_txs, es73.get_internal_txs = server73(BYBIT73, []), no_internal73
+    rows74 = chains.transfers(SEED73, "eth", limit=1000, fresh=True)
+    rec74b = store.history("eth", SEED73)
+    check("a Bybit-shape read is stored complete with its two pages and its block range",
+          len(rows74) == 1022 and rec74b["complete"] is True and rec74b["cut"] is False
+          and (rec74b["pages"], rec74b["oldest_block"], rec74b["newest_block"], rec74b["dust"])
+          == (2, 100, 1181, 982), str(rec74b))
+    SAME74 = [raw73(i, SPAM73, SEED73, 1, 7000 - i) for i in range(1000)]
+    es73.get_txs = lambda address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None: list(SAME74)
+    chains.transfers(SEED73, "eth", limit=1000, fresh=True)
+    rec74c = store.history("eth", SEED73)
+    check("a full page that never ends is stored cut and not complete",
+          rec74c["cut"] is True and rec74c["complete"] is False, str(rec74c))
+finally:
+    store.DB_PATH = real74
+    (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH,
+     chains.HISTORY_PAGES, prices73.native_price) = saved74
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

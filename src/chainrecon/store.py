@@ -20,7 +20,7 @@ import hashlib
 import sqlite3
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from chainrecon import config
 
@@ -148,7 +148,25 @@ def _conn() -> sqlite3.Connection:
         c.execute("DELETE FROM fetched WHERE chain='btc'")
         c.execute("PRAGMA user_version=9")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 10:
+        # EVM native histories page back past dust (spec evm-history-paging): a read
+        # records the blocks it covered, its pages and whether it was cut. Old records
+        # keep NULLs: no block info, read from scratch when stale, no cut note.
+        _add_history_columns(c)
+        c.execute("PRAGMA user_version=10")
+        c.commit()
     return c
+
+
+# what an EVM native read covered (chains.History), kept beside the fetch record
+HISTORY_COLUMNS = ("newest_block", "oldest_block", "pages", "cut", "dust", "oldest_ts")
+
+
+def _add_history_columns(c: sqlite3.Connection) -> None:
+    cols = [r[1] for r in c.execute("PRAGMA table_info(fetched)")]
+    for col in HISTORY_COLUMNS:
+        if col not in cols:
+            c.execute(f"ALTER TABLE fetched ADD COLUMN {col} INTEGER")
 
 
 def _row_id(chain: str, r: dict) -> str:
@@ -164,9 +182,26 @@ def _row_id(chain: str, r: dict) -> str:
     return hashlib.sha1(key.encode()).hexdigest()
 
 
+def _history_values(history: Any) -> Dict[str, Any]:
+    """The History record (or its dict) as column values; None when there is none."""
+    if history is None:
+        return {}
+    h = history if isinstance(history, dict) else history.as_dict()
+    out = {col: h.get(col) for col in HISTORY_COLUMNS}
+    out["cut"] = None if h.get("cut") is None else int(bool(h["cut"]))
+    return out
+
+
 def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
-         complete: bool = True) -> int:
-    """Persist transfers and note that this address was fetched."""
+         complete: bool = True, history: Any = None) -> int:
+    """Persist transfers and note that this address was fetched.
+
+    `history` is what an EVM native read covered (`chains.History`, or its dict):
+    its blocks, pages and cut are kept with the fetch record, and its `complete`
+    decides — a history is complete only when every list ended on a short page."""
+    hv = _history_values(history)
+    if history is not None:
+        complete = bool((history if isinstance(history, dict) else history.as_dict()).get("complete"))
     c = _conn()
     try:
         c.executemany(
@@ -190,9 +225,11 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
                           (chain, address, mark["deadend"], mark.get("deadend_confidence")))
             else:
                 c.execute("DELETE FROM deadends WHERE chain=? AND address=?", (chain, address))
-        c.execute("INSERT OR REPLACE INTO fetched(chain,address,asset,fetched_at,rows,complete)"
-                  " VALUES (?,?,?,?,?,?)",
-                  (chain, address, asset_key, int(time.time()), len(rows), int(complete)))
+        c.execute("INSERT OR REPLACE INTO fetched(chain,address,asset,fetched_at,rows,complete,"
+                  + ",".join(HISTORY_COLUMNS) + ") VALUES (?,?,?,?,?,?"
+                  + ",?" * len(HISTORY_COLUMNS) + ")",
+                  (chain, address, asset_key, int(time.time()), len(rows), int(complete),
+                   *(hv.get(col) for col in HISTORY_COLUMNS)))
         c.commit()
         return len(rows)
     finally:
@@ -214,6 +251,26 @@ def is_fresh(chain: str, address: str, asset_key: str = "",
              max_age: int = DEFAULT_MAX_AGE) -> bool:
     a = age(chain, address, asset_key)
     return a is not None and a <= max_age
+
+
+def history(chain: str, address: str, asset_key: str = "") -> Optional[Dict[str, Any]]:
+    """The stored fetch record: when, how many rows, complete, and for an EVM native
+    read its blocks, pages, dust count, oldest date and cut (None in older records).
+    None if the address was never fetched."""
+    c = _conn()
+    try:
+        row = c.execute("SELECT fetched_at,rows,complete," + ",".join(HISTORY_COLUMNS)
+                        + " FROM fetched WHERE chain=? AND address=? AND asset=?",
+                        (chain, address, asset_key)).fetchone()
+    finally:
+        c.close()
+    if not row:
+        return None
+    rec = dict(zip(("fetched_at", "rows", "complete") + HISTORY_COLUMNS, row))
+    rec["complete"] = bool(rec["complete"])
+    if rec["cut"] is not None:
+        rec["cut"] = bool(rec["cut"])
+    return rec
 
 
 def is_complete(chain: str, address: str, asset_key: str = "") -> bool:

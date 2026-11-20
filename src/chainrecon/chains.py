@@ -364,10 +364,13 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     # asked for fresh data: skip the HTTP-level caches too, not just the store
     was_fresh = _http.FRESH
     _http.FRESH = was_fresh or fresh or FORCE_FRESH
+    hist = None          # what an EVM native read covered (blocks, pages, cut)
     try:
         if is_evm(chain):
-            rows = _evm_token(address, chain, contract, limit) if asset \
-                else _evm_native(address, chain, limit)[0]
+            if asset:
+                rows = _evm_token(address, chain, contract, limit)
+            else:
+                rows, hist = _evm_native(address, chain, limit)
         elif is_utxo(chain):
             if asset:
                 raise ChainError(f"{bitcoin.NETWORKS[chain]['name']} has no tokens.")
@@ -391,7 +394,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
 
     if USE_STORE:
         try:
-            store.save(chain, address, rows, asset_key, complete=len(rows) < limit)
+            store.save(chain, address, rows, asset_key, complete=len(rows) < limit, history=hist)
         except Exception:
             pass          # a store problem must never break an investigation
 

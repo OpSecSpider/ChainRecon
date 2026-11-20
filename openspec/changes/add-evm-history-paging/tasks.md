@@ -8,7 +8,7 @@
 
 ## 2. Store and modes
 
-- [ ] 2.1 `store.py`: `fetched` gains `newest_block, oldest_block, pages, cut` (added when missing); `save` takes the `History` record; `history(chain, address, asset)` reads it; `complete` from the record, not `len(rows) < limit` (decision 8). Verify: selftest opens a store created without the columns (old records still load, no cut note), round-trips a cut record.
+- [x] 2.1 `store.py`: `fetched` gains `newest_block, oldest_block, pages, cut, dust, oldest_ts` (added when missing, store version 10); `save` takes the `History` record; `history(chain, address, asset)` reads it; `complete` from the record, not `len(rows) < limit` (decision 8). Verify: selftest opens a store created without the columns (old records still load, no cut note), round-trips a cut record.
 - [ ] 2.2 `chains.transfers`: fresh record → stored rows; stale with `newest_block` → incremental read from `startblock = newest_block` keeping stored rows; `--fresh` → full re-read replacing the record; `--offline` → stored rows and cut only; `chains.history_cut(address, chain, asset_key)` (decision 8). Verify: selftest with a temp store and dead network for offline (same rows, same cut, zero calls), an aged record (first call has `startblock = newest_block`, result holds old and new rows), `FORCE_FRESH` (first call has no `startblock`).
 
 ## 3. Caps and output
