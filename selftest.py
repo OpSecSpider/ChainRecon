@@ -5723,6 +5723,83 @@ try:
 finally:
     tron87._get = saved87
 
+section("88. TRC-20 histories page back past poisoning spam; what counts; the cap (add-trc20-history-paging 1.2)")
+VICTIM88 = "TFnRntZX6WYTrcWhatJJ7EgMXoNcE1doqb"
+LOOK88 = "TAuaRAcfefpiwgrFAYNy7otjZytVE1doqb"
+FAKE88 = "TFakeUsdtTokenContractXXXXXXXXXXXX"
+DEST88 = [f"TDest{i:029d}" for i in range(30)]
+def item88(i, frm, to, raw, contract, symbol="USDT"):
+    return {"type": "Transfer", "from": frm, "to": to, "value": str(raw),
+            "block_timestamp": (2_000_000 - i) * 1000, "transaction_id": f"h{i}",
+            "token_info": {"symbol": symbol, "decimals": 6, "address": contract, "name": "Tether USD"}}
+def poisoned88():
+    out = []
+    for i in range(3000):                     # newest first: the spam came after the theft
+        if i % 3 == 2:
+            out.append(item88(i, LOOK88, VICTIM88, 1_000_000, FAKE88))             # fake "USDT"
+        elif i % 2:
+            out.append(item88(i, VICTIM88, LOOK88, 0, USDT87))                      # transferFrom(victim, look, 0)
+        else:
+            out.append(item88(i, LOOK88, VICTIM88, 10_000, USDT87))                 # 0.01 USDT dust
+    out += [item88(3000 + i, VICTIM88, DEST88[i], 10_000 * 10 ** 6, USDT87) for i in range(30)]
+    return out
+def serve88(source):
+    def get(path, params=None, timeout=30):
+        p = dict(params or {})
+        calls87.append((path, p))
+        rows = source(p)
+        start = int(p.get("fingerprint") or 0)
+        page = rows[start:start + p.get("limit", 200)]
+        return {"data": page, "meta": {"fingerprint": str(start + len(page))} if page else {}}
+    return get
+POIS88 = poisoned88()
+def filtered88(p):
+    c = p.get("contract_address")
+    return [t for t in POIS88 if not c or t["token_info"]["address"] == c]
+saved88 = (tron87._get, chains.HISTORY_PAGES)
+try:
+    chains.HISTORY_PAGES = 5
+    tron87._get = serve88(filtered88)
+    calls87.clear()
+    rows88, hist88 = chains._tron_token(VICTIM88, USDT87, 1000)
+    out88 = {r["to"] for r in rows88 if r["from"] == VICTIM88 and r["value"] > 0}
+    check("poisoned USDT on Tron: every request names the base58 contract, the 30 recipients are read, not cut",
+          all(c[1].get("contract_address") == USDT87 for c in calls87) and out88 == set(DEST88)
+          and not hist88.cut and hist88.complete and len(calls87) == 11,
+          f"{len(calls87)} requests, {len(out88)} recipients, {hist88}")
+    check("zero-value sends in the victim's name and 0.01 USDT do not count",
+          hist88.dust == 2000 and hist88.rows == 2030, str(hist88))
+    calls87.clear()
+    all88, ahist88 = chains._tron_token(VICTIM88, None, 1000)
+    check("all-token read: no contract_address, today's first request; fake and zero-value rows returned as dust",
+          calls87[0][1] == {"limit": 200} and sum(1 for r in all88 if r["contract"] == FAKE88.lower()) == 1000
+          and ahist88.dust == 3000 and not ahist88.cut, f"{calls87[0]} {ahist88}")
+    # a server that ignores contract_address: the one-token read still keeps USDT only
+    tron87._get = serve88(lambda p: POIS88)
+    one88, _ = chains._tron_token(VICTIM88, USDT87, 1000)
+    check("a reply with other tokens is filtered again", all(r["contract"] == USDT87.lower() for r in one88))
+
+    def endless88(p):                          # every request: 200 fresh zero-value rows
+        start = int(p.get("fingerprint") or 0)
+        return [None] * start + [item88(start + j, VICTIM88, LOOK88, 0, USDT87) for j in range(200)]
+    tron87._get = serve88(endless88)
+    calls87.clear()
+    erows88, ehist88 = chains._tron_token(VICTIM88, USDT87, 1000)
+    check("endless zero-value spam: 25 requests, cut 5 pages / 5000 rows / 5000 dust",
+          len(calls87) == 25 and ehist88.cut and not ehist88.complete
+          and (ehist88.pages, ehist88.rows, ehist88.dust) == (5, 5000, 5000) and ehist88.oldest_block is None,
+          f"{len(calls87)} {ehist88}")
+
+    busy88 = [item88(i, LOOK88, VICTIM88, 50 * 10 ** 6, USDT87) for i in range(3000)]
+    tron87._get = serve88(lambda p: busy88)
+    calls87.clear()
+    brows88, bhist88 = chains._tron_token(VICTIM88, USDT87, 1000)
+    check("busy Tron wallet: 1000 counting rows in 5 requests, not cut",
+          len(calls87) == 5 and len(brows88) == 1000 and not bhist88.cut and bhist88.pages == 1,
+          f"{len(calls87)} {bhist88}")
+finally:
+    tron87._get, chains.HISTORY_PAGES = saved88
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
