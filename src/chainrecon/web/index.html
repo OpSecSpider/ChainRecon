@@ -62,6 +62,7 @@
   button:active{transform:translateY(0) scale(.98)}
   button.ghost{background:var(--glass-2);box-shadow:none;font-weight:500;border:1px solid var(--stroke)}
   button.ghost:hover{border-color:var(--stroke-2);box-shadow:0 6px 18px rgba(0,0,0,.3)}
+  button:disabled,select:disabled{opacity:.45;cursor:default;transform:none;box-shadow:none}
 
   /* Tabs live inside the graph column, never in the header stack — that way they
      cannot collide with the search row regardless of window size. */
@@ -224,12 +225,17 @@
   <select id="asset" title="Asset to trace">
     <option value="native">ETH (native)</option>
   </select>
+  <select id="mode" title="Auto trace follows the money for you; step by step starts with the address alone and grows only with the transfers you add">
+    <option value="auto">Auto trace</option>
+    <option value="step">Step by step</option>
+  </select>
   <select id="direction" title="Which way to follow the money">
     <option value="out">→ where funds went</option>
     <option value="in">← where funds came from</option>
   </select>
   <select id="depth" title="Depth"><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
   <button id="go">Investigate</button>
+  <button id="undo" class="ghost" title="Remove the last step added to the graph" disabled>Undo</button>
   <button id="fit" class="ghost" title="Fit graph to view">Fit</button>
   <button id="casefile" class="ghost" title="Download a one-page case file for an exchange or the police">Case file</button>
   <button id="exp-gexf" class="ghost" title="Download the graph for Gephi, with its layout and colours">Gephi</button>
@@ -400,8 +406,8 @@ function renderGraph(g){
   });
   const edges=g.edges.map(e=>({
     from:e.from,to:e.to,arrows:{to:{enabled:true,scaleFactor:.7}},
-    label:`${e.value} ${g.symbol}${e.usd!=null?'  ≈'+fmtUsd(e.usd):''}`,
-    title:`${e.value} ${g.symbol} in ${e.tx} tx${e.memo?' · deposit memo '+e.memo:''} — click to open on explorer`,
+    label:`${e.value} ${e.symbol||g.symbol}${e.usd!=null?'  ≈'+fmtUsd(e.usd):''}`,
+    title:`${e.value} ${e.symbol||g.symbol} in ${e.tx} tx${e.memo?' · deposit memo '+e.memo:''} — click to open on explorer`,
     font:{color:'#93a1b5',size:10.5,strokeWidth:4,strokeColor:'rgba(8,11,18,.85)',align:'horizontal'},
     color:{color:'rgba(255,255,255,.18)',highlight:'#4d9dff',hover:'#4d9dff'},
     width:1.2, hoverWidth:2.4, selectionWidth:2.4,
@@ -448,6 +454,104 @@ function renderGraph(g){
     window.open(cj?btcTx(cj.txids[0]):addrUrl(p.nodes[0]),'_blank','noopener');
   });
 }
+
+// ---------- step by step: the graph is the seed plus a journal of steps ----------
+// (add-step-trace-ui decision 3). journal = {seed, chain, asset, steps}; a step is
+// {address, keys, edges} with the transfer rows as /api/transfers gave them. An
+// auto-trace graph is step 0 ({auto:true, graph}), kept as /api/trace returned it.
+// The drawn graph is recomputed from the seed and the steps, so Undo is exact.
+let journal=null;
+const mode=()=>$('#mode').value;
+const STEP_ROW=['key','hash','from','to','value','symbol','timestamp','counterparty','cp_type','cp_label'];
+
+function journalGraph(J){
+  const base=J.steps[0]&&J.steps[0].auto?J.steps[0].graph:null;
+  const nodes=new Map(), arrows=new Map();
+  const node=id=>{ if(!nodes.has(id)) nodes.set(id,{id,short:short(id),type:'unknown',label:null}); return nodes.get(id); };
+  if(base){
+    base.nodes.forEach(n=>nodes.set(n.id,{...n}));
+    base.edges.forEach(e=>arrows.set(`${e.from}|${e.to}|${base.symbol}`,{...e,symbol:base.symbol,auto:true,rows:[]}));
+  }
+  node(J.seed);
+  for(const s of J.steps){
+    if(s.auto) continue;
+    node(s.address);
+    for(const r of s.edges){
+      node(r.from); node(r.to);
+      const cp=nodes.get(r.counterparty);
+      if(cp && cp.type==='unknown' && !cp.label && r.cp_type){ cp.type=r.cp_type; cp.label=r.cp_label||null; }
+      const k=`${r.from}|${r.to}|${r.symbol}`;
+      if(!arrows.has(k)) arrows.set(k,{from:r.from,to:r.to,symbol:r.symbol,value:0,tx:0,usd:null,rows:[]});
+      arrows.get(k).rows.push(r);
+    }
+  }
+  // one arrow per (from, to, symbol); an auto-trace arrow already totals its pair,
+  // so rows added on top of it are listed with it but not counted twice
+  for(const a of arrows.values()){
+    if(a.auto) continue;
+    a.tx=a.rows.length;
+    a.value=Number(a.rows.reduce((t,r)=>t+(Number(r.value)||0),0).toFixed(8));
+  }
+  // hop distance from the seed over the drawn arrows: receivers right, senders left
+  const adj=new Map(), link=(x,y,d)=>{ if(!adj.has(x)) adj.set(x,[]); adj.get(x).push([y,d]); };
+  for(const a of arrows.values()){ link(a.from,a.to,1); link(a.to,a.from,-1); }
+  const lv=new Map([[J.seed,0]]), queue=[J.seed];
+  for(let i=0;i<queue.length;i++){
+    for(const [y,d] of adj.get(queue[i])||[]) if(!lv.has(y)){ lv.set(y,lv.get(queue[i])+d); queue.push(y); }
+  }
+  return {nodes:[...nodes.values()].map(n=>({...n,root:n.id===J.seed,level:lv.get(n.id)??0})),
+          edges:[...arrows.values()], symbol:base?base.symbol:'', direction:'out',
+          history_cut:base?(base.history_cut||[]):[]};
+}
+
+const journalBase=()=>journal&&journal.steps[0]&&journal.steps[0].auto?1:0;
+const canUndo=()=>!!journal&&journal.steps.length>journalBase();
+function syncUndo(){ $('#undo').disabled=!canUndo(); }
+
+function redraw(){
+  if(!journal) return;
+  const only=journal.steps.length===1&&journal.steps[0].auto;
+  const g=only?journal.steps[0].graph:journalGraph(journal);   // an untouched auto trace draws as before
+  renderGraph(g); syncUndo();
+  const tx=g.edges.reduce((t,e)=>t+(Number(e.tx)||0),0), n=journal.steps.length-journalBase();
+  setStatus(`${g.nodes.length} address${g.nodes.length===1?'':'es'} · ${tx} transfers`+
+            (n?` · ${n} step${n===1?'':'s'} added`:'')+(mode()==='step'&&!journal.steps.length?' · step by step: the address alone':''));
+}
+
+// Record one step: the chosen rows, minus any transfer already on the graph.
+// Returns how many rows were added (0 adds no step).
+function addStep(address, rows){
+  if(!journal) return 0;
+  const have=new Set(journal.steps.flatMap(s=>s.keys||[]));
+  const fresh=[];
+  for(const r of rows) if(r&&r.key&&!have.has(r.key)){ have.add(r.key); fresh.push(r); }
+  if(!fresh.length) return 0;
+  journal.steps.push({address,keys:fresh.map(r=>r.key),
+    edges:fresh.map(r=>Object.fromEntries(STEP_ROW.map(k=>[k,r[k]??null])))});
+  redraw();
+  return fresh.length;
+}
+
+function undoStep(){
+  if(!canUndo()) return;
+  journal.steps.pop();
+  redraw();
+}
+
+// Step by step: draw the investigated address alone. No /api/trace here.
+function startSteps(a){
+  const seed=NON_EVM[chain()]?a:a.toLowerCase();
+  journal={seed,chain:chain(),asset:$('#asset').value,steps:[]};
+  redraw();
+  inspect(seed); loader(100);
+}
+
+function syncMode(){
+  // direction and depth steer only the auto trace
+  const step=mode()==='step';
+  $('#direction').disabled=step; $('#depth').disabled=step;
+}
+$('#mode').addEventListener('change',syncMode); syncMode();   // a reload may restore the select
 
 const card=(t,r,cls='')=>`<div class="card ${cls}"><h3>${t}</h3>${r}</div>`;
 const kv=(k,v)=>`<div class="kv"><span class="k">${k}</span><span class="v">${v}</span></div>`;
@@ -543,18 +647,24 @@ async function run(){
   if(!a){ setStatus('enter an address',true); return; }
   // the page's own address becomes a link to this investigation
   const link=new URLSearchParams({address:a,chain:chain(),asset:$('#asset').value,
-                                   direction:$('#direction').value,depth:$('#depth').value});
+                                   direction:$('#direction').value,depth:$('#depth').value,mode:mode()});
   history.replaceState(null,'',`?${link}`);
-  setStatus('tracing the chain…',false,true); loader(35);
   $('#hint').classList.add('hide');
   $('#cutBanner').hidden=true;      // the old graph's cut note goes with it
   loaded={};                       // new address -> other views must reload
   $('#v-timeline').innerHTML=''; $('#v-victims').innerHTML=''; $('#v-assess').innerHTML=''; $('#v-poison').innerHTML='';
+  journal=null; syncUndo();        // a new investigation starts a new journal
+  if(mode()==='step'){ startSteps(a); return; }
+  setStatus('tracing the chain…',false,true); loader(35);
   try{
     const dir=$('#direction').value;
     const g=await api(`/api/trace?address=${q(a)}&chain=${chain()}&depth=${$('#depth').value}&asset=${q($('#asset').value)}&direction=${dir}`);
     loader(80); renderGraph(g);
     setStatus(`${g.nodes.length} addresses · ${g.edges.length} transfers`);
+    // the auto trace is step 0 of a journal, so it can be continued and undone back to
+    const seed=(g.nodes.find(x=>x.root)||{}).id||(NON_EVM[chain()]?a:a.toLowerCase());
+    journal={seed,chain:chain(),asset:$('#asset').value,steps:[{auto:true,address:seed,graph:g}]};
+    syncUndo();
     // BTC/Tron/Solana/TON addresses are case-sensitive — never lowercase them
     inspect(NON_EVM[chain()] ? a : a.toLowerCase()); loader(100);
     if(!g.edges.length){                     // explain an empty graph instead of showing nothing
@@ -881,6 +991,7 @@ function downloadCsv(){
 }
 
 $('#go').onclick=run;
+$('#undo').onclick=undoStep;
 $('#fit').onclick=()=>network&&fitNice();
 $('#zin').onclick=()=>zoomBy(1.35);
 $('#zout').onclick=()=>zoomBy(1/1.35);
@@ -906,6 +1017,7 @@ $('#addr').addEventListener('keydown',e=>{ if(e.key==='Enter') run(); });
   };
   set('#chain',p.get('chain'));          // first: it decides which assets are offered
   set('#asset',p.get('asset')); set('#direction',p.get('direction')); set('#depth',p.get('depth'));
+  set('#mode',p.get('mode'));
   $('#addr').value=a;
   const v=p.get('tab');
   const go=()=>{

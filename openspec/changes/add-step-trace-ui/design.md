@@ -59,7 +59,7 @@ Alternative: send the whole listing to the page and page it there. Rejected: 20 
 
 ### 3. The graph state lives in the page as a journal
 
-`steps = [{address, keys, edges}]`, where `edges` are the chosen rows as the page received them (key, hash, from, to, value, symbol, timestamp). The drawn graph is a function of `seed` and `steps`: nodes are the seed and every endpoint, edges are all rows grouped by `(from, to, symbol)`. *Undo* pops the last step and redraws. An Auto-trace graph becomes step 0 (its edges as `/api/trace` returned them, without keys), so it can be continued and undone back to.
+`steps = [{address, keys, edges}]`, where `edges` are the chosen rows as the page received them (key, hash, from, to, value, symbol, timestamp, and counterparty, cp_type, cp_label for the node). The drawn graph is a function of `seed` and `steps`: nodes are the seed and every endpoint, edges are all rows grouped by `(from, to, symbol)`. *Undo* pops the last step and redraws. An Auto-trace graph becomes step 0 (its edges as `/api/trace` returned them, without keys), so it can be continued and undone back to; *Undo* never removes step 0, and an auto-trace graph with no step on top is drawn exactly as `/api/trace` returned it. A row added on an arrow the auto trace already drew is listed with that arrow but not added to its total (the trace's total already includes it).
 
 Node type, label and colour come from the row's `cp_type` / `cp_label` (the same `labels.type_of` / `labels.label_of` the trace uses), so the palette and legend are unchanged. `level` is the hop distance from the seed computed in the page (breadth-first over the drawn edges), so the hierarchical layout stays left to right; incoming steps place senders to the left (negative level).
 

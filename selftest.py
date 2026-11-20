@@ -6485,6 +6485,40 @@ finally:
     (chains.transfers, trace98.history_cut, chains.USE_STORE, chains.OFFLINE, store98.DB_PATH) = saved98
 
 
+# ---------------------------------------------------------------- add-step-trace-ui 2.1
+section("99. Step tracing: the page's mode switch, journal and Undo (add-step-trace-ui 2.1)")
+import re as re99
+html99 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+
+def js_fn99(name):
+    """Body of a top-level function in the page script, up to the next top-level declaration."""
+    m = re99.search(r"\n(?:async )?function " + name + r"\(.*?(?=\n(?:async function |function |const |let |\$\())", html99, re99.S)
+    return m.group(0) if m else ""
+
+check("a mode switch offers Auto trace and Step by step",
+      re99.search(r'<select id="mode"[^>]*>\s*<option value="auto">Auto trace</option>\s*<option value="step">Step by step</option>', html99)
+      is not None)
+start99, run99 = js_fn99("startSteps"), js_fn99("run")
+check("step mode starts from the seed alone and never calls /api/trace",
+      "steps:[]" in start99 and "redraw()" in start99 and "/api/trace" not in start99, start99[:200])
+check("Investigate branches to step mode before the trace request",
+      0 < run99.find("startSteps(a)") < run99.find("/api/trace"), str((run99.find("startSteps(a)"), run99.find("/api/trace"))))
+check("the auto trace is kept whole as step 0 of the journal",
+      "steps:[{auto:true,address:seed,graph:g}]" in run99)
+graph99 = js_fn99("journalGraph")
+check("the drawn graph is recomputed from the seed and the steps: arrows per (from, to, symbol), levels from the seed",
+      "${r.from}|${r.to}|${r.symbol}" in graph99 and "new Map([[J.seed,0]])" in graph99
+      and "link(a.from,a.to,1); link(a.to,a.from,-1)" in graph99, graph99[:120])
+check("an auto-trace arrow is not counted twice by rows added on top of it", "if(a.auto) continue;" in graph99)
+undo99, add99 = js_fn99("undoStep"), js_fn99("addStep")
+check("Undo pops exactly the last step and redraws; it never removes step 0",
+      "journal.steps.pop()" in undo99 and "redraw()" in undo99 and "if(!canUndo()) return;" in undo99
+      and "journal.steps.length>journalBase()" in html99 and 'id="undo"' in html99)
+check("a step keeps only transfers not already on the graph",
+      "!have.has(r.key)" in add99 and "journal.steps.push(" in add99)
+check("a new investigation starts a new journal", "journal=null; syncUndo();" in run99)
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
