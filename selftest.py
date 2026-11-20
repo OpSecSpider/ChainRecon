@@ -6097,6 +6097,28 @@ finally:
      chains.balance, assess78.assess, freeze78.check, freeze78.stored) = saved92
     chains._READS.clear(); chains._READS.update(reads92)
 
+# ---------------------------------------------------------------- Tron increments
+section("93. TronGrid requests take min_timestamp only when given (add-tron-incremental-reads 1.1)")
+saved93 = tron87._get
+tron87._get = get90
+try:
+    calls90.clear()
+    tron87.native_page("TVictim")
+    tron87.token_page("TVictim", contract="TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t")
+    check("plain first requests unchanged",
+          calls90[0][1] == {"limit": 200}
+          and calls90[1][1] == {"limit": 200, "contract_address": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"},
+          str(calls90))
+    calls90.clear()
+    tron87.native_page("TVictim", min_timestamp=1740200001000, fingerprint="fp2")
+    tron87.token_page("TVictim", contract="TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", min_timestamp=1740200001000)
+    check("min_timestamp sent with the cursor and the contract",
+          calls90[0][1] == {"limit": 200, "min_timestamp": 1740200001000, "fingerprint": "fp2"}
+          and calls90[1][1] == {"limit": 200, "contract_address": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+                                "min_timestamp": 1740200001000}, str(calls90))
+finally:
+    tron87._get = saved93
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
