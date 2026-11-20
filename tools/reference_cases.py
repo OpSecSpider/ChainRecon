@@ -34,6 +34,8 @@ ACCEPT_CMD = "python3 tools/refresh_reference_cases.py --expect {name}"
 
 # requests attempted during the last replay (should stay empty)
 NETWORK_CALLS = []
+# addresses the last replay read that the case has not frozen (should stay empty)
+MISSING = []
 
 
 # ---------------------------------------------------------------- loading
@@ -141,6 +143,8 @@ def replayed(case: dict, data: dict = None, use_store: bool = False, fetch=None)
         k = key(address, chain)
         if k not in data and fetch is not None:
             data[k] = fetch(address)
+        if k not in data and k not in MISSING and not chains.OFFLINE:
+            MISSING.append(k)
         return data.get(k) or {}
 
     def get_txs(address, chain="eth", limit=1000, sort="desc"):
@@ -172,6 +176,7 @@ def replayed(case: dict, data: dict = None, use_store: bool = False, fetch=None)
         patches += [(requests, "get", no_network), (requests.Session, "request", no_network)]
     saved = [(obj, name, getattr(obj, name)) for obj, name, _ in patches]
     del NETWORK_CALLS[:]
+    del MISSING[:]
     try:
         for obj, name, value in patches:
             setattr(obj, name, value)
@@ -204,14 +209,19 @@ def _graph(g: dict) -> dict:
     return {"nodes": nodes, "edges": edges}
 
 
-def run(case: dict, data: dict = None, fetch=None) -> dict:
-    """Trace the case over its frozen data: what `trace`, case files and /api/trace show."""
+def run(case: dict, data: dict = None, fetch=None, use_store: bool = False, offline: bool = False) -> dict:
+    """Trace the case over its frozen data: what `trace`, case files and /api/trace show.
+
+    `use_store` keeps what is read in the local store; `offline` then answers
+    from the store only, as `--offline` does (the fetchers are not asked).
+    """
     from chainrecon import trace, chains
     from chainrecon.labels import labels
     seed, chain = case["seed"], case["chain"]
     direction = case.get("direction", "out")
     depth, branching = int(case.get("depth", 3)), int(case.get("branching", 3))
-    with replayed(case, data, fetch=fetch):
+    with replayed(case, data, use_store=use_store, fetch=fetch):
+        chains.OFFLINE = offline
         tree, findings = trace.build(seed, chain, depth, branching, None, direction)
         graph = trace.build_graph(seed, chain, depth, branching, None, direction)
         flows = chains.flows(seed, chain, 1000, direction)
@@ -221,7 +231,7 @@ def run(case: dict, data: dict = None, fetch=None) -> dict:
                                key=lambda f: json.dumps(f, sort_keys=True)),
             "graph": _graph(graph),
             "flows": [[to, val, cnt] for to, val, cnt in flows],
-            "seed_type": seed_type, "network_calls": list(NETWORK_CALLS)}
+            "seed_type": seed_type, "network_calls": list(NETWORK_CALLS), "missing": list(MISSING)}
 
 
 def accepted(result: dict) -> dict:

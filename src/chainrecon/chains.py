@@ -301,7 +301,9 @@ def flows(address: str, chain: str, top: int, direction: str = "out",
         rec = agg.setdefault(other, [0.0, 0])
         rec[0] += r["value"]
         rec[1] += 1
-    ranked = sorted(agg.items(), key=lambda kv: kv[1][0], reverse=True)
+    # equal totals are ordered by address: the order rows were read in differs between a
+    # live read and the store, and --branching must pick the same ones (spec reference-cases)
+    ranked = sorted(agg.items(), key=lambda kv: (-kv[1][0], kv[0]))
     return [(a, v, c) for a, (v, c) in ranked][:top]
 
 

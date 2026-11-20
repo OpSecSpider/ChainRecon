@@ -202,6 +202,9 @@ def expect(name: str, root: Path = rc.ROOT) -> dict:
     result = rc.run(case)
     if result["network_calls"]:
         raise RefreshError(f"replay tried the network: {result['network_calls'][:3]}")
+    if result["missing"]:
+        raise RefreshError(f"the trace reads addresses the case has not frozen ({', '.join(result['missing'][:3])}"
+                           f"{', …' if len(result['missing']) > 3 else ''}): refresh the case first")
     for line in rc.diff(case, result):
         print(line)
     for fact, ok, detail in rc.facts(case, result):

@@ -48,6 +48,10 @@ Seeds and facts, checked 2026-11-19:
 
 8. **Size budget.** ≤ 3 MB per case after trimming; the tool fails if a case exceeds it, so a too-busy address is either given a shorter window or a lower branching in `case.json`.
 
+9. **Equal flows are ordered by address** (found by task 3.1). `chains.flows` sorted counterparties by total only, so equal totals (DMM's ten 500 BTC payouts, Bybit's forty 10,000 ETH) kept the order rows were read in, which differs between a live read and the store: `--branching` picked different addresses online and with `--offline`. Ties are now broken by address; the only user-visible effect is which of several equal counterparties `trace` shows first.
+
+10. **Every address the replay reads must be frozen.** An address the trace asks for that the case does not hold would replay as an empty history and pass silently; the replay lists such addresses, selftest fails on them, and `--expect` refuses to accept until the case is refreshed.
+
 ## Risks / Trade-offs
 
 - [The live CLI reads the latest 1000 transfers, so on the real Ronin address (spam and donations after 2022) `trace` today shows a different picture than the frozen case] → stated as a non-goal; the case checks the heuristics on the trail as it was, not paging.

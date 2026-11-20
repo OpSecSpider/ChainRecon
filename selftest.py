@@ -4775,6 +4775,43 @@ finally:
         setattr(bitcoin, n, f)
     requests73.get, config73.ETHERSCAN_API_KEY, rr73.ITEM_CAP, es73.MIN_INTERVAL = state73
 
+
+section("74. Reference cases Ronin, Bybit, DMM: cited facts and accepted trace output, offline (add-reference-cases 3.1)")
+saved74 = {n: getattr(bitcoin, n) for n in ("transfers", "change")}
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+store74_path = store.DB_PATH
+try:
+    names74 = rc72.names()
+    check("the three reference cases are shipped", names74 == ["bybit-2025", "dmm-2024", "ronin-2022"], str(names74))
+    for n74 in names74:
+        c74 = rc72.load(n74)
+        if c74.get("truncated"):
+            print(f"        {n74}: truncated at a cap: {', '.join(c74['truncated'])}")
+        p74 = rc72.problems(c74)
+        check(f"{n74}: cited, inside its window, within caps", p74 == [], "; ".join(p74[:3]))
+        r74 = rc72.run(c74)
+        check(f"{n74}: replayed with no network call", r74["network_calls"] == [], str(r74["network_calls"][:2]))
+        check(f"{n74}: every address the trace reads is frozen", r74["missing"] == [],
+              f"{r74['missing'][:3]} — refresh: python3 tools/refresh_reference_cases.py {n74}")
+        for f74, ok74, why74 in rc72.facts(c74, r74):
+            check(f"{n74}: fact {f74['kind']} holds", ok74, f"{why74} [{f74['source']}]")
+        d74 = rc72.diff(c74, r74)
+        check(f"{n74}: trace output equals the accepted output", d74 == [],
+              "\n" + "\n".join(d74[:40]) + "\n        if intended: " + rc72.ACCEPT_CMD.format(name=n74)
+              + " (then review the diff of expected.json)")
+    dmm74 = rc72.load("dmm-2024")
+    store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr74-")) / "transfers.sqlite"
+    on74 = rc72.run(dmm74, use_store=True)
+    off74 = rc72.run(dmm74, data={}, use_store=True, offline=True)
+    check("dmm-2024 replayed again with --offline from the store gives the same tree, findings and graph",
+          rc72.accepted(on74) == rc72.accepted(off74) and off74["network_calls"] == []
+          and len(off74["graph"]["nodes"]) > 3,
+          "\n".join(__import__('difflib').unified_diff(rc72.text(rc72.accepted(on74)), rc72.text(rc72.accepted(off74)), lineterm="")))
+finally:
+    for n, f in saved74.items():
+        setattr(bitcoin, n, f)
+    store.DB_PATH = store74_path
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
