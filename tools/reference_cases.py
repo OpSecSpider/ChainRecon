@@ -125,8 +125,12 @@ def _sorted(rows, ts, sort):
 
 
 @contextlib.contextmanager
-def replayed(case: dict, data: dict = None, use_store: bool = False):
-    """Fetchers answer from the case's frozen histories; every request fails."""
+def replayed(case: dict, data: dict = None, use_store: bool = False, fetch=None):
+    """Fetchers answer from the case's frozen histories; every request fails.
+
+    With `fetch(address) -> history` (the refresh tool), an address missing from
+    `data` is fetched once and added to it, and requests are allowed.
+    """
     import requests
     from chainrecon import chains, prices
     from chainrecon.fetchers import etherscan, bitcoin
@@ -134,7 +138,10 @@ def replayed(case: dict, data: dict = None, use_store: bool = False):
     chain = case["chain"]
 
     def of(address):
-        return data.get(key(address, chain)) or {}
+        k = key(address, chain)
+        if k not in data and fetch is not None:
+            data[k] = fetch(address)
+        return data.get(k) or {}
 
     def get_txs(address, chain="eth", limit=1000, sort="desc"):
         return _sorted(of(address).get("txlist") or [], "timeStamp", sort)[:limit]
@@ -159,9 +166,10 @@ def replayed(case: dict, data: dict = None, use_store: bool = False):
         (bitcoin, "lightning_channels", lambda txids: {}),
         (prices, "native_price", lambda chain="eth": None),
         (prices, "token_price", lambda *a, **k: None),
-        (requests, "get", no_network), (requests.Session, "request", no_network),
         (chains, "USE_STORE", use_store), (chains, "OFFLINE", False),
     ]
+    if fetch is None:
+        patches += [(requests, "get", no_network), (requests.Session, "request", no_network)]
     saved = [(obj, name, getattr(obj, name)) for obj, name, _ in patches]
     del NETWORK_CALLS[:]
     try:
@@ -196,14 +204,14 @@ def _graph(g: dict) -> dict:
     return {"nodes": nodes, "edges": edges}
 
 
-def run(case: dict, data: dict = None) -> dict:
+def run(case: dict, data: dict = None, fetch=None) -> dict:
     """Trace the case over its frozen data: what `trace`, case files and /api/trace show."""
     from chainrecon import trace, chains
     from chainrecon.labels import labels
     seed, chain = case["seed"], case["chain"]
     direction = case.get("direction", "out")
     depth, branching = int(case.get("depth", 3)), int(case.get("branching", 3))
-    with replayed(case, data):
+    with replayed(case, data, fetch=fetch):
         tree, findings = trace.build(seed, chain, depth, branching, None, direction)
         graph = trace.build_graph(seed, chain, depth, branching, None, direction)
         flows = chains.flows(seed, chain, 1000, direction)

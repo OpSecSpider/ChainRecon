@@ -4635,6 +4635,146 @@ finally:
     for n, f in saved72.items():
         setattr(bitcoin, n, f)
 
+
+section("73. Refreshing a reference case: window, caps, truncation, no key, no key in files, offline accept (add-reference-cases 1.2)")
+import refresh_reference_cases as rr73
+import requests as requests73
+from chainrecon import config as config73
+from chainrecon.fetchers import etherscan as es73
+ROOT73 = Path60(tempfile.mkdtemp(prefix="cr73-"))
+S73, A73, B73 = "bc1qseed73" + "q" * 32, "bc1qaaa73" + "q" * 33, "bc1qbbb73" + "q" * 33
+D73 = rc72.day("2024-06-01")
+
+
+def btx73(n, ins, outs, t):
+    return {"txid": f"{n:064x}", "locktime": 0, "status": {"confirmed": True, "block_height": 840000 + n, "block_time": t},
+            "vin": [{"txid": "00" * 32, "vout": 0, "sequence": 0xFFFFFFFD, "witness": ["ab" * 70],
+                     "prevout": {"scriptpubkey": "0014" + "00" * 20, "scriptpubkey_type": "v0_p2wpkh",
+                                 "scriptpubkey_address": a, "value": v}} for a, v in ins],
+            "vout": [{"scriptpubkey": "0014" + "11" * 20, "scriptpubkey_type": "v0_p2wpkh",
+                      "scriptpubkey_address": a, "value": v} for a, v in outs]}
+
+
+inwin73 = [btx73(100 + i, [(S73, 1_000_000)], [(A73, 900_000), (S73, 90_000)], D73 + 3600 + i) for i in range(30)]
+after73 = btx73(99, [(S73, 5_000_000)], [(B73, 4_990_000)], D73 + 3 * 86400)
+older73 = [btx73(200 + i, [(B73, 2_000_000)], [(S73, 1_990_000)], D73 - 86400 - i) for i in range(19)]
+PAGES73 = {f"/address/{S73}/txs": [after73] + inwin73[::-1] + older73,
+           f"/address/{A73}/txs": [btx73(300, [(A73, 900_000)], [(B73, 890_000)], D73 + 5 * 86400)] + inwin73[::-1]}
+CALLS73 = []
+
+
+class Resp73:
+    def __init__(self, data):
+        self.status_code, self._d, self.headers = 200, data, {}
+
+    def json(self):
+        return self._d
+
+    def raise_for_status(self):
+        pass
+
+
+def get73(url, params=None, timeout=30, headers=None, **k):
+    CALLS73.append((url, dict(params or {})))
+    if "mempool.space" in url:
+        path = url.split("/api", 1)[1]
+        return Resp73(PAGES73.get(path, []))
+    if params and params.get("action") == "getblocknobytime":
+        return Resp73({"status": "1", "message": "OK", "result": "20000000"})
+    return Resp73({"status": "1", "message": "OK", "result": ETH73.get((params or {}).get("address"), {}).get(
+        params.get("action"), [])})
+
+
+def case73(name, chain="btc", seed=S73):
+    d = ROOT73 / name
+    d.mkdir()
+    (d / "case.json").write_text(json72.dumps({
+        "seed": seed, "chain": chain, "from": "2024-06-01", "until": "2024-06-02", "direction": "out",
+        "depth": 2, "branching": 3, "sources": [{"title": "invented", "url": "https://example.invalid/73"}],
+        "facts": [{"kind": "sends-to", "addresses": [A73] if chain == "btc" else [], "source": "s"}],
+        "truncated": []}), encoding="utf-8")
+    (d / "expected.json").write_text('{"tree": ["old"], "findings": [], "graph": {"nodes": [], "edges": []}}\n',
+                                     encoding="utf-8")
+    return d
+
+
+def snapshot73(d):
+    return {p.name: p.read_bytes() for p in sorted(d.iterdir())}
+
+
+ETH73 = {}
+saved73 = {n: getattr(bitcoin, n) for n in ("transfers", "change")}
+state73 = (requests73.get, config73.ETHERSCAN_API_KEY, rr73.ITEM_CAP, es73.MIN_INTERVAL)
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+requests73.get, es73.MIN_INTERVAL = get73, 0
+try:
+    d73 = case73("btc")
+    rr73.refresh("btc", ROOT73)
+    s73 = json72.loads((d73 / f"{S73}.json").read_text(encoding="utf-8"))
+    a73 = json72.loads((d73 / f"{A73}.json").read_text(encoding="utf-8"))
+    check("fetch keeps only the window: 30 of the seed's 50 transactions, 30 of A's",
+          len(s73["txs"]) == 30 and len(a73["txs"]) == 30
+          and all(D73 <= t["status"]["block_time"] < D73 + 2 * 86400 for t in s73["txs"] + a73["txs"]),
+          f"{len(s73['txs'])} {len(a73['txs'])}")
+    check("trimmed: no witness data is frozen", '"witness"' not in json72.dumps(s73), "")
+    c73 = rc72.load("btc", ROOT73)
+    check("the frozen case is valid, not truncated, and keeps the old expected.json for the diff",
+          rc72.problems(c73) == [] and c73["truncated"] == [] and rc72.expected(c73)["tree"] == ["old"],
+          str(rc72.problems(c73)))
+    r73 = rc72.run(c73)
+    check("the replay of the frozen case shows what the live walk read",
+          r73["flows"] and r73["flows"][0][0] == A73 and r73["network_calls"] == []
+          and all(ok for _, ok, _ in rc72.facts(c73, r73)), str(r73["flows"]))
+    rr73.ITEM_CAP = 5
+    d73t = case73("cap")
+    rr73.refresh("cap", ROOT73)
+    ct73 = rc72.load("cap", ROOT73)
+    check("an address cut at the item cap is recorded as truncated",
+          S73 in ct73["truncated"] and len(json72.loads((d73t / f"{S73}.json").read_text())["txs"]) == 5,
+          str(ct73["truncated"]))
+    rr73.ITEM_CAP = 1000
+    E73, F73 = "0x" + "e7" * 20, "0x" + "f7" * 20
+    ETH73[E73] = {"txlist": [{"hash": "0x" + "01" * 32, "from": E73, "to": F73, "value": str(10**18),
+                              "timeStamp": str(D73 + 60), "isError": "0", "blockNumber": "20000000",
+                              "input": "0xdeadbeef"}]}
+    de73 = case73("eth", "eth", E73)
+    before73 = snapshot73(de73)
+    config73.ETHERSCAN_API_KEY = ""
+    n73 = len(CALLS73)
+    try:
+        rr73.refresh("eth", ROOT73)
+        err73 = ""
+    except rr73.RefreshError as e:
+        err73 = str(e)
+    check("no Etherscan key: the tool stops, names the key, and changes nothing",
+          "ETHERSCAN_API_KEY" in err73 and snapshot73(de73) == before73 and len(CALLS73) == n73, err73)
+    config73.ETHERSCAN_API_KEY = "SECRETKEY73xyz"
+    rr73.refresh("eth", ROOT73)
+    e73 = json72.loads((de73 / f"{E73}.json").read_text(encoding="utf-8"))
+    sent73 = [p for u, p in CALLS73[n73:] if p.get("action") == "txlist"]
+    check("Ethereum: the window's block range is asked, only kept fields are frozen",
+          sent73 and sent73[0]["startblock"] == "20000000" and sent73[0]["endblock"] == "20000000"
+          and e73["txlist"][0].get("input") is None and e73["txlist"][0]["to"] == F73, str(sent73[:1]))
+    check("the key itself never reaches a frozen file",
+          all(b"SECRETKEY73xyz" not in v for v in snapshot73(de73).values()))
+    ETH73[E73]["txlist"][0]["to"] = "SECRETKEY73xyz"
+    before73 = snapshot73(de73)
+    try:
+        rr73.refresh("eth", ROOT73)
+        err73 = ""
+    except rr73.RefreshError as e:
+        err73 = str(e)
+    check("a file that would hold the key is refused and the case is left as it was",
+          "API key" in err73 and "SECRETKEY73xyz" not in err73 and snapshot73(de73) == before73, err73)
+    n73 = len(CALLS73)
+    rr73.expect("btc", ROOT73)
+    check("--expect rewrites expected.json from the frozen data with no request",
+          len(CALLS73) == n73 and rc72.diff(c73, rc72.run(c73)) == [], str(CALLS73[n73:][:2]))
+finally:
+    for n, f in saved73.items():
+        setattr(bitcoin, n, f)
+    requests73.get, config73.ETHERSCAN_API_KEY, rr73.ITEM_CAP, es73.MIN_INTERVAL = state73
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
