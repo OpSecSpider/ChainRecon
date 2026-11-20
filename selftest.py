@@ -4552,6 +4552,89 @@ finally:
         setattr(bitcoin, n, f)
     chains.USE_STORE, chains.OFFLINE, prices70.native_price, http68.request_json, store.DB_PATH = state71
 
+
+# ---------------------------------------------------------------- reference cases
+section("72. Reference cases replay offline: tree, graph, window, cited facts (add-reference-cases 1.1)")
+import json as json72
+import reference_cases as rc72
+ROOT72 = Path60(tempfile.mkdtemp(prefix="cr72-"))
+SEED72, MID72, SIDE72 = "0x" + "a7" * 20, "0x" + "b7" * 20, "0x" + "c7" * 20
+POOL72 = "0x910cbd523d972eb0a6f4cae4618ad62622b39dbf"      # Tornado Cash: 10 ETH (known.json, mixer)
+T72 = 1_650_000_000                                          # 2022-04-15 UTC
+
+
+def etx72(n, frm, to, eth, t):
+    return {"hash": f"0x{n:064x}", "from": frm, "to": to, "value": str(int(eth * 10**18)),
+            "timeStamp": str(t), "isError": "0", "blockNumber": str(14_000_000 + n)}
+
+
+def case72(name, facts, extra=None, until="2022-04-20"):
+    d = ROOT72 / name
+    d.mkdir()
+    (d / "case.json").write_text(json72.dumps({
+        "seed": SEED72, "chain": "eth", "from": "2022-04-01", "until": until, "direction": "out",
+        "depth": 3, "branching": 3, "sources": [{"title": "invented", "url": "https://example.invalid/72"}],
+        "facts": facts, "truncated": []}), encoding="utf-8")
+    hist = {SEED72: {"txlist": [etx72(1, SEED72, MID72, 30, T72), etx72(2, SEED72, SIDE72, 2, T72 + 60)]},
+            MID72: {"txlist": [etx72(1, SEED72, MID72, 30, T72), etx72(3, MID72, POOL72, 10, T72 + 600),
+                               etx72(4, MID72, POOL72, 10, T72 + 700)]},
+            SIDE72: {"txlist": [etx72(2, SEED72, SIDE72, 2, T72 + 60)]}}
+    hist.update(extra or {})
+    for a, h in hist.items():
+        (d / f"{a}.json").write_text(json72.dumps(h), encoding="utf-8")
+    return rc72.load(name, ROOT72)
+
+
+saved72 = {n: getattr(bitcoin, n) for n in ("transfers", "change")}
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+try:
+    good72 = case72("good", [
+        {"kind": "sends-to", "addresses": [MID72, SIDE72], "source": "s"},
+        {"kind": "reaches-type", "type": "mixer", "source": "s"},
+        {"kind": "fan-out", "min": 25, "max": 35, "at_least": 1, "source": "s"},
+        {"kind": "reaches-any", "addresses": ["0x" + "99" * 20, POOL72], "source": "s"},
+        {"kind": "root-type", "type": "unknown", "source": "s"}])
+    res72 = rc72.run(good72)
+    check("replay draws the tree from the frozen histories, stopping at the mixer",
+          any(MID72[:10] in l for l in res72["tree"]) and any("trail ends here" in l for l in res72["tree"]),
+          "\n".join(res72["tree"]))
+    check("graph and findings come from the same replay",
+          any(n[0] == POOL72 and n[1] == "mixer" and n[2] for n in res72["graph"]["nodes"])
+          and any(f["type"] == "mixer" and f["address"] == POOL72 and f["value_reached"] == 20.0
+                  for f in res72["findings"]), str(res72["findings"]))
+    check("no network call is attempted", res72["network_calls"] == [], str(res72["network_calls"]))
+    check("a valid case has no problems", rc72.problems(good72) == [], str(rc72.problems(good72)))
+    check("every fact kind passes on matching data", all(ok for _, ok, _ in rc72.facts(good72, res72)),
+          str(rc72.facts(good72, res72)))
+    bad72 = case72("bad", [
+        {"kind": "sends-to", "addresses": ["0x" + "99" * 20], "source": "s"},
+        {"kind": "reaches-type", "type": "sanctioned", "source": "s"},
+        {"kind": "fan-out", "min": 25, "max": 35, "at_least": 2, "source": "s"},
+        {"kind": "reaches-any", "addresses": ["0x" + "99" * 20], "source": "s"},
+        {"kind": "root-type", "type": "sanctioned", "source": "s"}])
+    f72 = rc72.facts(bad72, rc72.run(bad72))
+    check("every fact kind fails on data that contradicts it", [ok for _, ok, _ in f72] == [False] * 5, str(f72))
+    late72 = case72("late", [], {SIDE72: {"txlist": [etx72(2, SEED72, SIDE72, 2, T72 + 60),
+                                                     etx72(9, SIDE72, SEED72, 1, rc72.day("2022-04-21") + 5)]}})
+    p72 = rc72.problems(late72)
+    check("a transfer after the window is reported with its address and hash",
+          len(p72) == 1 and SIDE72 in p72[0] and f"0x{9:064x}" in p72[0], str(p72))
+    raw72 = json72.loads((ROOT72 / "good" / "case.json").read_text(encoding="utf-8"))
+    raw72["sources"], raw72["facts"] = [], [{"kind": "root-type", "type": "unknown"}]
+    raw72["depth"] = 9
+    (ROOT72 / "good" / "case.json").write_text(json72.dumps(raw72), encoding="utf-8")
+    p72b = rc72.problems(rc72.load("good", ROOT72))
+    check("a case without a source, a fact without a source, or depth over the cap is invalid",
+          any("no source for the seed" in x for x in p72b) and any("fact root-type has no source" in x for x in p72b)
+          and any("depth 9" in x for x in p72b), str(p72b))
+    check("diff without expected.json names the accept command",
+          "--expect good" in rc72.diff(good72, res72)[0], str(rc72.diff(good72, res72)))
+    rc72.accept(good72, res72)
+    check("after accepting, the replay equals expected.json", rc72.diff(good72, rc72.run(good72)) == [])
+finally:
+    for n, f in saved72.items():
+        setattr(bitcoin, n, f)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
