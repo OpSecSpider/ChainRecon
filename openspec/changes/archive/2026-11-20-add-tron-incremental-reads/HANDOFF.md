@@ -1,6 +1,6 @@
 # Handoff — add-tron-incremental-reads
 
-Follow-up to `add-trc20-history-paging` and `add-trx-history-paging`: a stale Tron record (older than 24 h) used to be read again from the top — up to 25 TronGrid requests per address and asset every day, and a stored cut lost its older part. Now it is extended by time, as EVM records are by block. Branch `feat/tron-incremental-reads` (off `main` 7c0ca10), main checkout, no worktree, not merged.
+Follow-up to `add-trc20-history-paging` and `add-trx-history-paging`: a stale Tron record (older than 24 h) used to be read again from the top — up to 25 TronGrid requests per address and asset every day, and a stored cut lost its older part. Now it is extended by time, as EVM records are by block. Branch `feat/tron-incremental-reads` (off `main` 7c0ca10), main checkout, no worktree, merged into `main` 2026-11-20.
 
 ## State (2026-11-20)
 
@@ -25,5 +25,5 @@ All tasks done, one commit per step (find them by message: "propose add-tron-inc
 ## Not done / next
 
 - Not run against live TronGrid; checked with stubs only (TronGrid documents `min_timestamp` on both endpoints).
-- Archive (two ADDED requirements each to `tron-native-history` and `tron-token-history`) and merge when the owner asks.
+- Archived 2026-11-20 at the owner's request: two requirements added to each of `tron-native-history` and `tron-token-history`; merged into `main` the same day.
 - Follow-up: widen the Bybit reference-case window past 2025-02-21.
