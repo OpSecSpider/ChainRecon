@@ -34,7 +34,7 @@ TronGrid's `/transactions` endpoint takes `limit` (≤ 200), `fingerprint`, `ord
 
 4. **Native reader.** `chains._tron_native(address, limit) -> (rows, History)` with `fetch = tron.native_page`, `key = txID` (or the item's timestamp, owner, to and amount when it has none), `build = trx_row`, `counts = _counts(row, address, spam.dust_threshold("tron"))` — the sender compared with the address as given (base58 is case-sensitive; rows are base58check from `hex_to_base58`).
 
-5. **What the numbers mean for native Tron.** `History.rows` = TronGrid transactions read (every type), `History.dust` = those that do not count (TRX rows below 5 TRX not sent by the address, and transactions that moved no TRX), `History.calls` = transactions that moved no TRX. So "read 5 pages (5000 transactions, …)" matches the 5 × 1000 items TronGrid gave. For EVM and TRC-20 `calls` stays 0.
+5. **What the numbers mean for native Tron.** `History.rows` = TronGrid transactions read (every type), `History.dust` = those that do not count (TRX rows below 5 TRX not sent by the address, and transactions that moved no TRX), `History.calls` = transactions that moved no TRX, `History.oldest_ts` = the date of the oldest transaction read (a cut read may hold no TRX row at all). So "read 5 pages (5000 transactions, …)" matches the 5 × 1000 items TronGrid gave. For EVM and TRC-20 `calls` stays 0.
 
 6. **Wording.** `cut_summary` carries `calls`; `cut_words` names the not-counting part "dust or contract calls" when `calls > 0` and the history is native, otherwise as today. The note holds only ChainRecon's numbers and dates.
 

@@ -7,7 +7,7 @@
 
 ## 2. Store and output
 
-- [ ] 2.1 Store version 11 (`fetched.calls`); `chains.transfers` saves and remembers the native Tron `History`; `history_cut` for native Tron; `cut_summary`/`cut_words` wording (decisions 6, 7). Verify: selftest — stored cut with calls, `--offline` tree line with zero requests, graph node `history_cut`, report JSON and Markdown, `--fresh` re-reads; EVM and TRC-20 notes unchanged.
+- [x] 2.1 Store version 11 (`fetched.calls`); `chains.transfers` saves and remembers the native Tron `History`; `history_cut` for native Tron; `cut_summary`/`cut_words` wording (decisions 6, 7). Verify: selftest — stored cut with calls, `--offline` tree line with zero requests, graph node `history_cut`, report JSON and Markdown, `--fresh` re-reads; EVM and TRC-20 notes unchanged.
 
 ## 3. Checks and docs
 

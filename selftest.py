@@ -1202,8 +1202,15 @@ def tron26(address, limit=200, oldest=False):
             if oldest else
             [{"from": RECENT, "to": OLDW, "value": 5.0, "timestamp": 1_790_000_000 + i, "hash": f"n{i}", "symbol": "TRX"}
              for i in range(limit)])
-real_tron26 = tron_fetch.transfers
-tron_fetch.transfers = tron26
+def native26(address, fingerprint=None, size=200):
+    # newest-first reads page through native_page (add-trx-history-paging)
+    asked26.append(False)
+    return ([{"txID": f"n{i}", "block_timestamp": (1_790_000_000 + i) * 1000,
+              "raw_data": {"contract": [{"type": "TransferContract", "parameter": {"value": {
+                  "owner_address": RECENT, "to_address": OLDW, "amount": 5_000_000}}}]}}
+             for i in range(size)], "more")
+real_tron26 = (tron_fetch.transfers, tron_fetch.native_page)
+tron_fetch.transfers, tron_fetch.native_page = tron26, native26
 chains.transfers = real_transfers
 try:
     store.clear()
@@ -1220,7 +1227,7 @@ try:
     check("a complete stored history answers without the network",
           ff and ff["hash"] == "all" and asked26 == [], f"{ff} {asked26}")
 finally:
-    tron_fetch.transfers = real_tron26
+    tron_fetch.transfers, tron_fetch.native_page = real_tron26
     store.clear()
 
 # ---------------------------------------------------------------- Etherscan errors
@@ -6001,6 +6008,94 @@ try:
     check("the address's own small sends count", len(calls90) == 5, str(len(calls90)))
 finally:
     tron87._get, chains.HISTORY_PAGES = saved91
+
+section("92. A cut native TRX history is stored, read offline and said in the tree, graph and case file (add-trx-history-paging 2.1)")
+real92 = store.DB_PATH
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr92-")) / "transfers.sqlite"
+dir92 = Path(tempfile.mkdtemp(prefix="cr92r-"))
+saved92 = (tron87._get, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES,
+           prices73.native_price, prices73.token_price, dict(chains._READS),
+           chains.balance, assess78.assess, freeze78.check, freeze78.stored)
+def endless92(p):
+    """Full requests of fresh USDT contract calls by VICTIM91, dated 2025-02-22."""
+    start = int(p.get("fingerprint") or 0)
+    out = [None] * start
+    for j in range(200):
+        t = tx90(start + j, VH91, LH91, 0, "TriggerSmartContract")
+        t["block_timestamp"] = 1740200000 * 1000
+        out.append(t)
+    return out
+def native_only92(get):
+    def g(path, params=None, timeout=30):
+        if not path.endswith(f"{VICTIM91}/transactions"):
+            return {"data": []}
+        return get(path, params, timeout)
+    return g
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
+    chains._READS.clear()
+    prices73.native_price = lambda chain: None
+    prices73.token_price = lambda *a, **k: None
+    chains.balance = lambda address, chain="eth": 0.0
+    assess78.assess = lambda *a, **k: {"assessment": "fixture", "risk": 0, "confidence": "low"}
+    freeze78.check = lambda *a, **k: []
+    freeze78.stored = lambda *a, **k: []
+    tron87._get = native_only92(serve91(endless92))
+    calls90.clear()
+    first92 = chains.transfers(VICTIM91, "tron", limit=1000)
+    rec92 = store.history("tron", VICTIM91, "")
+    check("native Tron read: 25 requests, cut, its History stored under \"\" with the contract calls",
+          len(calls90) == 25 and first92 == [] and rec92 and rec92["cut"]
+          and (rec92["pages"], rec92["rows"], rec92["dust"], rec92["calls"]) == (5, 5000, 5000, 5000)
+          and rec92["newest_block"] is None and not rec92["complete"], str(rec92))
+    check("store version 11", store._conn().execute("PRAGMA user_version").fetchone()[0] == 11)
+    check("history_cut answers native Tron from this process's read",
+          (chains.history_cut(VICTIM91, "tron", "") or {}).get("calls") == 5000)
+
+    tron87._get = dead75
+    chains._READS.clear()
+    chains.OFFLINE = True
+    c92 = Console77(record=True, width=400, file=io.StringIO())
+    c92.print(trace73.build_tree(VICTIM91, "tron", 1, 3, None))
+    t92 = " ".join(c92.export_text().split())
+    note92 = "history cut: read 5 pages (5000 transactions, 5000 of them dust or contract calls) back to 2025-02-22"
+    check("--offline: the same cut in the tree, no request", note92 in t92 and "raise --history-pages" in t92, t92[:300])
+    chains.OFFLINE = False
+
+    chains.USE_STORE = False
+    chains._READS.clear()
+    tron87._get = native_only92(serve91(endless92))
+    g92 = trace73.build_graph(VICTIM91, "tron", 1, 3, None)
+    cut92 = next(n for n in g92["nodes"] if n["root"]).get("history_cut") or {}
+    check("graph node and top level carry the native Tron cut",
+          (cut92.get("pages"), cut92.get("rows"), cut92.get("dust"), cut92.get("token"), cut92.get("calls"))
+          == (5, 5000, 5000, False, 5000) and [c["address"] for c in g92["history_cut"]] == [VICTIM91], str(cut92))
+    chains._READS.clear()
+    p92 = report78.generate(VICTIM91, "tron", 1, 3, dir92, None)
+    js92 = json78.loads(p92["json"].read_text(encoding="utf-8"))
+    md92 = p92["md"].read_text(encoding="utf-8")
+    check("report --chain tron lists the cut native history",
+          [c.get("address") for c in js92.get("history_cut") or []] == [VICTIM91]
+          and "5 pages, 5000 transactions, 5000 of them dust or contract calls, back to 2025-02-22" in md92,
+          str(js92.get("history_cut")))
+
+    chains.USE_STORE = True
+    chains.FORCE_FRESH = True
+    calls90.clear()
+    chains.transfers(VICTIM91, "tron", limit=1000)
+    check("--fresh re-reads the native history from the top", len(calls90) == 25 and "fingerprint" not in calls90[0][1])
+    chains.FORCE_FRESH = False
+
+    evm92 = chains.cut_summary({"pages": 5, "rows": 5000, "dust": 4982, "oldest_ts": 1740200000})
+    check("EVM and TRC-20 wording unchanged",
+          "(5000 transactions, 4982 of them dust)" in evm92["note"] and evm92["calls"] == 0
+          and "dust or fake tokens" in chains.cut_summary({"pages": 5, "rows": 5, "dust": 5, "calls": 3}, token=True)["note"])
+finally:
+    store.DB_PATH = real92
+    (tron87._get, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES,
+     prices73.native_price, prices73.token_price, reads92,
+     chains.balance, assess78.assess, freeze78.check, freeze78.stored) = saved92
+    chains._READS.clear(); chains._READS.update(reads92)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

@@ -419,12 +419,13 @@ def _tron_read(fetch, limit: int, *, key, build, counts) -> Tuple[List[Dict], Di
     history_pages() pages; stopping there with a full last request — or on a full
     request with nothing new (a cursor that does not move) — cuts the history.
     Returns every row and what the read covered: requests, per, items, none (items
-    without a row), dust (rows that do not count), cut, complete."""
+    without a row), dust (rows that do not count), cut, complete, oldest_item_ts."""
     per = max(1, -(-int(limit) // tron.PAGE))
     budget = history_pages() * per
     seen = set()
     rows: List[Dict] = []
     counting = dust = none = requests = 0
+    oldest_item = None       # block_timestamp (ms) of the oldest item read, row or not
     cursor = None
     cut = complete = False
     while True:
@@ -437,6 +438,9 @@ def _tron_read(fetch, limit: int, *, key, build, counts) -> Tuple[List[Dict], Di
                 continue
             seen.add(k)
             new += 1
+            ts = t.get("block_timestamp") if isinstance(t, dict) else None
+            if isinstance(ts, (int, float)) and ts > 0 and (oldest_item is None or ts < oldest_item):
+                oldest_item = ts
             row = build(t)
             if row is None:
                 none += 1
@@ -461,7 +465,8 @@ def _tron_read(fetch, limit: int, *, key, build, counts) -> Tuple[List[Dict], Di
             break
         cursor = nxt
     return rows, {"requests": requests, "per": per, "items": len(seen), "none": none,
-                  "dust": dust, "cut": cut, "complete": complete}
+                  "dust": dust, "cut": cut, "complete": complete,
+                  "oldest_item_ts": int(oldest_item / 1000) if oldest_item else None}
 
 
 def _oldest_ts(rows: List[Dict]) -> Optional[int]:
@@ -507,14 +512,15 @@ def _tron_native(address: str, limit: int) -> Tuple[List[Dict], History]:
     A TRX row counts when the address sent it or it moves at least the Tron dust
     threshold (`_counts`). The History counts TronGrid transactions: `rows` every
     transaction read, `dust` those that did not count (small TRX rows and
-    transactions without a TRX transfer), `calls` the latter."""
+    transactions without a TRX transfer), `calls` the latter, `oldest_ts` the date
+    of the oldest transaction read — how far back the read got."""
     threshold = _spam.dust_threshold("tron")
     rows, info = _tron_read(
         lambda cur: tron.native_page(address, fingerprint=cur), limit,
         key=_trx_key, build=tron.trx_row, counts=lambda r: _counts(r, address, threshold))
     hist = History(pages=-(-info["requests"] // info["per"]), rows=info["items"],
                    dust=info["dust"] + info["none"], calls=info["none"],
-                   oldest_ts=_oldest_ts(rows), cut=info["cut"], complete=info["complete"])
+                   oldest_ts=info["oldest_item_ts"], cut=info["cut"], complete=info["complete"])
     return rows, hist
 
 
@@ -579,8 +585,8 @@ def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Option
     """The record of a history that was cut (pages, rows, dust, oldest block and
     date), or None — not cut, never read, or read before records said so. A read made
     by this process answers first; otherwise the store, so it works offline."""
-    if not (is_evm(chain) or (chain == "tron" and asset_key)):
-        return None        # EVM histories, and TRC-20 ones on Tron
+    if not (is_evm(chain) or chain == "tron"):
+        return None        # EVM histories, and native and TRC-20 ones on Tron
     asset_key = (asset_key or "").lower()
     key = (chain, address.lower(), asset_key)
     if key in _READS:
@@ -610,7 +616,7 @@ def cut_summary(rec: Dict, token: bool = False) -> Dict:
     date = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d") if ts else None
     out = {"pages": int(rec.get("pages") or 0), "rows": int(rec.get("rows") or 0),
            "dust": int(rec.get("dust") or 0), "oldest_block": rec.get("oldest_block"),
-           "oldest_date": date, "token": bool(token)}
+           "oldest_date": date, "token": bool(token), "calls": int(rec.get("calls") or 0)}
     out["note"] = cut_note(out)
     return out
 
@@ -619,6 +625,8 @@ def cut_words(c: Dict) -> Tuple[str, str]:
     """What the rows and the dust of a cut are called: native or token history."""
     if c.get("token"):
         return "token transfers", "dust or fake tokens"
+    if c.get("calls"):      # native Tron: transactions that moved no TRX
+        return "transactions", "dust or contract calls"
     return "transactions", "dust"
 
 
@@ -683,7 +691,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     # asked for fresh data: skip the HTTP-level caches too, not just the store
     was_fresh = _http.FRESH
     _http.FRESH = was_fresh or fresh or FORCE_FRESH
-    hist = None          # what an EVM read covered (blocks, pages, cut)
+    hist = None          # what a paged EVM or Tron read covered (blocks, pages, cut)
     prior = None         # a stale stored record with block info: read only what is newer
     if USE_STORE and not skip_read and is_evm(chain):
         try:
@@ -713,8 +721,8 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
             # keep TRX and TRC20 strictly separate
             if asset:      # TRC-20: paged past spam, its History kept (add-trc20-history-paging)
                 rows, hist = _tron_token(address, contract, limit)
-            else:
-                rows = tron.transfers(address, limit)
+            else:          # TRX: paged past dust and contract calls (add-trx-history-paging)
+                rows, hist = _tron_native(address, limit)
         elif chain == "sol":
             rows = _sol_rows(address, limit, bool(asset), contract)
         elif chain == "ton":

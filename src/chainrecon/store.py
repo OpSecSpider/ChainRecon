@@ -155,11 +155,17 @@ def _conn() -> sqlite3.Connection:
         _add_history_columns(c)
         c.execute("PRAGMA user_version=10")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 11:
+        # native Tron histories page back past contract calls (spec tron-native-history):
+        # a read records how many transactions moved no TRX. Old records keep NULL.
+        _add_history_columns(c)
+        c.execute("PRAGMA user_version=11")
+        c.commit()
     return c
 
 
-# what an EVM native read covered (chains.History), kept beside the fetch record
-HISTORY_COLUMNS = ("newest_block", "oldest_block", "pages", "cut", "dust", "oldest_ts")
+# what a paged read covered (chains.History), kept beside the fetch record
+HISTORY_COLUMNS = ("newest_block", "oldest_block", "pages", "cut", "dust", "oldest_ts", "calls")
 
 
 def _add_history_columns(c: sqlite3.Connection) -> None:
