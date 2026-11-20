@@ -10,6 +10,8 @@ so the tracing engine, profiles and the web graph work identically everywhere.
 Native coins and tokens are kept strictly separate: summing 5 TRX with 250 USDT
 would be meaningless, so a caller always asks for one asset at a time.
 """
+import contextlib
+import contextvars
 from dataclasses import dataclass, asdict
 from typing import List, Dict, Optional, Tuple
 
@@ -112,6 +114,28 @@ def balance(address: str, chain: str = "eth") -> float:
 
 # How many pages of each EVM native list one read may take (--history-pages, 1–20).
 HISTORY_PAGES = 5
+HISTORY_PAGES_MIN, HISTORY_PAGES_MAX = 1, 20
+# A web request's own `pages` (design.md decision 4). The Flask server answers each
+# request on its own thread, so a context variable keeps one request's cap from
+# leaking into another; the CLI sets HISTORY_PAGES once per process.
+_PAGES_OVERRIDE: "contextvars.ContextVar[Optional[int]]" = contextvars.ContextVar(
+    "history_pages", default=None)
+
+
+def history_pages() -> int:
+    """The page cap in force: this request's `pages` if set, else HISTORY_PAGES."""
+    n = _PAGES_OVERRIDE.get()
+    return max(HISTORY_PAGES_MIN, int(HISTORY_PAGES if n is None else n))
+
+
+@contextlib.contextmanager
+def pages_cap(n: Optional[int]):
+    """Run a block with its own page cap (None keeps the process default)."""
+    token = _PAGES_OVERRIDE.set(n)
+    try:
+        yield
+    finally:
+        _PAGES_OVERRIDE.reset(token)
 
 
 @dataclass
@@ -270,7 +294,7 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
             rows += [r for r in (_evm_row(tx, chain, internal) for tx in raw) if r]
         hist.pages = 1
     else:
-        pages = max(1, int(HISTORY_PAGES))
+        pages = history_pages()
         normal, a = _evm_list(etherscan.get_txs, address, chain, limit, False, pages, since)
         inner, b = _evm_list(etherscan.get_internal_txs, address, chain, limit, True, pages, since)
         rows = normal + inner

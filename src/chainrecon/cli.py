@@ -40,17 +40,29 @@ for _stream in (sys.stdout, sys.stderr):
 console = Console()
 
 
+def _pages_in_bounds(n: int) -> int:
+    lo, hi = chains_mod.HISTORY_PAGES_MIN, chains_mod.HISTORY_PAGES_MAX
+    if not lo <= n <= hi:
+        raise typer.BadParameter(f"must be from {lo} to {hi} (got {n})")
+    return n
+
+
 @app.callback()
 def _main(
     fresh: bool = typer.Option(False, "--fresh",
                                help="Ignore stored data and re-fetch from the network"),
     offline: bool = typer.Option(False, "--offline",
                                  help="Work only from locally stored data, no network"),
+    history_pages: int = typer.Option(
+        5, "--history-pages", callback=lambda n: _pages_in_bounds(n),
+        help="Pages of each EVM native history list to read past dust (1–20, up to "
+             "--limit rows each); a history that needs more is reported as cut"),
 ):
     """Options that apply to every command."""
     # --fresh re-fetches but still stores the result; it doesn't disable the store
     chains_mod.FORCE_FRESH = fresh
     chains_mod.OFFLINE = offline
+    chains_mod.HISTORY_PAGES = history_pages
 
 from chainrecon import chains as chains_mod
 

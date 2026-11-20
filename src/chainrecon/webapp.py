@@ -56,6 +56,22 @@ def validate(address: str, chain: str):
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
+def history_pages_arg():
+    """`pages` of a web request: (cap or None for the default, error text or None).
+    The same bounds as --history-pages (design.md decision 4)."""
+    raw = request.args.get("pages", "")
+    if raw == "":
+        return None, None
+    lo, hi = chains.HISTORY_PAGES_MIN, chains.HISTORY_PAGES_MAX
+    try:
+        n = int(raw)
+    except ValueError:
+        n = None
+    if n is None or not lo <= n <= hi:
+        return None, f"pages must be a whole number from {lo} to {hi}"
+    return n, None
+
+
 def _hostname(netloc: str) -> str:
     """'127.0.0.1:8000' -> '127.0.0.1', '[::1]:8000' -> '::1'."""
     return (urlsplit("//" + (netloc or "")).hostname or "").lower()
@@ -172,11 +188,13 @@ def create_app(allowed_hosts=None) -> Flask:
         if direction not in ("out", "in"):
             direction = "out"
         bad = validate(addr, chain)
-        if bad:
-            return jsonify({"error": bad}), 400
+        pages, bad_pages = history_pages_arg()
+        if bad or bad_pages:
+            return jsonify({"error": bad or bad_pages}), 400
         try:
             asset = assets.resolve_asset(asset_arg, chain)
-            graph = trace_mod.build_graph(addr, chain, depth, branching, asset, direction)
+            with chains.pages_cap(pages):
+                graph = trace_mod.build_graph(addr, chain, depth, branching, asset, direction)
         except _KNOWN_ERRORS as e:
             return jsonify({"error": str(e)}), 400
         fmt = request.args.get("format", "")
@@ -371,13 +389,15 @@ def create_app(allowed_hosts=None) -> Flask:
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
         bad = validate(addr, chain)
-        if bad:
-            return jsonify({"error": bad}), 400
+        pages, bad_pages = history_pages_arg()
+        if bad or bad_pages:
+            return jsonify({"error": bad or bad_pages}), 400
         from chainrecon import report as report_mod
         try:
             asset = assets.resolve_asset(request.args.get("asset") or None, chain)
             depth = max(1, min(5, int(request.args.get("depth", 3))))
-            data, raw, digest = report_mod.build(addr, chain, depth, 3, asset)
+            with chains.pages_cap(pages):
+                data, raw, digest = report_mod.build(addr, chain, depth, 3, asset)
         except _KNOWN_ERRORS as e:
             return jsonify({"error": str(e)}), 400
         name = report_mod.case_name(addr, chain) + ".html"

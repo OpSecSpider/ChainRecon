@@ -4902,6 +4902,50 @@ finally:
     (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH,
      chains.HISTORY_PAGES, prices73.native_price) = saved75
 
+# ---------------------------------------------------------------- add-evm-history-paging 3.1
+section("76. --history-pages and the web's pages: bounds 1-20, the cap reaches the reader (add-evm-history-paging 3.1)")
+from typer.testing import CliRunner as Runner76
+from chainrecon import cli as cli76, webapp as web76, trace as trace76, report as report76
+saved76 = (chains.HISTORY_PAGES, trace76.build_graph, report76.build)
+try:
+    run76 = Runner76()
+    for bad76 in ("0", "21"):
+        r76 = run76.invoke(cli76.app, ["--history-pages", bad76, "label", "0x" + "ab" * 20])
+        check(f"--history-pages {bad76}: exits non-zero naming 1-20",
+              r76.exit_code != 0 and "from 1 to 20" in " ".join(r76.output.split()), r76.output[-300:])
+    r76 = run76.invoke(cli76.app, ["--history-pages", "12", "label", "0x" + "ab" * 20])
+    check("--history-pages 12 sets chains.HISTORY_PAGES", chains.HISTORY_PAGES == 12, r76.output[-300:])
+    chains.HISTORY_PAGES = 5
+    check("default cap is 5", chains.history_pages() == 5)
+
+    seen76 = []
+    def graph76(addr, chain, depth, branching, asset=None, direction="out"):
+        seen76.append(chains.history_pages())
+        return {"nodes": [], "edges": []}
+    trace76.build_graph = graph76
+    def build76(addr, chain, depth, branching, asset=None):
+        seen76.append(chains.history_pages())
+        raise ValueError("stub")
+    report76.build = build76
+    c76 = web76.create_app().test_client()
+    A76 = "0x" + "ab" * 20
+    for q76 in ("50", "0", "x", "-3"):
+        r = c76.get(f"/api/trace?address={A76}&chain=eth&pages={q76}")
+        check(f"/api/trace?pages={q76} -> 400 JSON naming 1 to 20",
+              r.status_code == 400 and "1 to 20" in (r.get_json() or {}).get("error", ""), r.data[:200])
+    r = c76.get(f"/api/report?address={A76}&chain=eth&pages=21")
+    check("/api/report?pages=21 -> 400 JSON", r.status_code == 400 and "error" in (r.get_json() or {}))
+    check("a refused pages never reached the reader", seen76 == [], str(seen76))
+    r = c76.get(f"/api/trace?address={A76}&chain=eth&pages=7")
+    check("/api/trace?pages=7 reaches the reader as cap 7", r.status_code == 200 and seen76 == [7], str(seen76))
+    c76.get(f"/api/report?address={A76}&chain=eth&pages=9")
+    check("/api/report?pages=9 reaches the reader as cap 9", seen76[-1:] == [9], str(seen76))
+    c76.get(f"/api/trace?address={A76}&chain=eth")
+    check("no pages: the process default (5); a request's cap does not stay behind",
+          seen76[-1:] == [5] and chains.history_pages() == 5 and chains.HISTORY_PAGES == 5, str(seen76))
+finally:
+    chains.HISTORY_PAGES, trace76.build_graph, report76.build = saved76
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
