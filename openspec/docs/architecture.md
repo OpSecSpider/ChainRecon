@@ -231,3 +231,35 @@ Phase-4 items this applies to most:
 (install `.[web,pdf,labels]` first: the PDF and TagPack sections need the extras).
 A new label source with a live URL needs a stub in every section that runs
 `labels.update()`, so the suite never downloads.
+
+### Reference cases
+
+`tools/fixtures/cases/<case>/` holds real, publicly documented thefts replayed
+offline (spec `reference-cases`): `ronin-2022` (Ethereum, OFAC-listed Ronin Bridge
+exploiter), `bybit-2025` (Ethereum, Bybit exploiter, the day of the theft) and
+`dmm-2024` (Bitcoin, DMM Bitcoin attacker and Beosin's ten split addresses).
+Each case has `case.json` (seed, chain, window, trace parameters, sources, cited
+facts, `truncated`, notes), one trimmed upstream history per address the trace
+reads (Etherscan `txlist`/`txlistinternal` or Esplora transactions, only inside the
+window) and `expected.json`, the trace output the owner accepted (tree text,
+findings, graph). `tools/reference_cases.py` replays a case with the fetchers
+stubbed, every request failing and only the shipped labels; selftest checks the
+window, the cited facts, that every address read is frozen, and that the output
+equals `expected.json`, and replays one case again with `--offline` from the store.
+
+A change that alters what `trace` shows on a case fails selftest with a diff. If
+the change is intended, accept it with no network and commit `expected.json` with
+the change:
+
+    python3 tools/refresh_reference_cases.py --expect <case>
+
+Freezing a case again reads the chain (by hand only; an Ethereum case needs
+`ETHERSCAN_API_KEY`, and the tool refuses to write a file that contains a key):
+
+    python3 tools/refresh_reference_cases.py <case>
+
+Caps: depth ≤ 4, branching ≤ 5, at most 1000 items per address (one Etherscan
+page per list, at most 60 mempool.space pages), ≤ 3 MB per case; an address cut
+at a cap is listed in `truncated`. The windows freeze the chain as it was: the live
+CLI reads the latest 1000 transfers, so on an address spammed after the theft (the
+Bybit exploiter from 2025-02-22) it can show less than the case.
