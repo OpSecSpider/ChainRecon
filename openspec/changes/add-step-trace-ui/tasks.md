@@ -17,7 +17,7 @@
 ## 3. Checks and docs
 
 - [x] 3.1 `openspec/docs/architecture.md` (Layers: `/api/transfers`, `steptrace.py`; Resource limits: step graph caps), `README.md` (web UI: step-by-step tracing), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name the route, the caps and the saved file format.
-- [ ] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-step-trace-ui --strict`; HANDOFF.md. Verify: both pass.
+- [x] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-step-trace-ui --strict`; HANDOFF.md. Verify: both pass.
 
 ## Workflow follow-up
 
