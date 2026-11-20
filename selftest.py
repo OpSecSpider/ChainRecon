@@ -5326,6 +5326,54 @@ finally:
      assess78.assess, freeze78.check, freeze78.stored) = saved78
     chains._READS.clear(); chains._READS.update(reads78)
 
+# ---------------------------------------------------------------- add-erc20-history-paging 1.1
+section("82. Etherscan tokentx takes contractaddress and a block cursor; page 1 is today's query (add-erc20-history-paging 1.1)")
+sent82 = []
+
+
+def get82(url, params=None, timeout=None):
+    sent82.append(dict(params))
+    return Resp72()
+
+
+state82 = (requests72.get, config72.ETHERSCAN_API_KEY, config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL)
+tmp82 = tempfile.mkdtemp()
+try:
+    requests72.get, config72.ETHERSCAN_API_KEY = get82, "k82"
+    config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL = os.path.join(tmp82, "cache.sqlite"), True, 0
+    A82 = "0x" + "82" * 20
+    USDT82 = "0xdac17f958d2ee523a2206206994597c13d831ec7"
+    today82 = {"chainid": config72.CHAINS["eth"], "apikey": "k82", "module": "account", "action": "tokentx",
+               "address": A82, "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000",
+               "sort": "desc"}
+    es72.get_token_txs(A82, "eth", limit=1000)
+    es72.get_token_txs(A82, "eth", 1000)
+    check("an all-token page 1 sends exactly today's tokentx query (old callers unchanged)",
+          sent82 == [today82, today82], str(sent82))
+    del sent82[:]
+    es72.get_token_txs(A82, "eth", 1000, contract=USDT82)
+    check("a one-token read carries contractaddress and nothing else changes",
+          sent82 == [dict(today82, contractaddress=USDT82)], str(sent82))
+    del sent82[:]
+    es72.get_token_txs(A82, "eth", 1000, contract=USDT82, endblock=4199)
+    es72.get_token_txs(A82, "eth", 1000, endblock=4199)
+    check("page 2 carries endblock (with and without the contract filter)",
+          sent82 == [dict(today82, contractaddress=USDT82, endblock="4199"), dict(today82, endblock="4199")],
+          str(sent82))
+    del sent82[:]
+    es72.get_token_txs(A82, "eth", 1000, contract=USDT82, startblock=21000000)
+    check("an incremental token read carries startblock",
+          sent82 == [dict(today82, contractaddress=USDT82, startblock="21000000")], str(sent82))
+    try:
+        es72.get_token_txs(A82, "eth", 1000, "desc", USDT82)
+        positional82 = False
+    except TypeError:
+        positional82 = True
+    check("contract and block bounds are keyword-only", positional82)
+finally:
+    (requests72.get, config72.ETHERSCAN_API_KEY, config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL) = state82
+    shutil.rmtree(tmp82, ignore_errors=True)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -2,7 +2,7 @@
 
 ## 1. Reader
 
-- [ ] 1.1 `fetchers/etherscan.py`: `get_token_txs(address, chain, limit, sort="desc", *, contract=None, startblock=None, endblock=None)` through `_history("tokentx", …)` with optional `contractaddress` (decision 2). Verify: selftest with stubbed `requests.get` — an all-token page 1 query equals today's; a one-token query carries `contractaddress`; page 2 carries `endblock`.
+- [x] 1.1 `fetchers/etherscan.py`: `get_token_txs(address, chain, limit, sort="desc", *, contract=None, startblock=None, endblock=None)` through `_history("tokentx", …)` with optional `contractaddress` (decision 2). Verify: selftest with stubbed `requests.get` — an all-token page 1 query equals today's; a one-token query carries `contractaddress`; page 2 carries `endblock`.
 - [ ] 1.2 `chains._evm_list` takes a row builder and a key function (native: `_evm_row`/`_tx_key`; token: `_token_row`, key `(hash, contract, from, to, value)`) and a counting function; token counting per decision 3; `_evm_token` returns `(rows, History)`, one-token reads pass `contract` (decisions 3, 4). Verify: selftest "poisoned USDT" (one-token read: `contractaddress` sent, 3 pages, 30 recipients in `flows`, not cut; all-token read keeps zero-value and fake rows, counted as dust), "endless spam" (5 calls, cut 5/5000/5000), "busy token wallet" (one call), "old stub" (short all-token page, no keywords); native sections 72–81 unchanged.
 
 ## 2. Store and modes
