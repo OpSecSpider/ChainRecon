@@ -122,8 +122,23 @@ def problems(case: dict, data: dict = None) -> list:
 
 # ---------------------------------------------------------------- replay
 
-def _sorted(rows, ts, sort):
-    return sorted(rows, key=lambda r: int(r.get(ts) or 0), reverse=(sort != "asc"))
+def _block(row):
+    b = row.get("blockNumber")
+    return int(b) if b not in (None, "") else None
+
+
+def _page(rows, limit, sort, startblock=None, endblock=None):
+    """One Etherscan list request over frozen rows (design.md decision 3): rows with
+    startblock <= blockNumber <= endblock (both inclusive; a row without a block
+    number is kept), ordered by block then time, at most min(limit, Etherscan's
+    largest page) rows — the page size the live request asks."""
+    from chainrecon.fetchers import etherscan
+    lo = None if startblock is None else int(startblock)
+    hi = None if endblock is None else int(endblock)
+    kept = [r for r in rows or []
+            if _block(r) is None or ((lo is None or _block(r) >= lo) and (hi is None or _block(r) <= hi))]
+    kept.sort(key=lambda r: (_block(r) or 0, int(r.get("timeStamp") or 0)), reverse=(sort != "asc"))
+    return kept[:max(1, min(int(limit), etherscan.MAX_OFFSET))]
 
 
 @contextlib.contextmanager
@@ -147,11 +162,11 @@ def replayed(case: dict, data: dict = None, use_store: bool = False, fetch=None)
             MISSING.append(k)
         return data.get(k) or {}
 
-    def get_txs(address, chain="eth", limit=1000, sort="desc"):
-        return _sorted(of(address).get("txlist") or [], "timeStamp", sort)[:limit]
+    def get_txs(address, chain="eth", limit=1000, sort="desc", startblock=None, endblock=None):
+        return _page(of(address).get("txlist"), limit, sort, startblock, endblock)
 
-    def get_internal_txs(address, chain="eth", limit=1000, sort="desc"):
-        return _sorted(of(address).get("txlistinternal") or [], "timeStamp", sort)[:limit]
+    def get_internal_txs(address, chain="eth", limit=1000, sort="desc", startblock=None, endblock=None):
+        return _page(of(address).get("txlistinternal"), limit, sort, startblock, endblock)
 
     def raw_txs(address, max_txs=500, chain="btc"):
         txs = of(address).get("txs") or []

@@ -6906,6 +6906,55 @@ try:
 finally:
     es104._call = saved104
 
+
+section("105. The replay answers frozen Etherscan lists page by page, past dust (widen-bybit-case-window 1.2)")
+from chainrecon.fetchers import etherscan as es105
+SPAM105 = "0x" + "d5" * 20
+PAY105 = ["0x" + f"{0xe0 + i:02x}" * 20 for i in range(3)]
+payouts105 = [etx72(10 + i, SEED72, PAY105[i], 10_000, T72 + i) for i in range(3)]
+dust105 = [etx72(100 + i, SPAM105, SEED72, 0.00001, T72 + 1000 + i) for i in range(1100)]
+seed105 = {"txlist": dust105 + payouts105}
+extra105 = {SEED72: seed105}
+extra105.update({a: {"txlist": [t]} for a, t in zip(PAY105, payouts105)})
+saved105 = {n: getattr(bitcoin, n) for n in ("transfers", "change")}
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+REQ105 = []
+try:
+    case105 = case72("dusty", [{"kind": "fan-out", "min": 9000, "max": 11000, "at_least": 3, "source": "s"}],
+                     extra105)
+    raw105 = json72.loads((case105["dir"] / "case.json").read_text(encoding="utf-8"))
+    raw105["depth"] = 1
+    (case105["dir"] / "case.json").write_text(json72.dumps(raw105), encoding="utf-8")
+    case105 = rc72.load("dusty", ROOT72)
+    inner105 = rc72._page
+    rc72._page = lambda rows, limit, sort, startblock=None, endblock=None: (
+        REQ105.append((limit, startblock, endblock)), inner105(rows, limit, sort, startblock, endblock))[1]
+    try:
+        res105 = rc72.run(case105)
+    finally:
+        rc72._page = inner105
+    check("the payouts under 1100 newer dust rows are in the tree",
+          all(any(a[:10] in l for l in res105["tree"]) for a in PAY105), "\n".join(res105["tree"]))
+    check("the fan-out fact holds past the dust", all(ok for _, ok, _ in rc72.facts(case105, res105)),
+          str(rc72.facts(case105, res105)))
+    check("the seed's txlist was read with the end-block cursor, without the network",
+          any(e is not None for _, _, e in REQ105) and res105["network_calls"] == [], str(REQ105[:4]))
+    page105 = rc72._page(seed105["txlist"], 1000, "desc")
+    low105 = min(int(t["blockNumber"]) for t in page105)
+    next105 = rc72._page(seed105["txlist"], 1000, "desc", endblock=low105)
+    check("a page is the newest 1000 rows; endblock is inclusive and the next page starts at it",
+          len(page105) == 1000 and page105[0]["hash"] == dust105[-1]["hash"]
+          and next105[0]["blockNumber"] == str(low105) and len(next105) == 104, f"{len(next105)}")
+    check("startblock bounds from below, asc sorts oldest first, the page size follows limit up to Etherscan's",
+          [t["hash"] for t in rc72._page(seed105["txlist"], 5, "asc", startblock=14_000_011)]
+          == [payouts105[1]["hash"], payouts105[2]["hash"]] + [d["hash"] for d in dust105[:3]]
+          and len(rc72._page(seed105["txlist"], 50_000, "desc")) == min(1103, es105.MAX_OFFSET))
+    nob105 = [{k: v for k, v in t.items() if k != "blockNumber"} for t in payouts105]
+    check("a frozen row without a block number is kept by time",
+          len(rc72._page(nob105, 1000, "desc", startblock=1, endblock=2)) == 3)
+finally:
+    bitcoin.transfers, bitcoin.change = saved105["transfers"], saved105["change"]
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
