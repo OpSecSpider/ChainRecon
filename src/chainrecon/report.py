@@ -168,12 +168,13 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         assessment = {"error": str(e)}
         errors.append(f"assessment: {e}")
 
-    # EVM native histories read only back to a date (add-evm-history-paging decision 5)
+    # EVM histories read only back to a date, native or the traced token's
+    # (add-evm-history-paging decision 5, add-erc20-history-paging decision 6)
     cuts = list(graph.get("history_cut") or [])
-    if asset is None and me not in {c["address"] for c in cuts}:
-        rec = chains.history_cut(address, chain)
+    if me not in {c["address"] for c in cuts}:
+        rec = chains.history_cut(address, chain, chains.asset_key(asset))
         if rec:
-            cuts.insert(0, {"address": me, **chains.cut_summary(rec)})
+            cuts.insert(0, {"address": me, **chains.cut_summary(rec, token=asset is not None)})
 
     hit = labels.lookup(address)
     counterparties = _counterparties(me, rows)
@@ -344,9 +345,11 @@ _CUT_INTRO = ("These addresses have more history than was read: each list was re
 
 
 def _cut_text(c: dict) -> str:
-    """'5 pages, 5000 transactions, 4982 of them dust, back to 2025-02-22': numbers only."""
+    """'5 pages, 5000 transactions, 4982 of them dust, back to 2025-02-22' (a token
+    history: 'token transfers', 'dust or fake tokens'): numbers only."""
     back = f", back to {c['oldest_date']}" if c.get("oldest_date") else ""
-    return f"{c['pages']} pages, {c['rows']} transactions, {c['dust']} of them dust{back}"
+    rows, dust = chains.cut_words(c)
+    return f"{c['pages']} pages, {c['rows']} {rows}, {c['dust']} of them {dust}{back}"
 
 
 def _md_cuts(d: dict) -> List[str]:

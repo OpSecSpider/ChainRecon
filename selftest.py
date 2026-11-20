@@ -5610,6 +5610,88 @@ finally:
      prices73.token_price, reads85) = saved85
     chains._READS.clear(); chains._READS.update(reads85)
 
+section("86. A cut token history is said in the tree, graph, exports and case file, in token words (add-erc20-history-paging 3.1)")
+SEED86 = "0x" + "e9" * 20
+LINK86 = "Claim at usdt-bonus.example"
+dir86 = Path(tempfile.mkdtemp(prefix="cr86-"))
+saved86 = (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+           chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, prices73.token_price, dict(chains._READS),
+           chains.balance, assess78.assess, freeze78.check, freeze78.stored)
+USDT86 = assets83.resolve_asset("usdt", "eth")
+
+
+def endless86(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
+    """Full pages of fresh zero-value USDT rows for SEED86; an all-token read also gets a fake
+    token with a link as its symbol — that one must never show anywhere."""
+    if address.lower() != SEED86:
+        return []
+    top = 10_000_000 if endblock is None else endblock - 1
+    rows = [dict(tok83(top - i, LOOK83[i % 30], SEED86, 0, top - i), timeStamp="1740200000")
+            for i in range(limit)]
+    if contract is None:
+        rows.append(tok83(top - limit, SEED86, LOOK83[0], 10_000, top - limit,
+                          contract=FAKE83, symbol=LINK86, name=LINK86))
+    return rows
+
+
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = False, False, False, 5
+    prices73.native_price = lambda chain: None
+    prices73.token_price = lambda *a, **k: None
+    chains.balance = lambda address, chain="eth": 0.0
+    assess78.assess = lambda *a, **k: {"assessment": "fixture", "risk": 0, "confidence": "low"}
+    freeze78.check = lambda *a, **k: []
+    freeze78.stored = lambda *a, **k: []
+    chains._READS.clear()
+    es73.get_txs = es73.get_internal_txs = no_internal73
+    es73.get_token_txs = endless86
+
+    c86 = Console77(record=True, width=400, file=io.StringIO())
+    c86.print(trace73.build_tree(SEED86, "eth", 1, 3, USDT86))
+    t86 = " ".join(c86.export_text().split())
+    note86 = "history cut: read 5 pages (5000 token transfers, 5000 of them dust or fake tokens) back to 2025-02-22"
+    check("trace --asset usdt: the tree says the token history was cut, in token words",
+          note86 in t86 and "raise --history-pages" in t86, t86[:400])
+    g86 = trace73.build_graph(SEED86, "eth", 1, 3, USDT86)
+    root86 = next(n for n in g86["nodes"] if n["root"])
+    cut86 = root86.get("history_cut") or {}
+    check("graph node: history_cut with pages 5, rows 5000, dust 5000, token, the note",
+          (cut86.get("pages"), cut86.get("rows"), cut86.get("dust"), cut86.get("token")) == (5, 5000, 5000, True)
+          and cut86.get("note", "").startswith(note86), str(cut86))
+    check("graph: the top-level history_cut lists it",
+          [c["address"] for c in g86["history_cut"]] == [SEED86], str(g86["history_cut"]))
+    gexf86 = export77.render(g86, "eth", "gexf")
+    g86["edges"].append({"from": SEED86, "to": LOOK83[0], "value": 1, "tx": 1, "usd": None})
+    csv86 = export77.render(g86, "eth", "csv")
+    attr86 = "5 pages, 5000 token transfers, 5000 dust or fake, back to 2025-02-22"
+    check("GEXF and CSV carry the token cut attribute", attr86 in gexf86 and attr86 in csv86, csv86[:300])
+
+    chains._READS.clear()
+    p86 = report78.generate(SEED86, "eth", 1, 3, dir86, USDT86)
+    js86 = json78.loads(p86["json"].read_text(encoding="utf-8"))
+    md86 = p86["md"].read_text(encoding="utf-8")
+    html86 = p86["html"].read_text(encoding="utf-8")
+    line86 = "5 pages, 5000 token transfers, 5000 of them dust or fake tokens, back to 2025-02-22"
+    check("report --asset usdt: JSON, MD and HTML list the cut token history",
+          [c.get("address") for c in js86.get("history_cut") or []] == [SEED86]
+          and line86 in md86 and "## History cut" in md86 and line86 in html86, str(js86.get("history_cut")))
+
+    every86 = " ".join([t86, json78.dumps(g86), gexf86, csv86, json78.dumps(js86.get("history_cut")), md86, html86])
+    check("the fake token's link symbol is in none of them", "usdt-bonus" not in every86 and LINK86 not in every86)
+    rows86, hist86 = chains._evm_token(SEED86, "eth", None, 1000)
+    check("all-token read of the same spam: the fake token is a row and counts as dust",
+          hist86.cut and sum(1 for r in rows86 if r["contract"] == FAKE83) == 5 and hist86.dust == hist86.rows,
+          str(hist86))
+    check("native cut wording is unchanged",
+          chains.cut_note({"pages": 5, "rows": 5000, "dust": 5000, "oldest_date": "2025-02-22"})
+          == "history cut: read 5 pages (5000 transactions, 5000 of them dust) back to 2025-02-22"
+          " — older transfers not read; raise --history-pages")
+finally:
+    (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+     chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, prices73.token_price, reads86,
+     chains.balance, assess78.assess, freeze78.check, freeze78.stored) = saved86
+    chains._READS.clear(); chains._READS.update(reads86)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

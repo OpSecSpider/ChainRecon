@@ -483,24 +483,41 @@ def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Option
     return rec if rec and rec.get("cut") else None
 
 
-def cut_summary(rec: Dict) -> Dict:
+def asset_key(asset: Optional[dict]) -> str:
+    """What a history is filed under: "" native, a contract (lower case), "*" every token."""
+    if not asset:
+        return ""
+    return (asset.get("contract") or "*").lower()
+
+
+def cut_summary(rec: Dict, token: bool = False) -> Dict:
     """The numbers of a cut, for a graph node, an export or a case file: pages, rows,
-    dust, oldest block and date (UTC), and the note. Formatted by ChainRecon only."""
+    dust, oldest block and date (UTC), whether it is a token history, and the note.
+    Formatted by ChainRecon only — no token name or symbol from the chain."""
     ts = rec.get("oldest_ts")
     date = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d") if ts else None
     out = {"pages": int(rec.get("pages") or 0), "rows": int(rec.get("rows") or 0),
            "dust": int(rec.get("dust") or 0), "oldest_block": rec.get("oldest_block"),
-           "oldest_date": date}
+           "oldest_date": date, "token": bool(token)}
     out["note"] = cut_note(out)
     return out
 
 
+def cut_words(c: Dict) -> Tuple[str, str]:
+    """What the rows and the dust of a cut are called: native or token history."""
+    if c.get("token"):
+        return "token transfers", "dust or fake tokens"
+    return "transactions", "dust"
+
+
 def cut_note(c: Dict) -> str:
     """'history cut: read 5 pages (5000 transactions, 4982 of them dust) back to
-    2025-02-22 — older transfers not read; raise --history-pages'."""
+    2025-02-22 — older transfers not read; raise --history-pages'; for a token
+    history '(5000 token transfers, 4990 of them dust or fake tokens)'."""
     back = f" back to {c['oldest_date']}" if c.get("oldest_date") else ""
-    return (f"history cut: read {c['pages']} pages ({c['rows']} transactions, "
-            f"{c['dust']} of them dust){back} — older transfers not read; raise --history-pages")
+    rows, dust = cut_words(c)
+    return (f"history cut: read {c['pages']} pages ({c['rows']} {rows}, "
+            f"{c['dust']} of them {dust}){back} — older transfers not read; raise --history-pages")
 
 
 _ALL_TOKENS = {"contract": None, "symbol": "*"}   # every token: rows filed under "*"
@@ -532,10 +549,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     from chainrecon import store
     # What the stored rows are filed under: "" native, a contract, "*" every
     # token (Solana token rows carry their mint as the contract).
-    if not asset:
-        asset_key = ""
-    else:
-        asset_key = (contract or "*").lower()
+    asset_key = (contract or "*").lower() if asset else ""      # as asset_key(asset)
     skip_read = fresh or FORCE_FRESH
     if oldest_first and not asset and not OFFLINE and (is_evm(chain) or chain in ("tron", "ton")):
         # the store keeps the latest part of a history; only a complete one holds its start

@@ -105,6 +105,8 @@ def _cut_attr(n: dict) -> str:
     if not c:
         return ""
     back = f", back to {c['oldest_date']}" if c.get("oldest_date") else ""
+    if c.get("token"):
+        return f"{c['pages']} pages, {c['rows']} token transfers, {c['dust']} dust or fake{back}"
     return f"{c['pages']} pages, {c['rows']} tx, {c['dust']} dust{back}"
 
 

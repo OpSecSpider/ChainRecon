@@ -12,7 +12,7 @@
 
 ## 3. Output
 
-- [ ] 3.1 `cut_summary`/`cut_note` with a token wording; `trace.history_cut` passes the asset key; `report` drops the native-only gate (decisions 6, 8). Verify: selftest `trace --asset usdt` tree text contains "history cut: read 5 pages (5000 token transfers, 5000 of them dust or fake tokens)", graph node and top-level `history_cut`, GEXF/CSV attribute, report JSON "History cut" entry; a junk symbol with a link is absent from all of them; native trace output unchanged.
+- [x] 3.1 `cut_summary`/`cut_note` with a token wording; `trace.history_cut` passes the asset key; `report` drops the native-only gate (decisions 6, 8). Verify: selftest `trace --asset usdt` tree text contains "history cut: read 5 pages (5000 token transfers, 5000 of them dust or fake tokens)", graph node and top-level `history_cut`, GEXF/CSV attribute, report JSON "History cut" entry; a junk symbol with a link is absent from all of them; native trace output unchanged.
 
 ## 4. Checks and docs
 
