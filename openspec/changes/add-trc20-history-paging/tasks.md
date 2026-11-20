@@ -2,7 +2,7 @@
 
 ## 1. Reader
 
-- [ ] 1.1 `fetchers/tron.py`: `token_page(address, *, contract=None, fingerprint=None, size=PAGE)` returning `(items, next_fingerprint)`, `contract_address` only when set; `trc20_row(item)`; `token_transfers` built on them (decision 2). Verify: selftest with stubbed `_get` — an all-token first request has today's parameters; a one-token request carries the base58 contract unchanged in case; section 15 unchanged.
+- [x] 1.1 `fetchers/tron.py`: `token_page(address, *, contract=None, fingerprint=None, size=PAGE)` returning `(items, next_fingerprint)`, `contract_address` only when set; `trc20_row(item)`; `token_transfers` built on them (decision 2). Verify: selftest with stubbed `_get` — an all-token first request has today's parameters; a one-token request carries the base58 contract unchanged in case; section 15 unchanged.
 - [ ] 1.2 `chains._tron_token` pages with counting and returns `(rows, History)`; `_token_counter` compares with `norm_addr` (decisions 3, 4, 5). Verify: selftest "poisoned USDT on Tron" (recipients found, not cut), "endless spam" (25 requests, cut 5/5000/5000), "busy wallet" (5 requests), all-token read keeps spam; ERC-20 sections 82–86 unchanged.
 
 ## 2. Store and output

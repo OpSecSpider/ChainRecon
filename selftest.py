@@ -5692,6 +5692,37 @@ finally:
      chains.balance, assess78.assess, freeze78.check, freeze78.stored) = saved86
     chains._READS.clear(); chains._READS.update(reads86)
 
+# ---------------------------------------------------------------- TRC-20 paging
+section("87. TronGrid TRC-20 requests: one page, the contract filter in base58 (add-trc20-history-paging 1.1)")
+from chainrecon.fetchers import tron as tron87
+USDT87 = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+calls87 = []
+def get87(path, params=None, timeout=30):
+    calls87.append((path, dict(params or {})))
+    return {"data": [
+        {"type": "Transfer", "from": "TA", "to": "TB", "value": "2500000", "block_timestamp": 5000,
+         "transaction_id": "t1", "token_info": {"symbol": "USDT", "decimals": 6, "address": USDT87}},
+        {"type": "Approval", "from": "TB", "to": "TA", "value": str(2 ** 256 - 1), "block_timestamp": 4000,
+         "transaction_id": "t2", "token_info": {"symbol": "USDT", "decimals": 6, "address": USDT87}}],
+        "meta": {"fingerprint": "fp2"}}
+saved87 = tron87._get
+tron87._get = get87
+try:
+    items87, fp87 = tron87.token_page("TVictim")
+    check("all-token request: today's first-request parameters, cursor returned",
+          calls87[-1] == ("/v1/accounts/TVictim/transactions/trc20", {"limit": 200}) and fp87 == "fp2"
+          and len(items87) == 2, str(calls87[-1]))
+    tron87.token_page("TVictim", contract=USDT87, fingerprint="fp2")
+    check("one-token request carries contract_address in its base58 case, and the cursor",
+          calls87[-1][1] == {"limit": 200, "contract_address": USDT87, "fingerprint": "fp2"}, str(calls87[-1]))
+    rows87 = [tron87.trc20_row(t) for t in items87]
+    check("trc20_row: a transfer is a row (contract lower-cased), an Approval is None",
+          rows87[0] == {"from": "TA", "to": "TB", "value": 2.5, "timestamp": 5, "hash": "t1",
+                        "symbol": "USDT", "name": "", "contract": USDT87.lower()} and rows87[1] is None,
+          str(rows87))
+finally:
+    tron87._get = saved87
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
