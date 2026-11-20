@@ -162,7 +162,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | File | Written by | Holds |
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
-| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale) |
+| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from) |
 | `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`) |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
@@ -236,7 +236,7 @@ items a request, so one history page is ceil(limit / 200) requests and the cap i
 `--history-pages` × that many requests (default 5 × 5 = 25) and pages × limit rows
 per address and asset. A cut is reported, stored (version-10 columns, blocks NULL:
 TRC-20 items carry no block number) and read offline exactly as an ERC-20 cut; a
-stale Tron record is read again from the top (no incremental read yet).
+stale Tron record is extended by time (below).
 
 **Native TRX history pages** (`add-trx-history-paging`). TronGrid's
 `/v1/accounts/{address}/transactions` lists every transaction type (USDT calls,
@@ -248,6 +248,18 @@ but do not count; transactions that moved no TRX give no row. Same cap (`--histo
 transactions read, the not-counting part is called "dust or contract calls" when some
 moved no TRX (`History.calls`, store version 11 column `fetched.calls`), and the date
 is that of the oldest transaction read. Oldest-first reads (`funder`) are unchanged.
+
+**Tron increments** (`add-tron-incremental-reads`). Every paged Tron read (native and
+TRC-20) records the time of the newest TronGrid item it read, row or not
+(`History.newest_ts`, store version 12 column `fetched.newest_ts`). A stale record
+with that time is extended: `_tron_read(since=)` sends `min_timestamp` = the next
+second in ms (all items of a block share its second, blocks are 3 s apart, so nothing
+is read twice), follows the cursor until a request is short whatever counts, and is
+cut only at the cap. `_extend` joins the increment with the stored rows: when it
+reached the stored part the stored pages, oldest date and cut hold (native Tron adds
+up transactions, dust and calls; TRC-20 recomputes dust from the rows, as ERC-20);
+a cut increment leaves a gap and the record becomes the increment's, cut. Records
+without `newest_ts` are read once from the top; `--fresh` reads from the top.
 
 A change that walks the transaction graph, grows a cluster, draws a graph or pulls
 a whole contract's history states in its proposal and design:

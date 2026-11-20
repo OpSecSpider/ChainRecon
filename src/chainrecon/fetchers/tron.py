@@ -130,12 +130,15 @@ def trx_row(tx: Dict) -> Optional[Dict]:
 
 
 def native_page(address: str, *, fingerprint: Optional[str] = None,
-                size: int = PAGE) -> Tuple[List[Dict], Optional[str]]:
+                size: int = PAGE, min_timestamp: Optional[int] = None) -> Tuple[List[Dict], Optional[str]]:
     """One request of an address's transactions (every type), newest first: the raw
     items and the cursor of the next request (None when TronGrid gives none).
     Without `fingerprint` the parameters are the first request ChainRecon always
-    made, so cached reads stay valid."""
+    made, so cached reads stay valid. `min_timestamp` (ms) asks only for items
+    from then on — the increment of a stale stored record."""
     params = {"limit": max(1, min(int(size), PAGE))}
+    if min_timestamp is not None:
+        params["min_timestamp"] = int(min_timestamp)
     if fingerprint:
         params["fingerprint"] = fingerprint
     d = _get(f"/v1/accounts/{address}/transactions", params)
@@ -172,16 +175,20 @@ def trc20_row(t: Dict) -> Optional[Dict]:
 
 
 def token_page(address: str, *, contract: Optional[str] = None,
-               fingerprint: Optional[str] = None, size: int = PAGE) -> Tuple[List[Dict], Optional[str]]:
+               fingerprint: Optional[str] = None, size: int = PAGE,
+               min_timestamp: Optional[int] = None) -> Tuple[List[Dict], Optional[str]]:
     """One request of an address's TRC-20 history, newest first: the raw items and
     the cursor of the next request (None when TronGrid gives none).
 
     `contract` (base58, case kept — TronGrid does not match a lower-cased one) asks
     for that token only. Without `contract` and `fingerprint` the parameters are the
-    first request ChainRecon always made, so cached all-token reads stay valid."""
+    first request ChainRecon always made, so cached all-token reads stay valid.
+    `min_timestamp` (ms) asks only for items from then on, as in `native_page`."""
     params = {"limit": max(1, min(int(size), PAGE))}
     if contract:
         params["contract_address"] = contract
+    if min_timestamp is not None:
+        params["min_timestamp"] = int(min_timestamp)
     if fingerprint:
         params["fingerprint"] = fingerprint
     d = _get(f"/v1/accounts/{address}/transactions/trc20", params)
