@@ -100,12 +100,16 @@ The step graph SHALL hold at most 300 addresses and 3000 transfers. An addition 
 - **AND** the panel says "the graph holds at most 300 addresses (295 now); nothing added"
 
 ### Requirement: Parallel transfers as one arrow
-Transfers between the same two addresses in the same symbol SHALL be drawn as one arrow labelled with their total, symbol and count. Clicking the arrow SHALL list its transactions with time, value and an explorer link per hash.
+Transfers between the same two addresses in the same symbol SHALL be drawn as one arrow labelled with their total, symbol and count. Clicking an arrow that stands for one transaction SHALL open that transaction on the explorer, as before this change. Clicking an arrow that stands for several SHALL list them in the panel with time, value and an explorer link per hash.
 
 #### Scenario: Three payments in one arrow
 - **WHEN** three USDT transfers from A to B are on the graph
 - **THEN** one arrow from A to B reads "<total> USDT ×3"
 - **AND** clicking it lists the three transaction hashes
+
+#### Scenario: Arrow of one transaction
+- **WHEN** an arrow stands for one transaction and the user clicks it
+- **THEN** the transaction opens on the explorer in a new tab, as before this change
 
 ### Requirement: Heavy addresses load on request
 For a node of type exchange, mixer or bridge, or with a cut history, the *Transfers* tab SHALL NOT request the listing until the user presses *Load transfers*.

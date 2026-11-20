@@ -80,7 +80,7 @@ When the clicked node's type is `exchange`, `mixer` or `bridge`, or the node car
 
 ### 6. Edges and their transactions
 
-One arrow per `(from, to, symbol)` with label `"<total> <symbol> ×N"` (and USD when every row of the group has a price, as the trace labels do). Clicking it opens the panel with the transactions (time, value, hash link to the explorer via `tx_url`), instead of opening one explorer page as today. CoinJoin and dead-end nodes keep their own panels.
+One arrow per `(from, to, symbol)` with label `"<total> <symbol> ×N"` (and USD when every row of the group has a price, as the trace labels do). Clicking an arrow that stands for one transaction opens it on the explorer, as today (also in *Auto trace*). Clicking an arrow that stands for several opens the panel with its transactions (time, value, hash link to the explorer via `tx_url`), since one explorer page cannot show them all. CoinJoin and dead-end nodes keep their own panels.
 
 ### 7. Saved investigation file
 
