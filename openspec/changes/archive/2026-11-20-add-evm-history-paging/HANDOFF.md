@@ -28,4 +28,4 @@ After merging, run the full selftest: the reference-case replays should be uncha
 - Not run against live Etherscan in this change; everything is checked with stubbed fetchers.
 - ERC-20 (`tokentx`) histories are still read as one page: separate follow-up change (open question: reuse `--history-pages`).
 - After merge: consider widening the Bybit reference-case window past 2025-02-21 and re-freezing it with paging.
-- Archive the change (`/opsx:archive`) when the owner asks.
+- Archived 2026-11-20 at the owner's request: `openspec/specs/evm-history/spec.md` created (7 requirements); merged into `main` the same day.
