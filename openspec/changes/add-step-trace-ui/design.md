@@ -97,6 +97,8 @@ One arrow per `(from, to, symbol)` with label `"<total> <symbol> ×N"` (and USD 
  "notes": {"0x…": "text"}}
 ```
 
+An auto-trace step 0 is saved as `{"auto": true, "address", "graph"}` with the graph as `/api/trace` returned it; *Open* keeps only the node and arrow fields the page draws. Notes are saved only for addresses on the graph (an undone address takes its note away).
+
 *Open* reads a local file with the browser's file input; the server is not involved. The page checks the shape (format number, known chain, string fields, numbers where numbers belong, at most 300 addresses and 3000 transfers, notes at most 2000 characters each) and refuses the whole file with a message otherwise. Everything in it is drawn through `esc`/`safeUrl` like chain data: a file from someone else is untrusted. Opening does not fetch; clicking a node afterwards reads as usual.
 
 Alternative: a server route writing into `~/.chainrecon/cases/`. Rejected for now: a state-changing route on the local server, and the case-file format would need a graph section; a download keeps the server read-only. Linking step graphs to case files can follow.
@@ -109,6 +111,6 @@ The route goes through `chains.transfers`, so `serve` started under `--offline` 
 
 - **Noise rules are heuristics** → hidden rows are never dropped, the counts say what was hidden and why, one switch shows everything.
 - **A click on an unread address costs requests** (up to `--history-pages` pages) → spinner, the store, the page's cache, and heavy addresses only on request.
-- **Graph state lost on reload** → the page warns before unload when the journal is not empty; *Save investigation* keeps it.
+- **Graph state lost on reload** → the page warns before unload while steps or notes are not saved (a fresh auto trace can be run again and does not warn); *Save investigation* keeps it.
 - **Mixed assets on one graph** → each step uses the asset selected when it was added; arrows are per symbol and totals are never added across symbols.
 - **UTXO rows** have one counterparty per row as `chains.transfers` gives them; multi-input transactions appear as several rows with one hash, as in the trace.

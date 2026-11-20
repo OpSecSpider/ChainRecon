@@ -6723,6 +6723,96 @@ check("a node click drops an arrow listing still on its way",
       "arrowSeq++" in js_fn99("inspect") and "arrowSeq++" in js_fn99("inspectCoinjoin")
       and "seq===arrowSeq" in insp102)
 
+
+# ---------------------------------------------------------------- add-step-trace-ui 2.5
+section("103. Step tracing: notes, Save investigation / Open, unload warning (add-step-trace-ui 2.5)")
+defs103 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "card", "kv", "STEP_ROW", "journalGraph", "MAX_NODES", "EXPLORER", "NON_EVM",
+    "NOTE_MAX", "INV_FORMAT", "CHAINS", "NODE_FIELDS", "ARROW_FIELDS", "ROW_FIELDS", "isObj", "own", "fieldOk",
+    "shaped", "capsText", "investigationFile", "readInvestigation", "openedHtml"))
+node103 = shutil100.which("node")
+if node103 and "function readInvestigation(" in defs103 and "function investigationFile(" in defs103:
+    script103 = defs103 + "\nconst EVIL=" + json100.dumps(EVIL100) + r""";
+const row=(i,from,to,sym,v)=>({key:'k'+i,hash:'0xh'+i,from,to,value:v,symbol:sym,timestamp:1700000000+i,counterparty:to,cp_type:'exchange',cp_label:EVIL});
+const J={seed:'TA',chain:'tron',asset:'usdt',dirty:true,notes:Object.assign(Object.create(null),{TA:'victim wallet',TB:EVIL,TGONE:'undone'}),
+  steps:[{address:'TA',keys:['k1','k2'],edges:[row(1,'TA','TB','USDT',2),row(2,'TA','TB','USDT',3)]},
+         {address:'TB',keys:['k3'],edges:[row(3,'TB','TC','USDT',5)]}]};
+const out={}, refuse=(name,text)=>{ try{ readInvestigation(text); out[name]='opened'; }catch(e){ out[name]=e.message; } };
+const file=investigationFile(J), text=JSON.stringify(file);
+const back=readInvestigation(text).journal, g0=journalGraph(J), g1=journalGraph(back);
+out.same=JSON.stringify(g0)===JSON.stringify(g1);
+out.notes=Object.keys(back.notes).sort().join(',');
+out.head=[file.chainrecon_steps,file.chain,file.asset,file.seed,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(file.saved)];
+out.dirty=back.dirty;
+// an auto trace as step 0: kept fields only, the same drawing
+const A={seed:'0xa',chain:'eth',asset:'native',notes:Object.create(null),steps:[{auto:true,address:'0xa',graph:{symbol:'ETH',direction:'out',history_cut:[],
+  nodes:[{id:'0xa',short:'0xa',type:'unknown',label:null,root:true,level:0,onclick:'alert(1)'},{id:'0xb',short:'0xb',type:'exchange',label:EVIL,level:1}],
+  edges:[{from:'0xa',to:'0xb',value:9,tx:4,usd:20,extra:{a:1}}]}}]};
+const ab=readInvestigation(JSON.stringify(investigationFile(A))).journal.steps[0].graph;
+out.autoKept=!('onclick' in ab.nodes[0])&&!('extra' in ab.edges[0])&&ab.nodes[1].label===EVIL&&ab.edges[0].tx===4;
+// tampered files
+const many=JSON.parse(text); many.steps[1].edges=Array.from({length:5000},(_,i)=>row(100+i,'TB','TX'+i,'USDT',1));
+many.steps[1].keys=many.steps[1].edges.map(r=>r.key); refuse('caps',JSON.stringify(many));
+const wide=JSON.parse(JSON.stringify(investigationFile(A))); wide.steps[0].graph.nodes=Array.from({length:301},(_,i)=>({id:'n'+i}));
+refuse('nodes',JSON.stringify(wide));
+const t=f=>{ const x=JSON.parse(text); f(x); return JSON.stringify(x); };
+refuse('chain',t(x=>x.chain='dogechain'));
+refuse('format',t(x=>x.chainrecon_steps=2));
+refuse('long',t(x=>x.notes.TA='x'.repeat(2001)));
+refuse('value',t(x=>x.steps[0].edges[0].value='2'));
+refuse('dup',t(x=>{x.steps[1].edges[0].key='k1'; x.steps[1].keys=['k1'];}));
+refuse('keys',t(x=>x.steps[0].keys=['k2','k1']));
+refuse('offgraph',t(x=>x.notes.TZ='who'));
+refuse('proto','{"chainrecon_steps":1,"chain":"tron","asset":"usdt","seed":"TA","steps":[],"notes":{"__proto__":"x"}}');
+refuse('json','{"chainrecon_steps":1,');
+refuse('autolater',t(x=>x.steps.push({auto:true,address:'TA',graph:{symbol:'X',direction:'out',nodes:[],edges:[]}})));
+out.html=openedHtml(back,EVIL,EVIL);
+process.stdout.write(JSON.stringify(out));
+"""
+    o103 = sp100.run([node103, "-"], input=script103, capture_output=True, text=True, timeout=30)
+    r103 = json100.loads(o103.stdout) if o103.returncode == 0 else {}
+    check("a saved file opens to the same graph and notes; a note for an undone address is not saved",
+          r103.get("same") is True and r103.get("notes") == "TA,TB" and r103.get("dirty") is False
+          and r103.get("head") == [1, "tron", "usdt", "TA", True], o103.stderr[:300] or str(r103)[:300])
+    check("an auto trace opens as step 0 with only the known fields of its nodes and arrows",
+          r103.get("autoKept") is True, str(r103)[:300])
+    check("a file with 5000 transfers or 301 addresses is refused whole: it exceeds the graph caps",
+          "exceeds the graph caps" in r103.get("caps", "") and "exceeds the graph caps" in r103.get("nodes", ""),
+          str((r103.get("caps"), r103.get("nodes"))))
+    bad103 = {k: r103.get(k, "") for k in ("chain", "format", "long", "value", "dup", "keys", "offgraph", "proto", "json", "autolater")}
+    check("a tampered file is refused with its reason: unknown chain, format, long note, text for a number, "
+          "a transfer twice, keys out of step, a note off the graph, __proto__, broken JSON, a late auto step",
+          bad103["chain"] == "unknown chain" and "format 1" in bad103["format"] and "longer than 2000" in bad103["long"]
+          and bad103["value"] == "a transfer has a bad value" and bad103["dup"] == "a transfer is listed twice"
+          and "keys do not match" in bad103["keys"] and "not on the graph" in bad103["offgraph"]
+          and "not on the graph" in bad103["proto"] and bad103["json"] == "not a JSON file"
+          and "first step" in bad103["autolater"], str(bad103)[:600])
+    html103 = r103.get("html", "")
+    check("the opened file's name, notes and labels are shown as text",
+          html103 and "<img" not in html103 and html103.count("&lt;img src=x onerror=alert(1)&gt;") >= 2
+          and "victim wallet" in html103 and "nothing was fetched" in html103, html103[:400])
+else:
+    check("the saved file is checked in the page (node not found: source check only)",
+          "function readInvestigation(" in html99 and "capsText" in html99)
+
+open103, onfile103 = js_fn99("openInvestigation"), html99[html99.find("$('#openFile').onchange"):html99.find("window.addEventListener('beforeunload'")]
+check("Open reads the file in the browser and draws it without a request",
+      "readInvestigation(text)" in open103 and "redraw()" in open103 and "f.text()" in onfile103
+      and not any(x in open103 + onfile103 for x in ("api(", "fetch(", "inspect(", "dispatchEvent")), open103[:200])
+check("a refused file leaves the graph as it was",
+      open103.find("catch(e)") < open103.find("journal=J") and "return false;" in open103)
+check("Save downloads chainrecon-steps_<chain>_<seed[:12]>.json and the page has Save investigation / Open",
+      "chainrecon-steps_${J.chain}_" in js_fn99("saveInvestigation") and 'id="save"' in html99 and 'id="open"' in html99
+      and 'id="openFile" type="file"' in html99)
+check("each address has a note in the panel, escaped, at most 2000 characters, shown in the node's tooltip",
+      "esc(noteOf(addr))" in js_fn99("noteHtml") and 'maxlength="${NOTE_MAX}"' in js_fn99("noteHtml")
+      and "t.value.slice(0,NOTE_MAX)" in js_fn99("bindNote") and "noteOf(n.id)" in js_fn99("renderGraph")
+      and "noteHtml(addr)" in js_fn99("inspect"))
+check("the page warns before unload while steps or notes are unsaved",
+      "window.addEventListener('beforeunload'" in html99 and "journal&&journal.dirty" in html99
+      and "journal.dirty=true" in js_fn99("addStep") and "journal.dirty=true" in js_fn99("undoStep")
+      and "J.dirty=false" in js_fn99("saveInvestigation"))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

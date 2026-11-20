@@ -53,6 +53,9 @@
   input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(77,157,255,.16);transform:translateY(-1px)}
   input#addr{flex:1;min-width:340px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.2px}
   select{cursor:pointer}
+  textarea.note{width:100%;box-sizing:border-box;min-height:74px;resize:vertical;color:var(--text);font:13px/1.45 -apple-system,Segoe UI,sans-serif;
+    border-radius:10px;padding:8px 10px;background:var(--glass-2);border:1px solid var(--stroke);outline:none}
+  textarea.note:focus{border-color:var(--accent)}
   select option{background:#161b22;color:var(--text)}
   button{cursor:pointer;font-weight:650;
     background:linear-gradient(135deg,rgba(77,157,255,.92),rgba(123,47,247,.85));
@@ -257,6 +260,9 @@
   <button id="go">Investigate</button>
   <button id="undo" class="ghost" title="Remove the last step added to the graph" disabled>Undo</button>
   <button id="fit" class="ghost" title="Fit graph to view">Fit</button>
+  <button id="save" class="ghost" title="Download this graph's steps and notes as a file; Open draws it again without fetching" disabled>Save investigation</button>
+  <button id="open" class="ghost" title="Open a saved investigation file (it is read in the browser, nothing is fetched)">Open</button>
+  <input id="openFile" type="file" accept=".json,application/json" hidden>
   <button id="casefile" class="ghost" title="Download a one-page case file for an exchange or the police">Case file</button>
   <button id="exp-gexf" class="ghost" title="Download the graph for Gephi, with its layout and colours">Gephi</button>
   <button id="exp-graphml" class="ghost" title="Download the graph for yEd or Cytoscape">GraphML</button>
@@ -442,7 +448,7 @@ function renderGraph(g){
         ?`${n.label}\ntrail obscured, not followed — heuristic: coinjoin, confidence ${n.confidence}\n(click for the round transactions)`
         :n.deadend
         ?`${n.note}\n${n.id}\n(click for the transactions · double-click opens explorer)`
-        :`${n.label||n.type}\n${n.id}${n.history_cut?'\n⚠ '+n.history_cut.note:''}\n(click to inspect · double-click opens explorer)`,
+        :`${n.label||n.type}\n${n.id}${n.history_cut?'\n⚠ '+n.history_cut.note:''}${noteOf(n.id)?'\n✎ '+noteOf(n.id):''}\n(click to inspect · double-click opens explorer)`,
       shape:'dot', size:n.root?26:(n.terminal?18:14),
       color:{background:c,border:n.root?'#ffffff':c,
              highlight:{background:c,border:'#ffffff'},hover:{background:c,border:'#ffffff'}},
@@ -577,7 +583,7 @@ function arrowHtml(e,rows,c,x){
 }
 
 // ---------- step by step: the graph is the seed plus a journal of steps ----------
-// (add-step-trace-ui decision 3). journal = {seed, chain, asset, steps}; a step is
+// (add-step-trace-ui decision 3). journal = {seed, chain, asset, steps, notes, dirty}; a step is
 // {address, keys, edges} with the transfer rows as /api/transfers gave them. An
 // auto-trace graph is step 0 ({auto:true, graph}), kept as /api/trace returned it.
 // The drawn graph is recomputed from the seed and the steps, so Undo is exact.
@@ -627,7 +633,7 @@ function journalGraph(J){
 
 const journalBase=()=>journal&&journal.steps[0]&&journal.steps[0].auto?1:0;
 const canUndo=()=>!!journal&&journal.steps.length>journalBase();
-function syncUndo(){ $('#undo').disabled=!canUndo(); }
+function syncUndo(){ $('#undo').disabled=!canUndo(); $('#save').disabled=!journal; }
 
 function redraw(){
   if(!journal) return;
@@ -663,6 +669,7 @@ function addStep(address, rows){
   if(refused) return {added:0,refused};
   journal.steps.push({address,keys:fresh.map(r=>r.key),
     edges:fresh.map(r=>Object.fromEntries(STEP_ROW.map(k=>[k,r[k]??null])))});
+  journal.dirty=true;
   redraw();
   return {added:fresh.length,refused:null};
 }
@@ -670,6 +677,7 @@ function addStep(address, rows){
 function undoStep(){
   if(!canUndo()) return;
   journal.steps.pop();
+  journal.dirty=true;
   redraw();
   const t=$('#sideTransfers');
   if(txs&&t&&!t.hidden) openTransfers();   // what was undone can be ticked again
@@ -678,7 +686,7 @@ function undoStep(){
 // Step by step: draw the investigated address alone. No /api/trace here.
 function startSteps(a){
   const seed=NON_EVM[chain()]?a:a.toLowerCase();
-  journal={seed,chain:chain(),asset:$('#asset').value,steps:[]};
+  journal={seed,chain:chain(),asset:$('#asset').value,steps:[],notes:Object.create(null),dirty:false};
   redraw();
   inspect(seed); loader(100);
 }
@@ -717,9 +725,10 @@ function inspectDeadend(n){
 let inspectSeq=0;
 async function inspect(addr){
   const c=chain(), seq=++inspectSeq; arrowSeq++;   // an arrow's listing still on its way is dropped
-  $('#side').innerHTML=sideTabs()+`<div id="sideOverview"><div class="card"><div class="muted"><span class="spin"></span>Loading ${esc(short(addr))}…</div></div></div>
+  $('#side').innerHTML=sideTabs()+`<div id="sideNote">${noteHtml(addr)}</div>
+    <div id="sideOverview"><div class="card"><div class="muted"><span class="spin"></span>Loading ${esc(short(addr))}…</div></div></div>
     <div id="sideTransfers" hidden></div>`;
-  bindSideTabs(addr);
+  bindSideTabs(addr); bindNote(addr);
   try{
     const [p,f,o,fz]=await Promise.all([
       api(`/api/profile?address=${q(addr)}&chain=${c}`),
@@ -785,6 +794,37 @@ async function inspect(addr){
   }catch(e){ if(seq===inspectSeq) $('#sideOverview').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
 }
 
+// ---------- notes per address (add-step-trace-ui decision 7) ----------
+// The investigator's own words, kept with the journal and the saved file, apart from
+// the evidence: a note never changes a label, a risk or the graph.
+const NOTE_MAX=2000;
+const noteOf=id=>journal&&journal.notes?(journal.notes[id]||''):'';
+function noteHtml(addr){
+  if(!journal||!graphNode(addr)) return '';
+  return card('Note',`<textarea class="note" id="noteText" maxlength="${NOTE_MAX}"
+    placeholder="your note on this address — kept with the investigation, not evidence">${esc(noteOf(addr))}</textarea>`);
+}
+function bindNote(addr){
+  const t=$('#noteText');
+  if(!t) return;
+  t.oninput=()=>{
+    if(!journal) return;
+    const v=t.value.slice(0,NOTE_MAX);
+    if(v.trim()) journal.notes[addr]=v; else delete journal.notes[addr];
+    journal.dirty=true;
+  };
+  t.onchange=()=>{ if(network&&graphNode(addr)) redrawKeepView(); };   // the node's tooltip shows the note
+}
+// a note changes only a tooltip: keep where the user put the nodes
+function redrawKeepView(){
+  const pos=network.getPositions(), view={position:network.getViewPosition(),scale:network.getScale()};
+  redraw();
+  network.once('afterDrawing',()=>{
+    network.body.data.nodes.update(Object.entries(pos).map(([id,v])=>({id,x:v.x,y:v.y})));
+    network.moveTo(view);
+  });
+}
+
 // ---------- side panel: Overview / Transfers (add-step-trace-ui decision 5) ----------
 // The Transfers tab lists /api/transfers for the clicked address: by time or by
 // counterparty, filters, paging, hidden noise counted by reason. Exchanges, mixers,
@@ -806,7 +846,7 @@ function bindSideTabs(addr){
 }
 function showSideTab(which){
   document.querySelectorAll('#side .sidetabs .tab').forEach(t=>t.classList.toggle('on',t.dataset.st===which));
-  $('#sideOverview').hidden=which!=='overview';
+  $('#sideOverview').hidden=which!=='overview'; $('#sideNote').hidden=which!=='overview';
   $('#sideTransfers').hidden=which!=='transfers';
   if(which==='transfers') openTransfers();
 }
@@ -1043,7 +1083,8 @@ async function run(){
     setStatus(`${g.nodes.length} addresses · ${g.edges.length} transfers`);
     // the auto trace is step 0 of a journal, so it can be continued and undone back to
     const seed=(g.nodes.find(x=>x.root)||{}).id||(NON_EVM[chain()]?a:a.toLowerCase());
-    journal={seed,chain:chain(),asset:$('#asset').value,steps:[{auto:true,address:seed,graph:g}]};
+    journal={seed,chain:chain(),asset:$('#asset').value,steps:[{auto:true,address:seed,graph:g}],
+             notes:Object.create(null),dirty:false};
     syncUndo();
     // BTC/Tron/Solana/TON addresses are case-sensitive — never lowercase them
     inspect(NON_EVM[chain()] ? a : a.toLowerCase()); loader(100);
@@ -1063,6 +1104,7 @@ async function run(){
 // so ask the backend which assets it can actually trace here.
 async function syncAssets(){
   const sel=$('#asset'), c=chain();
+  delete sel.dataset.stale;
   $('#addr').placeholder = c==='btc' ? 'bc1… / 1… / 3…  Bitcoin address'
     : c==='ltc'  ? 'L… / M… / ltc1…  Litecoin address'
     : c==='doge' ? 'D…  Dogecoin address'
@@ -1079,6 +1121,14 @@ async function syncAssets(){
   }catch{ /* keep whatever is there if the backend is unreachable */ }
 }
 $('#chain').addEventListener('change',syncAssets); syncAssets();
+// after Open the list holds only the file's asset: read the chain's list when it is opened
+$('#asset').addEventListener('focus',async()=>{
+  const sel=$('#asset');
+  if(!sel.dataset.stale) return;
+  delete sel.dataset.stale;
+  const keep=sel.value; await syncAssets();
+  if([...sel.options].some(o=>o.value===keep)) sel.value=keep;
+});
 
 // ---------- views: flow graph / timeline / victims ----------
 let currentView='graph', loaded={};
@@ -1369,6 +1419,190 @@ function downloadCsv(){
   l.href=u; l.download=`sources_${chain()}_${$('#addr').value.trim().slice(0,12)}.csv`;
   l.click(); URL.revokeObjectURL(u);
 }
+
+// ---------- saved investigation (add-step-trace-ui decision 7) ----------
+// Save downloads the journal and the notes; Open reads such a file in the browser,
+// with no request. A file may come from someone else, so Open checks its whole shape
+// (fields, types, lengths, the graph caps) and refuses it whole, and only the fields
+// named below are kept; everything drawn from it goes through esc / safeUrl.
+const INV_FORMAT=1, INV_MAX_BYTES=20e6, STR_MAX=1000;
+const CHAINS=[...Object.keys(EXPLORER),...Object.keys(NON_EVM)];
+// field kinds: s string, s? string or null, n number, n? number or null, b true/false,
+// S list of strings, o flat object of strings, numbers, booleans and nulls
+const NODE_FIELDS={id:'s',short:'s',type:'s',label:'s?',root:'b',terminal:'b',level:'n',deadend:'s',confidence:'s',
+  method:'s',kind:'s',note:'s',protocol:'s',txids:'S',risk:'n',history_cut:'o'};
+const ARROW_FIELDS={from:'s',to:'s',value:'n',tx:'n',usd:'n?',memo:'s'};
+const ROW_FIELDS={key:'s',hash:'s?',from:'s',to:'s',value:'n',symbol:'s',timestamp:'n?',
+  counterparty:'s?',cp_type:'s?',cp_label:'s?'};
+const isObj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+function fieldOk(kind,v){
+  const str=x=>typeof x==='string'&&x.length<=STR_MAX, num=x=>typeof x==='number'&&Number.isFinite(x);
+  switch(kind){
+    case 's': return str(v);
+    case 's?': return v===null||str(v);
+    case 'n': return num(v);
+    case 'n?': return v===null||num(v);
+    case 'b': return typeof v==='boolean';
+    case 'S': return Array.isArray(v)&&v.length<=MAX_TX&&v.every(str);
+    case 'o': return isObj(v)&&Object.keys(v).length<=20
+      &&Object.values(v).every(x=>x===null||str(x)||num(x)||typeof x==='boolean');
+  }
+  return false;
+}
+// a copy of o with only the named fields, each of its kind; need: fields that must be there
+function shaped(o,fields,need,what){
+  if(!isObj(o)) throw new Error(`${what} is not an object`);
+  const out={};
+  for(const [k,kind] of Object.entries(fields)){
+    if(!own(o,k)){ if(need.includes(k)) throw new Error(`${what} has no ${k}`); continue; }
+    if(!fieldOk(kind,o[k])) throw new Error(`${what} has a bad ${k}`);
+    out[k]=o[k];
+  }
+  return out;
+}
+const capsText=`the file exceeds the graph caps (at most ${MAX_NODES} addresses and ${MAX_TX} transfers)`;
+
+function investigationFile(J){
+  const on=new Set(journalGraph(J).nodes.map(n=>n.id)), notes={};
+  for(const [a,t] of Object.entries(J.notes||{})) if(on.has(a)&&t.trim()) notes[a]=t;   // an undone address takes its note away
+  return {chainrecon_steps:INV_FORMAT, chain:J.chain, asset:J.asset, seed:J.seed,
+          saved:new Date().toISOString().replace(/\.\d+Z$/,'Z'),
+          steps:J.steps.map(s=>s.auto?{auto:true,address:s.address,graph:s.graph}
+                                     :{address:s.address,keys:s.keys,edges:s.edges}),
+          notes};
+}
+
+// The journal a saved file describes, or an Error saying why the whole file is refused.
+function readInvestigation(text){
+  if(typeof text!=='string'||text.length>INV_MAX_BYTES) throw new Error('the file is too large');
+  let f;
+  try{ f=JSON.parse(text); }catch{ throw new Error('not a JSON file'); }
+  if(!isObj(f)||f.chainrecon_steps!==INV_FORMAT) throw new Error('not a ChainRecon investigation file (format 1)');
+  if(!CHAINS.includes(f.chain)) throw new Error('unknown chain');
+  for(const k of ['asset','seed']) if(!fieldOk('s',f[k])||!f[k]) throw new Error(`the file has a bad ${k}`);
+  if(own(f,'saved')&&!fieldOk('s',f.saved)) throw new Error('the file has a bad saved');
+  if(!Array.isArray(f.steps)) throw new Error('the file has no steps');
+  // the caps first, on raw counts, before anything large is walked
+  let rows=0;
+  for(const s of f.steps){
+    if(!isObj(s)) throw new Error('a step is not an object');
+    if(s.auto){
+      const g=s.graph;
+      if(!isObj(g)||!Array.isArray(g.nodes)||!Array.isArray(g.edges)) throw new Error('the auto trace step has no graph');
+      if(g.nodes.length>MAX_NODES||g.edges.length>MAX_TX) throw new Error(capsText);
+    }else{
+      if(!Array.isArray(s.edges)) throw new Error('a step has no edges');
+      rows+=s.edges.length;
+      if(rows>MAX_TX) throw new Error(capsText);
+    }
+  }
+  const keys=new Set(), steps=f.steps.map((s,i)=>{
+    if(s.auto){
+      if(i!==0) throw new Error('only the first step can be an auto trace');
+      const g=s.graph, ids=new Set();
+      if(!fieldOk('s',s.address)) throw new Error('the auto trace step has a bad address');
+      if(!fieldOk('s',g.symbol)||!['in','out'].includes(g.direction)) throw new Error('the auto trace has a bad symbol or direction');
+      const cuts=own(g,'history_cut')?g.history_cut:[];
+      if(!Array.isArray(cuts)||cuts.length>MAX_NODES||!cuts.every(c=>fieldOk('o',c)&&fieldOk('s',c.address)))
+        throw new Error('the auto trace has a bad history_cut');
+      return {auto:true,address:s.address,graph:{symbol:g.symbol,direction:g.direction,history_cut:cuts.map(c=>({...c})),
+        nodes:g.nodes.map(n=>{
+          const x=shaped(n,NODE_FIELDS,['id'],'a node');
+          if(ids.has(x.id)) throw new Error('a node is listed twice');
+          ids.add(x.id); x.short=x.short||short(x.id); x.type=x.type||'unknown';
+          return x;
+        }),
+        edges:g.edges.map(e=>shaped(e,ARROW_FIELDS,['from','to','value'],'an arrow'))}};
+    }
+    if(!fieldOk('s',s.address)) throw new Error('a step has a bad address');
+    if(!s.edges.length) throw new Error('a step has no transfers');
+    const edges=s.edges.map(r=>{
+      const x=shaped(r,ROW_FIELDS,['key','from','to','value','symbol'],'a transfer');
+      if(keys.has(x.key)) throw new Error('a transfer is listed twice');
+      keys.add(x.key);
+      return Object.fromEntries(STEP_ROW.map(k=>[k,x[k]??null]));
+    });
+    if(!Array.isArray(s.keys)||s.keys.length!==edges.length||s.keys.some((k,j)=>k!==edges[j].key))
+      throw new Error("a step's keys do not match its transfers");
+    return {address:s.address,keys:edges.map(r=>r.key),edges};
+  });
+  const J={seed:f.seed,chain:f.chain,asset:f.asset,steps,notes:Object.create(null),dirty:false};
+  const g=journalGraph(J);
+  if(g.nodes.length>MAX_NODES||g.edges.reduce((t,e)=>t+(Number(e.tx)||0),0)>MAX_TX) throw new Error(capsText);
+  const notes=own(f,'notes')?f.notes:{};
+  if(!isObj(notes)||Object.keys(notes).length>MAX_NODES) throw new Error('the file has bad notes');
+  const on=new Set(g.nodes.map(n=>n.id));
+  for(const [a,t] of Object.entries(notes)){
+    if(typeof t!=='string') throw new Error('a note is not text');
+    if(t.length>NOTE_MAX) throw new Error(`a note is longer than ${NOTE_MAX} characters`);
+    if(!on.has(a)) throw new Error('a note is for an address not on the graph');
+    if(t.trim()) J.notes[a]=t;
+  }
+  return {journal:J, saved:typeof f.saved==='string'?f.saved:''};
+}
+
+function saveInvestigation(){
+  if(!journal) return;
+  const J=journal, name=`chainrecon-steps_${J.chain}_${String(J.seed).replace(/[^A-Za-z0-9]/g,'').slice(0,12)}.json`;
+  const u=URL.createObjectURL(new Blob([JSON.stringify(investigationFile(J),null,1)],{type:'application/json'}));
+  const l=document.createElement('a'); l.href=u; l.download=name; l.click(); URL.revokeObjectURL(u);
+  J.dirty=false;
+  setStatus(`investigation saved: ${name}`);
+}
+
+// the panel after Open: what the file holds, its notes; nothing has been read from the chain
+function openedHtml(J,saved,name){
+  const notes=Object.entries(J.notes), n=J.steps.filter(s=>!s.auto).length;
+  return card('Investigation opened',
+    kv('file',esc(name))+kv('seed',`<span class="mono">${esc(short(J.seed))}</span>`)+kv('chain',esc(J.chain))+
+    kv('asset',esc(J.asset))+(saved?kv('saved',esc(saved)):'')+
+    kv('steps',(J.steps[0]&&J.steps[0].auto?'auto trace + ':'')+n)+
+    `<div class="vfy-note">Drawn from the file alone: nothing was fetched. Click a node to read it again.</div>`)+
+    (notes.length?card(`Notes · ${notes.length}`,notes.map(([a,t])=>
+      `<div class="kv"><span class="k mono">${esc(short(a))}</span></div><div class="muted" style="white-space:pre-wrap;margin-bottom:8px">${esc(t)}</div>`).join('')):'');
+}
+
+function openInvestigation(text,name){
+  let r;
+  try{ r=readInvestigation(text); }
+  catch(e){ setStatus(`${name} refused: ${e.message}; nothing drawn`,true); return false; }
+  const J=r.journal;
+  // no change event on the chain: it would fetch the chain's assets. The asset list holds
+  // the file's asset alone until the user opens it (then it is read as usual).
+  $('#chain').value=J.chain;
+  const as=$('#asset'), o=document.createElement('option');
+  const sym=J.steps[0]&&J.steps[0].auto?J.steps[0].graph.symbol:((J.steps[0]||{}).edges||[{}])[0].symbol;
+  o.value=J.asset; o.textContent=J.asset==='native'?`${sym||J.chain} (native)`:(sym||J.asset);
+  as.replaceChildren(o); as.value=J.asset; as.dataset.stale='1'; as.disabled=false; as.style.opacity=1;
+  $('#mode').value=J.steps[0]&&J.steps[0].auto?'auto':'step'; syncMode();
+  if(J.steps[0]&&J.steps[0].auto) $('#direction').value=J.steps[0].graph.direction;
+  $('#addr').value=J.seed;
+  history.replaceState(null,'',`?${new URLSearchParams({address:J.seed,chain:J.chain,asset:J.asset,mode:mode()})}`);
+  $('#hint').classList.add('hide');
+  loaded={}; $('#v-timeline').innerHTML=''; $('#v-victims').innerHTML=''; $('#v-assess').innerHTML=''; $('#v-poison').innerHTML='';
+  inspectSeq++; arrowSeq++; txs=null;        // answers still on their way for the old graph are dropped
+  showView('graph');
+  journal=J; redraw();
+  $('#side').innerHTML=openedHtml(J,r.saved,name);
+  return true;
+}
+
+$('#save').onclick=saveInvestigation;
+$('#open').onclick=()=>{
+  if(journal&&journal.dirty&&!confirm('The steps or notes on this graph are not saved. Open another investigation anyway?')) return;
+  $('#openFile').value=''; $('#openFile').click();
+};
+$('#openFile').onchange=async()=>{
+  const f=$('#openFile').files[0];
+  if(!f) return;
+  if(f.size>INV_MAX_BYTES){ setStatus(`${f.name} refused: the file is too large; nothing drawn`,true); return; }
+  openInvestigation(await f.text(),f.name);
+};
+// steps and notes live only in this page until saved
+window.addEventListener('beforeunload',e=>{
+  if(journal&&journal.dirty){ e.preventDefault(); e.returnValue=''; }
+});
 
 $('#go').onclick=run;
 $('#undo').onclick=undoStep;
