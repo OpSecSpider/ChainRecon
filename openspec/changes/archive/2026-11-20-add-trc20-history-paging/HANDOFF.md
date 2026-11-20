@@ -19,5 +19,5 @@ All tasks done, one commit per step (find them by message: "propose add-trc20-hi
 ## Not done / next
 
 - Not run against live TronGrid; `contract_address` and `fingerprint` checked with stubs only.
-- Archive: adds a new main spec `tron-token-history` (5 requirements).
+- Archived 2026-11-20 at the owner's request: new main spec `tron-token-history` (5 requirements); merged into `main` the same day.
 - Follow-ups: native TRX paging past dust; incremental Tron reads by `min_timestamp`; widen the Bybit reference-case window past 2025-02-21.
