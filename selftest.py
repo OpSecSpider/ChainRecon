@@ -4552,6 +4552,64 @@ finally:
         setattr(bitcoin, n, f)
     chains.USE_STORE, chains.OFFLINE, prices70.native_price, http68.request_json, store.DB_PATH = state71
 
+# ---------------------------------------------------------------- Etherscan block cursor
+section("72. Etherscan lists take a block cursor; page 1 is today's query (add-evm-history-paging 1.2)")
+import shutil
+import requests as requests72
+from chainrecon import config as config72
+from chainrecon.fetchers import etherscan as es72, http as http72
+sent72 = []
+
+
+class Resp72:
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return {"status": "1", "message": "OK", "result": []}
+
+
+def get72(url, params=None, timeout=None):
+    sent72.append(dict(params))
+    return Resp72()
+
+
+state72 = (requests72.get, config72.ETHERSCAN_API_KEY, config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL)
+tmp72 = tempfile.mkdtemp()
+try:
+    requests72.get, config72.ETHERSCAN_API_KEY = get72, "k72"
+    config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL = os.path.join(tmp72, "cache.sqlite"), True, 0
+    A72 = "0x" + "72" * 20
+    today72 = {"chainid": config72.CHAINS["eth"], "apikey": "k72", "module": "account", "address": A72,
+               "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000", "sort": "desc"}
+    es72.get_txs(A72, "eth", 1000)
+    es72.get_internal_txs(A72, "eth", 1000)
+    check("page 1 of txlist / txlistinternal sends exactly today's query",
+          sent72[0] == dict(today72, action="txlist") and sent72[1] == dict(today72, action="txlistinternal"),
+          str(sent72[:2]))
+    del sent72[:]
+    es72.get_txs(A72, "eth", 1000, endblock=21895237)
+    es72.get_internal_txs(A72, "eth", 1000, "desc", endblock=21895237)
+    check("a later page carries endblock and nothing else changes",
+          sent72[0] == dict(today72, action="txlist", endblock="21895237")
+          and sent72[1] == dict(today72, action="txlistinternal", endblock="21895237"), str(sent72))
+    del sent72[:]
+    es72.get_txs(A72, "eth", 1000, startblock=21000000)
+    check("an incremental read carries startblock", sent72[0] == dict(today72, action="txlist", startblock="21000000"),
+          str(sent72))
+    del sent72[:]
+    es72.get_txs(A72, "eth", 50000)
+    check("offset is clamped to Etherscan's 10,000", sent72[0]["offset"] == "10000", str(sent72))
+    try:
+        es72.get_txs(A72, "eth", 1000, "desc", 5)
+        positional72 = False
+    except TypeError:
+        positional72 = True
+    check("the block bounds are keyword-only (old positional calls cannot pass them by accident)", positional72)
+finally:
+    (requests72.get, config72.ETHERSCAN_API_KEY, config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL) = state72
+    shutil.rmtree(tmp72, ignore_errors=True)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
