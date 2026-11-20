@@ -19,7 +19,7 @@
 
 ## 4. Checks and docs
 
-- [ ] 4.1 `openspec/docs/architecture.md` ("Resource limits": `--history-pages` default 5, max 20, cut reporting; store columns), CLI help text, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name the option, its bounds and the cut note.
+- [x] 4.1 `openspec/docs/architecture.md` ("Resource limits": `--history-pages` default 5, max 20, cut reporting; store columns), CLI help text, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name the option, its bounds and the cut note.
 - [ ] 4.2 Full checks: `python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-evm-history-paging --strict`; HANDOFF.md in the change folder. Verify: both pass.
 
 ## Workflow follow-up
