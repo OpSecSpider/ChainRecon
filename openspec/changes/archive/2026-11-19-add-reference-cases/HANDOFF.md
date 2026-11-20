@@ -1,6 +1,6 @@
 # Handoff — add-reference-cases
 
-Phase-4 item 4.18 of the archived change `2026-11-19-add-open-attribution-sources`. Branch `feat/reference-cases` (off `main` b061ea0), not merged, not archived.
+Phase-4 item 4.18 of the archived change `2026-11-19-add-open-attribution-sources`. Branch `feat/reference-cases` (off `main` b061ea0). Archived 2026-11-19: `openspec/specs/reference-cases/spec.md` created (5 requirements); merged into `main` the same day.
 
 ## State (2026-11-19)
 
@@ -15,4 +15,3 @@ All tasks done, one commit per step: proposal a9c1f4a; 1.1 194f985; 1.2 db4d634;
 
 - Dust spam hides the Bybit fan-out on the full window (982 dust transfers from 2025-02-22 fill the 1000-row limit). Being planned in a separate change on branch `feat/evm-history-dust` (its own worktree `../chainrecon-evm-history-dust`); once it lands, widen `bybit-2025` to 2025-03-04, refresh and re-accept.
 - None of the cases reaches a CoinJoin, dead end or off-ramp finding: the mixer / THORChain / eXch steps lie beyond depth 4 or across chains (items 4.13, 4.16). A later case could seed directly at a cited mixer-deposit address.
-- Archive (`/opsx:archive`) and merge into `main` when the owner asks.
