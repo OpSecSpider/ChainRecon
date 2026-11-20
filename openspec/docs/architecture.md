@@ -236,8 +236,18 @@ items a request, so one history page is ceil(limit / 200) requests and the cap i
 `--history-pages` × that many requests (default 5 × 5 = 25) and pages × limit rows
 per address and asset. A cut is reported, stored (version-10 columns, blocks NULL:
 TRC-20 items carry no block number) and read offline exactly as an ERC-20 cut; a
-stale Tron record is read again from the top (no incremental read yet). Native TRX
-history is not paged past dust yet.
+stale Tron record is read again from the top (no incremental read yet).
+
+**Native TRX history pages** (`add-trx-history-paging`). TronGrid's
+`/v1/accounts/{address}/transactions` lists every transaction type (USDT calls,
+votes, freezes) and has no type filter, so `chains._tron_native` pages it through
+`_tron_read`, the loop it shares with `_tron_token`: a TRX row counts when the
+address sent it or it moves at least 5 TRX (`_counts`); smaller TRX rows are kept
+but do not count; transactions that moved no TRX give no row. Same cap (`--history-pages`
+× ceil(limit / 200) requests, default 25), same cut outputs; the numbers are TronGrid
+transactions read, the not-counting part is called "dust or contract calls" when some
+moved no TRX (`History.calls`, store version 11 column `fetched.calls`), and the date
+is that of the oldest transaction read. Oldest-first reads (`funder`) are unchanged.
 
 A change that walks the transaction graph, grows a cluster, draws a graph or pulls
 a whole contract's history states in its proposal and design:
