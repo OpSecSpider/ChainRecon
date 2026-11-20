@@ -1,0 +1,61 @@
+{
+ "tree": [
+  "⚪ 0x47666Fab…9486E2",
+  "├── ──10000.0000 ETH (1 tx)──▶ ⚪ 0xbca02b39…254a39",
+  "├── ──10000.0000 ETH (1 tx)──▶ ⚪ 0xe9bc552f…f7f7e6",
+  "└── ──10000.0000 ETH (1 tx)──▶ ⚪ 0xd3c611ae…6507fb"
+ ],
+ "findings": [],
+ "graph": {
+  "nodes": [
+   [
+    "0x47666fab8bd0ac7003bce3f5c3585383f09486e2",
+    "unknown",
+    false,
+    null,
+    0
+   ],
+   [
+    "0xbca02b395747d62626a65016f2e64a20bd254a39",
+    "unknown",
+    false,
+    null,
+    1
+   ],
+   [
+    "0xd3c611aed139107dec2294032da3913bc26507fb",
+    "unknown",
+    false,
+    null,
+    1
+   ],
+   [
+    "0xe9bc552fdfa54b30296d95f147e3e0280ff7f7e6",
+    "unknown",
+    false,
+    null,
+    1
+   ]
+  ],
+  "edges": [
+   [
+    "0x47666fab8bd0ac7003bce3f5c3585383f09486e2",
+    "0xbca02b395747d62626a65016f2e64a20bd254a39",
+    10000.0,
+    1
+   ],
+   [
+    "0x47666fab8bd0ac7003bce3f5c3585383f09486e2",
+    "0xd3c611aed139107dec2294032da3913bc26507fb",
+    10000.0,
+    1
+   ],
+   [
+    "0x47666fab8bd0ac7003bce3f5c3585383f09486e2",
+    "0xe9bc552fdfa54b30296d95f147e3e0280ff7f7e6",
+    10000.0,
+    1
+   ]
+  ]
+ }
+}
