@@ -5326,6 +5326,372 @@ finally:
      assess78.assess, freeze78.check, freeze78.stored) = saved78
     chains._READS.clear(); chains._READS.update(reads78)
 
+# ---------------------------------------------------------------- add-erc20-history-paging 1.1
+section("82. Etherscan tokentx takes contractaddress and a block cursor; page 1 is today's query (add-erc20-history-paging 1.1)")
+sent82 = []
+
+
+def get82(url, params=None, timeout=None):
+    sent82.append(dict(params))
+    return Resp72()
+
+
+state82 = (requests72.get, config72.ETHERSCAN_API_KEY, config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL)
+tmp82 = tempfile.mkdtemp()
+try:
+    requests72.get, config72.ETHERSCAN_API_KEY = get82, "k82"
+    config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL = os.path.join(tmp82, "cache.sqlite"), True, 0
+    A82 = "0x" + "82" * 20
+    USDT82 = "0xdac17f958d2ee523a2206206994597c13d831ec7"
+    today82 = {"chainid": config72.CHAINS["eth"], "apikey": "k82", "module": "account", "action": "tokentx",
+               "address": A82, "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000",
+               "sort": "desc"}
+    es72.get_token_txs(A82, "eth", limit=1000)
+    es72.get_token_txs(A82, "eth", 1000)
+    check("an all-token page 1 sends exactly today's tokentx query (old callers unchanged)",
+          sent82 == [today82, today82], str(sent82))
+    del sent82[:]
+    es72.get_token_txs(A82, "eth", 1000, contract=USDT82)
+    check("a one-token read carries contractaddress and nothing else changes",
+          sent82 == [dict(today82, contractaddress=USDT82)], str(sent82))
+    del sent82[:]
+    es72.get_token_txs(A82, "eth", 1000, contract=USDT82, endblock=4199)
+    es72.get_token_txs(A82, "eth", 1000, endblock=4199)
+    check("page 2 carries endblock (with and without the contract filter)",
+          sent82 == [dict(today82, contractaddress=USDT82, endblock="4199"), dict(today82, endblock="4199")],
+          str(sent82))
+    del sent82[:]
+    es72.get_token_txs(A82, "eth", 1000, contract=USDT82, startblock=21000000)
+    check("an incremental token read carries startblock",
+          sent82 == [dict(today82, contractaddress=USDT82, startblock="21000000")], str(sent82))
+    try:
+        es72.get_token_txs(A82, "eth", 1000, "desc", USDT82)
+        positional82 = False
+    except TypeError:
+        positional82 = True
+    check("contract and block bounds are keyword-only", positional82)
+finally:
+    (requests72.get, config72.ETHERSCAN_API_KEY, config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL) = state82
+    shutil.rmtree(tmp82, ignore_errors=True)
+
+# ---------------------------------------------------------------- add-erc20-history-paging 1.2
+section("83. ERC-20 history pages back past poisoning spam; zero-value and fake tokens do not count (add-erc20-history-paging 1.2)")
+from chainrecon import assets as assets83
+SEED83 = "0x" + "e3" * 20
+USDT83 = "0xdac17f958d2ee523a2206206994597c13d831ec7"
+FAKE83 = "0x" + "fa" * 20
+PAYEES83 = ["0x" + f"{i + 0x8300:040x}" for i in range(30)]
+LOOK83 = ["0x" + f"{i + 0x5300:040x}" for i in range(30)]
+
+
+def tok83(n, frm, to, units, block, contract=USDT83, symbol="USDT", name="Tether USD", dec=6):
+    return {"from": frm, "to": to, "value": str(int(units * 10 ** dec)), "blockNumber": str(block),
+            "timeStamp": str(1_700_000_000 + block), "hash": f"0x{n:064x}", "contractAddress": contract,
+            "tokenSymbol": symbol, "tokenName": name, "tokenDecimal": str(dec)}
+
+
+# 30 real outflows of 10,000 USDT (blocks 100-129); then 2,500 zero-value USDT transferFrom rows
+# (blocks 200-2699; half "from" the address to look-alikes, as poisoning calls make them, half to it);
+# then 1,500 transfers of a fake "USDT" "from" the address (blocks 2700-4199)
+POISON83 = [tok83(i, SEED83, PAYEES83[i], 10_000, 100 + i) for i in range(30)]
+POISON83 += [tok83(1000 + i, SEED83, LOOK83[i % 30], 0, 200 + i) if i % 2 == 0
+             else tok83(1000 + i, LOOK83[i % 30], SEED83, 0, 200 + i) for i in range(2500)]
+POISON83 += [tok83(5000 + i, SEED83, LOOK83[i % 30], 10_000, 2700 + i, contract=FAKE83) for i in range(1500)]
+
+
+def server83(history, calls):
+    """A tokentx that honours contractaddress, endblock and offset, newest first."""
+    def get(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
+        calls.append({"contract": contract, "startblock": startblock, "endblock": endblock})
+        rows = [t for t in history if (contract is None or t["contractAddress"] == contract)
+                and (endblock is None or int(t["blockNumber"]) <= endblock)
+                and (startblock is None or int(t["blockNumber"]) >= startblock)]
+        rows.sort(key=lambda t: int(t["blockNumber"]), reverse=True)
+        return rows[:limit]
+    return get
+
+
+saved83 = (es73.get_token_txs, chains.USE_STORE, chains.HISTORY_PAGES)
+try:
+    chains.USE_STORE, chains.HISTORY_PAGES = False, 5
+    calls83 = []
+    es73.get_token_txs = server83(POISON83, calls83)
+    rows83, hist83 = chains._evm_token(SEED83, "eth", USDT83, 1000)
+    check("poisoned USDT, one-token read: every call carries contractaddress, 3 pages by block cursor",
+          [c["contract"] for c in calls83] == [USDT83] * 3 and [c["endblock"] for c in calls83] == [None, 1700, 701],
+          str(calls83))
+    check("poisoned USDT: complete, not cut; 2,530 rows, the 2,500 zero-value ones (also those 'from' it) are dust",
+          hist83.complete and not hist83.cut and (hist83.pages, hist83.rows, hist83.dust) == (3, 2530, 2500)
+          and hist83.oldest_block == 100 and hist83.newest_block == 2699, str(hist83))
+    check("poisoned USDT: no fake-token row in a one-token read", all(r["contract"] == USDT83 for r in rows83))
+    out83 = chains.flows(SEED83, "eth", 50, "out", 1000, asset=assets83.resolve_asset("usdt", "eth"))
+    real83 = {o: v for o, v, _ in out83 if o in PAYEES83}
+    check("poisoned USDT: flows lists all 30 recipients with 10,000 USDT each",
+          len(real83) == 30 and all(abs(v - 10_000) < 1e-6 for v in real83.values()), f"{len(real83)} {out83[:3]}")
+
+    del calls83[:]
+    rows83b, hist83b = chains._evm_token(SEED83, "eth", None, 1000)
+    check("poisoned, all-token read: no contractaddress, 5 pages, reaches the real transfers",
+          all(c["contract"] is None for c in calls83) and len(calls83) == 5 and hist83b.complete
+          and not hist83b.cut, f"{calls83} {hist83b}")
+    check("poisoned, all-token read: zero-value and fake rows are returned and counted as dust (4,000)",
+          hist83b.rows == 4030 and hist83b.dust == 4000
+          and sum(1 for r in rows83b if r["contract"] == FAKE83) == 1500
+          and sum(1 for r in rows83b if r["value"] == 0) == 2500, str(hist83b))
+
+    # endless spam: every page a full page of fresh zero-value USDT rows below the cursor
+    calls83c = []
+
+    def endless83(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
+        calls83c.append(endblock)
+        top = 10_000_000 if endblock is None else endblock - 1
+        return [tok83(top - i, LOOK83[i % 30], SEED83, 0, top - i) for i in range(limit)]
+    es73.get_token_txs = endless83
+    _, hist83c = chains._evm_token(SEED83, "eth", USDT83, 1000)
+    check("endless token spam: 5 calls, cut with pages=5, rows=5000, dust=5000",
+          len(calls83c) == 5 and hist83c.cut and not hist83c.complete
+          and (hist83c.pages, hist83c.rows, hist83c.dust) == (5, 5000, 5000), f"{calls83c} {hist83c}")
+
+    # busy token wallet: a full first page of transfers that count
+    calls83d = []
+    BUSY83 = [tok83(i, SEED83, PAYEES83[i % 30], 5, 9000 - i) for i in range(1000)]
+    BUSY83 += [tok83(2000 + i, PAYEES83[i % 30], SEED83, 0.5, 100 + i) for i in range(500)]
+    es73.get_token_txs = server83(BUSY83, calls83d)
+    _, hist83d = chains._evm_token(SEED83, "eth", USDT83, 1000)
+    check("busy token wallet: one call, not cut", len(calls83d) == 1 and not hist83d.cut
+          and hist83d.dust == 0 and hist83d.rows == 1000, f"{calls83d} {hist83d}")
+    del calls83d[:]
+    es73.get_token_txs = server83([tok83(i, PAYEES83[i % 30], SEED83, 0.5, 9000 - i) for i in range(1000)]
+                                  + [tok83(3000 + i, SEED83, PAYEES83[0], 5, 100 + i) for i in range(5)], calls83d)
+    _, hist83e = chains._evm_token(SEED83, "eth", USDT83, 1000)
+    check("a full page of USDT under 1 unit received is dust: page 2 is read",
+          len(calls83d) == 2 and hist83e.dust == 1000 and hist83e.complete, f"{calls83d} {hist83e}")
+    del calls83d[:]
+    UNK83 = "0x" + "0c" * 20
+    es73.get_token_txs = server83([tok83(i, PAYEES83[i % 30], SEED83, 0.001, 9000 - i, contract=UNK83,
+                                         symbol="ZRX2", name="Some Token", dec=18) for i in range(1000)], calls83d)
+    _, hist83f = chains._evm_token(SEED83, "eth", None, 1000)
+    check("any positive amount of an unknown, unflagged token counts (threshold 0): one call",
+          len(calls83d) == 1 and hist83f.dust == 0, f"{calls83d} {hist83f}")
+
+    # an old stub without keywords serving a short all-token page
+    es73.get_token_txs = lambda address, chain="eth", limit=1000: POISON83[:3]
+    rows83g, hist83g = chains._evm_token(SEED83, "eth", None, 1000)
+    check("an old stub (address, chain, limit) still serves a short all-token read: complete",
+          len(rows83g) == 3 and hist83g.complete and hist83g.pages == 1 and not hist83g.cut, str(hist83g))
+    es73.get_token_txs = lambda address, chain="eth", limit=1000, **kw: [
+        t for t in POISON83[:3] + POISON83[-2:] if not kw.get("contract") or t["contractAddress"] == kw["contract"]]
+    rows83h, _ = chains._evm_token(SEED83, "eth", USDT83, 1000)
+    check("a fetcher row of another token is still dropped from a one-token read",
+          len(rows83h) == 3 and all(r["contract"] == USDT83 for r in rows83h))
+finally:
+    (es73.get_token_txs, chains.USE_STORE, chains.HISTORY_PAGES) = saved83
+
+section("84. ERC-20 histories are stored with their History under the asset key; extended, --offline, --fresh (add-erc20-history-paging 2.1)")
+real84 = store.DB_PATH
+saved84 = (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+           chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr84-")) / "transfers.sqlite"
+SEED84 = "0x" + "e4" * 20
+USDT84 = assets83.resolve_asset("usdt", "eth")
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
+    chains._READS.clear()
+    prices73.native_price = lambda chain: None
+    # a native record of the same address first: it must not be touched by token reads
+    es73.get_txs = server75([raw73(i, "0x" + "e5" * 20, SEED84, 3 * WEI73, 50 + i) for i in range(3)], [])
+    es73.get_internal_txs = no_internal73
+    chains.transfers(SEED84, "eth", limit=1000)
+    native84 = store.history("eth", SEED84, "")
+
+    # 30 real USDT payouts (blocks 100-129) under 6000 zero-value USDT rows (blocks 200-6199)
+    HIST84 = [tok83(i, SEED84, PAYEES83[i], 10_000, 100 + i) for i in range(30)]
+    HIST84 += [tok83(10_000 + i, LOOK83[i % 30], SEED84, 0, 200 + i) for i in range(6000)]
+    calls84 = []
+    es73.get_token_txs = server83(HIST84, calls84)
+    first84 = chains.transfers(SEED84, "eth", limit=1000, asset=USDT84)
+    rec84 = store.history("eth", SEED84, USDT83)
+    check("token read: five pages, cut, its History stored under the contract key",
+          len(calls84) == 5 and rec84 and rec84["cut"] and rec84["pages"] == 5
+          and rec84["newest_block"] == 6199 and rec84["dust"] == rec84["rows"] == len(first84), f"{rec84}")
+    check("history_cut answers the token key from this process's read",
+          (chains._READS.get(("eth", SEED84, USDT83)) or {}).get("pages") == 5
+          and (chains.history_cut(SEED84, "eth", USDT83.upper().replace("0X", "0x")) or {}).get("cut"))
+
+    # offline after the cut read, record aged: same rows, same cut, zero calls (from the store)
+    es73.get_token_txs = es73.get_txs = es73.get_internal_txs = dead75
+    age75(2 * 86400)
+    chains._READS.clear()
+    chains.OFFLINE = True
+    off84 = chains.transfers(SEED84, "eth", limit=1000, asset=USDT84)
+    cut84 = chains.history_cut(SEED84, "eth", USDT83)
+    check("--offline: same token rows and the same cut, no request",
+          len(off84) == len(first84) and cut84 and (cut84["pages"], cut84["rows"]) == (5, len(first84)), str(cut84))
+    chains.OFFLINE = False
+
+    # aged record: only blocks from the stored newest one on are read; stored rows kept
+    NEW84 = [tok83(20_000 + i, "0x" + "e6" * 20, SEED84, 7, 7000 + i) for i in range(3)]
+    calls84b = []
+    es73.get_token_txs = server83(HIST84 + NEW84, calls84b)
+    ext84 = chains.transfers(SEED84, "eth", limit=1000, asset=USDT84)
+    rec84b = store.history("eth", SEED84, USDT83)
+    check("aged token record: first call startblock = newest block, contractaddress kept",
+          calls84b and calls84b[0]["startblock"] == 6199 and calls84b[0]["contract"] == USDT83
+          and len(calls84b) == 1, str(calls84b))
+    hashes84 = {r["hash"] for r in ext84}
+    check("aged token record: old and new rows; the record keeps its cut start, newest block moves up",
+          all(t["hash"] in hashes84 for t in NEW84) and len(ext84) == len(first84) + 3
+          and rec84b["cut"] and rec84b["pages"] == 5 and rec84b["newest_block"] == 7002
+          and rec84b["oldest_block"] == rec84["oldest_block"] and rec84b["dust"] == len(first84), str(rec84b))
+
+    # --fresh: read from the top, no startblock
+    calls84c = []
+    es73.get_token_txs = server83(HIST84 + NEW84, calls84c)
+    chains.FORCE_FRESH = True
+    chains.transfers(SEED84, "eth", limit=1000, asset=USDT84)
+    chains.FORCE_FRESH = False
+    check("FORCE_FRESH: the first token call has no startblock", calls84c and calls84c[0]["startblock"] is None
+          and calls84c[0]["endblock"] is None and len(calls84c) == 5, str(calls84c[:2]))
+    check("the native record of the same address is untouched (only aged by the test); no native cut",
+          {k: v for k, v in store.history("eth", SEED84, "").items() if k != "fetched_at"}
+          == {k: v for k, v in native84.items() if k != "fetched_at"} and chains.history_cut(SEED84, "eth") is None
+          and chains.history_cut(SEED84, "eth", "*") is None, f"{native84}")
+finally:
+    store.DB_PATH = real84
+    (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+     chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, reads84) = saved84
+    chains._READS.clear(); chains._READS.update(reads84)
+
+section("85. Token holdings read through transfers(asset=*); `tokens` says when they come from a cut history (add-erc20-history-paging 2.2)")
+real85 = store.DB_PATH
+saved85 = (es73.get_token_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES,
+           prices73.token_price, dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr85-")) / "transfers.sqlite"
+SEED85 = "0x" + "e7" * 20
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
+    chains._READS.clear()
+    prices73.token_price = lambda contract, chain="eth", symbol="": 1.0 if contract == USDT83 else None
+    # uncut: 100 + 100 USDT in, 30 out, and a fake "USDT" — same holdings as computed by hand
+    SMALL85 = [tok83(1, PAYEES83[0], SEED85, 100, 100), tok83(2, PAYEES83[1], SEED85, 100, 101),
+               tok83(3, SEED85, PAYEES83[2], 30, 102),
+               tok83(4, LOOK83[0], SEED85, 5000, 103, contract=FAKE83, symbol="USDT", name="Tether USD")]
+    calls85 = []
+    es73.get_token_txs = server83(SMALL85, calls85)
+    h85 = chains.token_holdings(SEED85, "eth")
+    by85 = {h["contract"]: h for h in h85}
+    check("uncut history: holdings as before (170 USDT, the fake one marked spam), one call, no contractaddress",
+          abs(by85[USDT83]["net"] - 170) < 1e-9 and by85[USDT83]["txs"] == 3 and not by85[USDT83]["spam"]
+          and by85[FAKE83]["spam"] and len(calls85) == 1 and calls85[0]["contract"] is None, f"{h85} {calls85}")
+    es73.get_token_txs = dead75
+    check("holdings are served from the store on a repeat (no request)",
+          [(h["contract"], h["net"]) for h in chains.token_holdings(SEED85, "eth")]
+          == [(h["contract"], h["net"]) for h in h85])
+    out85 = " ".join(CliRunner().invoke(cli39.app, ["tokens", SEED85, "--chain", "eth"]).output.split())
+    check("`tokens` on an uncut history: no cut line", "history cut" not in out85 and "USDT" in out85, out85)
+
+    # cut: 50 USDT on top, then 6000 zero-value USDT rows, 1000 USDT far below the cap
+    SEED85b = "0x" + "e8" * 20
+    CUT85 = [tok83(9, PAYEES83[3], SEED85b, 50, 9000), tok83(8, PAYEES83[4], SEED85b, 1000, 100)]
+    CUT85 += [tok83(10_000 + i, LOOK83[i % 30], SEED85b, 0, 200 + i) for i in range(6000)]
+    calls85b = []
+    es73.get_token_txs = server83(CUT85, calls85b)
+    run85 = CliRunner().invoke(cli39.app, ["tokens", SEED85b, "--chain", "eth"])
+    out85b = " ".join(run85.output.split())
+    check("cut all-token history: five calls, the store record and history_cut(*) say cut",
+          len(calls85b) == 5 and (chains.history_cut(SEED85b, "eth", "*") or {}).get("pages") == 5
+          and store.history("eth", SEED85b, "*")["cut"], f"{calls85b[:2]}")
+    check("`tokens` on a cut history prints the cut line next to the holdings read",
+          run85.exit_code == 0 and "history cut: read 5 pages" in out85b and "raise --history-pages" in out85b
+          and "50.0000" in out85b and "1000.0000" not in out85b, out85b)
+finally:
+    store.DB_PATH = real85
+    (es73.get_token_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES,
+     prices73.token_price, reads85) = saved85
+    chains._READS.clear(); chains._READS.update(reads85)
+
+section("86. A cut token history is said in the tree, graph, exports and case file, in token words (add-erc20-history-paging 3.1)")
+SEED86 = "0x" + "e9" * 20
+LINK86 = "Claim at usdt-bonus.example"
+dir86 = Path(tempfile.mkdtemp(prefix="cr86-"))
+saved86 = (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+           chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, prices73.token_price, dict(chains._READS),
+           chains.balance, assess78.assess, freeze78.check, freeze78.stored)
+USDT86 = assets83.resolve_asset("usdt", "eth")
+
+
+def endless86(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
+    """Full pages of fresh zero-value USDT rows for SEED86; an all-token read also gets a fake
+    token with a link as its symbol — that one must never show anywhere."""
+    if address.lower() != SEED86:
+        return []
+    top = 10_000_000 if endblock is None else endblock - 1
+    rows = [dict(tok83(top - i, LOOK83[i % 30], SEED86, 0, top - i), timeStamp="1740200000")
+            for i in range(limit)]
+    if contract is None:
+        rows.append(tok83(top - limit, SEED86, LOOK83[0], 10_000, top - limit,
+                          contract=FAKE83, symbol=LINK86, name=LINK86))
+    return rows
+
+
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = False, False, False, 5
+    prices73.native_price = lambda chain: None
+    prices73.token_price = lambda *a, **k: None
+    chains.balance = lambda address, chain="eth": 0.0
+    assess78.assess = lambda *a, **k: {"assessment": "fixture", "risk": 0, "confidence": "low"}
+    freeze78.check = lambda *a, **k: []
+    freeze78.stored = lambda *a, **k: []
+    chains._READS.clear()
+    es73.get_txs = es73.get_internal_txs = no_internal73
+    es73.get_token_txs = endless86
+
+    c86 = Console77(record=True, width=400, file=io.StringIO())
+    c86.print(trace73.build_tree(SEED86, "eth", 1, 3, USDT86))
+    t86 = " ".join(c86.export_text().split())
+    note86 = "history cut: read 5 pages (5000 token transfers, 5000 of them dust or fake tokens) back to 2025-02-22"
+    check("trace --asset usdt: the tree says the token history was cut, in token words",
+          note86 in t86 and "raise --history-pages" in t86, t86[:400])
+    g86 = trace73.build_graph(SEED86, "eth", 1, 3, USDT86)
+    root86 = next(n for n in g86["nodes"] if n["root"])
+    cut86 = root86.get("history_cut") or {}
+    check("graph node: history_cut with pages 5, rows 5000, dust 5000, token, the note",
+          (cut86.get("pages"), cut86.get("rows"), cut86.get("dust"), cut86.get("token")) == (5, 5000, 5000, True)
+          and cut86.get("note", "").startswith(note86), str(cut86))
+    check("graph: the top-level history_cut lists it",
+          [c["address"] for c in g86["history_cut"]] == [SEED86], str(g86["history_cut"]))
+    gexf86 = export77.render(g86, "eth", "gexf")
+    g86["edges"].append({"from": SEED86, "to": LOOK83[0], "value": 1, "tx": 1, "usd": None})
+    csv86 = export77.render(g86, "eth", "csv")
+    attr86 = "5 pages, 5000 token transfers, 5000 dust or fake, back to 2025-02-22"
+    check("GEXF and CSV carry the token cut attribute", attr86 in gexf86 and attr86 in csv86, csv86[:300])
+
+    chains._READS.clear()
+    p86 = report78.generate(SEED86, "eth", 1, 3, dir86, USDT86)
+    js86 = json78.loads(p86["json"].read_text(encoding="utf-8"))
+    md86 = p86["md"].read_text(encoding="utf-8")
+    html86 = p86["html"].read_text(encoding="utf-8")
+    line86 = "5 pages, 5000 token transfers, 5000 of them dust or fake tokens, back to 2025-02-22"
+    check("report --asset usdt: JSON, MD and HTML list the cut token history",
+          [c.get("address") for c in js86.get("history_cut") or []] == [SEED86]
+          and line86 in md86 and "## History cut" in md86 and line86 in html86, str(js86.get("history_cut")))
+
+    every86 = " ".join([t86, json78.dumps(g86), gexf86, csv86, json78.dumps(js86.get("history_cut")), md86, html86])
+    check("the fake token's link symbol is in none of them", "usdt-bonus" not in every86 and LINK86 not in every86)
+    rows86, hist86 = chains._evm_token(SEED86, "eth", None, 1000)
+    check("all-token read of the same spam: the fake token is a row and counts as dust",
+          hist86.cut and sum(1 for r in rows86 if r["contract"] == FAKE83) == 5 and hist86.dust == hist86.rows,
+          str(hist86))
+    check("native cut wording is unchanged",
+          chains.cut_note({"pages": 5, "rows": 5000, "dust": 5000, "oldest_date": "2025-02-22"})
+          == "history cut: read 5 pages (5000 transactions, 5000 of them dust) back to 2025-02-22"
+          " — older transfers not read; raise --history-pages")
+finally:
+    (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+     chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, prices73.token_price, reads86,
+     chains.balance, assess78.assess, freeze78.check, freeze78.stored) = saved86
+    chains._READS.clear(); chains._READS.update(reads86)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

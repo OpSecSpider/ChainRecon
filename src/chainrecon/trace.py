@@ -83,13 +83,11 @@ def deadend_finding(address, dead, symbol, price):
 
 
 def history_cut(address, chain, asset=None):
-    """The cut summary of an EVM native history read past its page cap, or None
-    (spec: add-evm-history-paging decision 5). Tokens are not paged yet."""
-    if asset is not None:
-        return None
+    """The cut summary of an EVM history (native, or the traced token's) read past its
+    page cap, or None (add-evm-history-paging decision 5, add-erc20-history-paging 6)."""
     from chainrecon import chains
-    rec = chains.history_cut(address, chain)
-    return chains.cut_summary(rec) if rec else None
+    rec = chains.history_cut(address, chain, chains.asset_key(asset))
+    return chains.cut_summary(rec, token=asset is not None) if rec else None
 
 
 class _Ctx:

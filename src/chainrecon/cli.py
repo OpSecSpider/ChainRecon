@@ -297,6 +297,11 @@ def tokens(
     except (chains_mod.ChainError, etherscan.EtherscanError) as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
+    cut = chains_mod.history_cut(address, chain, "*")
+    if cut:
+        # numbers and dates formatted by ChainRecon only — no chain text
+        console.print(f"[yellow]⚠ {chains_mod.cut_summary(cut, token=True)['note']}[/yellow] "
+                      "[dim](holdings below are from the part that was read)[/dim]")
     if not holdings:
         console.print("[dim]No token transfers found for this address on this chain.[/dim]")
         return

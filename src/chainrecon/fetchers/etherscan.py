@@ -127,17 +127,22 @@ MAX_OFFSET = 10_000         # Etherscan's largest page (page × offset ≤ 10,00
 
 
 def _history(action: str, address: str, chain: str, limit: int, sort: str,
-             startblock: Optional[int], endblock: Optional[int]) -> List[dict]:
+             startblock: Optional[int], endblock: Optional[int],
+             contract: Optional[str] = None) -> List[dict]:
     """One page of an account list. With no block bounds the query is exactly the
     one ChainRecon always sent, so HTTP-cache keys of earlier reads stay valid;
     later pages narrow the block range instead of asking for page 2 (the cursor
-    survives any number of pages, Etherscan's page×offset cap does not)."""
-    data = _call(chain, {
+    survives any number of pages, Etherscan's page×offset cap does not).
+    contract (token lists only) adds Etherscan's contractaddress filter."""
+    params = {
         "module": "account", "action": action, "address": address,
         "startblock": str(int(startblock)) if startblock is not None else "0",
         "endblock": str(int(endblock)) if endblock is not None else "99999999",
         "page": "1", "offset": str(max(1, min(int(limit), MAX_OFFSET))), "sort": sort,
-    })
+    }
+    if contract:
+        params["contractaddress"] = str(contract)
+    data = _call(chain, params)
     result = data.get("result")
     return result if isinstance(result, list) else []
 
@@ -159,12 +164,12 @@ def get_internal_txs(address: str, chain: str = "eth", limit: int = 1000,
     return _history("txlistinternal", address, chain, limit, sort, startblock, endblock)
 
 
-def get_token_txs(address: str, chain: str = "eth", limit: int = 1000) -> List[dict]:
-    """ERC-20 token transfers, newest first."""
-    data = _call(chain, {
-        "module": "account", "action": "tokentx", "address": address,
-        "startblock": "0", "endblock": "99999999",
-        "page": "1", "offset": str(limit), "sort": "desc",
-    })
-    result = data.get("result")
-    return result if isinstance(result, list) else []
+def get_token_txs(address: str, chain: str = "eth", limit: int = 1000,
+                  sort: str = "desc", *, contract: Optional[str] = None,
+                  startblock: Optional[int] = None,
+                  endblock: Optional[int] = None) -> List[dict]:
+    """ERC-20 token transfers, newest first. contract narrows the list to one token
+    on Etherscan's side (contractaddress) — fake tokens never fill the page;
+    startblock/endblock as in get_txs. With none of them the query is the one
+    ChainRecon always sent."""
+    return _history("tokentx", address, chain, limit, sort, startblock, endblock, contract)

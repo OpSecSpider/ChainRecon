@@ -18,6 +18,7 @@ from typing import List, Dict, Optional, Tuple
 
 from chainrecon import config
 from chainrecon import addresses as _addresses
+from chainrecon import assets
 from chainrecon import spam as _spam
 from chainrecon.labels import labels as _labels
 from chainrecon.fetchers import etherscan, bitcoin, http as _http, tron, solana, ton
@@ -204,13 +205,19 @@ def _counts(row: Dict, me: str, threshold: float) -> bool:
     return row["from"] == me or (row["value"] > 0 and row["value"] >= threshold)
 
 
-def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
-              max_pages: int, since: Optional[int] = None) -> Tuple[List[Dict], Dict]:
-    """One Etherscan list (txlist or txlistinternal), newest first, page by page.
+def _evm_list(fetch, address: str, chain: str, limit: int, max_pages: int,
+              since: Optional[int] = None, *, build, key, counts,
+              contract: Optional[str] = None) -> Tuple[List[Dict], Dict]:
+    """One Etherscan list (txlist, txlistinternal or tokentx), newest first, page by page.
+
+    `build(tx)` makes the normalised row (None: nothing moved, not kept); `key(tx)`
+    says when two list entries are the same entry; `counts(row)` whether a row
+    counts toward --limit (native: `_counts`; token: `_token_counts`). `contract`
+    is passed to the fetcher (Etherscan's contractaddress) only when set.
 
     Another page is read only while the last one was full and fewer than `limit`
-    rows count — the address's own sends, whatever the value, or anything at or
-    above the dust threshold — up to `max_pages`. Page 1 is exactly the call
+    rows count — for native lists the address's own sends, whatever the value, or
+    anything at or above the dust threshold — up to `max_pages`. Page 1 is exactly the call
     ChainRecon always made; page k+1 passes `endblock` = the lowest block of page
     k. That boundary block comes back again, so entries are de-duplicated; a page
     with nothing new ends the list as cut (it is also what a fetcher that ignores
@@ -219,8 +226,6 @@ def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
     `since` (a stored newest block) reads only blocks from there on, every page
     passing `startblock`: the list then goes on until a page is short — the stored
     part is reached — whatever counts, and is cut (a gap) only at the page cap."""
-    me = address.lower()
-    threshold = _spam.dust_threshold(chain)
     page_size = max(1, min(int(limit), etherscan.MAX_OFFSET))
     seen = set()
     rows: List[Dict] = []
@@ -229,10 +234,13 @@ def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
     counting = 0
     endblock = None
     while True:
+        # only the keywords in use: page 1 of a plain read is the call old fetchers take
         kw = {} if endblock is None else {"endblock": endblock}
         if since is not None:
             kw["startblock"] = since
-        raw = fetch(address, chain, limit=limit, sort="desc", **kw)
+        if contract:
+            kw["contract"] = contract
+        raw = fetch(address, chain, limit=limit, **kw)
         info["pages"] += 1
         full = len(raw) >= page_size
         new = 0
@@ -248,16 +256,16 @@ def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
                     info["newest_block"] = blk
                 if info["oldest_block"] is None or blk < info["oldest_block"]:
                     info["oldest_block"] = blk
-            key = _tx_key(tx, internal)
-            if key in seen:
+            k = key(tx)
+            if k in seen:
                 continue
-            seen.add(key)
+            seen.add(k)
             new += 1
-            row = _evm_row(tx, chain, internal)
+            row = build(tx)
             if row is None:
                 continue
             rows.append(row)
-            if _counts(row, me, threshold):
+            if counts(row):
                 counting += 1
             else:
                 info["dust"] += 1
@@ -296,8 +304,16 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
         hist.pages = 1
     else:
         pages = history_pages()
-        normal, a = _evm_list(etherscan.get_txs, address, chain, limit, False, pages, since)
-        inner, b = _evm_list(etherscan.get_internal_txs, address, chain, limit, True, pages, since)
+        me, threshold = address.lower(), _spam.dust_threshold(chain)
+
+        def counts(row):
+            return _counts(row, me, threshold)
+        normal, a = _evm_list(etherscan.get_txs, address, chain, limit, pages, since,
+                              build=lambda tx: _evm_row(tx, chain, False),
+                              key=lambda tx: _tx_key(tx, False), counts=counts)
+        inner, b = _evm_list(etherscan.get_internal_txs, address, chain, limit, pages, since,
+                             build=lambda tx: _evm_row(tx, chain, True),
+                             key=lambda tx: _tx_key(tx, True), counts=counts)
         rows = normal + inner
         hist.pages = max(a["pages"], b["pages"])
         hist.dust = a["dust"] + b["dust"]
@@ -313,23 +329,73 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
     return rows, hist
 
 
-def _evm_token(address: str, chain: str, contract: Optional[str], limit: int) -> List[Dict]:
-    rows = []
+def _token_row(tx: dict, chain: str, want: str = "") -> Optional[Dict]:
+    """One normalised ERC-20 row, or None for another token than `want` (a fetcher
+    that ignores contractaddress) or an amount that cannot be read."""
+    c = (tx.get("contractAddress") or "").lower()
+    if want and c != want:
+        return None
+    try:
+        dec = int(tx.get("tokenDecimal") or 18)
+        val = int(tx.get("value", 0)) / (10 ** dec)
+    except (TypeError, ValueError):
+        return None
+    return {"from": (tx.get("from") or "").lower(), "to": (tx.get("to") or "").lower(),
+            "value": val, "timestamp": int(tx.get("timeStamp", "0") or 0),
+            "hash": tx.get("hash", ""), "symbol": tx.get("tokenSymbol", "?"),
+            "name": tx.get("tokenName", ""), "contract": c}
+
+
+def _token_key(tx: dict):
+    """tokentx rows carry no log index: one transaction moving the same amount of the
+    same token between the same addresses twice is one row (as in the store)."""
+    return (tx.get("hash", ""), (tx.get("contractAddress") or "").lower(),
+            (tx.get("from") or "").lower(), (tx.get("to") or "").lower(), str(tx.get("value", "")))
+
+
+def _token_counter(address: str, chain: str):
+    """`counts(row)` for token rows (design decision 3): only a positive amount of a token
+    `spam.verdict` does not mark as junk; then the address's own sends at any amount,
+    anything else at or above that token's dust threshold (1 unit for a known stablecoin,
+    0 for an unknown token). Zero-value transfers and fake tokens never count, not even
+    "from" the address — poisoning `transferFrom(victim, lookalike, 0)` calls and
+    fake-token events name the victim as sender. Verdicts are kept per token."""
+    me = address.lower()
+    known = {t["contract"].lower(): t for t in assets.tokens_for(chain).values()}
+    junk: Dict[Tuple[str, str, str], bool] = {}
+
+    def counts(row: Dict) -> bool:
+        if not row["value"] > 0:
+            return False
+        c = row.get("contract") or ""
+        k = (c, row.get("symbol") or "", row.get("name") or "")
+        if k not in junk:
+            junk[k] = _spam.verdict(chain, c, k[1], k[2]) is not None
+        if junk[k]:
+            return False
+        if row["from"] == me:
+            return True
+        a = known.get(c)
+        return row["value"] >= (_spam.dust_threshold(chain, a) if a else 0.0)
+    return counts
+
+
+def _evm_token(address: str, chain: str, contract: Optional[str], limit: int,
+               since: Optional[int] = None) -> Tuple[List[Dict], History]:
+    """ERC-20 transfers, newest first: of one token (`contract`, filtered by Etherscan
+    and checked again here) or of every token (None). Pages back past zero-value and
+    fake-token rows like the native lists (see `_evm_list`), up to HISTORY_PAGES;
+    every row is returned, the History says how far the read got."""
     want = (contract or "").lower()
-    for t in etherscan.get_token_txs(address, chain, limit=limit):
-        c = (t.get("contractAddress") or "").lower()
-        if want and c != want:
-            continue
-        try:
-            dec = int(t.get("tokenDecimal") or 18)
-            val = int(t.get("value", 0)) / (10 ** dec)
-        except (TypeError, ValueError):
-            continue
-        rows.append({"from": t.get("from", "").lower(), "to": t.get("to", "").lower(),
-                     "value": val, "timestamp": int(t.get("timeStamp", "0") or 0),
-                     "hash": t.get("hash", ""), "symbol": t.get("tokenSymbol", "?"),
-                     "name": t.get("tokenName", ""), "contract": c})
-    return rows
+    rows, info = _evm_list(etherscan.get_token_txs, address, chain, limit, history_pages(), since,
+                           build=lambda tx: _token_row(tx, chain, want), key=_token_key,
+                           counts=_token_counter(address, chain), contract=want or None)
+    stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
+    hist = History(pages=info["pages"], rows=len(rows), dust=info["dust"],
+                   oldest_ts=min(stamps) if stamps else None,
+                   oldest_block=info["oldest_block"], newest_block=info["newest_block"],
+                   cut=info["cut"], complete=info["complete"])
+    return rows, hist
 
 
 def _tron_token(address: str, contract: Optional[str], limit: int) -> List[Dict]:
@@ -352,15 +418,16 @@ def _sol_rows(address: str, limit: int, token: bool, contract: Optional[str]) ->
 
 
 def _extend(address: str, chain: str, new: List[Dict], inc: History,
-            prior: Dict) -> Tuple[List[Dict], History]:
+            prior: Dict, asset_key: str = "") -> Tuple[List[Dict], History]:
     """Join an incremental read (blocks from the stored newest block on) with the
-    stored rows. Stored rows are kept — confirmed transfers are final. When the
+    stored rows of the same asset key ("" native, a contract, "*" every token). Stored rows are kept — confirmed transfers are final. When the
     increment reached the stored part, the stored record's start (oldest block,
     pages, cut, complete) still holds and only the newest block moves up. When the
     increment was itself cut there is a gap below it: the record then describes the
     increment (its pages, rows, dust, oldest block and date) and is cut there."""
     from chainrecon import store
-    stored = store.load(chain=chain, address=address, contract="", native_symbol=symbol(chain))
+    stored = store.load(chain=chain, address=address, contract=asset_key,
+                        native_symbol=symbol(chain))
     seen = {store._row_id(chain, r) for r in new}
     rows = list(new) + [r for r in stored if store._row_id(chain, r) not in seen]
     newest = [b for b in (inc.newest_block, prior.get("newest_block")) if b is not None]
@@ -368,10 +435,16 @@ def _extend(address: str, chain: str, new: List[Dict], inc: History,
         hist = History(**inc.as_dict())
         hist.complete = False
     else:
-        me, threshold = address.lower(), _spam.dust_threshold(chain)
+        if asset_key:
+            counts = _token_counter(address, chain)
+        else:
+            me, threshold = address.lower(), _spam.dust_threshold(chain)
+
+            def counts(r):
+                return _counts(r, me, threshold)
         stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
         hist = History(pages=prior.get("pages") or inc.pages, rows=len(rows),
-                       dust=sum(1 for r in rows if not _counts(r, me, threshold)),
+                       dust=sum(1 for r in rows if not counts(r)),
                        oldest_ts=min(stamps) if stamps else None,
                        oldest_block=prior.get("oldest_block"),
                        cut=bool(prior.get("cut")), complete=bool(prior.get("complete")))
@@ -379,23 +452,25 @@ def _extend(address: str, chain: str, new: List[Dict], inc: History,
     return rows, hist
 
 
-# What this process's own EVM native reads covered, by (chain, address): the record
-# when cut, None when read and not cut. Asked before the store, so a run without the
-# store (USE_STORE off) still reports its cuts and never reads someone else's record.
-_READS: Dict[Tuple[str, str], Optional[Dict]] = {}
+# What this process's own EVM reads covered, by (chain, address, asset key — "" native,
+# a contract, "*" every token): the record when cut, None when read and not cut. Asked
+# before the store, so a run without the store (USE_STORE off) still reports its cuts
+# and never reads someone else's record.
+_READS: Dict[Tuple[str, str, str], Optional[Dict]] = {}
 
 
-def _remember_read(chain: str, address: str, hist: "History") -> None:
-    _READS[(chain, address.lower())] = hist.as_dict() if hist.cut else None
+def _remember_read(chain: str, address: str, hist: "History", asset_key: str = "") -> None:
+    _READS[(chain, address.lower(), asset_key)] = hist.as_dict() if hist.cut else None
 
 
 def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Optional[Dict]:
     """The record of a history that was cut (pages, rows, dust, oldest block and
     date), or None — not cut, never read, or read before records said so. A read made
     by this process answers first; otherwise the store, so it works offline."""
-    if not is_evm(chain) or asset_key:
+    if not is_evm(chain):
         return None
-    key = (chain, address.lower())
+    asset_key = (asset_key or "").lower()
+    key = (chain, address.lower(), asset_key)
     if key in _READS:
         return _READS[key]
     if not USE_STORE:
@@ -408,25 +483,44 @@ def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Option
     return rec if rec and rec.get("cut") else None
 
 
-def cut_summary(rec: Dict) -> Dict:
+def asset_key(asset: Optional[dict]) -> str:
+    """What a history is filed under: "" native, a contract (lower case), "*" every token."""
+    if not asset:
+        return ""
+    return (asset.get("contract") or "*").lower()
+
+
+def cut_summary(rec: Dict, token: bool = False) -> Dict:
     """The numbers of a cut, for a graph node, an export or a case file: pages, rows,
-    dust, oldest block and date (UTC), and the note. Formatted by ChainRecon only."""
+    dust, oldest block and date (UTC), whether it is a token history, and the note.
+    Formatted by ChainRecon only — no token name or symbol from the chain."""
     ts = rec.get("oldest_ts")
     date = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d") if ts else None
     out = {"pages": int(rec.get("pages") or 0), "rows": int(rec.get("rows") or 0),
            "dust": int(rec.get("dust") or 0), "oldest_block": rec.get("oldest_block"),
-           "oldest_date": date}
+           "oldest_date": date, "token": bool(token)}
     out["note"] = cut_note(out)
     return out
 
 
+def cut_words(c: Dict) -> Tuple[str, str]:
+    """What the rows and the dust of a cut are called: native or token history."""
+    if c.get("token"):
+        return "token transfers", "dust or fake tokens"
+    return "transactions", "dust"
+
+
 def cut_note(c: Dict) -> str:
     """'history cut: read 5 pages (5000 transactions, 4982 of them dust) back to
-    2025-02-22 — older transfers not read; raise --history-pages'."""
+    2025-02-22 — older transfers not read; raise --history-pages'; for a token
+    history '(5000 token transfers, 4990 of them dust or fake tokens)'."""
     back = f" back to {c['oldest_date']}" if c.get("oldest_date") else ""
-    return (f"history cut: read {c['pages']} pages ({c['rows']} transactions, "
-            f"{c['dust']} of them dust){back} — older transfers not read; raise --history-pages")
+    rows, dust = cut_words(c)
+    return (f"history cut: read {c['pages']} pages ({c['rows']} {rows}, "
+            f"{c['dust']} of them {dust}){back} — older transfers not read; raise --history-pages")
 
+
+_ALL_TOKENS = {"contract": None, "symbol": "*"}   # every token: rows filed under "*"
 
 USE_STORE = True      # keep a local copy of what we fetch
 FORCE_FRESH = False   # ignore what's stored, but still store the new pull
@@ -455,10 +549,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     from chainrecon import store
     # What the stored rows are filed under: "" native, a contract, "*" every
     # token (Solana token rows carry their mint as the contract).
-    if not asset:
-        asset_key = ""
-    else:
-        asset_key = (contract or "*").lower()
+    asset_key = (contract or "*").lower() if asset else ""      # as asset_key(asset)
     skip_read = fresh or FORCE_FRESH
     if oldest_first and not asset and not OFFLINE and (is_evm(chain) or chain in ("tron", "ton")):
         # the store keeps the latest part of a history; only a complete one holds its start
@@ -480,19 +571,23 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     # asked for fresh data: skip the HTTP-level caches too, not just the store
     was_fresh = _http.FRESH
     _http.FRESH = was_fresh or fresh or FORCE_FRESH
-    hist = None          # what an EVM native read covered (blocks, pages, cut)
+    hist = None          # what an EVM read covered (blocks, pages, cut)
     prior = None         # a stale stored record with block info: read only what is newer
-    if USE_STORE and not skip_read and is_evm(chain) and not asset:
+    if USE_STORE and not skip_read and is_evm(chain):
         try:
-            prior = store.history(chain, address, "")
+            prior = store.history(chain, address, asset_key)
         except Exception:
             prior = None
         if not prior or prior.get("newest_block") is None:
             prior = None
     try:
         if is_evm(chain):
-            if asset:
-                rows = _evm_token(address, chain, contract, limit)
+            if asset and prior:
+                rows, hist = _evm_token(address, chain, contract, limit,
+                                        since=prior["newest_block"])
+                rows, hist = _extend(address, chain, rows, hist, prior, asset_key)
+            elif asset:
+                rows, hist = _evm_token(address, chain, contract, limit)
             elif prior:
                 rows, hist = _evm_native(address, chain, limit, since=prior["newest_block"])
                 rows, hist = _extend(address, chain, rows, hist, prior)
@@ -520,7 +615,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
         _http.FRESH = was_fresh
 
     if hist is not None:
-        _remember_read(chain, address, hist)
+        _remember_read(chain, address, hist, asset_key)
     if USE_STORE:
         try:
             store.save(chain, address, rows, asset_key, complete=len(rows) < limit, history=hist)
@@ -616,22 +711,16 @@ def inflows(address: str, chain: str, top: int, limit: int = 1000, asset=None):
 
 
 def token_holdings(address: str, chain: str = "eth", limit: int = 1000) -> List[Dict]:
-    """Approximate token holdings from transfer history (net in − out per token)."""
+    """Approximate token holdings from transfer history (net in − out per token).
+
+    Read like every other all-token history (`transfers(asset=*)`): served from the
+    store when fresh, paged on EVM chains; `history_cut(address, chain, "*")` then
+    says whether that history was cut."""
     check(chain)
     if is_utxo(chain):
         return []
     me = norm_addr(address, chain)
-    try:
-        if is_evm(chain):
-            rows = _evm_token(address, chain, None, limit)
-        elif chain == "tron":
-            rows = _tron_token(address, None, limit)
-        elif chain == "ton":
-            rows = ton.jetton_transfers(address, limit)
-        else:
-            rows = _sol_rows(address, limit, True, None)
-    except _UPSTREAM_ERRORS as e:
-        raise ChainError(str(e))
+    rows = transfers(address, chain, limit, asset=_ALL_TOKENS)
 
     agg: Dict[str, dict] = {}
     for r in rows:
