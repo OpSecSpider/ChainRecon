@@ -6119,6 +6119,64 @@ try:
 finally:
     tron87._get = saved93
 
+section("94. An increment reads past --limit until the stored part, cut only at the cap (add-tron-incremental-reads 1.2)")
+def serve94(items):
+    """TronGrid over `items` (newest first), honouring min_timestamp and the cursor."""
+    def get(path, params=None, timeout=30):
+        p = dict(params or {})
+        calls90.append((path, p))
+        pool = [t for t in items if t["block_timestamp"] >= p.get("min_timestamp", 0)]
+        start = int(p.get("fingerprint") or 0)
+        page = pool[start:start + p.get("limit", 200)]
+        return {"data": page, "meta": {"fingerprint": str(start + len(page))} if page else {}}
+    return get
+# 1500 counting TRX rows newer than T, then 500 older ones (tx90: item i at 3,000,000 - i s)
+busy94 = [tx90(i, LH91, VH91, 50 * 10 ** 6) for i in range(2000)]
+T94 = 3_000_000 - 1500          # the newest stored item: item 1500
+saved94 = (tron87._get, chains.HISTORY_PAGES)
+try:
+    chains.HISTORY_PAGES = 5
+    tron87._get = serve94(busy94)
+    calls90.clear()
+    prow94, phist94 = chains._tron_native(VICTIM91, 1000)
+    check("a plain read records the newest item's time and stops at --limit",
+          len(calls90) == 5 and phist94.newest_ts == 3_000_000 and "min_timestamp" not in calls90[0][1],
+          f"{len(calls90)} {phist94}")
+    calls90.clear()
+    irow94, ihist94 = chains._tron_native(VICTIM91, 1000, since=T94)
+    check("increment: min_timestamp = (T+1)*1000, read until a short request past --limit",
+          all(c[1].get("min_timestamp") == (T94 + 1) * 1000 for c in calls90)
+          and len(calls90) == 8 and len(irow94) == 1500 and ihist94.complete and not ihist94.cut
+          and ihist94.newest_ts == 3_000_000, f"{len(calls90)} {len(irow94)} {ihist94}")
+
+    def endless94(path, params=None, timeout=30):
+        p = dict(params or {})
+        calls90.append((path, p))
+        start = int(p.get("fingerprint") or 0)
+        return {"data": [tx90(start + j, VH91, LH91, 0, "TriggerSmartContract") for j in range(200)],
+                "meta": {"fingerprint": str(start + 200)}}
+    tron87._get = endless94
+    calls90.clear()
+    erow94, ehist94 = chains._tron_native(VICTIM91, 1000, since=T94)
+    check("an endless increment is cut at the cap: 25 requests",
+          len(calls90) == 25 and ehist94.cut and not ehist94.complete and ehist94.rows == 5000,
+          f"{len(calls90)} {ehist94}")
+
+    usdt94 = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+    tokens94 = [{"transaction_id": f"u{i}", "block_timestamp": (3_000_000 - i) * 1000, "type": "Transfer",
+                 "from": "TPayer", "to": VICTIM91, "value": str(50 * 10 ** 6),
+                 "token_info": {"address": usdt94, "decimals": 6, "symbol": "USDT"}} for i in range(2000)]
+    tron87._get = serve94(tokens94)
+    calls90.clear()
+    trow94, thist94 = chains._tron_token(VICTIM91, usdt94, 1000, since=T94)
+    check("TRC-20 increment: contract and min_timestamp sent, read until short",
+          calls90[0][1].get("contract_address") == usdt94
+          and calls90[0][1].get("min_timestamp") == (T94 + 1) * 1000
+          and len(trow94) == 1500 and thist94.complete and thist94.newest_ts == 3_000_000,
+          f"{calls90[0]} {len(trow94)} {thist94}")
+finally:
+    tron87._get, chains.HISTORY_PAGES = saved94
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

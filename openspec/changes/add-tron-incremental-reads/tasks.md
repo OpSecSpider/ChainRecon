@@ -3,7 +3,7 @@
 ## 1. Reader
 
 - [x] 1.1 `fetchers/tron.py`: `native_page` and `token_page` take `min_timestamp` (decision 3). Verify: selftest with stubbed `_get` — sent only when given; the first plain request is unchanged.
-- [ ] 1.2 `chains._tron_read` takes `since` and returns the newest item's timestamp; `History.newest_ts`; `_tron_native`/`_tron_token` take `since` (decisions 2, 4). Verify: selftest — an increment requests `min_timestamp = (T+1)·1000`, does not stop on `limit` counting rows, is cut only at the cap; plain reads unchanged (sections 87–92 pass).
+- [x] 1.2 `chains._tron_read` takes `since` and returns the newest item's timestamp; `History.newest_ts`; `_tron_native`/`_tron_token` take `since` (decisions 2, 4). Verify: selftest — an increment requests `min_timestamp = (T+1)·1000`, does not stop on `limit` counting rows, is cut only at the cap; plain reads unchanged (sections 87–92 pass).
 
 ## 2. Store and join
 

@@ -158,6 +158,7 @@ class History:
     cut: bool = False
     complete: bool = False
     calls: int = 0          # native Tron: transactions read that moved no TRX (in rows and dust)
+    newest_ts: Optional[int] = None   # Tron: the newest item read (seconds), where an increment starts
 
     def as_dict(self) -> Dict:
         return asdict(self)
@@ -407,7 +408,8 @@ def _tron_key(t: dict):
             t.get("from", ""), t.get("to", ""), str(t.get("value", "")))
 
 
-def _tron_read(fetch, limit: int, *, key, build, counts) -> Tuple[List[Dict], Dict]:
+def _tron_read(fetch, limit: int, *, key, build, counts,
+               since: Optional[int] = None) -> Tuple[List[Dict], Dict]:
     """One TronGrid list, newest first, request by request (TRC-20 and native).
 
     `fetch(cursor)` makes one request and returns (items, next cursor); `key(item)`
@@ -418,14 +420,19 @@ def _tron_read(fetch, limit: int, *, key, build, counts) -> Tuple[List[Dict], Di
     while the last one was full and fewer than `limit` rows count, up to
     history_pages() pages; stopping there with a full last request — or on a full
     request with nothing new (a cursor that does not move) — cuts the history.
+    `since` (seconds) marks an increment of a stale stored record — `fetch` then asks
+    only for items after it: the read goes on until a request is short (the stored
+    part is reached), whatever counts, and is cut only at the cap or a stuck cursor.
     Returns every row and what the read covered: requests, per, items, none (items
-    without a row), dust (rows that do not count), cut, complete, oldest_item_ts."""
+    without a row), dust (rows that do not count), cut, complete, oldest_item_ts,
+    newest_item_ts (seconds)."""
     per = max(1, -(-int(limit) // tron.PAGE))
     budget = history_pages() * per
     seen = set()
     rows: List[Dict] = []
     counting = dust = none = requests = 0
     oldest_item = None       # block_timestamp (ms) of the oldest item read, row or not
+    newest_item = None       # ... and of the newest: where the next increment starts
     cursor = None
     cut = complete = False
     while True:
@@ -439,8 +446,11 @@ def _tron_read(fetch, limit: int, *, key, build, counts) -> Tuple[List[Dict], Di
             seen.add(k)
             new += 1
             ts = t.get("block_timestamp") if isinstance(t, dict) else None
-            if isinstance(ts, (int, float)) and ts > 0 and (oldest_item is None or ts < oldest_item):
-                oldest_item = ts
+            if isinstance(ts, (int, float)) and ts > 0:
+                if oldest_item is None or ts < oldest_item:
+                    oldest_item = ts
+                if newest_item is None or ts > newest_item:
+                    newest_item = ts
             row = build(t)
             if row is None:
                 none += 1
@@ -458,15 +468,28 @@ def _tron_read(fetch, limit: int, *, key, build, counts) -> Tuple[List[Dict], Di
         if new == 0:
             cut = True
             break
-        if counting >= limit:
-            break
+        if counting >= limit and since is None:
+            break                        # enough that matters: not cut, just not all of it
         if requests >= budget:
             cut = True
             break
         cursor = nxt
     return rows, {"requests": requests, "per": per, "items": len(seen), "none": none,
                   "dust": dust, "cut": cut, "complete": complete,
-                  "oldest_item_ts": int(oldest_item / 1000) if oldest_item else None}
+                  "oldest_item_ts": int(oldest_item / 1000) if oldest_item else None,
+                  "newest_item_ts": int(newest_item / 1000) if newest_item else None}
+
+
+def _min_ms(since: Optional[int]) -> Optional[int]:
+    """TronGrid's min_timestamp for an increment after `since` (seconds): the next
+    second on. Every item of the newest stored block is in that second and the next
+    block is 3 s later, so nothing is read twice and nothing is skipped."""
+    return None if since is None else (int(since) + 1) * 1000
+
+
+def _since_kw(since: Optional[int]) -> Dict:
+    """The fetcher keyword of an increment; none for a plain read (its requests unchanged)."""
+    return {} if since is None else {"min_timestamp": _min_ms(since)}
 
 
 def _oldest_ts(rows: List[Dict]) -> Optional[int]:
@@ -474,11 +497,13 @@ def _oldest_ts(rows: List[Dict]) -> Optional[int]:
     return min(stamps) if stamps else None
 
 
-def _tron_token(address: str, contract: Optional[str], limit: int) -> Tuple[List[Dict], History]:
+def _tron_token(address: str, contract: Optional[str], limit: int,
+                since: Optional[int] = None) -> Tuple[List[Dict], History]:
     """TRC-20 transfers, newest first: of one token (`contract`, filtered by TronGrid
     and checked again here) or of every token (None), paged by `_tron_read` with the
     token counting rule (`_token_counter`). Every row is returned, the History says
-    how far the read got (no blocks: TRC-20 items carry none)."""
+    how far the read got (no blocks: TRC-20 items carry none). `since` reads only
+    items after that time (see `_tron_read`)."""
     want = (contract or "").lower()
 
     def build(t):
@@ -486,10 +511,12 @@ def _tron_token(address: str, contract: Optional[str], limit: int) -> Tuple[List
         return None if row is None or (want and row["contract"] != want) else row
 
     rows, info = _tron_read(
-        lambda cur: tron.token_page(address, contract=contract or None, fingerprint=cur),
-        limit, key=_tron_key, build=build, counts=_token_counter(address, "tron"))
+        lambda cur: tron.token_page(address, contract=contract or None, fingerprint=cur,
+                                    **_since_kw(since)),
+        limit, key=_tron_key, build=build, counts=_token_counter(address, "tron"), since=since)
     hist = History(pages=-(-info["requests"] // info["per"]), rows=len(rows), dust=info["dust"],
-                   oldest_ts=_oldest_ts(rows), cut=info["cut"], complete=info["complete"])
+                   oldest_ts=_oldest_ts(rows), cut=info["cut"], complete=info["complete"],
+                   newest_ts=info["newest_item_ts"])
     return rows, hist
 
 
@@ -505,7 +532,7 @@ def _trx_key(tx: dict):
             str(v.get("to_address", "")), str(v.get("amount", "")))
 
 
-def _tron_native(address: str, limit: int) -> Tuple[List[Dict], History]:
+def _tron_native(address: str, limit: int, since: Optional[int] = None) -> Tuple[List[Dict], History]:
     """Native TRX transfers, newest first, paged by `_tron_read` past dust and
     transactions that moved no TRX (TronGrid's /transactions lists every type).
 
@@ -513,14 +540,17 @@ def _tron_native(address: str, limit: int) -> Tuple[List[Dict], History]:
     threshold (`_counts`). The History counts TronGrid transactions: `rows` every
     transaction read, `dust` those that did not count (small TRX rows and
     transactions without a TRX transfer), `calls` the latter, `oldest_ts` the date
-    of the oldest transaction read — how far back the read got."""
+    of the oldest transaction read — how far back the read got, `newest_ts` of the
+    newest. `since` reads only transactions after that time (see `_tron_read`)."""
     threshold = _spam.dust_threshold("tron")
     rows, info = _tron_read(
-        lambda cur: tron.native_page(address, fingerprint=cur), limit,
-        key=_trx_key, build=tron.trx_row, counts=lambda r: _counts(r, address, threshold))
+        lambda cur: tron.native_page(address, fingerprint=cur, **_since_kw(since)), limit,
+        key=_trx_key, build=tron.trx_row, counts=lambda r: _counts(r, address, threshold),
+        since=since)
     hist = History(pages=-(-info["requests"] // info["per"]), rows=info["items"],
                    dust=info["dust"] + info["none"], calls=info["none"],
-                   oldest_ts=info["oldest_item_ts"], cut=info["cut"], complete=info["complete"])
+                   oldest_ts=info["oldest_item_ts"], cut=info["cut"], complete=info["complete"],
+                   newest_ts=info["newest_item_ts"])
     return rows, hist
 
 
