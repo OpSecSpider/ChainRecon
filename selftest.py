@@ -4799,6 +4799,109 @@ finally:
     (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH,
      chains.HISTORY_PAGES, prices73.native_price) = saved74
 
+section("75. A stale EVM history is extended from its newest block; --offline and --fresh (add-evm-history-paging 2.2)")
+real75 = store.DB_PATH
+saved75 = (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH,
+           chains.HISTORY_PAGES, prices73.native_price)
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr75-")) / "transfers.sqlite"
+
+
+def server75(history, calls):
+    """A txlist that honours startblock, endblock and offset, newest first."""
+    def get(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+        calls.append((startblock, endblock))
+        rows = [t for t in history if (endblock is None or int(t["blockNumber"]) <= endblock)
+                and (startblock is None or int(t["blockNumber"]) >= startblock)]
+        rows.sort(key=lambda t: int(t["blockNumber"]), reverse=True)
+        return rows[:limit]
+    return get
+
+
+def dead75(*a, **k):
+    raise AssertionError("no request may be made")
+
+
+def age75(seconds):
+    c = sqlite62.connect(store.DB_PATH)
+    c.execute("UPDATE fetched SET fetched_at = fetched_at - ?", (seconds,))
+    c.commit()
+    c.close()
+
+
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
+    prices73.native_price = lambda chain: None
+    # 40 payouts (blocks 100-139) under 6000 dust rows (blocks 200-6199): five pages read, cut
+    HIST75 = list(BYBIT73[:40]) + [raw73(10_000 + i, SPAM73, SEED73, 1, 200 + i) for i in range(6000)]
+    calls75 = []
+    es73.get_txs, es73.get_internal_txs = server75(HIST75, calls75), no_internal73
+    first75 = chains.transfers(SEED73, "eth", limit=1000)
+    rec75 = store.history("eth", SEED73)
+    check("first read: five pages (boundary blocks read twice, 4996 rows), cut, newest block 6199",
+          len(calls75) == 5 and rec75["cut"] and rec75["pages"] == 5 and rec75["newest_block"] == 6199
+          and len(first75) == 4996, f"{calls75[:2]} {rec75}")
+
+    # within 24 hours: stored rows, no request
+    es73.get_txs = es73.get_internal_txs = dead75
+    again75 = chains.transfers(SEED73, "eth", limit=1000)
+    check("a fresh record is served from the store without a request", len(again75) == 4996)
+
+    # offline: the same rows and the same cut, zero calls, even when the record is old
+    age75(2 * 86400)
+    chains.OFFLINE = True
+    off75 = chains.transfers(SEED73, "eth", limit=1000)
+    cut75 = chains.history_cut(SEED73, "eth")
+    check("--offline: same rows and the same cut, no request",
+          len(off75) == 4996 and cut75 and (cut75["pages"], cut75["rows"], cut75["dust"]) == (5, 4996, 4996),
+          str(cut75))
+    chains.OFFLINE = False
+
+    # stale: only blocks from the stored newest one on are read; stored rows kept
+    NEW75 = [raw73(20_000 + i, "0x" + "e1" * 20, SEED73, 3 * WEI73, 7000 + i) for i in range(3)]
+    HIST75 += NEW75
+    calls75 = []
+    es73.get_txs, es73.get_internal_txs = server75(HIST75, calls75), no_internal73
+    ext75 = chains.transfers(SEED73, "eth", limit=1000)
+    rec75b = store.history("eth", SEED73)
+    check("stale record: the first call starts at the stored newest block (6199)",
+          calls75 and calls75[0] == (6199, None), str(calls75))
+    check("stale record: one short page, the result holds old and new rows",
+          len(calls75) == 1 and len(ext75) == 4999
+          and {r["hash"] for r in ext75} >= {t["hash"] for t in NEW75}, f"{len(ext75)} {calls75}")
+    check("extended record: newest block moves up, oldest block, pages and cut stay",
+          rec75b["newest_block"] == 7002 and rec75b["oldest_block"] == rec75["oldest_block"]
+          and rec75b["pages"] == 5 and rec75b["cut"] is True and rec75b["complete"] is False, str(rec75b))
+
+    # stale again, with more than five pages of new rows: a gap, the record is cut there
+    MORE75 = [raw73(30_000 + i, SPAM73, SEED73, 1, 8000 + i) for i in range(6000)]
+    HIST75 += MORE75
+    age75(2 * 86400)
+    calls75 = []
+    es73.get_txs = server75(HIST75, calls75)
+    gap75 = chains.transfers(SEED73, "eth", limit=1000)
+    rec75c = store.history("eth", SEED73)
+    check("an increment cut at the page cap: every call starts at 7002, five of them",
+          len(calls75) == 5 and all(c[0] == 7002 for c in calls75), str(calls75[:2]))
+    check("a cut increment: the record is cut at the gap, stored rows still returned",
+          rec75c["cut"] is True and rec75c["pages"] == 5 and rec75c["oldest_block"] == 9004
+          and rec75c["newest_block"] == 13999 and len(gap75) == 9995, f"{rec75c} {len(gap75)}")
+
+    # --fresh: read again from the newest block down, no startblock, the record replaced
+    calls75 = []
+    es73.get_txs = server75(HIST75, calls75)
+    chains.FORCE_FRESH, chains.HISTORY_PAGES = True, 10
+    chains.transfers(SEED73, "eth", limit=1000)
+    rec75d = store.history("eth", SEED73)
+    check("--fresh: the first call has no startblock; up to 10 pages; the record replaced",
+          calls75[0] == (None, None) and len(calls75) == 10 and rec75d["pages"] == 10
+          and rec75d["newest_block"] == 13999, f"{calls75[:2]} {rec75d}")
+    check("history_cut is None for a history never read and for a token",
+          chains.history_cut("0x" + "00" * 20, "eth") is None and chains.history_cut(SEED73, "eth", "*") is None)
+finally:
+    store.DB_PATH = real75
+    (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH,
+     chains.HISTORY_PAGES, prices73.native_price) = saved75
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

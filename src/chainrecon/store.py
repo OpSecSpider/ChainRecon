@@ -200,8 +200,12 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
     its blocks, pages and cut are kept with the fetch record, and its `complete`
     decides — a history is complete only when every list ended on a short page."""
     hv = _history_values(history)
+    count = len(rows)
     if history is not None:
-        complete = bool((history if isinstance(history, dict) else history.as_dict()).get("complete"))
+        h = history if isinstance(history, dict) else history.as_dict()
+        complete = bool(h.get("complete"))
+        if h.get("rows") is not None:
+            count = int(h["rows"])      # what the read covered (an increment's when cut)
     c = _conn()
     try:
         c.executemany(
@@ -228,7 +232,7 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
         c.execute("INSERT OR REPLACE INTO fetched(chain,address,asset,fetched_at,rows,complete,"
                   + ",".join(HISTORY_COLUMNS) + ") VALUES (?,?,?,?,?,?"
                   + ",?" * len(HISTORY_COLUMNS) + ")",
-                  (chain, address, asset_key, int(time.time()), len(rows), int(complete),
+                  (chain, address, asset_key, int(time.time()), count, int(complete),
                    *(hv.get(col) for col in HISTORY_COLUMNS)))
         c.commit()
         return len(rows)

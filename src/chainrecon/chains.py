@@ -173,8 +173,14 @@ def _tx_key(tx: dict, internal: bool):
                  (tx.get("to") or "").lower(), str(tx.get("value", "")))
 
 
+def _counts(row: Dict, me: str, threshold: float) -> bool:
+    """Whether a native row counts toward --limit: the address's own sends whatever
+    the value, anything else at or above the dust threshold."""
+    return row["from"] == me or (row["value"] > 0 and row["value"] >= threshold)
+
+
 def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
-              max_pages: int) -> Tuple[List[Dict], Dict]:
+              max_pages: int, since: Optional[int] = None) -> Tuple[List[Dict], Dict]:
     """One Etherscan list (txlist or txlistinternal), newest first, page by page.
 
     Another page is read only while the last one was full and fewer than `limit`
@@ -183,7 +189,11 @@ def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
     ChainRecon always made; page k+1 passes `endblock` = the lowest block of page
     k. That boundary block comes back again, so entries are de-duplicated; a page
     with nothing new ends the list as cut (it is also what a fetcher that ignores
-    `endblock` gives)."""
+    `endblock` gives).
+
+    `since` (a stored newest block) reads only blocks from there on, every page
+    passing `startblock`: the list then goes on until a page is short — the stored
+    part is reached — whatever counts, and is cut (a gap) only at the page cap."""
     me = address.lower()
     threshold = _spam.dust_threshold(chain)
     page_size = max(1, min(int(limit), etherscan.MAX_OFFSET))
@@ -195,6 +205,8 @@ def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
     endblock = None
     while True:
         kw = {} if endblock is None else {"endblock": endblock}
+        if since is not None:
+            kw["startblock"] = since
         raw = fetch(address, chain, limit=limit, sort="desc", **kw)
         info["pages"] += 1
         full = len(raw) >= page_size
@@ -220,7 +232,7 @@ def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
             if row is None:
                 continue
             rows.append(row)
-            if row["from"] == me or (row["value"] > 0 and row["value"] >= threshold):
+            if _counts(row, me, threshold):
                 counting += 1
             else:
                 info["dust"] += 1
@@ -231,7 +243,7 @@ def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
         if new == 0 or unpageable or lowest is None:
             info["cut"] = True          # a full page, and the cursor cannot get below it
             break
-        if counting >= limit:
+        if counting >= limit and since is None:
             break                       # enough that matters: not cut, just not all of it
         if info["pages"] >= max_pages:
             info["cut"] = True
@@ -240,14 +252,16 @@ def _evm_list(fetch, address: str, chain: str, limit: int, internal: bool,
     return rows, info
 
 
-def _evm_native(address: str, chain: str, limit: int,
-                oldest: bool = False) -> Tuple[List[Dict], History]:
+def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
+                since: Optional[int] = None) -> Tuple[List[Dict], History]:
     """The native coin moved: normal transactions plus internal ones (sent by contracts —
     withdrawals from mixers and exchanges, ETH back from swaps). Failed calls moved nothing.
 
     Newest first, each list pages back past dust up to HISTORY_PAGES (see `_evm_list`);
     the History says how far the read got. `oldest` reads one page from the start of the
-    history instead — dust arrives after the first funding, so one page holds it."""
+    history instead — dust arrives after the first funding, so one page holds it.
+    `since` reads only from that block on (see `_evm_list`); the History then covers
+    that increment, `complete` meaning it reached `since`."""
     hist = History()
     if oldest:
         rows = []
@@ -257,8 +271,8 @@ def _evm_native(address: str, chain: str, limit: int,
         hist.pages = 1
     else:
         pages = max(1, int(HISTORY_PAGES))
-        normal, a = _evm_list(etherscan.get_txs, address, chain, limit, False, pages)
-        inner, b = _evm_list(etherscan.get_internal_txs, address, chain, limit, True, pages)
+        normal, a = _evm_list(etherscan.get_txs, address, chain, limit, False, pages, since)
+        inner, b = _evm_list(etherscan.get_internal_txs, address, chain, limit, True, pages, since)
         rows = normal + inner
         hist.pages = max(a["pages"], b["pages"])
         hist.dust = a["dust"] + b["dust"]
@@ -310,6 +324,47 @@ def _sol_rows(address: str, limit: int, token: bool, contract: Optional[str]) ->
     else:
         rows = [r for r in rows if r.get("symbol") == "SOL"]
     return rows
+
+
+def _extend(address: str, chain: str, new: List[Dict], inc: History,
+            prior: Dict) -> Tuple[List[Dict], History]:
+    """Join an incremental read (blocks from the stored newest block on) with the
+    stored rows. Stored rows are kept — confirmed transfers are final. When the
+    increment reached the stored part, the stored record's start (oldest block,
+    pages, cut, complete) still holds and only the newest block moves up. When the
+    increment was itself cut there is a gap below it: the record then describes the
+    increment (its pages, rows, dust, oldest block and date) and is cut there."""
+    from chainrecon import store
+    stored = store.load(chain=chain, address=address, contract="", native_symbol=symbol(chain))
+    seen = {store._row_id(chain, r) for r in new}
+    rows = list(new) + [r for r in stored if store._row_id(chain, r) not in seen]
+    newest = [b for b in (inc.newest_block, prior.get("newest_block")) if b is not None]
+    if inc.cut:
+        hist = History(**inc.as_dict())
+        hist.complete = False
+    else:
+        me, threshold = address.lower(), _spam.dust_threshold(chain)
+        stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
+        hist = History(pages=prior.get("pages") or inc.pages, rows=len(rows),
+                       dust=sum(1 for r in rows if not _counts(r, me, threshold)),
+                       oldest_ts=min(stamps) if stamps else None,
+                       oldest_block=prior.get("oldest_block"),
+                       cut=bool(prior.get("cut")), complete=bool(prior.get("complete")))
+    hist.newest_block = max(newest) if newest else None
+    return rows, hist
+
+
+def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Optional[Dict]:
+    """The stored record of a history that was cut (pages, rows, dust, oldest block and
+    date), or None — not cut, never read, or read before records said so. Works offline."""
+    if not is_evm(chain) or asset_key:
+        return None
+    from chainrecon import store
+    try:
+        rec = store.history(chain, address, asset_key)
+    except Exception:
+        return None
+    return rec if rec and rec.get("cut") else None
 
 
 USE_STORE = True      # keep a local copy of what we fetch
@@ -365,10 +420,21 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     was_fresh = _http.FRESH
     _http.FRESH = was_fresh or fresh or FORCE_FRESH
     hist = None          # what an EVM native read covered (blocks, pages, cut)
+    prior = None         # a stale stored record with block info: read only what is newer
+    if USE_STORE and not skip_read and is_evm(chain) and not asset:
+        try:
+            prior = store.history(chain, address, "")
+        except Exception:
+            prior = None
+        if not prior or prior.get("newest_block") is None:
+            prior = None
     try:
         if is_evm(chain):
             if asset:
                 rows = _evm_token(address, chain, contract, limit)
+            elif prior:
+                rows, hist = _evm_native(address, chain, limit, since=prior["newest_block"])
+                rows, hist = _extend(address, chain, rows, hist, prior)
             else:
                 rows, hist = _evm_native(address, chain, limit)
         elif is_utxo(chain):
