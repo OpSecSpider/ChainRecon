@@ -8,7 +8,7 @@
 ## 2. Bybit case
 
 - [x] 2.1 Freeze `bybit-2025` with the window 2025-02-21 … 2025-03-03 (by hand, `ETHERSCAN_API_KEY`); case.json notes, `truncated`, facts (decisions 1, 4, 5). Verify: the tool reports pages, caps and size ≤ 3 MB; the window check and the cited facts pass. Done 2026-11-20: 12 addresses, 1547 kB, nothing truncated (seed 4,410 txlist rows); fan-out 40 and reaches-any hold; no new fact (decision 5: no source states the convergence on 0x1f9b…87ce). Until 2.2 selftest fails only on the accepted-output check of bybit-2025.
-- [ ] 2.2 Accept `expected.json` with `--expect bybit-2025` after showing the owner the new tree (decision 6). Verify: selftest passes for all three cases, also with `--offline` from the store.
+- [x] 2.2 Accept `expected.json` with `--expect bybit-2025` after showing the owner the new tree (decision 6). Verify: selftest passes for all three cases, also with `--offline` from the store. Done 2026-11-20: owner accepted the tree; the `--offline` replay of bybit-2025 found the checksummed-address store bug (design decision 7), fixed in `chains.py`; selftest sections 74 (bybit offline) and 106, 870 passed.
 
 ## 3. Checks and docs
 

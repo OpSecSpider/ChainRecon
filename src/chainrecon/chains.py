@@ -630,6 +630,8 @@ def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Option
     if not (is_evm(chain) or chain == "tron"):
         return None        # EVM histories, and native and TRC-20 ones on Tron
     asset_key = (asset_key or "").lower()
+    if is_evm(chain):
+        address = address.lower()      # as transfers() files it
     key = (chain, address.lower(), asset_key)
     if key in _READS:
         return _READS[key]
@@ -704,8 +706,10 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     first only) it is the oldest of the latest `limit`.
     """
     check(chain)
-    if chain == "ton":
-        address = norm_addr(address, chain)   # one spelling for store keys and matching
+    if chain == "ton" or is_evm(chain):
+        # one spelling for store keys and matching: stored EVM rows are lowercase, so a
+        # checksummed address would find none of them (widen-bybit-case-window)
+        address = norm_addr(address, chain)
     contract = asset.get("contract") if asset else None
 
     from chainrecon import store

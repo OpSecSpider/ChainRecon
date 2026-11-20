@@ -4806,14 +4806,15 @@ try:
         check(f"{n74}: trace output equals the accepted output", d74 == [],
               "\n" + "\n".join(d74[:40]) + "\n        if intended: " + rc72.ACCEPT_CMD.format(name=n74)
               + " (then review the diff of expected.json)")
-    dmm74 = rc72.load("dmm-2024")
-    store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr74-")) / "transfers.sqlite"
-    on74 = rc72.run(dmm74, use_store=True)
-    off74 = rc72.run(dmm74, data={}, use_store=True, offline=True)
-    check("dmm-2024 replayed again with --offline from the store gives the same tree, findings and graph",
-          rc72.accepted(on74) == rc72.accepted(off74) and off74["network_calls"] == []
-          and len(off74["graph"]["nodes"]) > 3,
-          "\n".join(__import__('difflib').unified_diff(rc72.text(rc72.accepted(on74)), rc72.text(rc72.accepted(off74)), lineterm="")))
+    for n74 in ("dmm-2024", "bybit-2025"):      # Bybit: the paged seed history (widen-bybit-case-window 2.2)
+        c74 = rc72.load(n74)
+        store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr74-")) / "transfers.sqlite"
+        on74 = rc72.run(c74, use_store=True)
+        off74 = rc72.run(c74, data={}, use_store=True, offline=True)
+        check(f"{n74} replayed again with --offline from the store gives the same tree, findings and graph",
+              rc72.accepted(on74) == rc72.accepted(off74) and off74["network_calls"] == []
+              and len(off74["graph"]["nodes"]) > 3,
+              "\n".join(__import__('difflib').unified_diff(rc72.text(rc72.accepted(on74)), rc72.text(rc72.accepted(off74)), lineterm="")))
 finally:
     for n, f in saved74.items():
         setattr(bitcoin, n, f)
@@ -6954,6 +6955,52 @@ try:
           len(rc72._page(nob105, 1000, "desc", startblock=1, endblock=2)) == 3)
 finally:
     bitcoin.transfers, bitcoin.change = saved105["transfers"], saved105["change"]
+
+
+section("106. A checksummed EVM address finds its stored history: fresh, offline, extended (widen-bybit-case-window 2.2)")
+from chainrecon import chains as ch106
+from chainrecon.fetchers import etherscan as es106
+SUM106 = "0x47666Fab8bd0Ac7003bce3f5C3585383F09486E2"
+LOW106 = SUM106.lower()
+pay106 = [etx72(500 + i, LOW106, "0x" + f"{0xa0 + i:02x}" * 20, 10_000, T72 + i) for i in range(3)]
+dust106 = [etx72(600 + i, "0x" + "d6" * 20, LOW106, 0.00001, T72 + 100 + i) for i in range(30)]
+CALLS106 = []
+
+
+def txs106(address, chain="eth", limit=1000, sort="desc", startblock=None, endblock=None):
+    CALLS106.append((address, startblock, endblock))
+    return rc72._page(pay106 + dust106, limit, sort, startblock, endblock)
+
+
+saved106 = (es106.get_txs, es106.get_internal_txs, ch106.USE_STORE, ch106.OFFLINE, store.DB_PATH)
+try:
+    es106.get_txs, es106.get_internal_txs = txs106, lambda *a, **k: []
+    ch106.USE_STORE, ch106.OFFLINE = True, False
+    store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr106-")) / "transfers.sqlite"
+    first106 = ch106.transfers(SUM106, "eth")
+    n106 = len(CALLS106)
+    again106 = ch106.transfers(SUM106, "eth")
+    check("a second read of the checksummed address is served from the store, all rows, no request",
+          len(first106) == 33 and len(again106) == 33 and len(CALLS106) == n106, f"{len(again106)} {CALLS106[n106:]}")
+    rec106 = store.history("eth", LOW106)
+    check("the store files the record under the lowercase address, with every row counted",
+          rec106 is not None and rec106["rows"] == 33 and store.history("eth", SUM106) is None, str(rec106))
+    ch106.OFFLINE = True
+    off106 = ch106.transfers(SUM106, "eth")
+    check("--offline reads the checksummed address from the store, payouts included",
+          len(off106) == 33 and sum(1 for r in off106 if r["value"] >= 9000) == 3, str(len(off106)))
+    ch106.OFFLINE = False
+    import sqlite3 as sq106
+    db106 = sq106.connect(store.DB_PATH)
+    db106.execute("UPDATE fetched SET fetched_at = fetched_at - 2 * 86400")
+    db106.commit()
+    db106.close()
+    ext106 = ch106.transfers(SUM106, "eth")
+    check("a stale record of the checksummed address is extended and keeps its stored rows",
+          len(ext106) == 33 and CALLS106[-1][1] is not None and store.history("eth", LOW106)["rows"] == 33,
+          f"{len(ext106)} {CALLS106[-1]} {store.history('eth', LOW106)}")
+finally:
+    es106.get_txs, es106.get_internal_txs, ch106.USE_STORE, ch106.OFFLINE, store.DB_PATH = saved106
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

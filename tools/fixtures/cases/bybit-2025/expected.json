@@ -2,12 +2,56 @@
  "tree": [
   "⚪ 0x47666Fab…9486E2",
   "├── ──10000.0000 ETH (1 tx)──▶ ⚪ 0x09278b36…a11377",
+  "│   ├── ──454.1904 ETH (14 tx)──▶ ⚪ 0x1f9b4d91…6887ce",
+  "│   │   ├── ──1109.6600 ETH (20 tx)──▶ ⚪ 0x91888723…47e8a5",
+  "│   │   ├── ──812.7900 ETH (13 tx)──▶ ⚪ 0x6ff46021…33d45f",
+  "│   │   └── ──505.6400 ETH (9 tx)──▶ ⚪ 0x48b70d99…f73b01",
+  "│   ├── ──360.1799 ETH (4 tx)──▶ ⚪ 0x600f50bb…1582fc",
+  "│   │   ├── ──1875.5258 ETH (31 tx)──▶ ⚪ 0x9449f92f…70e2f5",
+  "│   │   ├── ──1150.7022 ETH (20 tx)──▶ ⚪ 0xe0d6d9f1…b0ca8a",
+  "│   │   └── ──60.2400 ETH (1 tx)──▶ ⚪ 0x1c793149…d0e82c",
+  "│   └── ──292.2840 ETH (1 tx)──▶ ⚪ 0x9f01d5ce…ffe3cb",
+  "│       ├── ──209.2807 ETH (1 tx)──▶ ⚪ 0xe7c3363e…3f80d0",
+  "│       └── ──83.0000 ETH (2 tx)──▶ ⚪ 0xf3de3c0d…509127",
   "├── ──10000.0000 ETH (1 tx)──▶ ⚪ 0x0e8c1e28…9d6b35",
-  "└── ──10000.0000 ETH (1 tx)──▶ ⚪ 0x140c9ab9…20c3e3"
+  "│   ├── ──393.7159 ETH (2 tx)──▶ ⚪ 0xe8e8035d…8203a3",
+  "│   │   ├── ──50.0000 ETH (1 tx)──▶ ⚪ 0x08ca7aba…1120ab",
+  "│   │   ├── ──50.0000 ETH (1 tx)──▶ ⚪ 0x112b1ed4…cf14a2",
+  "│   │   └── ──50.0000 ETH (1 tx)──▶ ⚪ 0x14be149f…5c630c",
+  "│   ├── ──375.0881 ETH (8 tx)──▶ ⚪ 0xc4679d63…031cc5",
+  "│   │   ├── ──333.9900 ETH (8 tx)──▶ ⚪ 0x22e19001…b41f75",
+  "│   │   ├── ──297.0700 ETH (6 tx)──▶ ⚪ 0xc8f09045…b23ebc",
+  "│   │   └── ──259.9800 ETH (6 tx)──▶ ⚪ 0x9618511a…47e48c",
+  "│   └── ──348.6639 ETH (14 tx)──▶ ⚪ 0x1f9b4d91…6887ce",
+  "│       └── ↳ already visited (cycle)",
+  "└── ──10000.0000 ETH (1 tx)──▶ ⚪ 0x140c9ab9…20c3e3",
+  "    ├── ──456.8690 ETH (1 tx)──▶ ⚪ 0x5282928f…54150e",
+  "    │   ├── ──456.8690 ETH (1 tx)──▶ ⚪ 0xbd74aaa3…56cfcb",
+  "    │   ├── ──334.1568 ETH (1 tx)──▶ ⚪ 0xa1198f74…abefc5",
+  "    │   └── ──330.0000 ETH (1 tx)──▶ ⚪ 0x7918d12e…2147ac",
+  "    ├── ──449.9611 ETH (2 tx)──▶ ⚪ 0x08fc9a68…ad5541",
+  "    │   ├── ──229.4321 ETH (1 tx)──▶ ⚪ 0xb12baaaf…7221f9",
+  "    │   └── ──220.5289 ETH (1 tx)──▶ ⚪ 0x1fc9296c…1c029f",
+  "    └── ──393.3187 ETH (2 tx)──▶ ⚪ 0x7d603bd2…e8b943",
+  "        └── ──393.3187 ETH (2 tx)──▶ ⚪ 0xc1ebef3d…18f821"
  ],
  "findings": [],
  "graph": {
   "nodes": [
+   [
+    "0x08ca7abaaa31e09fa1e56aaf07977476091120ab",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0x08fc9a686c8c021c430b946e76aee47523ad5541",
+    "unknown",
+    false,
+    null,
+    2
+   ],
    [
     "0x09278b36863be4ccd3d0c22d643e8062d7a11377",
     "unknown",
@@ -23,11 +67,53 @@
     1
    ],
    [
+    "0x112b1ed422644b0b9ec42b0a8e14a112d7cf14a2",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
     "0x140c9ab92347734641b1a7c124ffdee58c20c3e3",
     "unknown",
     false,
     null,
     1
+   ],
+   [
+    "0x14be149f0370e8dabc8d0327a261aa38a15c630c",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0x1c7931498f1de26368a29320eda45527d8d0e82c",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0x1f9b4d915a6d2c65251d72522f297904bf6887ce",
+    "unknown",
+    false,
+    null,
+    2
+   ],
+   [
+    "0x1fc9296c985af4a70f8d35270fb32726a41c029f",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0x22e19001ec8a5caba3c143cdf201835befb41f75",
+    "unknown",
+    false,
+    null,
+    3
    ],
    [
     "0x47666fab8bd0ac7003bce3f5c3585383f09486e2",
@@ -35,9 +121,233 @@
     false,
     null,
     0
+   ],
+   [
+    "0x48b70d99eba6e58a592dd89836cac88274f73b01",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0x5282928fac30843d1e437d0f26f66b522554150e",
+    "unknown",
+    false,
+    null,
+    2
+   ],
+   [
+    "0x600f50bb691ce42ef3f6804cb2d3dbbea61582fc",
+    "unknown",
+    false,
+    null,
+    2
+   ],
+   [
+    "0x6ff46021cb27ddb099bb31f1d96552c91333d45f",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0x7918d12e381643ac66347162a04c81b0862147ac",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0x7d603bd25d62fe16077707f98387883e61e8b943",
+    "unknown",
+    false,
+    null,
+    2
+   ],
+   [
+    "0x918887239ccc0f117714f97d68f83dcd9347e8a5",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0x9449f92f36230f171b8d71810a62b1e76b70e2f5",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0x9618511a8ce65f03c35ede16f55886dcfa47e48c",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0x9f01d5ce853b60c755fec03ea3254e7443ffe3cb",
+    "unknown",
+    false,
+    null,
+    2
+   ],
+   [
+    "0xa1198f747b208dcdd26810371c6f86ced7abefc5",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0xb12baaaf3db60abd222db24dd93ece58a17221f9",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0xbd74aaa3b97a03df1234216a89d4d94b1256cfcb",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0xc1ebef3d9542ee6f482325390bd93f92bc18f821",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0xc4679d63183f67046f1778cc13ff24458a031cc5",
+    "unknown",
+    false,
+    null,
+    2
+   ],
+   [
+    "0xc8f09045e70a00a3da71be583eef008259b23ebc",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0xe0d6d9f1d6efbda5bdd3851a3a9ad6b795b0ca8a",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0xe7c3363e6eac83f1fcbd7925d5248011dc3f80d0",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "0xe8e8035dbb36a3faf41ecf8888de4032ac8203a3",
+    "unknown",
+    false,
+    null,
+    2
+   ],
+   [
+    "0xf3de3c0d654fda23dad170f0f320a92172509127",
+    "unknown",
+    false,
+    null,
+    3
    ]
   ],
   "edges": [
+   [
+    "0x08fc9a686c8c021c430b946e76aee47523ad5541",
+    "0x1fc9296c985af4a70f8d35270fb32726a41c029f",
+    220.5289,
+    1
+   ],
+   [
+    "0x08fc9a686c8c021c430b946e76aee47523ad5541",
+    "0xb12baaaf3db60abd222db24dd93ece58a17221f9",
+    229.4321,
+    1
+   ],
+   [
+    "0x09278b36863be4ccd3d0c22d643e8062d7a11377",
+    "0x1f9b4d915a6d2c65251d72522f297904bf6887ce",
+    454.1904,
+    14
+   ],
+   [
+    "0x09278b36863be4ccd3d0c22d643e8062d7a11377",
+    "0x600f50bb691ce42ef3f6804cb2d3dbbea61582fc",
+    360.1799,
+    4
+   ],
+   [
+    "0x09278b36863be4ccd3d0c22d643e8062d7a11377",
+    "0x9f01d5ce853b60c755fec03ea3254e7443ffe3cb",
+    292.284,
+    1
+   ],
+   [
+    "0x0e8c1e2881f35ef20343264862a242fb749d6b35",
+    "0x1f9b4d915a6d2c65251d72522f297904bf6887ce",
+    348.6639,
+    14
+   ],
+   [
+    "0x0e8c1e2881f35ef20343264862a242fb749d6b35",
+    "0xc4679d63183f67046f1778cc13ff24458a031cc5",
+    375.0881,
+    8
+   ],
+   [
+    "0x0e8c1e2881f35ef20343264862a242fb749d6b35",
+    "0xe8e8035dbb36a3faf41ecf8888de4032ac8203a3",
+    393.7159,
+    2
+   ],
+   [
+    "0x140c9ab92347734641b1a7c124ffdee58c20c3e3",
+    "0x08fc9a686c8c021c430b946e76aee47523ad5541",
+    449.9611,
+    2
+   ],
+   [
+    "0x140c9ab92347734641b1a7c124ffdee58c20c3e3",
+    "0x5282928fac30843d1e437d0f26f66b522554150e",
+    456.869,
+    1
+   ],
+   [
+    "0x140c9ab92347734641b1a7c124ffdee58c20c3e3",
+    "0x7d603bd25d62fe16077707f98387883e61e8b943",
+    393.3187,
+    2
+   ],
+   [
+    "0x1f9b4d915a6d2c65251d72522f297904bf6887ce",
+    "0x48b70d99eba6e58a592dd89836cac88274f73b01",
+    505.64,
+    9
+   ],
+   [
+    "0x1f9b4d915a6d2c65251d72522f297904bf6887ce",
+    "0x6ff46021cb27ddb099bb31f1d96552c91333d45f",
+    812.79,
+    13
+   ],
+   [
+    "0x1f9b4d915a6d2c65251d72522f297904bf6887ce",
+    "0x918887239ccc0f117714f97d68f83dcd9347e8a5",
+    1109.66,
+    20
+   ],
    [
     "0x47666fab8bd0ac7003bce3f5c3585383f09486e2",
     "0x09278b36863be4ccd3d0c22d643e8062d7a11377",
@@ -54,6 +364,96 @@
     "0x47666fab8bd0ac7003bce3f5c3585383f09486e2",
     "0x140c9ab92347734641b1a7c124ffdee58c20c3e3",
     10000.0,
+    1
+   ],
+   [
+    "0x5282928fac30843d1e437d0f26f66b522554150e",
+    "0x7918d12e381643ac66347162a04c81b0862147ac",
+    330.0,
+    1
+   ],
+   [
+    "0x5282928fac30843d1e437d0f26f66b522554150e",
+    "0xa1198f747b208dcdd26810371c6f86ced7abefc5",
+    334.1568,
+    1
+   ],
+   [
+    "0x5282928fac30843d1e437d0f26f66b522554150e",
+    "0xbd74aaa3b97a03df1234216a89d4d94b1256cfcb",
+    456.869,
+    1
+   ],
+   [
+    "0x600f50bb691ce42ef3f6804cb2d3dbbea61582fc",
+    "0x1c7931498f1de26368a29320eda45527d8d0e82c",
+    60.24,
+    1
+   ],
+   [
+    "0x600f50bb691ce42ef3f6804cb2d3dbbea61582fc",
+    "0x9449f92f36230f171b8d71810a62b1e76b70e2f5",
+    1875.5258,
+    31
+   ],
+   [
+    "0x600f50bb691ce42ef3f6804cb2d3dbbea61582fc",
+    "0xe0d6d9f1d6efbda5bdd3851a3a9ad6b795b0ca8a",
+    1150.7022,
+    20
+   ],
+   [
+    "0x7d603bd25d62fe16077707f98387883e61e8b943",
+    "0xc1ebef3d9542ee6f482325390bd93f92bc18f821",
+    393.3187,
+    2
+   ],
+   [
+    "0x9f01d5ce853b60c755fec03ea3254e7443ffe3cb",
+    "0xe7c3363e6eac83f1fcbd7925d5248011dc3f80d0",
+    209.2807,
+    1
+   ],
+   [
+    "0x9f01d5ce853b60c755fec03ea3254e7443ffe3cb",
+    "0xf3de3c0d654fda23dad170f0f320a92172509127",
+    83.0,
+    2
+   ],
+   [
+    "0xc4679d63183f67046f1778cc13ff24458a031cc5",
+    "0x22e19001ec8a5caba3c143cdf201835befb41f75",
+    333.99,
+    8
+   ],
+   [
+    "0xc4679d63183f67046f1778cc13ff24458a031cc5",
+    "0x9618511a8ce65f03c35ede16f55886dcfa47e48c",
+    259.98,
+    6
+   ],
+   [
+    "0xc4679d63183f67046f1778cc13ff24458a031cc5",
+    "0xc8f09045e70a00a3da71be583eef008259b23ebc",
+    297.07,
+    6
+   ],
+   [
+    "0xe8e8035dbb36a3faf41ecf8888de4032ac8203a3",
+    "0x08ca7abaaa31e09fa1e56aaf07977476091120ab",
+    50.0,
+    1
+   ],
+   [
+    "0xe8e8035dbb36a3faf41ecf8888de4032ac8203a3",
+    "0x112b1ed422644b0b9ec42b0a8e14a112d7cf14a2",
+    50.0,
+    1
+   ],
+   [
+    "0xe8e8035dbb36a3faf41ecf8888de4032ac8203a3",
+    "0x14be149f0370e8dabc8d0327a261aa38a15c630c",
+    50.0,
     1
    ]
   ]

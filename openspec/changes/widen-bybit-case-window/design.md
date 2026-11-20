@@ -34,6 +34,8 @@ Probe 2026-11-20 (Etherscan, 2025-02-21 … 2025-03-03): seed `0x4766…86E2` �
 
 6. **Accepting.** The new `expected.json` is written with `--expect` and its tree is shown to the owner before the commit, as in `add-reference-cases`. The refresh tool never writes the API key (existing check).
 
+7. **Checksummed addresses and the store (found in 2.2).** Replaying `bybit-2025` again with `--offline` gave only the seed: `store.load` matches `from_addr`/`to_addr` exactly, rows are stored lowercase, and the seed is checksummed. Online, the second read of the seed missed the store, went the incremental way (`since` = newest block) and `_extend` found no stored rows either, so the record was rewritten with one row. The fix is in `chains.transfers` (EVM address lowercased before any store call, like TON's `norm_addr`) and `history_cut`; `store.py` is unchanged. Considered: `lower()` in the SQL (slower on every read, and the fetch record key would still differ) and lowercasing seeds in `case.json` (hides the bug for cases only). Old records under a checksummed key are simply not found and read again once. Selftest section 106; section 74 now replays `bybit-2025` with `--offline` too.
+
 ## Risks / Trade-offs
 
 - [Fixture size grows (seed ≈ 1,000+ rows, ~40 addresses)] → 3 MB budget is enforced by the tool; decision 4 fallback.
