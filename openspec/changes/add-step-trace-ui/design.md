@@ -29,7 +29,7 @@ Prior art: the owner's earlier Streamlit prototype implemented the same workflow
 
 ### 1. A transfer key the page and the file can rely on
 
-Each row gets `key = "<hash>:<from>:<to>:<contract or ''>:<n>"`, where `n` numbers rows equal in the first four parts in the order the reader returned them (one transaction can move the same token twice between the same pair). Addresses in the key use `chains.norm_addr`. CoinJoin rows have key `"coinjoin:<hash>"`. The key identifies the transfer in the journal, the saved file and the edge's transaction list; it is never shown as evidence (the hash is).
+Each row gets `key = "<hash>:<from>:<to>:<contract or ''>:<n>"`, where `n` numbers rows equal in the first four parts ordered by value, then time, then the order the reader returned them, so either end's listing numbers them alike (one transaction can move the same token twice between the same pair). Addresses in the key use `chains.norm_addr`. CoinJoin rows have key `"coinjoin:<hash>:<n>"` (one round gives one address several rows). The key identifies the transfer in the journal, the saved file and the edge's transaction list; it is never shown as evidence (the hash is).
 
 Alternative: the hash alone. Rejected: internal and token transfers share a hash with the outer transaction.
 

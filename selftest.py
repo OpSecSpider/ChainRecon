@@ -6295,6 +6295,78 @@ finally:
     (tron87._get, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES, reads95) = saved95
     chains._READS.clear(); chains._READS.update(reads95)
 
+section("96. Step tracing: transfer keys, direction, pages and counterparty groups (add-step-trace-ui 1.1)")
+from chainrecon import steptrace
+A96 = "0x" + "a" * 40
+B96 = "0x" + "B" * 40            # mixed case: keys and counterparties use norm_addr
+C96 = "0x" + "c" * 40
+USDT96 = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+rows96 = [
+    # one transaction moves USDT twice from A to B, and once ETH
+    {"hash": "0xt1", "from": A96, "to": B96, "value": 5.0, "timestamp": 100, "symbol": "USDT", "contract": USDT96},
+    {"hash": "0xt1", "from": A96, "to": B96, "value": 3.0, "timestamp": 100, "symbol": "USDT", "contract": USDT96},
+    {"hash": "0xt1", "from": A96, "to": B96, "value": 1.0, "timestamp": 100, "symbol": "ETH"},
+    {"hash": "0xt2", "from": C96, "to": A96, "value": 2.0, "timestamp": 300, "symbol": "ETH"},
+    {"hash": "0xt3", "from": A96, "to": B96, "value": 4.0, "timestamp": 200, "symbol": "ETH"},
+]
+k96 = [r["key"] for r in steptrace.keyed(rows96, "eth")]
+b96 = B96.lower()
+check("two moves of one token in one transaction get :0 and :1",
+      sorted(k96[:2]) == [f"0xt1:{A96}:{b96}:{USDT96.lower()}:0", f"0xt1:{A96}:{b96}:{USDT96.lower()}:1"]
+      and k96[1].endswith(":0") and k96[0].endswith(":1"), str(k96[:2]))
+check("native rows have an empty contract part; all keys differ",
+      k96[2] == f"0xt1:{A96}:{b96}::0" and len(set(k96)) == len(k96), str(k96))
+# the same transfer listed from B's side, in another order and with B spelled in lower case
+fromB96 = [dict(rows96[i], to=b96) for i in (4, 2, 1, 0)]
+kB96 = {r["key"] for r in steptrace.keyed(fromB96, "eth")}
+check("a transfer listed from both ends has one key", kB96 == {k96[0], k96[1], k96[2], k96[4]}, str(kB96))
+ann96 = steptrace.annotate(rows96, A96, "eth")
+check("direction and counterparty per row",
+      [(r["direction"], r["counterparty"]) for r in ann96]
+      == [("out", b96)] * 3 + [("in", C96)] + [("out", b96)]
+      and all(r["cp_type"] == "unknown" and r["noise"] is None for r in ann96), str(ann96[:1]))
+ch96 = steptrace.chronology(ann96, page=1, per_page=2)
+check("chronology: newest first, page cut, pages_total = ceil(total / per_page)",
+      [r["hash"] for r in ch96["rows"]] == ["0xt2", "0xt3"]
+      and (ch96["total"], ch96["page"], ch96["per_page"], ch96["pages_total"]) == (5, 1, 2, 3), str(ch96))
+check("last page holds the rest; an empty listing has 0 pages",
+      len(steptrace.chronology(ann96, 3, 2)["rows"]) == 1 and steptrace.chronology([], 1, 50)["pages_total"] == 0)
+g96 = steptrace.groups(ann96)
+gk96 = [(g["counterparty"], g["direction"], g["symbol"], g["count"], g["total"]) for g in g96]
+check("groups never add different symbols; most transfers first",
+      gk96 == [(b96, "out", "USDT", 2, 8.0), (b96, "out", "ETH", 2, 5.0), (C96, "in", "ETH", 1, 2.0)]
+      and (g96[1]["first"], g96[1]["last"]) == (100, 200) and set(g96[0]["keys"]) == {k96[0], k96[1]}, str(gk96))
+li96 = steptrace.listing(rows96, A96, "eth", view="counterparty", direction="out", only=B96)
+check("listing filters by direction and counterparty before grouping",
+      li96["total"] == 2 and all(g["counterparty"] == b96 for g in li96["groups"]), str(li96))
+check("listing direction=in keeps only incoming rows",
+      [r["hash"] for r in steptrace.listing(rows96, A96, "eth", direction="in")["rows"]] == ["0xt2"])
+
+# UTXO rows and CoinJoin rows from the stubbed Bitcoin fetcher (history of section 61)
+saved96 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs")}
+store96 = chains.USE_STORE
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H61
+try:
+    chains.USE_STORE = False
+    brows96 = steptrace.annotate(chains.transfers(ME61, "btc", limit=100), ME61, "btc")
+    cj96 = [r for r in brows96 if r.get("kind") == "coinjoin"]
+    plain96 = [r for r in brows96 if not r.get("kind")]
+    check("UTXO rows get keys; CoinJoin rows coinjoin:<hash>:<n>",
+          brows96 and all(r.get("key") for r in brows96) and len({r["key"] for r in brows96}) == len(brows96)
+          and cj96 and all(r["key"].startswith(f"coinjoin:{r['hash']}:") for r in cj96)
+          and all(r["key"].startswith(f"{r['hash']}:") for r in plain96), str([r["key"] for r in brows96]))
+    check("UTXO directions: paid TO61, funded by FUND61",
+          any(r["direction"] == "out" and r["counterparty"] == TO61 for r in plain96)
+          and any(r["direction"] == "in" and r["counterparty"] == FUND61 for r in plain96))
+    check("CoinJoin rows are left out of counterparty groups",
+          sum(g["count"] for g in steptrace.groups(brows96)) == len(plain96))
+finally:
+    for n96, f96 in saved96.items():
+        setattr(bitcoin, n96, f96)
+    chains.USE_STORE = store96
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
