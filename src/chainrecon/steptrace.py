@@ -13,7 +13,7 @@ reads them.
 import math
 from typing import Dict, Iterable, List, Optional
 
-from chainrecon import chains
+from chainrecon import chains, poisoning, spam
 from chainrecon.labels import labels as _labels
 
 
@@ -69,6 +69,60 @@ def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
     return out
 
 
+NOISE = ("fake_token", "lookalike", "dust")
+
+
+def _tail(address: str, chain: str) -> str:
+    # every resemblance poisoning.resemblance accepts shares at least the last two
+    # characters of the address body, so look-alikes are only looked for among these
+    return poisoning._body(address, chain)[-2:]
+
+
+def classify(rows: List[Dict], chain: str, asset: Optional[Dict] = None) -> List[Dict]:
+    """Set `noise` on annotated `rows` of one listing (decision 4 of the design).
+
+    The first that applies: `fake_token` (a token `spam.verdict` marks junk),
+    `lookalike` (a counterparty the address never sent a real transfer to, that
+    resembles one it did, as `poisoning.resemblance` judges; a weak resemblance
+    counts only for a zero or dust row, the bait), `dust` (received below
+    `spam.dust_threshold`; what the address sent itself is never dust). Rows are
+    only marked: the panel hides them, nothing else reads the mark.
+    """
+    limit = spam.dust_threshold(chain, asset)
+    for r in rows:
+        r["noise"] = None
+        if r.get("kind") == "coinjoin":
+            continue                   # mixing, not a payment: the CoinJoin panel explains it
+        c = r.get("contract") or ""
+        if c and spam.verdict(chain, c, r.get("symbol") or "", r.get("name") or "",
+                              bool(r.get("flagged"))):
+            r["noise"] = "fake_token"
+    small = lambda r: (r.get("value") or 0) <= 0 or (r.get("value") or 0) < limit
+    paid: Dict[str, List[str]] = {}
+    for r in rows:
+        cp = r.get("counterparty")
+        if cp and r.get("direction") == "out" and r["noise"] is None and not small(r):
+            paid.setdefault(_tail(cp, chain), [])
+            if cp not in paid[_tail(cp, chain)]:
+                paid[_tail(cp, chain)].append(cp)
+    paid_all = {cp for v in paid.values() for cp in v}
+    seen: Dict[str, Optional[str]] = {}
+    for r in rows:
+        cp = r.get("counterparty")
+        if r["noise"] is not None or r.get("kind") == "coinjoin" or not cp:
+            continue
+        if cp not in paid_all:
+            if cp not in seen:
+                found = [poisoning.resemblance(cp, p, chain) for p in paid.get(_tail(cp, chain), ())]
+                seen[cp] = "strong" if "strong" in found else ("weak" if "weak" in found else None)
+            if seen[cp] == "strong" or (seen[cp] == "weak" and small(r)):
+                r["noise"] = "lookalike"
+                continue
+        if r.get("direction") == "in" and small(r):
+            r["noise"] = "dust"
+    return rows
+
+
 def chronology(rows: List[Dict], page: int = 1, per_page: int = 50) -> Dict:
     """One page of `rows`, newest first."""
     ordered = sorted(rows, key=lambda r: r.get("timestamp") or 0, reverse=True)
@@ -113,12 +167,20 @@ def _page(items: List, page: int, per_page: int, name: str) -> Dict:
 
 def listing(rows: Iterable[Dict], address: str, chain: str, view: str = "chronology",
             page: int = 1, per_page: int = 50, direction: str = "both",
-            only: Optional[str] = None) -> Dict:
-    """Annotated rows filtered by direction and counterparty, then cut into a page."""
-    out = annotate(rows, address, chain)
+            only: Optional[str] = None, noise: str = "hide",
+            asset: Optional[Dict] = None) -> Dict:
+    """Annotated and classified rows filtered by direction and counterparty, noise
+    hidden (counted in `hidden` by reason) unless `noise="show"`, then cut into a page.
+    Noise is judged on the whole listing: what the address paid decides look-alikes."""
+    out = classify(annotate(rows, address, chain), chain, asset)
     if direction in ("in", "out"):
         out = [r for r in out if r["direction"] == direction]
     if only:
         cp = chains.norm_addr(only, chain)
         out = [r for r in out if r["counterparty"] == cp]
-    return (counterparty if view == "counterparty" else chronology)(out, page, per_page)
+    hidden = {n: sum(1 for r in out if r["noise"] == n) for n in NOISE}
+    if noise != "show":
+        out = [r for r in out if r["noise"] is None]
+    res = (counterparty if view == "counterparty" else chronology)(out, page, per_page)
+    res["hidden"] = hidden
+    return res

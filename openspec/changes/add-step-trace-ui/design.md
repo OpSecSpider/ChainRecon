@@ -72,6 +72,8 @@ Per row, the first that applies:
 - `lookalike`: the counterparty is not one the address sent a non-dust transfer to, and `poisoning.resemblance(counterparty, paid, chain)` holds for some counterparty `paid` that it did send one to.
 - `dust`: value below `spam.dust_threshold(chain, asset)` and the address did not send it.
 
+A weak resemblance (the cheap Tron-style match of a few end characters) counts only for a zero or dust row, the bait; a strong one for any row. A counterparty the address paid for real is never `lookalike`: that payment is the evidence. CoinJoin rows are not classified (their own panel explains them). Look-alikes are judged on the whole listing, before the direction and counterparty filters, so `hidden` counts follow the filters but the classification does not.
+
 Hidden rows are counted in `hidden` by reason; `noise=show` returns them with their reason, and the panel marks them. Nothing else (graph, exports, `/api/trace`, case files) reads this classification. A transfer the investigator adds while noise is shown is added like any other.
 
 ### 5. Heavy addresses

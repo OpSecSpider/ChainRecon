@@ -6366,6 +6366,53 @@ finally:
         setattr(bitcoin, n96, f96)
     chains.USE_STORE = store96
 
+section("97. Step tracing: noise hidden in the panel, counted by reason (add-step-trace-ui 1.2)")
+D97 = "0x" + "d" * 40                          # unknown dust sender
+E97 = "0x" + "e" * 40                          # the address itself sends dust here
+L97 = "0x" + "bbbb" + "1" * 32 + "bbbb"        # strong look-alike of B96 (4 + 4 characters)
+W97 = "0xb" + "2" * 37 + "bb"                  # weak look-alike of B96 (1 + 2 characters)
+FAKE97 = "0x" + "f" * 40                       # a "USDT" that is not the real contract
+rows97 = [
+    {"hash": "0xp1", "from": A96, "to": B96, "value": 4.0, "timestamp": 100, "symbol": "ETH"},
+    {"hash": "0xd1", "from": D97, "to": A96, "value": 0.00001, "timestamp": 110, "symbol": "ETH"},
+    {"hash": "0xd2", "from": A96, "to": E97, "value": 0.00001, "timestamp": 120, "symbol": "ETH"},
+    {"hash": "0xl1", "from": L97, "to": A96, "value": 0.0, "timestamp": 130, "symbol": "ETH"},
+    {"hash": "0xw1", "from": W97, "to": A96, "value": 0.0, "timestamp": 140, "symbol": "ETH"},
+    {"hash": "0xw2", "from": W97, "to": A96, "value": 3.0, "timestamp": 150, "symbol": "ETH"},
+    {"hash": "0xf1", "from": D97, "to": A96, "value": 1000.0, "timestamp": 160, "symbol": "USDT",
+     "contract": FAKE97},
+    {"hash": "0xr1", "from": C96, "to": A96, "value": 2.0, "timestamp": 170, "symbol": "ETH"},
+]
+show97 = steptrace.listing(rows97, A96, "eth", noise="show", per_page=200)
+why97 = {r["hash"]: r["noise"] for r in show97["rows"]}
+check("dust received is dust; dust the address sent is kept",
+      why97["0xd1"] == "dust" and why97["0xd2"] is None, str(why97))
+check("zero-value transfer from a look-alike of a paid counterparty is lookalike",
+      why97["0xl1"] == "lookalike" and why97["0xp1"] is None, str(why97))
+check("weak resemblance counts only for bait: zero row lookalike, a real payment kept",
+      why97["0xw1"] == "lookalike" and why97["0xw2"] is None, str(why97))
+check("counterfeit token is fake_token (before dust or look-alike); a plain payment is kept",
+      why97["0xf1"] == "fake_token" and why97["0xr1"] is None, str(why97))
+hide97 = steptrace.listing(rows97, A96, "eth", per_page=200)
+check("noise=hide (default) drops classified rows and counts them by reason",
+      [r["hash"] for r in hide97["rows"]] == ["0xr1", "0xw2", "0xd2", "0xp1"]
+      and hide97["hidden"] == {"fake_token": 1, "lookalike": 2, "dust": 1}
+      and hide97["total"] == 4 and show97["total"] == 8 and show97["hidden"] == hide97["hidden"], str(hide97))
+check("hidden counts follow the direction filter; look-alikes judged on the whole listing",
+      steptrace.listing(rows97, A96, "eth", direction="in")["hidden"] == {"fake_token": 1, "lookalike": 2, "dust": 1}
+      and steptrace.listing(rows97, A96, "eth", direction="out")["hidden"] == {"fake_token": 0, "lookalike": 0, "dust": 0})
+paid97 = rows97 + [{"hash": "0xp2", "from": A96, "to": L97, "value": 5.0, "timestamp": 180, "symbol": "ETH"}]
+pw97 = {r["hash"]: r["noise"] for r in steptrace.listing(paid97, A96, "eth", noise="show", per_page=200)["rows"]}
+check("once the address paid a look-alike for real, it is a paid counterparty: payment shown, bait only dust",
+      pw97["0xp2"] is None and pw97["0xl1"] == "dust", str(pw97))
+usdt97 = {"contract": USDT96, "symbol": "USDT", "stable": True}
+tok97 = [{"hash": "0xs1", "from": D97, "to": A96, "value": 0.5, "timestamp": 1, "symbol": "USDT", "contract": USDT96},
+         {"hash": "0xs2", "from": C96, "to": A96, "value": 50.0, "timestamp": 2, "symbol": "USDT", "contract": USDT96}]
+tl97 = steptrace.listing(tok97, A96, "eth", asset=usdt97)
+check("stablecoin listing: under a dollar received is dust, the real token is not fake",
+      [r["hash"] for r in tl97["rows"]] == ["0xs2"] and tl97["hidden"]["dust"] == 1
+      and tl97["hidden"]["fake_token"] == 0, str(tl97))
+
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
