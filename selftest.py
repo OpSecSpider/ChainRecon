@@ -6517,6 +6517,13 @@ check("Undo pops exactly the last step and redraws; it never removes step 0",
 check("a step keeps only transfers not already on the graph",
       "!have.has(r.key)" in add99 and "journal.steps.push(" in add99)
 check("a new investigation starts a new journal", "journal=null; syncUndo();" in run99)
+free99, spread99 = js_fn99("freeLayout"), js_fn99("spread")
+check("after the first layout a node can be dragged anywhere: hierarchical layout and physics off, positions kept",
+      "freeLayout();" in html99 and "hierarchical:{enabled:false}" in free99
+      and "network.setOptions({physics:{enabled:false}})" in free99 and "nodes.update(" in free99)
+check("the arrows stretch and compress along the flow around the investigated address",
+      'id="wider"' in html99 and 'id="narrower"' in html99 and "x:c.x+(v.x-c.x)*f" in spread99
+      and "spread(1.3)" in html99 and "spread(1/1.3)" in html99)
 
 
 print("\n" + "=" * 72)

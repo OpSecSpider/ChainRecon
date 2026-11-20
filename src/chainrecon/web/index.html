@@ -279,6 +279,8 @@
       <button id="zin"  title="Zoom in">+</button>
       <button id="zout" title="Zoom out">−</button>
       <button id="zroot" title="Centre on the investigated address">⌖</button>
+      <button id="wider" title="Stretch the arrows (drag a node to move it alone)">⟷</button>
+      <button id="narrower" title="Compress the arrows">→←</button>
     </div>
   </div>
  </div>
@@ -309,6 +311,27 @@ const NON_EVM={btc:a=>`https://mempool.space/address/${a}`,
                ton:a=>`https://tonviewer.com/${a}`};
 const $=s=>document.querySelector(s);
 let network=null, lastGraph=null, rootId=null;
+
+// The hierarchical layout places the hops left to right, but while it is on a node
+// moves only across the flow, so an arrow can be neither stretched nor shortened.
+// Keep the positions it computed and switch it off: every node can then be dragged
+// anywhere. A redraw (new step, Undo) lays the graph out afresh.
+function freeLayout(){
+  if(!network) return;
+  const p=network.getPositions();
+  network.setOptions({layout:{hierarchical:{enabled:false}}});
+  // leaving the hierarchical layout restores vis-network's default physics, which
+  // would pull the nodes together; it has to be switched off in a call of its own
+  network.setOptions({physics:{enabled:false}});
+  network.body.data.nodes.update(Object.entries(p).map(([id,v])=>({id,x:v.x,y:v.y})));
+}
+// Stretch (f > 1) or compress (f < 1) every arrow along the flow, around the
+// investigated address; dragged positions are kept and scaled with the rest.
+function spread(f){
+  if(!network) return;
+  const p=network.getPositions(), c=p[rootId]||{x:0,y:0};
+  network.body.data.nodes.update(Object.entries(p).map(([id,v])=>({id,x:c.x+(v.x-c.x)*f,y:v.y})));
+}
 const MIN_SCALE=0.42;   // below this, nodes/labels become unreadable dots
 
 function showScale(){
@@ -435,7 +458,7 @@ function renderGraph(g){
   network=new vis.Network(el,data,opts);
   rootId=(g.nodes.find(x=>x.root)||g.nodes[0]||{}).id;
   network.on('zoom',showScale);
-  network.once('afterDrawing',()=>{ el.classList.add('on'); fitNice(); });
+  network.once('afterDrawing',()=>{ freeLayout(); el.classList.add('on'); fitNice(); });
 
   network.on('click',p=>{
     if(p.nodes.length){
@@ -993,6 +1016,8 @@ function downloadCsv(){
 $('#go').onclick=run;
 $('#undo').onclick=undoStep;
 $('#fit').onclick=()=>network&&fitNice();
+$('#wider').onclick=()=>spread(1.3);
+$('#narrower').onclick=()=>spread(1/1.3);
 $('#zin').onclick=()=>zoomBy(1.35);
 $('#zout').onclick=()=>zoomBy(1/1.35);
 $('#zroot').onclick=()=>{
