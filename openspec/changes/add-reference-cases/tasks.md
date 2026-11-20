@@ -7,7 +7,7 @@
 
 ## 2. The three cases
 
-- [ ] 2.1 `dmm-2024` (Bitcoin, keyless): `case.json` with Beosin seed and 10 addresses, window 2024-05-31…2024-08-31; freeze with the tool; accept. Verify: facts `sends-to` pass; size within budget; note in `case.json` what the trace shows past the split (mixer / CoinJoin / unknown).
+- [x] 2.1 `dmm-2024` (Bitcoin, keyless): `case.json` with Beosin seed and 10 addresses, window 2024-05-31…2024-08-31; freeze with the tool; accept. Verify: facts `sends-to` pass; size within budget; note in `case.json` what the trace shows past the split (mixer / CoinJoin / unknown).
 - [ ] 2.2 `ronin-2022` (Ethereum, needs the owner's Etherscan key): `case.json` with OFAC seed, window 2022-03-23…2022-04-20; freeze; accept. Verify: facts `root-type sanctioned` and `reaches-type mixer` pass.
 - [ ] 2.3 `bybit-2025` (Ethereum): `case.json` with the seed and FBI PSA addresses, window 2025-02-21…2025-03-04; freeze; accept. Verify: `fan-out` passes; `reaches-any` kept or dropped with its reason.
 

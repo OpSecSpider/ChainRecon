@@ -1,0 +1,187 @@
+{
+ "tree": [
+  "⚪ 1B6rJRfjTX…kdZw7P",
+  "├── ──500.0000 BTC (1 tx)──▶ ⚪ bc1qrtltlc…4l2uka",
+  "│   └── ──499.9999 BTC (1 tx)──▶ ⚪ bc1qhfyq8e…z7958t",
+  "│       ├── ──250.0000 BTC (1 tx)──▶ ⚪ bc1qqsxt29…wz4qnp",
+  "│       └── ──249.9996 BTC (1 tx)──▶ ⚪ bc1qfyunt5…s99w4d",
+  "├── ──500.0000 BTC (1 tx)──▶ ⚪ bc1q2tu4dx…4gzytd",
+  "│   └── ──499.9999 BTC (1 tx)──▶ ⚪ bc1qap508d…gfvrff",
+  "│       ├── ──250.0000 BTC (1 tx)──▶ ⚪ bc1qgzaxrw…jv37ys",
+  "│       └── ──249.9996 BTC (1 tx)──▶ ⚪ bc1q2qaf4j…cc6xgl",
+  "└── ──500.0000 BTC (1 tx)──▶ ⚪ bc1qx6jpnn…0trrq7",
+  "    └── ──499.9999 BTC (1 tx)──▶ ⚪ bc1q5kxa6s…40lzla",
+  "        ├── ──250.0000 BTC (1 tx)──▶ ⚪ bc1q6zd26j…tmc99t",
+  "        └── ──249.9996 BTC (1 tx)──▶ ⚪ bc1qyv9vaz…207f23"
+ ],
+ "findings": [],
+ "graph": {
+  "nodes": [
+   [
+    "1B6rJRfjTXwEy36SCs5zofGMmdv2kdZw7P",
+    "unknown",
+    false,
+    null,
+    0
+   ],
+   [
+    "bc1q2qaf4jzj6ldh8wn4pph9hd8uywpr8tuqcc6xgl",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "bc1q2tu4dxyvnaquar96mj99yqjanfzgg3fv4gzytd",
+    "unknown",
+    false,
+    null,
+    1
+   ],
+   [
+    "bc1q5kxa6saeqd8k8770973wyevkvdkwh7xx40lzla",
+    "unknown",
+    false,
+    null,
+    2
+   ],
+   [
+    "bc1q6zd26jatqf7q32q4sqpmp6dhkz809850tmc99t",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "bc1qap508d6flapa8tq7f4lm8v800wsld46kgfvrff",
+    "unknown",
+    false,
+    null,
+    2
+   ],
+   [
+    "bc1qfyunt5fp2l5mlqxcl5l65m6muwgw4vmgs99w4d",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "bc1qgzaxrw4gl050qvkzueuk3fcwzlyjk3sljv37ys",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "bc1qhfyq8e352hhtxywe80hy9ugu4yvc9nmuz7958t",
+    "unknown",
+    false,
+    null,
+    2
+   ],
+   [
+    "bc1qqsxt29znmllwwnyfsekysl6ms277rgzqwz4qnp",
+    "unknown",
+    false,
+    null,
+    3
+   ],
+   [
+    "bc1qrtltlc7zjzj3knde2tqjt7tl2p5l2keh4l2uka",
+    "unknown",
+    false,
+    null,
+    1
+   ],
+   [
+    "bc1qx6jpnnfjrfcx9ehhdmj7qqyzpyd8pek00trrq7",
+    "unknown",
+    false,
+    null,
+    1
+   ],
+   [
+    "bc1qyv9vaz6f5hzsj26atvkj4yvdxvkyl0qc207f23",
+    "unknown",
+    false,
+    null,
+    3
+   ]
+  ],
+  "edges": [
+   [
+    "1B6rJRfjTXwEy36SCs5zofGMmdv2kdZw7P",
+    "bc1q2tu4dxyvnaquar96mj99yqjanfzgg3fv4gzytd",
+    500.0,
+    1
+   ],
+   [
+    "1B6rJRfjTXwEy36SCs5zofGMmdv2kdZw7P",
+    "bc1qrtltlc7zjzj3knde2tqjt7tl2p5l2keh4l2uka",
+    500.0,
+    1
+   ],
+   [
+    "1B6rJRfjTXwEy36SCs5zofGMmdv2kdZw7P",
+    "bc1qx6jpnnfjrfcx9ehhdmj7qqyzpyd8pek00trrq7",
+    500.0,
+    1
+   ],
+   [
+    "bc1q2tu4dxyvnaquar96mj99yqjanfzgg3fv4gzytd",
+    "bc1qap508d6flapa8tq7f4lm8v800wsld46kgfvrff",
+    499.9999,
+    1
+   ],
+   [
+    "bc1q5kxa6saeqd8k8770973wyevkvdkwh7xx40lzla",
+    "bc1q6zd26jatqf7q32q4sqpmp6dhkz809850tmc99t",
+    250.0,
+    1
+   ],
+   [
+    "bc1q5kxa6saeqd8k8770973wyevkvdkwh7xx40lzla",
+    "bc1qyv9vaz6f5hzsj26atvkj4yvdxvkyl0qc207f23",
+    249.9996,
+    1
+   ],
+   [
+    "bc1qap508d6flapa8tq7f4lm8v800wsld46kgfvrff",
+    "bc1q2qaf4jzj6ldh8wn4pph9hd8uywpr8tuqcc6xgl",
+    249.9996,
+    1
+   ],
+   [
+    "bc1qap508d6flapa8tq7f4lm8v800wsld46kgfvrff",
+    "bc1qgzaxrw4gl050qvkzueuk3fcwzlyjk3sljv37ys",
+    250.0,
+    1
+   ],
+   [
+    "bc1qhfyq8e352hhtxywe80hy9ugu4yvc9nmuz7958t",
+    "bc1qfyunt5fp2l5mlqxcl5l65m6muwgw4vmgs99w4d",
+    249.9996,
+    1
+   ],
+   [
+    "bc1qhfyq8e352hhtxywe80hy9ugu4yvc9nmuz7958t",
+    "bc1qqsxt29znmllwwnyfsekysl6ms277rgzqwz4qnp",
+    250.0,
+    1
+   ],
+   [
+    "bc1qrtltlc7zjzj3knde2tqjt7tl2p5l2keh4l2uka",
+    "bc1qhfyq8e352hhtxywe80hy9ugu4yvc9nmuz7958t",
+    499.9999,
+    1
+   ],
+   [
+    "bc1qx6jpnnfjrfcx9ehhdmj7qqyzpyd8pek00trrq7",
+    "bc1q5kxa6saeqd8k8770973wyevkvdkwh7xx40lzla",
+    499.9999,
+    1
+   ]
+  ]
+ }
+}
