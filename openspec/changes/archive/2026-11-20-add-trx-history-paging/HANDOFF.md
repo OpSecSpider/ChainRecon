@@ -18,4 +18,5 @@ All tasks done, one commit per step (find them by message: "propose add-trx-hist
 ## Not done / next
 
 - Not run against live TronGrid; checked with stubs only.
+- Archived 2026-11-20 at the owner's request: new main spec `tron-native-history` (5 requirements); merged into `main` the same day.
 - Follow-ups: incremental Tron reads by `min_timestamp`; widen the Bybit reference-case window past 2025-02-22; oldest-first native Tron reads past contract calls (`funder`) if needed.
