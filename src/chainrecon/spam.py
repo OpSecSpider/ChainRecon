@@ -18,6 +18,20 @@ from typing import Optional
 
 from chainrecon import assets
 
+# Amounts below these are treated as dust: spam sent to well-known addresses to
+# pollute their history (and sometimes to deanonymise the owner). Left in, dust
+# drowns out the transfers an investigation is actually about.
+DUST = {"btc": 0.0005, "ltc": 0.001, "doge": 5.0, "eth": 0.002, "bsc": 0.005, "polygon": 5.0,
+        "arbitrum": 0.002, "optimism": 0.002, "base": 0.002,
+        "tron": 5.0, "sol": 0.01, "ton": 0.01}
+
+
+def dust_threshold(chain: str, asset: Optional[dict] = None) -> float:
+    if asset:                      # stablecoins: anything under a dollar is noise
+        return 1.0 if asset.get("stable") else 0.0
+    return DUST.get(chain, 0.0)
+
+
 # Cyrillic and Greek letters that look like Latin ones, and ₮ for T
 _LOOKALIKE = str.maketrans({
     "а": "a", "в": "b", "е": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p",
