@@ -16,7 +16,7 @@
 
 ## 4. Checks and docs
 
-- [ ] 4.1 `openspec/docs/architecture.md` ("Resource limits": token lists paged, `contractaddress`, same cap), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs say token histories page and how a cut is shown.
+- [x] 4.1 `openspec/docs/architecture.md` ("Resource limits": token lists paged, `contractaddress`, same cap), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs say token histories page and how a cut is shown.
 - [ ] 4.2 Full checks: `python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-erc20-history-paging --strict`; HANDOFF.md in the change folder. Verify: both pass.
 
 ## Workflow follow-up

@@ -202,8 +202,28 @@ returns its record (pages, rows, dust, oldest block and date), and the tree prin
 a `history_cut` attribute, and case files (MD/HTML/JSON) list it under "History
 cut". The record is stored in `fetched` (store version 10): a stale record is
 extended incrementally from `newest_block`, `--fresh` re-reads it whole, and
-`--offline` gives the stored rows and the same cut note without fetching. ERC-20
-(`tokentx`) histories are not paged yet.
+`--offline` gives the stored rows and the same cut note without fetching.
+
+**ERC-20 token history pages** (`add-erc20-history-paging`). Poisoning on token
+contracts looks the same: zero-value `transferFrom(victim, lookalike, 0)` calls on
+USDT and fake "USDT" tokens fill the newest `tokentx` page. One-token reads
+(`trace --asset usdt`) send `contractaddress`, so fake tokens never come back, and
+`chains._evm_token` pages `tokentx` back by the same block cursor, through the same
+`_evm_list` reader (token row key `(hash, contract, from, to, value)`). A token row
+counts when its value is positive, `spam.verdict` does not mark it junk, and either
+the address sent it or it is at least `spam.dust_threshold` for that asset (0 for an
+unknown token; 1 unit for stablecoins); zero-value and fake-token rows never count,
+even with `from` = address. All rows are still returned and stored, so poisoning
+checks see them. The cap is the same `--history-pages`: per address and asset at
+most pages requests and pages × limit rows. A cut token history is reported where a
+native one is, in token words and numbers only — "history cut: read 5 pages (5000
+token transfers, 4990 of them dust or fake tokens) back to <date> — older transfers
+not read; raise --history-pages" — never with a token name or symbol from the chain.
+The record is stored under the asset key (contract, or `*` for all tokens) in the
+same version-10 columns, with the same incremental, `--fresh` and `--offline`
+rules; `chains.history_cut(address, chain, asset_key)` answers it. `token_holdings`
+reads through `transfers(asset=*)` (store reuse), and `tokens` prints the cut line
+when that read was cut. TRC-20 (Tron) histories are not paged yet.
 
 A change that walks the transaction graph, grows a cluster, draws a graph or pulls
 a whole contract's history states in its proposal and design:
