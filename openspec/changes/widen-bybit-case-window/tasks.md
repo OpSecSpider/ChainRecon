@@ -2,7 +2,7 @@
 
 ## 1. Tools
 
-- [ ] 1.1 `tools/refresh_reference_cases.py`: `eth_fetcher` pages each list by the `endblock` cursor, 1000 rows a page, at most `PAGE_CAP = 5` pages; truncated only when the last page is full or the cursor does not move (decision 2). Verify: selftest with a stubbed `etherscan._call` — 2 full pages and a short one give all rows once; a 5th full page marks the address truncated; the boundary block is not doubled.
+- [x] 1.1 `tools/refresh_reference_cases.py`: `eth_fetcher` pages each list by the `endblock` cursor, 1000 rows a page, at most `PAGE_CAP = 5` pages; truncated only when the last page is full or the cursor does not move (decision 2). Verify: selftest with a stubbed `etherscan._call` — 2 full pages and a short one give all rows once; a 5th full page marks the address truncated; the boundary block is not doubled. Done: `eth_list(call, action, address, first, last)`, selftest section 104 (859 passed).
 - [ ] 1.2 `tools/reference_cases.py`: replay stubs take `startblock`/`endblock`, return at most `min(limit, 1000)` rows (decision 3). Verify: selftest — a frozen list of 1500 rows with dust on top is read past the dust through `chains`; `ronin-2022`, `bybit-2025` (old window) and `dmm-2024` replay unchanged.
 
 ## 2. Bybit case

@@ -6813,6 +6813,99 @@ check("the page warns before unload while steps or notes are unsaved",
       and "journal.dirty=true" in js_fn99("addStep") and "journal.dirty=true" in js_fn99("undoStep")
       and "J.dirty=false" in js_fn99("saveInvestigation"))
 
+
+section("104. Refreshing a reference case pages Etherscan lists by the end-block cursor (widen-bybit-case-window 1.1)")
+import refresh_reference_cases as rr104
+from chainrecon.fetchers import etherscan as es104
+A104 = "0x" + "a1" * 20
+CALLS104 = []
+
+
+def rows104(n, per_block=3, top=21_000_000, ts=None):
+    """n rows newest first, `per_block` rows a block; internal-style twins in each block."""
+    out = []
+    for i in range(n):
+        b = top - i // per_block
+        out.append({"hash": f"0x{b:062x}{i % per_block:02x}" if per_block > 1 else f"0x{i:064x}",
+                    "from": A104, "to": "0x" + "b2" * 20, "value": "1", "isError": "0",
+                    "timeStamp": str(ts if ts is not None else 1_740_200_000 - i), "blockNumber": str(b)})
+    return out
+
+
+def call104(lists):
+    def call(params):
+        CALLS104.append(dict(params))
+        lo, hi = int(params["startblock"]), int(params["endblock"])
+        got = [t for t in lists.get(params["action"], []) if lo <= int(t["blockNumber"]) <= hi]
+        got.sort(key=lambda t: int(t["blockNumber"]), reverse=params["sort"] == "desc")
+        return {"status": "1", "message": "OK", "result": got[:int(params["offset"])]}
+    return call
+
+
+# two equal internal transfers of one transaction in the boundary block must stay two
+twin104 = rows104(2300)
+twin104[998] = dict(twin104[997])           # same block, same hash, from, to, value
+del CALLS104[:]
+got104, cut104 = rr104.eth_list(call104({"txlistinternal": twin104}), "txlistinternal", A104, 20_000_000, 21_000_000)
+check("page 1 is the window's block range, newest first, 1000 rows",
+      CALLS104[0] == {"module": "account", "action": "txlistinternal", "address": A104, "startblock": "20000000",
+                      "endblock": "21000000", "page": "1", "offset": "1000", "sort": "desc"}, str(CALLS104[0]))
+check("2300 rows are read in 3 pages, each once, not cut",
+      len(CALLS104) == 3 and not cut104 and len(got104) == 2300
+      and sorted(map(json72.dumps, got104)) == sorted(map(json72.dumps, twin104)), f"{len(CALLS104)} {len(got104)} {cut104}")
+check("page k+1 asks endblock = the lowest block of page k",
+      [c["endblock"] for c in CALLS104] == ["21000000", str(21_000_000 - 999 // 3), str(21_000_000 - 1998 // 3)],
+      str([c["endblock"] for c in CALLS104]))
+check("two equal transfers in the boundary block stay two",
+      sum(1 for t in got104 if t == twin104[997]) == 2)
+
+del CALLS104[:]
+got104b, cut104b = rr104.eth_list(call104({"txlist": rows104(6000)}), "txlist", A104, 20_000_000, 21_000_000)
+check("at 5 full pages the list is cut, the cut page kept",
+      len(CALLS104) == 5 and cut104b and 4000 < len(got104b) <= 5000, f"{len(CALLS104)} {len(got104b)}")
+
+del CALLS104[:]
+got104c, cut104c = rr104.eth_list(call104({"txlist": rows104(1200, per_block=1200)}), "txlist", A104, 1, 21_000_000)
+check("a full page of one block cannot move the cursor: cut, no second request",
+      cut104c and len(CALLS104) == 1 and len(got104c) == 1000, f"{len(CALLS104)} {len(got104c)}")
+
+del CALLS104[:]
+nob104 = [{k: v for k, v in t.items() if k != "blockNumber"} for t in rows104(1000)]
+_, cut104d = rr104.eth_list(lambda params: (CALLS104.append(params), {"result": nob104})[1], "txlist", A104, 1, 2)
+check("a full page with a row without a block number is cut, not paged", cut104d and len(CALLS104) == 1)
+
+# the case's fetcher: pages, filters by the window's time, records the cut address
+case104 = {"chain": "eth", "from": "2025-02-21", "until": "2025-03-03"}
+start104, end104 = rc72.window(case104)
+inwin104 = rows104(2100, ts=start104 + 100)
+outwin104 = rows104(5, top=21_100_000, ts=end104 + 10)
+
+
+def es_call104(chain, params, *a, **k):
+    if params.get("action") == "getblocknobytime":
+        return {"status": "1", "result": "20000000" if params["closest"] == "after" else "21100000"}
+    if params["address"].lower() == A104:
+        return call104({"txlist": outwin104 + inwin104, "txlistinternal": []})(params)
+    return call104({"txlist": rows104(7000)})(params)
+
+
+saved104 = es104._call
+try:
+    es104._call = es_call104
+    trunc104 = set()
+    fetch104 = rr104.eth_fetcher(case104, trunc104)
+    h104 = fetch104(A104.upper().replace("0X", "0x"))
+    check("the fetcher keeps every row inside the window, trimmed, and none after it",
+          len(h104["txlist"]) == 2100 and h104["txlistinternal"] == []
+          and all(set(t) <= set(rr104.ETH_KEEP) for t in h104["txlist"]), str(len(h104["txlist"])))
+    check("an address read past one page and not to the cap is not truncated", trunc104 == set(), str(trunc104))
+    B104 = "0x" + "c3" * 20
+    fetch104(B104)
+    check("an address still full at the page cap is recorded as truncated (lowercase key)",
+          trunc104 == {B104}, str(trunc104))
+finally:
+    es104._call = saved104
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
