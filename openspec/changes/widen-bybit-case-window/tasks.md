@@ -1,0 +1,20 @@
+# Tasks
+
+## 1. Tools
+
+- [ ] 1.1 `tools/refresh_reference_cases.py`: `eth_fetcher` pages each list by the `endblock` cursor, 1000 rows a page, at most `PAGE_CAP = 5` pages; truncated only when the last page is full or the cursor does not move (decision 2). Verify: selftest with a stubbed `etherscan._call` — 2 full pages and a short one give all rows once; a 5th full page marks the address truncated; the boundary block is not doubled.
+- [ ] 1.2 `tools/reference_cases.py`: replay stubs take `startblock`/`endblock`, return at most `min(limit, 1000)` rows (decision 3). Verify: selftest — a frozen list of 1500 rows with dust on top is read past the dust through `chains`; `ronin-2022`, `bybit-2025` (old window) and `dmm-2024` replay unchanged.
+
+## 2. Bybit case
+
+- [ ] 2.1 Freeze `bybit-2025` with the window 2025-02-21 … 2025-03-03 (by hand, `ETHERSCAN_API_KEY`); case.json notes, `truncated`, facts (decisions 1, 4, 5). Verify: the tool reports pages, caps and size ≤ 3 MB; the window check and the cited facts pass.
+- [ ] 2.2 Accept `expected.json` with `--expect bybit-2025` after showing the owner the new tree (decision 6). Verify: selftest passes for all three cases, also with `--offline` from the store.
+
+## 3. Checks and docs
+
+- [ ] 3.1 `openspec/docs/architecture.md` (Reference cases: paged freeze, the Bybit window; drop the note that the live CLI can show less), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs match the tool.
+- [ ] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate widen-bybit-case-window --strict`; HANDOFF.md. Verify: both pass.
+
+## Workflow follow-up
+
+- Archive the change and sync the specs; merge `feat/bybit-case-window` into `main` when the owner asks.
