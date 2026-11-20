@@ -6664,6 +6664,65 @@ check("a recorded step empties the ticks and redraws the listing; Undo redraws i
       "picks={rows:new Map(),groups:new Map()}" in js_fn99("finishAdd") and "openTransfers()" in js_fn99("undoStep"))
 
 
+
+# ---------------------------------------------------------------- add-step-trace-ui 2.4
+section("102. Step tracing: one arrow per (from, to, symbol), its transactions in the panel (add-step-trace-ui 2.4)")
+defs102 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "fmtUsd", "pill", "card", "kv", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "STEP_ROW", "journalGraph", "arrowCount", "arrowLabel", "arrowHtml"))
+node102 = shutil100.which("node")
+if node102 and "function arrowHtml(" in defs102 and "function journalGraph(" in defs102:
+    script102 = defs102 + "\nconst EVIL=" + json100.dumps(EVIL100) + r""";
+const row=(i,from,to,sym,v)=>({key:'k'+i,hash:'0xh'+i,from,to,value:v,symbol:sym,timestamp:1700000000+i,counterparty:to,cp_type:'unknown',cp_label:null});
+const J={seed:'a',chain:'tron',asset:'usdt',steps:[{address:'a',keys:['k1','k2','k3','k4','k5'],
+  edges:[row(1,'a','b','USDT',1.5),row(2,'a','b','USDT',2),row(3,'a','b','USDT',0.5),row(4,'a','b','USDC',7),row(5,'a','c','USDT',4)]}]};
+const g=journalGraph(J);
+const ab=g.edges.find(e=>e.to==='b'&&e.symbol==='USDT'), one=g.edges.find(e=>e.to==='c');
+// an auto trace arrow of 4 tx with one row added on top: counted 4, not 5
+const A={seed:'a',chain:'eth',asset:'eth',steps:[{auto:true,address:'a',graph:{symbol:'ETH',
+  nodes:[{id:'a',short:'a',type:'unknown'},{id:'b',short:'b',type:'unknown'}],edges:[{from:'a',to:'b',value:9,tx:4,usd:20}]}},
+  {address:'b',keys:['k9'],edges:[row(9,'a','b','ETH',1)]}]};
+const ga=journalGraph(A).edges[0];
+const evil={from:EVIL,to:'b',symbol:EVIL,value:3,tx:2,rows:[]};
+process.stdout.write(JSON.stringify({arrows:g.edges.length, label:arrowLabel(ab,''), one:arrowLabel(one,''),
+  count:arrowCount(ab), oneCount:arrowCount(one), autoLabel:arrowLabel(ga,'ETH'), autoCount:arrowCount(ga),
+  html:arrowHtml(ab,ab.rows,'tron'),
+  evil:arrowHtml(evil,[{key:'x',hash:'"><script>alert(2)</script>',value:1,symbol:EVIL,timestamp:1,noise:'dust'}],'eth',
+                 {note:EVIL,error:EVIL,more:500})}));
+"""
+    o102 = sp100.run([node102, "-"], input=script102, capture_output=True, text=True, timeout=30)
+    r102 = json100.loads(o102.stdout) if o102.returncode == 0 else {}
+    check("three USDT payments from A to B are one arrow reading '<total> USDT ×3'; another symbol or receiver is its own arrow",
+          r102.get("arrows") == 3 and r102.get("label") == "4 USDT ×3" and r102.get("count") == 3
+          and r102.get("one") == "4 USDT" and r102.get("oneCount") == 1, o102.stderr[:300] or str(r102)[:300])
+    check("an auto-trace arrow keeps its own count and USD; a row added on top is listed, not counted twice",
+          r102.get("autoLabel") == "9 ETH ×4  ≈$20.00" and r102.get("autoCount") == 4, str(r102)[:300])
+    html102 = r102.get("html", "")
+    check("the arrow's panel lists each transaction, newest first, with time, value and an explorer link",
+          html102.count("https://tronscan.org/#/transaction/0xh") == 3
+          and html102.find("0xh3") < html102.find("0xh2") < html102.find("0xh1") and "Arrow · 3 transactions" in html102
+          and "2023-11-14" in html102, html102[:400])
+    evil102 = r102.get("evil", "")
+    check("the arrow's panel shows a hostile symbol, address, hash and note as text",
+          evil102 and "<img" not in evil102 and "<script" not in evil102 and "&lt;img src=x onerror=alert(1)&gt;" in evil102
+          and "the first 1 of 500" in evil102, evil102[:400])
+else:
+    check("arrows are grouped and their panel escapes chain text (node not found: source check only)",
+          "arrowLabel(e,g.symbol)" in html99 and "safeUrl(txUrl(r.hash,c))" in html99)
+
+render102, insp102 = js_fn99("renderGraph"), js_fn99("inspectArrow")
+check("an arrow of one transaction opens it on the explorer; of several, lists them in the panel; CoinJoin keeps its own",
+      "if(arrowCount(e)>1){ inspectArrow(e); return; }" in render102 and "txUrl(h," in render102
+      and "edgeUrl(e.from,e.to)" in render102 and "btcTx(cj.txids[0])" in render102
+      and render102.find("if(cj)") < render102.find("arrowCount(e)>1){"))
+check("an auto-trace arrow reads its transactions from the lighter end, once, filtered to the other end; journal arrows ask nothing",
+      "const auto=!!e.auto||!e.rows;" in insp102 and "if(!auto){ show(e.rows); return; }" in insp102 and "counterparty:e.from" in insp102
+      and "counterparty:e.to" in insp102 and "txCache.get(url)" in insp102 and "fromHeavy&&toHeavy" in insp102
+      and "arrowLoad" in insp102)
+check("a node click drops an arrow listing still on its way",
+      "arrowSeq++" in js_fn99("inspect") and "arrowSeq++" in js_fn99("inspectCoinjoin")
+      and "seq===arrowSeq" in insp102)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

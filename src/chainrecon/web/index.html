@@ -288,7 +288,7 @@
     <div id="graph"></div>
     <div class="cutbanner warn" id="cutBanner" hidden></div>
     <div class="hint" id="hint">Paste an address above and hit <b style="color:var(--text);margin:0 4px">Investigate</b><br>
-      — flow runs left → right. Click a node to inspect it, click a transfer line to open it on the explorer.</div>
+      — flow runs left → right. Click a node to inspect it, click a transfer line to open it on the explorer (a line of several lists them).</div>
     <div class="view" id="v-assess"></div>
     <div class="view" id="v-timeline"></div>
     <div class="view" id="v-victims"></div>
@@ -453,10 +453,13 @@ function renderGraph(g){
             strokeWidth:4,strokeColor:'rgba(8,11,18,.85)',multi:false}
     };
   });
-  const edges=g.edges.map(e=>({
-    from:e.from,to:e.to,arrows:{to:{enabled:true,scaleFactor:.7}},
-    label:`${e.value} ${e.symbol||g.symbol}${e.usd!=null?'  ≈'+fmtUsd(e.usd):''}`,
-    title:`${e.value} ${e.symbol||g.symbol} in ${e.tx} tx${e.memo?' · deposit memo '+e.memo:''} — click to open on explorer`,
+  // one arrow per (from, to, symbol): "<total> <symbol> ×N" (decision 6); the id is the
+  // arrow's index in g.edges, so a click finds the rows behind it
+  const edges=g.edges.map((e,i)=>({
+    id:'e'+i, from:e.from,to:e.to,arrows:{to:{enabled:true,scaleFactor:.7}},
+    label:arrowLabel(e,g.symbol),
+    title:`${e.value} ${e.symbol||g.symbol} in ${arrowCount(e)} tx${e.memo?' · deposit memo '+e.memo:''} — `+
+          (arrowCount(e)>1&&!cjNode(e.to)&&!cjNode(e.from)?'click to list the transactions':'click to open on explorer'),
     font:{color:'#93a1b5',size:10.5,strokeWidth:4,strokeColor:'rgba(8,11,18,.85)',align:'horizontal'},
     color:{color:'rgba(255,255,255,.18)',highlight:'#4d9dff',hover:'#4d9dff'},
     width:1.2, hoverWidth:2.4, selectionWidth:2.4,
@@ -491,10 +494,14 @@ function renderGraph(g){
       const id=p.nodes[0], cj=cjNode(id), de=deNode(id);
       cj?inspectCoinjoin(cj):de?inspectDeadend(de):inspect(id); return;
     }
-    if(p.edges.length){                       // click a transfer line → open on explorer
-      const e=data.edges.get(p.edges[0]);
+    if(p.edges.length){                       // one transaction → explorer; several → listed in the panel
+      const e=g.edges[Number(String(p.edges[0]).slice(1))];
+      if(!e) return;
       const cj=cjNode(e.to)||cjNode(e.from);
-      window.open(cj?btcTx(cj.txids[0]):edgeUrl(e.from,e.to),'_blank','noopener');
+      if(cj){ window.open(btcTx(cj.txids[0]),'_blank','noopener'); return; }
+      if(arrowCount(e)>1){ inspectArrow(e); return; }
+      const h=(e.rows||[]).map(r=>r.hash).find(Boolean);
+      window.open(h?txUrl(h,journal?journal.chain:chain()):edgeUrl(e.from,e.to),'_blank','noopener');
     }
   });
   network.on('doubleClick',p=>{
@@ -502,6 +509,71 @@ function renderGraph(g){
     const cj=cjNode(p.nodes[0]);
     window.open(cj?btcTx(cj.txids[0]):addrUrl(p.nodes[0]),'_blank','noopener');
   });
+}
+
+// ---------- arrows and their transactions (add-step-trace-ui decision 6) ----------
+// An arrow stands for every transfer between two addresses in one symbol. An auto-trace
+// arrow counts its transactions (tx) without hashes; rows added on top are listed with it.
+const arrowCount=e=>Math.max(Number(e.tx)||0,(e.rows||[]).length);
+function arrowLabel(e,symbol){
+  const n=arrowCount(e);
+  return `${e.value} ${e.symbol||symbol}`+(n>1?` ×${n}`:'')+(e.usd!=null?'  ≈'+fmtUsd(e.usd):'');
+}
+const ARROW_PER_PAGE=200;           // one /api/transfers request lists an auto-trace arrow
+let arrowSeq=0;
+// The panel lists an arrow's transactions: from the journal when every row is there,
+// else (an auto-trace arrow) from the listing of its lighter end, filtered to the other end.
+async function inspectArrow(e){
+  const seq=++arrowSeq; inspectSeq++; txs=null;    // the open address's listing is closed
+  const c=journal?journal.chain:chain(), sym=e.symbol||(lastGraph&&lastGraph.symbol)||'';
+  // an untouched auto trace is drawn as /api/trace returned it: its arrows have no rows
+  const auto=!!e.auto||!e.rows;
+  const show=(rows,extra)=>{ if(seq===arrowSeq) $('#side').innerHTML=arrowHtml({...e,auto,symbol:sym},rows,c,extra); };
+  if(!auto){ show(e.rows); return; }
+  const fromHeavy=heavyNode(e.from), toHeavy=heavyNode(e.to);
+  const s=fromHeavy&&!toHeavy?{addr:e.to,direction:'in',counterparty:e.from}
+                              :{addr:e.from,direction:'out',counterparty:e.to};
+  const read=async()=>{
+    show(e.rows||[],{busy:`reading the transactions of ${short(s.addr)} with ${short(s.counterparty)}…`});
+    const url=transfersUrl({...s,view:'chronology',noise:'show',page:1},ARROW_PER_PAGE);
+    try{
+      let r=txCache.get(url);
+      if(!r){ r=await api(url); cacheTx(url,r); }
+      const seen=new Set(), rows=[];
+      for(const x of [...(r.rows||[]),...(e.rows||[])]) if(!seen.has(x.key)){ seen.add(x.key); rows.push(x); }
+      const total=Number(r.total)||0;
+      show(rows,{note:r.note,more:total>(r.rows||[]).length?total:0});
+    }catch(err){ show(e.rows||[],{error:err.message}); }
+  };
+  if(fromHeavy&&toHeavy){            // both ends are heavy: read only on request, as the Transfers tab
+    show(e.rows||[],{load:true});
+    const b=$('#arrowLoad'); if(b) b.onclick=ev=>{ ev.preventDefault(); read(); };
+    return;
+  }
+  read();
+}
+// The arrow's panel as HTML. Pure: e the arrow (from, to, symbol, value, tx, auto),
+// rows its transfer rows, c the chain, x {busy, error, note, more, load}.
+function arrowHtml(e,rows,c,x){
+  x=x||{};
+  const list=[...(rows||[])].sort((a,b)=>(Number(b.timestamp)||0)-(Number(a.timestamp)||0));
+  const n=arrowCount(e), sym=esc(e.symbol);
+  let h=`<div class="muted"><span class="mono" title="${esc(e.from)}">${esc(shortCp(e.from))}</span> → `+
+        `<span class="mono" title="${esc(e.to)}">${esc(shortCp(e.to))}</span></div>`+
+        kv('total',`${esc(fmtVal(e.value))} ${sym}`)+kv('transactions',esc(n));
+  if(x.busy) h+=`<div class="muted"><span class="spin"></span>${esc(x.busy)}</div>`;
+  if(x.error) h+=`<div class="err">${esc(x.error)}</div>`;
+  if(x.note) h+=`<div class="warn">${esc(x.note)}</div>`;
+  if(x.load) h+=`<div class="muted">Both ends hold long histories, so their transactions are read only when you ask.</div>
+    <a class="btnlink" href="#" id="arrowLoad">Load transactions</a>`;
+  if(list.length) h+=`<table class="grid txgrid"><tr><th>date</th><th>transaction</th><th class="num">value</th></tr>`+
+    list.map(r=>`<tr${r.noise?' class="noise"':''}><td>${esc(fmtTs(r.timestamp))}</td>`+
+      `<td><a class="mono" href="${safeUrl(txUrl(r.hash,c))}" target="_blank" rel="noopener" title="${esc(r.hash)}">${esc(shortCp(r.hash))} ↗</a>`+
+      `${r.noise?' '+pill('unknown',NOISE_NAME[r.noise]||r.noise):''}</td>`+
+      `<td class="num"><b>${esc(fmtVal(r.value))}</b> <span class="muted">${esc(r.symbol||e.symbol)}</span></td></tr>`).join('')+'</table>';
+  if(x.more) h+=`<div class="muted">the first ${esc(list.length)} of ${esc(x.more)} transfers between these two addresses</div>`;
+  if(e.auto&&!x.busy&&!x.load&&!x.error) h+=`<div class="muted">The total is the auto trace's; the listing reads the transfers anew, noise included.</div>`;
+  return card(`Arrow · ${n} transactions`,h);
 }
 
 // ---------- step by step: the graph is the seed plus a journal of steps ----------
@@ -623,6 +695,7 @@ const kv=(k,v)=>`<div class="kv"><span class="k">${k}</span><span class="v">${v}
 const pill=(t,l)=>`<span class="pill t-${esc(t)}">${esc(l||t)}</span>`;
 
 function inspectCoinjoin(n){
+  arrowSeq++;
   $('#side').innerHTML=card(esc(n.label),
     `<div class="muted">Equal outputs and many unrelated inputs in one transaction mean a CoinJoin round,
     so the funds' path through it cannot be followed. A lead, not an attribution: no address gets a
@@ -632,6 +705,7 @@ function inspectCoinjoin(n){
 }
 
 function inspectDeadend(n){
+  arrowSeq++;
   $('#side').innerHTML=card(esc(n.label||short(n.id)),
     `<div class="muted">${esc(n.note)}. A lead, not an attribution: no address gets a label or risk from it.</div>`+
     kv('method','heuristic: '+esc(n.deadend))+kv('confidence',esc(n.confidence))+
@@ -642,7 +716,7 @@ function inspectDeadend(n){
 
 let inspectSeq=0;
 async function inspect(addr){
-  const c=chain(), seq=++inspectSeq;
+  const c=chain(), seq=++inspectSeq; arrowSeq++;   // an arrow's listing still on its way is dropped
   $('#side').innerHTML=sideTabs()+`<div id="sideOverview"><div class="card"><div class="muted"><span class="spin"></span>Loading ${esc(short(addr))}…</div></div></div>
     <div id="sideTransfers" hidden></div>`;
   bindSideTabs(addr);
