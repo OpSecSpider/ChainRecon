@@ -4610,6 +4610,130 @@ finally:
     (requests72.get, config72.ETHERSCAN_API_KEY, config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL) = state72
     shutil.rmtree(tmp72, ignore_errors=True)
 
+section("73. EVM native history pages back past dust, up to --history-pages, and says when it is cut (add-evm-history-paging 1.3)")
+from chainrecon import trace as trace73, analysis as analysis73, prices as prices73
+from chainrecon.fetchers import etherscan as es73
+SEED73 = "0x" + "b7" * 20
+SPAM73 = "0x" + "d5" * 20
+WEI73 = 10 ** 18
+
+
+def raw73(n, frm, to, wei, block, ts=None, **extra):
+    return dict({"from": frm, "to": to, "value": str(wei), "blockNumber": str(block),
+                 "timeStamp": str(ts if ts is not None else 1_700_000_000 + block), "hash": f"0x{n:064x}",
+                 "isError": "0"}, **extra)
+
+
+# Bybit shape: 40 payouts of 10,000 ETH (blocks 100-139), then 982 dust rows (blocks 200-1181)
+PAYEES73 = ["0x" + f"{i:040x}" for i in range(1, 41)]
+BYBIT73 = [raw73(i, SEED73, PAYEES73[i], 10_000 * WEI73, 100 + i) for i in range(40)]
+BYBIT73 += [raw73(1000 + i, SPAM73, SEED73, WEI73 // 10_000, 200 + i) for i in range(982)]
+
+
+def server73(history, calls):
+    """A txlist that honours endblock and offset, newest first."""
+    def get(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+        calls.append(endblock)
+        rows = [t for t in history if endblock is None or int(t["blockNumber"]) <= endblock]
+        rows.sort(key=lambda t: int(t["blockNumber"]), reverse=True)
+        return rows[:limit]
+    return get
+
+
+def no_internal73(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+    return []
+
+
+saved73 = (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price)
+try:
+    chains.USE_STORE, chains.HISTORY_PAGES = False, 5
+    prices73.native_price = lambda chain: None
+    calls73 = []
+    es73.get_txs, es73.get_internal_txs = server73(BYBIT73, calls73), no_internal73
+    rows73, hist73 = chains._evm_native(SEED73, "eth", 1000)
+    check("Bybit shape: two txlist calls, the second below the lowest block of the first",
+          calls73 == [None, 122], str(calls73))
+    check("Bybit shape: all 1022 rows read once, the history is complete and not cut",
+          hist73.rows == 1022 and len({r["hash"] for r in rows73}) == 1022 and hist73.complete and not hist73.cut,
+          str(hist73))
+    check("Bybit shape: dust counted (982), block range and oldest date recorded",
+          hist73.dust == 982 and hist73.oldest_block == 100 and hist73.newest_block == 1181
+          and hist73.oldest_ts == 1_700_000_100 and hist73.pages == 2, str(hist73))
+    del calls73[:]
+    out73 = chains.flows(SEED73, "eth", 50)
+    check("Bybit shape: flows lists all 40 payees", sorted(o for o, _, _ in out73) == sorted(PAYEES73),
+          f"{len(out73)} recipients")
+    g73 = trace73.build_graph(SEED73, "eth", 1, 3)
+    kids73 = {e["target"] for e in g73["edges"] if e["source"] == SEED73} if g73.get("edges") \
+        and "source" in g73["edges"][0] else {e.get("to") for e in g73.get("edges", [])}
+    check("Bybit shape: a branching-3 graph follows three of the payees",
+          len(kids73 & set(PAYEES73)) == 3, str(kids73))
+    t73 = analysis73.timeline(SEED73, "eth")
+    check("dust is counted, not hidden: timeline skips the 982 dust rows", t73["dust_skipped"] == 982, str(t73.get("dust_skipped")))
+
+    # endless dust: every page is a full page of new dust below the cursor
+    calls73b = []
+
+    def endless73(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+        calls73b.append(endblock)
+        top = 10_000_000 if endblock is None else endblock - 1
+        return [raw73(top - i, SPAM73, SEED73, 1, top - i) for i in range(limit)]
+    es73.get_txs = endless73
+    rows73b, hist73b = chains._evm_native(SEED73, "eth", 1000)
+    check("endless dust: stops at exactly HISTORY_PAGES (5) calls", len(calls73b) == 5, str(calls73b))
+    check("endless dust: cut with pages=5, rows=5000, dust=5000",
+          hist73b.cut and not hist73b.complete and (hist73b.pages, hist73b.rows, hist73b.dust) == (5, 5000, 5000),
+          str(hist73b))
+    chains.HISTORY_PAGES = 2
+    del calls73b[:]
+    chains._evm_native(SEED73, "eth", 1000)
+    check("the page cap is read at call time (HISTORY_PAGES = 2 → 2 calls)", len(calls73b) == 2, str(calls73b))
+    chains.HISTORY_PAGES = 5
+
+    # busy wallet: a full first page of rows that count
+    calls73c = []
+    BUSY73 = [raw73(i, SEED73, PAYEES73[i % 40], WEI73, 5000 - i) for i in range(1000)]
+    es73.get_txs = server73(BUSY73 + [raw73(9000 + i, SEED73, PAYEES73[0], WEI73, 100 + i) for i in range(500)], calls73c)
+    rows73c, hist73c = chains._evm_native(SEED73, "eth", 1000)
+    check("busy wallet: one call, not cut, not complete", calls73c == [None] and not hist73c.cut
+          and not hist73c.complete and hist73c.rows == 1000, f"{calls73c[:3]} {hist73c}")
+    calls73c2 = []
+    es73.get_txs = server73([raw73(i, SEED73, SPAM73, 1, 9000 - i) for i in range(1000)]
+                            + [raw73(20000 + i, SPAM73, SEED73, 1, 100 + i) for i in range(10)], calls73c2)
+    rows73c2, hist73c2 = chains._evm_native(SEED73, "eth", 1000)
+    check("the address's own sends count whatever the value (a page of 1-wei sends needs no page 2)",
+          calls73c2 == [None] and hist73c2.dust == 0 and not hist73c2.cut, f"{calls73c2} {hist73c2}")
+
+    # a fetcher that accepts endblock but ignores it (a reference-case replay)
+    calls73d = []
+    SAME73 = [raw73(i, SPAM73, SEED73, 1, 7000 - i) for i in range(1000)]
+
+    def same73(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+        calls73d.append(endblock)
+        return list(SAME73)
+    es73.get_txs = same73
+    rows73d, hist73d = chains._evm_native(SEED73, "eth", 1000)
+    check("same full page ignoring endblock: ends after page 2 by de-duplication, marked cut",
+          len(calls73d) == 2 and hist73d.cut and hist73d.rows == 1000, f"{calls73d} {hist73d}")
+
+    # internal transfers: one transaction can hold several, de-duplicated by trace, not by hash
+    def internal73(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+        return [raw73(1, SPAM73, SEED73, WEI73, 50, traceId="0_1"), raw73(1, SPAM73, SEED73, WEI73, 50, traceId="0_2")]
+    es73.get_txs, es73.get_internal_txs = server73([], []), internal73
+    rows73e, hist73e = chains._evm_native(SEED73, "eth", 1000)
+    check("two internal transfers in one transaction are both kept",
+          len(rows73e) == 2 and all(r.get("internal") for r in rows73e) and hist73e.complete, str(hist73e))
+
+    # old-signature stubs (no endblock keyword) still work for short histories
+    es73.get_txs = lambda address, chain="eth", limit=1000, sort="desc": BYBIT73[:3]
+    es73.get_internal_txs = lambda address, chain="eth", limit=1000, sort="desc": []
+    rows73f, hist73f = chains._evm_native(SEED73, "eth", 1000)
+    check("a stub without endblock that returns a short page: one call, complete", len(rows73f) == 3 and hist73f.complete)
+    rows73g, hist73g = chains._evm_native(SEED73, "eth", 1000, oldest=True)
+    check("the oldest-first read stays one page", len(rows73g) == 3 and hist73g.pages == 1 and not hist73g.cut)
+finally:
+    (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price) = saved73
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
