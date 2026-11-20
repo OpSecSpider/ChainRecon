@@ -11,7 +11,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 `openspec/docs/architecture.md` (Resource limits: Tron increments), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs say how a stale Tron record is extended.
+- [x] 3.1 `openspec/docs/architecture.md` (Resource limits: Tron increments), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs say how a stale Tron record is extended.
 - [ ] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-tron-incremental-reads --strict`; HANDOFF.md. Verify: both pass.
 
 ## Workflow follow-up
