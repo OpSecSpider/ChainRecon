@@ -1,0 +1,85 @@
+{
+ "tree": [
+  "🔴 0x098B716B…3E2f96  [Ronin Bridge Exploiter (Lazarus)]",
+  "├── ──18256.8100 ETH (1 tx)──▶ ⚪ 0xa0e1c89e…c20e4b",
+  "├── ──10129.9350 ETH (1 tx)──▶ ⚪ 0x3cffd56b…60e073",
+  "└── ──3302.6000 ETH (1 tx)──▶ ⚪ 0x1bf53ce8…a118d6",
+  "    └── ──3300.0000 ETH (33 tx)──▶ 🟣 0xd90e2f92…24f31b  [Tornado Cash: router]",
+  "        └── ↳ trail ends here (identifiable entity — subpoena / off-chain)"
+ ],
+ "findings": [
+  {
+   "address": "0xd90e2f925da726b50c4ed8d0fb90ad053324f31b",
+   "type": "mixer",
+   "kind": "attribution",
+   "label": "Tornado Cash: router",
+   "value_reached": 3300.0,
+   "tx_count": 33
+  }
+ ],
+ "graph": {
+  "nodes": [
+   [
+    "0x098b716b8aaf21512996dc57eb0615e2383e2f96",
+    "sanctioned",
+    false,
+    null,
+    0
+   ],
+   [
+    "0x1bf53ce80ff2ed5711b8a2db8f7ea5b38da118d6",
+    "unknown",
+    false,
+    null,
+    1
+   ],
+   [
+    "0x3cffd56b47b7b41c56258d9c7731abadc360e073",
+    "unknown",
+    false,
+    null,
+    1
+   ],
+   [
+    "0xa0e1c89ef1a489c9c7de96311ed5ce5d32c20e4b",
+    "unknown",
+    false,
+    null,
+    1
+   ],
+   [
+    "0xd90e2f925da726b50c4ed8d0fb90ad053324f31b",
+    "mixer",
+    true,
+    null,
+    2
+   ]
+  ],
+  "edges": [
+   [
+    "0x098b716b8aaf21512996dc57eb0615e2383e2f96",
+    "0x1bf53ce80ff2ed5711b8a2db8f7ea5b38da118d6",
+    3302.6,
+    1
+   ],
+   [
+    "0x098b716b8aaf21512996dc57eb0615e2383e2f96",
+    "0x3cffd56b47b7b41c56258d9c7731abadc360e073",
+    10129.935,
+    1
+   ],
+   [
+    "0x098b716b8aaf21512996dc57eb0615e2383e2f96",
+    "0xa0e1c89ef1a489c9c7de96311ed5ce5d32c20e4b",
+    18256.81,
+    1
+   ],
+   [
+    "0x1bf53ce80ff2ed5711b8a2db8f7ea5b38da118d6",
+    "0xd90e2f925da726b50c4ed8d0fb90ad053324f31b",
+    3300.0,
+    33
+   ]
+  ]
+ }
+}
