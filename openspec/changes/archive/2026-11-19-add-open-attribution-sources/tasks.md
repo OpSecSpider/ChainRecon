@@ -41,7 +41,7 @@
 - [ ] 4.4 Benchmarks: Elliptic2 (MITIBMxGraph), Kaggle Elliptic (CC BY-NC-ND 4.0).
 - [ ] 4.5 Entity model: address → service → entity (attribution engine), using FollowTheMoney schema names (`CryptoWallet`, `Organization`, ownership) and GraphSense actors.
 - [ ] 4.6 Clustering engine with method and confidence per cluster. Caps and caching per "Resource limits" in openspec/docs/architecture.md.
-- [ ] 4.7 Investigation graph over transactions, addresses, entities, exchanges, mixers. Caps and caching per "Resource limits" in openspec/docs/architecture.md.
+- [ ] 4.7 Investigation graph over transactions, addresses, entities, exchanges, mixers. Caps and caching per "Resource limits" in openspec/docs/architecture.md. Builds on the step-by-step graph of 4.20.
 - [ ] 4.8 Risk engine: sanctions (fail-closed), scam, darknet, ransomware, hacks, DPRK/Lazarus, high-risk exchanges/OTC; new label types.
 - [ ] 4.10 More sources from the second survey: BitcoinHeist (UCI), XBlock (terms first), mempool mining pools, RolodETH (check overlap), IBM AML-Data for pattern-detector tests.
 - [ ] 4.11 Stablecoin freeze facts in reports ("blacklisted by Tether") from wallet-attribution rows, per design.md decision 10.
@@ -53,6 +53,7 @@
 - [ ] 4.17 Trace marks dead ends (Lightning channel open, swap to Monero) instead of showing them as unknown.
 - [ ] 4.18 Reference cases (Ronin, Bybit, DMM): freeze their chain data as offline fixtures and add regression checks for trace heuristics to `selftest.py`.
 - [ ] 4.19 Chainabuse reports as `community` labels (needs an API key; terms first).
+- [ ] 4.20 Step-by-step tracing in the web UI (OpenSpec change `add-step-trace-ui`): the graph starts with the investigated address alone; clicking a node opens its transfers in the side panel, and the transfers the investigator picks add their counterparties to the graph, one step at a time, with undo and a saved investigation file.
 - [ ] 4.9 Chains not yet supported: XRP and others from the target list (check `chains.py` first).
 
 ## 5. Checks and docs

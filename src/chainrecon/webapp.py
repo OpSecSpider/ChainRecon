@@ -72,6 +72,25 @@ def history_pages_arg():
     return n, None
 
 
+PER_PAGE = (1, 200)       # rows or groups per page of /api/transfers
+
+
+def _int_arg(name: str, default: int, lo: int, hi):
+    """A whole-number query argument within [lo, hi] (hi None: no upper bound):
+    (value, error text or None)."""
+    raw = request.args.get(name, "")
+    if raw == "":
+        return default, None
+    try:
+        n = int(raw)
+    except ValueError:
+        n = None
+    if n is None or n < lo or (hi is not None and n > hi):
+        span = f"from {lo} to {hi}" if hi is not None else f"of at least {lo}"
+        return None, f"{name} must be a whole number {span}"
+    return n, None
+
+
 def _hostname(netloc: str) -> str:
     """'127.0.0.1:8000' -> '127.0.0.1', '[::1]:8000' -> '::1'."""
     return (urlsplit("//" + (netloc or "")).hostname or "").lower()
@@ -206,6 +225,54 @@ def create_app(allowed_hosts=None) -> Flask:
             return Response(export_mod.render(graph, chain, fmt), mimetype=export_mod.FORMATS[fmt][1],
                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
         return jsonify(graph)
+
+    @app.route("/api/transfers")
+    def api_transfers():
+        """One page of an address's transfers for step-by-step tracing
+        (add-step-trace-ui decision 2): keyed rows newest first, or groups per
+        counterparty; noise hidden and counted by reason unless noise=show."""
+        from chainrecon import steptrace
+        args = request.args
+        addr = args.get("address", "")
+        chain = args.get("chain", "eth")
+        bad = validate(addr, chain)
+        pages, bad_pages = history_pages_arg()
+        page, bad_page = _int_arg("page", 1, 1, None)
+        per_page, bad_per = _int_arg("per_page", 50, *PER_PAGE)
+        choice = {"view": ("chronology", "counterparty"), "direction": ("both", "in", "out"),
+                  "noise": ("hide", "show")}
+        picked = {k: args.get(k) or v[0] for k, v in choice.items()}
+        bad_choice = next((f"{k} must be one of {', '.join(choice[k])}"
+                           for k, v in picked.items() if v not in choice[k]), None)
+        only = (args.get("counterparty") or "").strip() or None
+        bad_cp = validate(only, chain) if only else None
+        err = bad or bad_pages or bad_page or bad_per or bad_choice or bad_cp
+        if err:
+            return jsonify({"error": err}), 400
+        try:
+            asset = assets.resolve_asset(args.get("asset", "native"), chain)
+            with chains.pages_cap(pages):
+                rows = chains.transfers(addr, chain, limit=1000, asset=asset)
+                cut = trace_mod.history_cut(addr, chain, asset)
+        except _KNOWN_ERRORS as e:
+            return jsonify({"error": str(e)}), 400
+        res = steptrace.listing(rows, addr, chain, view=picked["view"], page=page,
+                                per_page=per_page, direction=picked["direction"], only=only,
+                                noise=picked["noise"], asset=asset)
+        items = res.get("rows", res.get("groups", []))
+        if items and not chains.OFFLINE:
+            # explorer tags (Tron, TON) for the counterparties on this page only
+            labels.enrich([i["counterparty"] for i in items], chain)
+            for i in items:
+                cp = i["counterparty"]
+                i["cp_label"] = (labels.label_of(cp) or None) if cp else None
+                i["cp_type"] = labels.type_of(cp) if cp else "unknown"
+        res.update({"address": addr, "chain": chain,
+                    "symbol": asset["symbol"] if asset else chains.symbol(chain),
+                    "view": picked["view"], "history_cut": cut, "note": None})
+        if chains.OFFLINE and not rows:
+            res["note"] = "offline: nothing stored for this address"
+        return jsonify(res)
 
     @app.route("/api/assess")
     def api_assess():

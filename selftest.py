@@ -6295,6 +6295,524 @@ finally:
     (tron87._get, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES, reads95) = saved95
     chains._READS.clear(); chains._READS.update(reads95)
 
+section("96. Step tracing: transfer keys, direction, pages and counterparty groups (add-step-trace-ui 1.1)")
+from chainrecon import steptrace
+A96 = "0x" + "a" * 40
+B96 = "0x" + "B" * 40            # mixed case: keys and counterparties use norm_addr
+C96 = "0x" + "c" * 40
+USDT96 = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+rows96 = [
+    # one transaction moves USDT twice from A to B, and once ETH
+    {"hash": "0xt1", "from": A96, "to": B96, "value": 5.0, "timestamp": 100, "symbol": "USDT", "contract": USDT96},
+    {"hash": "0xt1", "from": A96, "to": B96, "value": 3.0, "timestamp": 100, "symbol": "USDT", "contract": USDT96},
+    {"hash": "0xt1", "from": A96, "to": B96, "value": 1.0, "timestamp": 100, "symbol": "ETH"},
+    {"hash": "0xt2", "from": C96, "to": A96, "value": 2.0, "timestamp": 300, "symbol": "ETH"},
+    {"hash": "0xt3", "from": A96, "to": B96, "value": 4.0, "timestamp": 200, "symbol": "ETH"},
+]
+k96 = [r["key"] for r in steptrace.keyed(rows96, "eth")]
+b96 = B96.lower()
+check("two moves of one token in one transaction get :0 and :1",
+      sorted(k96[:2]) == [f"0xt1:{A96}:{b96}:{USDT96.lower()}:0", f"0xt1:{A96}:{b96}:{USDT96.lower()}:1"]
+      and k96[1].endswith(":0") and k96[0].endswith(":1"), str(k96[:2]))
+check("native rows have an empty contract part; all keys differ",
+      k96[2] == f"0xt1:{A96}:{b96}::0" and len(set(k96)) == len(k96), str(k96))
+# the same transfer listed from B's side, in another order and with B spelled in lower case
+fromB96 = [dict(rows96[i], to=b96) for i in (4, 2, 1, 0)]
+kB96 = {r["key"] for r in steptrace.keyed(fromB96, "eth")}
+check("a transfer listed from both ends has one key", kB96 == {k96[0], k96[1], k96[2], k96[4]}, str(kB96))
+ann96 = steptrace.annotate(rows96, A96, "eth")
+check("direction and counterparty per row",
+      [(r["direction"], r["counterparty"]) for r in ann96]
+      == [("out", b96)] * 3 + [("in", C96)] + [("out", b96)]
+      and all(r["cp_type"] == "unknown" and r["noise"] is None for r in ann96), str(ann96[:1]))
+ch96 = steptrace.chronology(ann96, page=1, per_page=2)
+check("chronology: newest first, page cut, pages_total = ceil(total / per_page)",
+      [r["hash"] for r in ch96["rows"]] == ["0xt2", "0xt3"]
+      and (ch96["total"], ch96["page"], ch96["per_page"], ch96["pages_total"]) == (5, 1, 2, 3), str(ch96))
+check("last page holds the rest; an empty listing has 0 pages",
+      len(steptrace.chronology(ann96, 3, 2)["rows"]) == 1 and steptrace.chronology([], 1, 50)["pages_total"] == 0)
+g96 = steptrace.groups(ann96)
+gk96 = [(g["counterparty"], g["direction"], g["symbol"], g["count"], g["total"]) for g in g96]
+check("groups never add different symbols; most transfers first",
+      gk96 == [(b96, "out", "USDT", 2, 8.0), (b96, "out", "ETH", 2, 5.0), (C96, "in", "ETH", 1, 2.0)]
+      and (g96[1]["first"], g96[1]["last"]) == (100, 200) and set(g96[0]["keys"]) == {k96[0], k96[1]}, str(gk96))
+li96 = steptrace.listing(rows96, A96, "eth", view="counterparty", direction="out", only=B96)
+check("listing filters by direction and counterparty before grouping",
+      li96["total"] == 2 and all(g["counterparty"] == b96 for g in li96["groups"]), str(li96))
+check("listing direction=in keeps only incoming rows",
+      [r["hash"] for r in steptrace.listing(rows96, A96, "eth", direction="in")["rows"]] == ["0xt2"])
+
+# UTXO rows and CoinJoin rows from the stubbed Bitcoin fetcher (history of section 61)
+saved96 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs")}
+store96 = chains.USE_STORE
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H61
+try:
+    chains.USE_STORE = False
+    brows96 = steptrace.annotate(chains.transfers(ME61, "btc", limit=100), ME61, "btc")
+    cj96 = [r for r in brows96 if r.get("kind") == "coinjoin"]
+    plain96 = [r for r in brows96 if not r.get("kind")]
+    check("UTXO rows get keys; CoinJoin rows coinjoin:<hash>:<n>",
+          brows96 and all(r.get("key") for r in brows96) and len({r["key"] for r in brows96}) == len(brows96)
+          and cj96 and all(r["key"].startswith(f"coinjoin:{r['hash']}:") for r in cj96)
+          and all(r["key"].startswith(f"{r['hash']}:") for r in plain96), str([r["key"] for r in brows96]))
+    check("UTXO directions: paid TO61, funded by FUND61",
+          any(r["direction"] == "out" and r["counterparty"] == TO61 for r in plain96)
+          and any(r["direction"] == "in" and r["counterparty"] == FUND61 for r in plain96))
+    check("CoinJoin rows are left out of counterparty groups",
+          sum(g["count"] for g in steptrace.groups(brows96)) == len(plain96))
+finally:
+    for n96, f96 in saved96.items():
+        setattr(bitcoin, n96, f96)
+    chains.USE_STORE = store96
+
+section("97. Step tracing: noise hidden in the panel, counted by reason (add-step-trace-ui 1.2)")
+D97 = "0x" + "d" * 40                          # unknown dust sender
+E97 = "0x" + "e" * 40                          # the address itself sends dust here
+L97 = "0x" + "bbbb" + "1" * 32 + "bbbb"        # strong look-alike of B96 (4 + 4 characters)
+W97 = "0xb" + "2" * 37 + "bb"                  # weak look-alike of B96 (1 + 2 characters)
+FAKE97 = "0x" + "f" * 40                       # a "USDT" that is not the real contract
+rows97 = [
+    {"hash": "0xp1", "from": A96, "to": B96, "value": 4.0, "timestamp": 100, "symbol": "ETH"},
+    {"hash": "0xd1", "from": D97, "to": A96, "value": 0.00001, "timestamp": 110, "symbol": "ETH"},
+    {"hash": "0xd2", "from": A96, "to": E97, "value": 0.00001, "timestamp": 120, "symbol": "ETH"},
+    {"hash": "0xl1", "from": L97, "to": A96, "value": 0.0, "timestamp": 130, "symbol": "ETH"},
+    {"hash": "0xw1", "from": W97, "to": A96, "value": 0.0, "timestamp": 140, "symbol": "ETH"},
+    {"hash": "0xw2", "from": W97, "to": A96, "value": 3.0, "timestamp": 150, "symbol": "ETH"},
+    {"hash": "0xf1", "from": D97, "to": A96, "value": 1000.0, "timestamp": 160, "symbol": "USDT",
+     "contract": FAKE97},
+    {"hash": "0xr1", "from": C96, "to": A96, "value": 2.0, "timestamp": 170, "symbol": "ETH"},
+]
+show97 = steptrace.listing(rows97, A96, "eth", noise="show", per_page=200)
+why97 = {r["hash"]: r["noise"] for r in show97["rows"]}
+check("dust received is dust; dust the address sent is kept",
+      why97["0xd1"] == "dust" and why97["0xd2"] is None, str(why97))
+check("zero-value transfer from a look-alike of a paid counterparty is lookalike",
+      why97["0xl1"] == "lookalike" and why97["0xp1"] is None, str(why97))
+check("weak resemblance counts only for bait: zero row lookalike, a real payment kept",
+      why97["0xw1"] == "lookalike" and why97["0xw2"] is None, str(why97))
+check("counterfeit token is fake_token (before dust or look-alike); a plain payment is kept",
+      why97["0xf1"] == "fake_token" and why97["0xr1"] is None, str(why97))
+hide97 = steptrace.listing(rows97, A96, "eth", per_page=200)
+check("noise=hide (default) drops classified rows and counts them by reason",
+      [r["hash"] for r in hide97["rows"]] == ["0xr1", "0xw2", "0xd2", "0xp1"]
+      and hide97["hidden"] == {"fake_token": 1, "lookalike": 2, "dust": 1}
+      and hide97["total"] == 4 and show97["total"] == 8 and show97["hidden"] == hide97["hidden"], str(hide97))
+check("hidden counts follow the direction filter; look-alikes judged on the whole listing",
+      steptrace.listing(rows97, A96, "eth", direction="in")["hidden"] == {"fake_token": 1, "lookalike": 2, "dust": 1}
+      and steptrace.listing(rows97, A96, "eth", direction="out")["hidden"] == {"fake_token": 0, "lookalike": 0, "dust": 0})
+paid97 = rows97 + [{"hash": "0xp2", "from": A96, "to": L97, "value": 5.0, "timestamp": 180, "symbol": "ETH"}]
+pw97 = {r["hash"]: r["noise"] for r in steptrace.listing(paid97, A96, "eth", noise="show", per_page=200)["rows"]}
+check("once the address paid a look-alike for real, it is a paid counterparty: payment shown, bait only dust",
+      pw97["0xp2"] is None and pw97["0xl1"] == "dust", str(pw97))
+usdt97 = {"contract": USDT96, "symbol": "USDT", "stable": True}
+tok97 = [{"hash": "0xs1", "from": D97, "to": A96, "value": 0.5, "timestamp": 1, "symbol": "USDT", "contract": USDT96},
+         {"hash": "0xs2", "from": C96, "to": A96, "value": 50.0, "timestamp": 2, "symbol": "USDT", "contract": USDT96}]
+tl97 = steptrace.listing(tok97, A96, "eth", asset=usdt97)
+check("stablecoin listing: under a dollar received is dust, the real token is not fake",
+      [r["hash"] for r in tl97["rows"]] == ["0xs2"] and tl97["hidden"]["dust"] == 1
+      and tl97["hidden"]["fake_token"] == 0, str(tl97))
+
+
+section("98. Step tracing: GET /api/transfers checks its parameters and pages the listing (add-step-trace-ui 1.3)")
+from chainrecon import webapp as web98, trace as trace98, store as store98
+import tempfile as tempfile98
+from pathlib import Path as Path98
+saved98 = (chains.transfers, trace98.history_cut, chains.USE_STORE, chains.OFFLINE, store98.DB_PATH)
+seen98 = []
+
+
+def transfers98(address, chain="eth", limit=1000, oldest_first=False, asset=None, fresh=False):
+    seen98.append((address, chains.history_pages(), asset))
+    many = [{"hash": f"0xm{i}", "from": A96 if i % 2 else C96, "to": C96 if i % 2 else A96,
+             "value": 1.0 + i, "timestamp": 1000 + i, "symbol": "ETH"} for i in range(120)]
+    return many + [dict(r) for r in rows97]
+
+
+try:
+    chains.transfers = transfers98
+    trace98.history_cut = lambda a, c, asset=None: (
+        {"pages": 3, "note": "history cut: read 3 pages"} if a == A96 else None)
+    c98 = web98.create_app().test_client()
+    base98 = f"/api/transfers?address={A96}&chain=eth"
+    for q98, word98 in (("address=0x12&chain=eth", "not an eth address"), (f"{base98[15:]}&pages=50", "1 to 20"),
+                        (f"{base98[15:]}&per_page=500", "1 to 200"), (f"{base98[15:]}&per_page=0", "1 to 200"),
+                        (f"{base98[15:]}&per_page=x", "1 to 200"), (f"{base98[15:]}&page=0", "page"),
+                        (f"{base98[15:]}&view=tree", "view"), (f"{base98[15:]}&direction=up", "direction"),
+                        (f"{base98[15:]}&noise=all", "noise"), (f"{base98[15:]}&counterparty=nope", "not an eth")):
+        r = c98.get("/api/transfers?" + q98)
+        check(f"/api/transfers?{q98.split('&')[-1]} -> 400 JSON ({word98})",
+              r.status_code == 400 and word98 in (r.get_json() or {}).get("error", ""), r.data[:200])
+    check("a refused request never reached the reader", seen98 == [], str(seen98))
+    r = c98.get(base98, headers={"Sec-Fetch-Site": "cross-site"})
+    check("/api/transfers from another site -> 403", r.status_code == 403 and seen98 == [])
+    j98 = c98.get(base98 + "&pages=7").get_json()
+    check("defaults: 50 rows newest first, pages_total = ceil(total / 50), cap 7 reaches the reader",
+          len(j98["rows"]) == 50 and j98["per_page"] == 50 and j98["page"] == 1
+          and j98["total"] == 124 and j98["pages_total"] == 3
+          and [r["timestamp"] for r in j98["rows"]] == sorted((r["timestamp"] for r in j98["rows"]), reverse=True)
+          and seen98[-1][1] == 7, str({k: v for k, v in j98.items() if k != "rows"}))
+    check("rows carry the listing fields; symbol, hidden counts, history_cut",
+          all(set(r) >= {"key", "hash", "from", "to", "direction", "counterparty", "value", "symbol",
+                         "timestamp", "noise", "cp_label", "cp_type"} for r in j98["rows"])
+          and j98["symbol"] == "ETH" and j98["hidden"] == {"fake_token": 1, "lookalike": 2, "dust": 1}
+          and j98["history_cut"]["note"].startswith("history cut") and j98["note"] is None, str(j98["hidden"]))
+    j98 = c98.get(base98 + "&page=3&per_page=50").get_json()
+    check("the last page holds the rest", len(j98["rows"]) == 24 and j98["page"] == 3, str(len(j98["rows"])))
+    j98 = c98.get(base98 + "&per_page=200&noise=show&direction=in").get_json()
+    check("noise=show and direction=in", j98["total"] == 60 + 6 and all(r["direction"] == "in" for r in j98["rows"])
+          and any(r["noise"] == "dust" for r in j98["rows"]), str(j98["total"]))
+    j98 = c98.get(base98 + f"&view=counterparty&counterparty={C96}").get_json()
+    check("counterparty view filtered to one counterparty: groups per direction, keys of their rows",
+          j98["view"] == "counterparty" and "rows" not in j98
+          and sorted((g["direction"], g["count"]) for g in j98["groups"]) == [("in", 61), ("out", 60)]
+          and all(len(g["keys"]) == g["count"] and g["counterparty"] == C96 for g in j98["groups"]),
+          str([(g["direction"], g["count"]) for g in j98.get("groups", [])]))
+    j98 = c98.get(base98 + "&asset=usdt").get_json()
+    check("asset reaches the reader and names the symbol",
+          seen98[-1][2] and seen98[-1][2]["symbol"] == "USDT" and j98["symbol"] == "USDT", str(seen98[-1]))
+
+    # --offline, an address never stored: an empty listing with a note, not an error
+    chains.transfers = saved98[0]
+    store98.DB_PATH = Path98(tempfile98.mkdtemp(prefix="cr98-")) / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, True
+    r = c98.get(f"/api/transfers?address={'0x' + '9' * 40}&chain=eth")
+    j98 = r.get_json() or {}
+    check("offline, nothing stored: 200, empty listing, note says so",
+          r.status_code == 200 and j98.get("rows") == [] and j98.get("total") == 0
+          and j98.get("pages_total") == 0 and j98.get("note") == "offline: nothing stored for this address", str(j98))
+finally:
+    (chains.transfers, trace98.history_cut, chains.USE_STORE, chains.OFFLINE, store98.DB_PATH) = saved98
+
+
+# ---------------------------------------------------------------- add-step-trace-ui 2.1
+section("99. Step tracing: the page's mode switch, journal and Undo (add-step-trace-ui 2.1)")
+import re as re99
+html99 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+
+def js_fn99(name):
+    """Body of a top-level function in the page script, up to the next top-level declaration."""
+    m = re99.search(r"\n(?:async )?function " + name + r"\(.*?(?=\n(?:async function |function |const |let |\$\())", html99, re99.S)
+    return m.group(0) if m else ""
+
+check("a mode switch offers Auto trace and Step by step",
+      re99.search(r'<select id="mode"[^>]*>\s*<option value="auto">Auto trace</option>\s*<option value="step">Step by step</option>', html99)
+      is not None)
+start99, run99 = js_fn99("startSteps"), js_fn99("run")
+check("step mode starts from the seed alone and never calls /api/trace",
+      "steps:[]" in start99 and "redraw()" in start99 and "/api/trace" not in start99, start99[:200])
+check("Investigate branches to step mode before the trace request",
+      0 < run99.find("startSteps(a)") < run99.find("/api/trace"), str((run99.find("startSteps(a)"), run99.find("/api/trace"))))
+check("the auto trace is kept whole as step 0 of the journal",
+      "steps:[{auto:true,address:seed,graph:g}]" in run99)
+graph99 = js_fn99("journalGraph")
+check("the drawn graph is recomputed from the seed and the steps: arrows per (from, to, symbol), levels from the seed",
+      "${r.from}|${r.to}|${r.symbol}" in graph99 and "new Map([[J.seed,0]])" in graph99
+      and "link(a.from,a.to,1); link(a.to,a.from,-1)" in graph99, graph99[:120])
+check("an auto-trace arrow is not counted twice by rows added on top of it", "if(a.auto) continue;" in graph99)
+undo99, add99 = js_fn99("undoStep"), js_fn99("addStep")
+check("Undo pops exactly the last step and redraws; it never removes step 0",
+      "journal.steps.pop()" in undo99 and "redraw()" in undo99 and "if(!canUndo()) return;" in undo99
+      and "journal.steps.length>journalBase()" in html99 and 'id="undo"' in html99)
+check("a step keeps only transfers not already on the graph",
+      "!have.has(r.key)" in add99 and "journal.steps.push(" in add99)
+check("a new investigation starts a new journal", "journal=null; syncUndo();" in run99)
+free99, spread99 = js_fn99("freeLayout"), js_fn99("spread")
+check("after the first layout a node can be dragged anywhere: hierarchical layout and physics off, positions kept",
+      "freeLayout();" in html99 and "hierarchical:{enabled:false}" in free99
+      and "network.setOptions({physics:{enabled:false}})" in free99 and "nodes.update(" in free99)
+check("the arrows stretch and compress along the flow around the investigated address",
+      'id="wider"' in html99 and 'id="narrower"' in html99 and "x:c.x+(v.x-c.x)*f" in spread99
+      and "spread(1.3)" in html99 and "spread(1/1.3)" in html99)
+
+
+# ---------------------------------------------------------------- add-step-trace-ui 2.2
+section("100. Step tracing: the panel's Overview / Transfers tabs (add-step-trace-ui 2.2)")
+import json as json100, shutil as shutil100, subprocess as sp100
+html100 = html99
+
+def js_decl100(name):
+    """A top-level `const name=` or `function name(` of the page script, up to the next top-level line."""
+    m = re99.search(r"\n((?:const |async function |function )" + name + r"\b.*?)(?=\n(?:async function |function |const |let |//|\$\())",
+                    html100, re99.S)
+    return m.group(1) if m else ""
+
+insp100, open100, load100 = js_fn99("inspect"), js_fn99("openTransfers"), js_fn99("loadTransfers")
+check("clicking an address opens the panel with an Overview and a Transfers tab; the profile cards fill Overview",
+      "sideTabs()" in insp100 and "bindSideTabs(addr)" in insp100 and "$('#sideOverview').innerHTML=h" in insp100
+      and 'data-st="overview">Overview<' in html100 and 'data-st="transfers">Transfers<' in html100)
+check("a response for a node no longer open is dropped (Overview and Transfers)",
+      "if(seq!==inspectSeq) return;" in insp100 and "if(txs!==s) return;" in load100)
+check("exchanges, mixers, bridges and cut histories read the listing only on Load transfers",
+      "HEAVY_TYPES=['exchange','mixer','bridge']" in html100 and "!!n.history_cut" in js_fn99("heavyNode")
+      and "heavyNode(txs.addr)&&!txs.asked" in open100 and "Load transfers" in open100
+      and open100.find("return;") < open100.rfind("loadTransfers()"))
+check("the listing asks /api/transfers with view, direction, noise, page and counterparty; repeat asks use the cache",
+      all(k in js_fn99("transfersUrl") for k in ("'/api/transfers?'", "view:s.view", "direction:s.direction",
+                                                  "noise:s.noise", "page:s.page", "p.set('counterparty'"))
+      and "txCache.get(url)" in load100 and "cacheTx(url,r)" in load100 and "txCache.set(url,r)" in js_fn99("cacheTx"))
+
+defs100 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "hiddenText", "cpCell", "addLabel", "groupId", "transfersHtml"))
+EVIL100 = "<img src=x onerror=alert(1)>"
+listing100 = {"chain": "eth", "symbol": EVIL100, "total": 2, "page": 1, "pages_total": 3,
+              "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0}, "note": None,
+              "history_cut": {"note": "cut " + EVIL100},
+              "rows": [{"key": "k", "hash": '"><script>alert(2)</script>', "from": "0xa", "to": EVIL100,
+                        "direction": "out", "counterparty": EVIL100, "value": 2, "symbol": EVIL100,
+                        "timestamp": 1708000000, "noise": None, "cp_label": EVIL100, "cp_type": "exchange"},
+                       {"key": "k2", "hash": "0xh", "from": "0xb", "to": "0xa", "direction": "in",
+                        "counterparty": "0xb", "value": 0.00001, "symbol": "ETH", "timestamp": 1707000000,
+                        "noise": "dust", "cp_label": None, "cp_type": "unknown"}],
+              "groups": [{"counterparty": EVIL100, "direction": "out", "count": 3, "total": 40.0,
+                          "symbol": EVIL100, "first": 1, "last": 2, "cp_label": EVIL100, "cp_type": EVIL100,
+                          "keys": []}]}
+state100 = {"view": "chronology", "direction": "both", "counterparty": "", "noise": "hide", "page": 1}
+node100 = shutil100.which("node")
+if node100 and "function transfersHtml(" in defs100:
+    script100 = (defs100 + "\nconst r=" + json100.dumps(listing100) + ", s=" + json100.dumps(state100) + ";\n"
+                 "process.stdout.write(JSON.stringify([transfersHtml(r,s), transfersHtml(r,{...s,view:'counterparty'}),"
+                 " transfersHtml(r,{...s,noise:'show'})]));")
+    out100 = sp100.run([node100, "-"], input=script100, capture_output=True, text=True, timeout=30)
+    chrono100, groups100, shown100 = (json100.loads(out100.stdout) if out100.returncode == 0 else ["", "", ""])
+    check("the Transfers tab shows a hostile symbol, label, address and hash as text (both views)",
+          chrono100 and groups100 and "<img" not in chrono100 + groups100 and "<script" not in chrono100
+          and "&lt;img src=x onerror=alert(1)&gt;" in chrono100 and "&lt;img" in groups100,
+          out100.stderr[:300] or chrono100[:300])
+    check("hidden rows counted by reason, cut note, noise marked, explorer link and paging shown",
+          "hidden: 640 dust, 9 lookalike" in chrono100 and "fake token" not in chrono100
+          and "History cut" in chrono100 and 'class="noise"' in chrono100
+          and 'href="https://etherscan.io/tx/0xh"' in chrono100 and "page 1 of 3" in chrono100
+          and 'id="txPrev" disabled' in chrono100, chrono100[:400])
+    check("with noise shown the counts say shown, not hidden",
+          "noise shown: 640 dust, 9 lookalike" in shown100 and "hidden:" not in shown100, shown100[:300])
+else:
+    check("the Transfers tab escapes chain text (node not found: source check only)",
+          "esc(x.symbol)" in defs100 and "safeUrl(txUrl(x.hash,r.chain))" in defs100 and "esc(r.note)" in defs100)
+
+
+# ---------------------------------------------------------------- add-step-trace-ui 2.3
+section("101. Step tracing: ticks, groups, Add all, no duplicates, caps (add-step-trace-ui 2.3)")
+from chainrecon import steptrace as st101
+rows101 = st101.annotate([{"hash": "0xh", "from": "0xAbC", "to": "0xDeF", "value": 1, "timestamp": 1}], "0xabc", "eth")
+check("listed rows carry from / to in the spelling of the key, so the page draws one node per address",
+      rows101[0]["from"] == "0xabc" and rows101[0]["to"] == "0xdef" and rows101[0]["key"].startswith("0xh:0xabc:0xdef:"),
+      str(rows101))
+
+defs101 = "\n".join(js_decl100(n) for n in ("short", "STEP_ROW", "journalGraph", "MAX_NODES", "capRefusal", "addStep"))
+node101 = shutil100.which("node")
+if node101 and "function capRefusal(" in defs101 and "function addStep(" in defs101:
+    script101 = defs101 + r"""
+let journal=null, redraws=0; function redraw(){ redraws++; }
+const row=(i,from,to)=>({key:'k'+i,hash:'h'+i,from,to,value:1,symbol:'ETH',timestamp:i,counterparty:to,cp_type:'unknown',cp_label:null});
+const out={};
+// 295 addresses: the seed and 294 receivers of earlier steps
+journal={seed:'s',chain:'eth',asset:'eth',steps:[{address:'s',keys:[],edges:[]}]};
+for(let i=0;i<294;i++){ const r=row(i,'s','a'+i); journal.steps[0].keys.push(r.key); journal.steps[0].edges.push(r); }
+const ten=[...Array(10)].map((_,i)=>row(1000+i,'s','n'+i));
+out.refused=addStep('s',ten); out.stepsAfterRefusal=journal.steps.length; out.redrawsAfterRefusal=redraws;
+out.five=addStep('s',ten.slice(0,5)); out.stepsAfterFive=journal.steps.length;
+out.again=addStep('s',ten.slice(0,5)); out.stepsAfterAgain=journal.steps.length;
+out.lastKeys=journal.steps[journal.steps.length-1].keys;
+// 3000 transfers: an auto trace of 2999 on one arrow, then two more rows
+journal={seed:'s',chain:'eth',asset:'eth',steps:[{auto:true,address:'s',graph:{symbol:'ETH',
+  nodes:[{id:'s',short:'s',type:'unknown'},{id:'b',short:'b',type:'unknown'}],edges:[{from:'s',to:'b',value:1,tx:2999}]}}]};
+out.txRefused=addStep('s',[row(1,'s','c'),row(2,'s','c')]);
+out.txOne=addStep('s',[row(1,'s','c')]);
+process.stdout.write(JSON.stringify(out));
+"""
+    o101 = sp100.run([node101, "-"], input=script101, capture_output=True, text=True, timeout=30)
+    r101 = json100.loads(o101.stdout) if o101.returncode == 0 else {}
+    check("past the address cap the addition is refused whole, naming the cap and the count",
+          r101.get("refused") == {"added": 0, "refused": "the graph holds at most 300 addresses (295 now); nothing added"}
+          and r101.get("stepsAfterRefusal") == 1 and r101.get("redrawsAfterRefusal") == 0,
+          o101.stderr[:300] or str(r101)[:300])
+    check("within the caps the transfers are one step; the same transfers again add nothing",
+          r101.get("five") == {"added": 5, "refused": None} and r101.get("stepsAfterFive") == 2
+          and r101.get("again") == {"added": 0, "refused": None} and r101.get("stepsAfterAgain") == 2
+          and r101.get("lastKeys") == ["k1000", "k1001", "k1002", "k1003", "k1004"], str(r101)[:300])
+    check("the transfer cap counts the auto trace's transfers: 2999 + 2 refused, 2999 + 1 added",
+          r101.get("txRefused") == {"added": 0, "refused": "the graph holds at most 3000 transfers (2999 now); nothing added"}
+          and r101.get("txOne") == {"added": 1, "refused": None}, str(r101)[:300])
+
+    pk101 = {"on": ["k2"], "rows": ["k"], "groups": ["out|" + EVIL100]}
+    script101b = (defs100 + "\nconst r=" + json100.dumps(listing100) + ", s=" + json100.dumps(state100) +
+                  ", pk=" + json100.dumps(pk101) + ";\nprocess.stdout.write(JSON.stringify([transfersHtml(r,s,pk),"
+                  " transfersHtml(r,{...s,view:'counterparty'},pk), transfersHtml(r,{...s,noise:'show'})]));")
+    o101b = sp100.run([node101, "-"], input=script101b, capture_output=True, text=True, timeout=30)
+    ch101, gr101, none101 = json100.loads(o101b.stdout) if o101b.returncode == 0 else ["", "", ""]
+    check("rows and groups have ticks: ticked ones checked, ones on the graph checked and disabled",
+          'class="txpick" data-k="k" checked>' in ch101 and 'data-k="k2" checked disabled title="on the graph"' in ch101
+          and 'class="txgpick" data-g="out|&lt;img src=x onerror=alert(1)&gt;" checked>' in gr101
+          and "<img" not in ch101 + gr101, o101b.stderr[:300] or ch101[:300])
+    check("the panel offers Add to graph with the tick count, Add all outgoing and Add all incoming",
+          '<button id="txAdd">Add to graph (2)</button>' in ch101 and 'id="txAllOut"' in ch101 and 'id="txAllIn"' in ch101
+          and "noise left out" in ch101 and '<button id="txAdd" disabled>Add to graph</button>' in none101
+          and "noise left out" not in none101, ch101[-600:])
+else:
+    check("caps and ticks are in the page (node not found: source check only)",
+          "MAX_NODES=300, MAX_TX=3000" in html99 and "capRefusal(journalGraph(journal)" in js_fn99("addStep"))
+
+add101, all101, rows101s = js_fn99("addPicked"), js_fn99("addAll"), js_fn99("listingRows")
+check("ticked groups are checked against the caps on their keys before their rows are read",
+      0 < add101.find("capRefusal(") < add101.find("listingRows(") and "if(pre){" in add101)
+check("Add all reads every page of one direction, ignores the filters, and stops reading once past the cap",
+      "listingRows(s,{direction,counterparty:''})" in all101 and "out.length>limit" in rows101s
+      and "limit=MAX_TX+onGraph().size" in rows101s and "ADD_PER_PAGE" in rows101s)
+check("a recorded step empties the ticks and redraws the listing; Undo redraws it too",
+      "picks={rows:new Map(),groups:new Map()}" in js_fn99("finishAdd") and "openTransfers()" in js_fn99("undoStep"))
+
+
+
+# ---------------------------------------------------------------- add-step-trace-ui 2.4
+section("102. Step tracing: one arrow per (from, to, symbol), its transactions in the panel (add-step-trace-ui 2.4)")
+defs102 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "fmtUsd", "pill", "card", "kv", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "STEP_ROW", "journalGraph", "arrowCount", "arrowLabel", "arrowHtml"))
+node102 = shutil100.which("node")
+if node102 and "function arrowHtml(" in defs102 and "function journalGraph(" in defs102:
+    script102 = defs102 + "\nconst EVIL=" + json100.dumps(EVIL100) + r""";
+const row=(i,from,to,sym,v)=>({key:'k'+i,hash:'0xh'+i,from,to,value:v,symbol:sym,timestamp:1700000000+i,counterparty:to,cp_type:'unknown',cp_label:null});
+const J={seed:'a',chain:'tron',asset:'usdt',steps:[{address:'a',keys:['k1','k2','k3','k4','k5'],
+  edges:[row(1,'a','b','USDT',1.5),row(2,'a','b','USDT',2),row(3,'a','b','USDT',0.5),row(4,'a','b','USDC',7),row(5,'a','c','USDT',4)]}]};
+const g=journalGraph(J);
+const ab=g.edges.find(e=>e.to==='b'&&e.symbol==='USDT'), one=g.edges.find(e=>e.to==='c');
+// an auto trace arrow of 4 tx with one row added on top: counted 4, not 5
+const A={seed:'a',chain:'eth',asset:'eth',steps:[{auto:true,address:'a',graph:{symbol:'ETH',
+  nodes:[{id:'a',short:'a',type:'unknown'},{id:'b',short:'b',type:'unknown'}],edges:[{from:'a',to:'b',value:9,tx:4,usd:20}]}},
+  {address:'b',keys:['k9'],edges:[row(9,'a','b','ETH',1)]}]};
+const ga=journalGraph(A).edges[0];
+const evil={from:EVIL,to:'b',symbol:EVIL,value:3,tx:2,rows:[]};
+process.stdout.write(JSON.stringify({arrows:g.edges.length, label:arrowLabel(ab,''), one:arrowLabel(one,''),
+  count:arrowCount(ab), oneCount:arrowCount(one), autoLabel:arrowLabel(ga,'ETH'), autoCount:arrowCount(ga),
+  html:arrowHtml(ab,ab.rows,'tron'),
+  evil:arrowHtml(evil,[{key:'x',hash:'"><script>alert(2)</script>',value:1,symbol:EVIL,timestamp:1,noise:'dust'}],'eth',
+                 {note:EVIL,error:EVIL,more:500})}));
+"""
+    o102 = sp100.run([node102, "-"], input=script102, capture_output=True, text=True, timeout=30)
+    r102 = json100.loads(o102.stdout) if o102.returncode == 0 else {}
+    check("three USDT payments from A to B are one arrow reading '<total> USDT ×3'; another symbol or receiver is its own arrow",
+          r102.get("arrows") == 3 and r102.get("label") == "4 USDT ×3" and r102.get("count") == 3
+          and r102.get("one") == "4 USDT" and r102.get("oneCount") == 1, o102.stderr[:300] or str(r102)[:300])
+    check("an auto-trace arrow keeps its own count and USD; a row added on top is listed, not counted twice",
+          r102.get("autoLabel") == "9 ETH ×4  ≈$20.00" and r102.get("autoCount") == 4, str(r102)[:300])
+    html102 = r102.get("html", "")
+    check("the arrow's panel lists each transaction, newest first, with time, value and an explorer link",
+          html102.count("https://tronscan.org/#/transaction/0xh") == 3
+          and html102.find("0xh3") < html102.find("0xh2") < html102.find("0xh1") and "Arrow · 3 transactions" in html102
+          and "2023-11-14" in html102, html102[:400])
+    evil102 = r102.get("evil", "")
+    check("the arrow's panel shows a hostile symbol, address, hash and note as text",
+          evil102 and "<img" not in evil102 and "<script" not in evil102 and "&lt;img src=x onerror=alert(1)&gt;" in evil102
+          and "the first 1 of 500" in evil102, evil102[:400])
+else:
+    check("arrows are grouped and their panel escapes chain text (node not found: source check only)",
+          "arrowLabel(e,g.symbol)" in html99 and "safeUrl(txUrl(r.hash,c))" in html99)
+
+render102, insp102 = js_fn99("renderGraph"), js_fn99("inspectArrow")
+check("an arrow of one transaction opens it on the explorer; of several, lists them in the panel; CoinJoin keeps its own",
+      "if(arrowCount(e)>1){ inspectArrow(e); return; }" in render102 and "txUrl(h," in render102
+      and "edgeUrl(e.from,e.to)" in render102 and "btcTx(cj.txids[0])" in render102
+      and render102.find("if(cj)") < render102.find("arrowCount(e)>1){"))
+check("an auto-trace arrow reads its transactions from the lighter end, once, filtered to the other end; journal arrows ask nothing",
+      "const auto=!!e.auto||!e.rows;" in insp102 and "if(!auto){ show(e.rows); return; }" in insp102 and "counterparty:e.from" in insp102
+      and "counterparty:e.to" in insp102 and "txCache.get(url)" in insp102 and "fromHeavy&&toHeavy" in insp102
+      and "arrowLoad" in insp102)
+check("a node click drops an arrow listing still on its way",
+      "arrowSeq++" in js_fn99("inspect") and "arrowSeq++" in js_fn99("inspectCoinjoin")
+      and "seq===arrowSeq" in insp102)
+
+
+# ---------------------------------------------------------------- add-step-trace-ui 2.5
+section("103. Step tracing: notes, Save investigation / Open, unload warning (add-step-trace-ui 2.5)")
+defs103 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "card", "kv", "STEP_ROW", "journalGraph", "MAX_NODES", "EXPLORER", "NON_EVM",
+    "NOTE_MAX", "INV_FORMAT", "CHAINS", "NODE_FIELDS", "ARROW_FIELDS", "ROW_FIELDS", "isObj", "own", "fieldOk",
+    "shaped", "capsText", "investigationFile", "readInvestigation", "openedHtml"))
+node103 = shutil100.which("node")
+if node103 and "function readInvestigation(" in defs103 and "function investigationFile(" in defs103:
+    script103 = defs103 + "\nconst EVIL=" + json100.dumps(EVIL100) + r""";
+const row=(i,from,to,sym,v)=>({key:'k'+i,hash:'0xh'+i,from,to,value:v,symbol:sym,timestamp:1700000000+i,counterparty:to,cp_type:'exchange',cp_label:EVIL});
+const J={seed:'TA',chain:'tron',asset:'usdt',dirty:true,notes:Object.assign(Object.create(null),{TA:'victim wallet',TB:EVIL,TGONE:'undone'}),
+  steps:[{address:'TA',keys:['k1','k2'],edges:[row(1,'TA','TB','USDT',2),row(2,'TA','TB','USDT',3)]},
+         {address:'TB',keys:['k3'],edges:[row(3,'TB','TC','USDT',5)]}]};
+const out={}, refuse=(name,text)=>{ try{ readInvestigation(text); out[name]='opened'; }catch(e){ out[name]=e.message; } };
+const file=investigationFile(J), text=JSON.stringify(file);
+const back=readInvestigation(text).journal, g0=journalGraph(J), g1=journalGraph(back);
+out.same=JSON.stringify(g0)===JSON.stringify(g1);
+out.notes=Object.keys(back.notes).sort().join(',');
+out.head=[file.chainrecon_steps,file.chain,file.asset,file.seed,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(file.saved)];
+out.dirty=back.dirty;
+// an auto trace as step 0: kept fields only, the same drawing
+const A={seed:'0xa',chain:'eth',asset:'native',notes:Object.create(null),steps:[{auto:true,address:'0xa',graph:{symbol:'ETH',direction:'out',history_cut:[],
+  nodes:[{id:'0xa',short:'0xa',type:'unknown',label:null,root:true,level:0,onclick:'alert(1)'},{id:'0xb',short:'0xb',type:'exchange',label:EVIL,level:1}],
+  edges:[{from:'0xa',to:'0xb',value:9,tx:4,usd:20,extra:{a:1}}]}}]};
+const ab=readInvestigation(JSON.stringify(investigationFile(A))).journal.steps[0].graph;
+out.autoKept=!('onclick' in ab.nodes[0])&&!('extra' in ab.edges[0])&&ab.nodes[1].label===EVIL&&ab.edges[0].tx===4;
+// tampered files
+const many=JSON.parse(text); many.steps[1].edges=Array.from({length:5000},(_,i)=>row(100+i,'TB','TX'+i,'USDT',1));
+many.steps[1].keys=many.steps[1].edges.map(r=>r.key); refuse('caps',JSON.stringify(many));
+const wide=JSON.parse(JSON.stringify(investigationFile(A))); wide.steps[0].graph.nodes=Array.from({length:301},(_,i)=>({id:'n'+i}));
+refuse('nodes',JSON.stringify(wide));
+const t=f=>{ const x=JSON.parse(text); f(x); return JSON.stringify(x); };
+refuse('chain',t(x=>x.chain='dogechain'));
+refuse('format',t(x=>x.chainrecon_steps=2));
+refuse('long',t(x=>x.notes.TA='x'.repeat(2001)));
+refuse('value',t(x=>x.steps[0].edges[0].value='2'));
+refuse('dup',t(x=>{x.steps[1].edges[0].key='k1'; x.steps[1].keys=['k1'];}));
+refuse('keys',t(x=>x.steps[0].keys=['k2','k1']));
+refuse('offgraph',t(x=>x.notes.TZ='who'));
+refuse('proto','{"chainrecon_steps":1,"chain":"tron","asset":"usdt","seed":"TA","steps":[],"notes":{"__proto__":"x"}}');
+refuse('json','{"chainrecon_steps":1,');
+refuse('autolater',t(x=>x.steps.push({auto:true,address:'TA',graph:{symbol:'X',direction:'out',nodes:[],edges:[]}})));
+out.html=openedHtml(back,EVIL,EVIL);
+process.stdout.write(JSON.stringify(out));
+"""
+    o103 = sp100.run([node103, "-"], input=script103, capture_output=True, text=True, timeout=30)
+    r103 = json100.loads(o103.stdout) if o103.returncode == 0 else {}
+    check("a saved file opens to the same graph and notes; a note for an undone address is not saved",
+          r103.get("same") is True and r103.get("notes") == "TA,TB" and r103.get("dirty") is False
+          and r103.get("head") == [1, "tron", "usdt", "TA", True], o103.stderr[:300] or str(r103)[:300])
+    check("an auto trace opens as step 0 with only the known fields of its nodes and arrows",
+          r103.get("autoKept") is True, str(r103)[:300])
+    check("a file with 5000 transfers or 301 addresses is refused whole: it exceeds the graph caps",
+          "exceeds the graph caps" in r103.get("caps", "") and "exceeds the graph caps" in r103.get("nodes", ""),
+          str((r103.get("caps"), r103.get("nodes"))))
+    bad103 = {k: r103.get(k, "") for k in ("chain", "format", "long", "value", "dup", "keys", "offgraph", "proto", "json", "autolater")}
+    check("a tampered file is refused with its reason: unknown chain, format, long note, text for a number, "
+          "a transfer twice, keys out of step, a note off the graph, __proto__, broken JSON, a late auto step",
+          bad103["chain"] == "unknown chain" and "format 1" in bad103["format"] and "longer than 2000" in bad103["long"]
+          and bad103["value"] == "a transfer has a bad value" and bad103["dup"] == "a transfer is listed twice"
+          and "keys do not match" in bad103["keys"] and "not on the graph" in bad103["offgraph"]
+          and "not on the graph" in bad103["proto"] and bad103["json"] == "not a JSON file"
+          and "first step" in bad103["autolater"], str(bad103)[:600])
+    html103 = r103.get("html", "")
+    check("the opened file's name, notes and labels are shown as text",
+          html103 and "<img" not in html103 and html103.count("&lt;img src=x onerror=alert(1)&gt;") >= 2
+          and "victim wallet" in html103 and "nothing was fetched" in html103, html103[:400])
+else:
+    check("the saved file is checked in the page (node not found: source check only)",
+          "function readInvestigation(" in html99 and "capsText" in html99)
+
+open103, onfile103 = js_fn99("openInvestigation"), html99[html99.find("$('#openFile').onchange"):html99.find("window.addEventListener('beforeunload'")]
+check("Open reads the file in the browser and draws it without a request",
+      "readInvestigation(text)" in open103 and "redraw()" in open103 and "f.text()" in onfile103
+      and not any(x in open103 + onfile103 for x in ("api(", "fetch(", "inspect(", "dispatchEvent")), open103[:200])
+check("a refused file leaves the graph as it was",
+      open103.find("catch(e)") < open103.find("journal=J") and "return false;" in open103)
+check("Save downloads chainrecon-steps_<chain>_<seed[:12]>.json and the page has Save investigation / Open",
+      "chainrecon-steps_${J.chain}_" in js_fn99("saveInvestigation") and 'id="save"' in html99 and 'id="open"' in html99
+      and 'id="openFile" type="file"' in html99)
+check("each address has a note in the panel, escaped, at most 2000 characters, shown in the node's tooltip",
+      "esc(noteOf(addr))" in js_fn99("noteHtml") and 'maxlength="${NOTE_MAX}"' in js_fn99("noteHtml")
+      and "t.value.slice(0,NOTE_MAX)" in js_fn99("bindNote") and "noteOf(n.id)" in js_fn99("renderGraph")
+      and "noteHtml(addr)" in js_fn99("inspect"))
+check("the page warns before unload while steps or notes are unsaved",
+      "window.addEventListener('beforeunload'" in html99 and "journal&&journal.dirty" in html99
+      and "journal.dirty=true" in js_fn99("addStep") and "journal.dirty=true" in js_fn99("undoStep")
+      and "J.dirty=false" in js_fn99("saveInvestigation"))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

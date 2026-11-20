@@ -184,6 +184,22 @@ address is a link to the investigation
 (`/?address=…&chain=…&direction=…&depth=…&tab=check`), ready to bookmark or
 send. Everything runs on your machine — nothing is uploaded anywhere.
 
+**Step by step.** Switch the mode from *Auto trace* to *Step by step* and the graph
+starts with the address alone. Click a node and open its **Transfers** tab: newest
+first or grouped by counterparty, filtered by direction, with dust, look-alike
+addresses and fake tokens hidden (and counted; one switch shows them). Tick the
+transfers or counterparties you want — or *Add all outgoing / incoming* — and only
+those join the graph; **Undo** takes the last addition back. An auto-trace graph can
+be continued the same way. Parallel transfers between two addresses are one arrow
+labelled with the total and count; an arrow of one transaction opens it on the
+explorer, an arrow of several lists them in the panel. Exchanges, mixers, bridges and
+addresses with a cut history load their transfers only when you ask. A graph holds at
+most 300 addresses and 3000 transfers (an addition that would pass that is refused
+whole). Add a note to any address, then **Save investigation** to download
+`chainrecon-steps_<chain>_<address>.json`; **Open** draws it again later without
+fetching anything (a file that is malformed or over the limits is refused). The page
+warns before you close it with unsaved steps or notes.
+
 This exists so non-technical victims can use the tool at all: a form and a
 picture, instead of command-line flags.
 
@@ -813,6 +829,7 @@ src/chainrecon/
   addresses.py     # per-chain address validation (checksums)
   store.py         # local SQLite store of every transfer read
   trace.py         # fund-flow tree + graph builder
+  steptrace.py     # transfer listing for step-by-step tracing (keys, groups, noise)
   investigate.py   # one-command victim workflow
   analysis.py      # victim lists, timeline, burst detection
   assess.py        # reasoned assessment with evidence and confidence

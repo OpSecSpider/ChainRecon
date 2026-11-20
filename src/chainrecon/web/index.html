@@ -53,6 +53,9 @@
   input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(77,157,255,.16);transform:translateY(-1px)}
   input#addr{flex:1;min-width:340px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.2px}
   select{cursor:pointer}
+  textarea.note{width:100%;box-sizing:border-box;min-height:74px;resize:vertical;color:var(--text);font:13px/1.45 -apple-system,Segoe UI,sans-serif;
+    border-radius:10px;padding:8px 10px;background:var(--glass-2);border:1px solid var(--stroke);outline:none}
+  textarea.note:focus{border-color:var(--accent)}
   select option{background:#161b22;color:var(--text)}
   button{cursor:pointer;font-weight:650;
     background:linear-gradient(135deg,rgba(77,157,255,.92),rgba(123,47,247,.85));
@@ -62,6 +65,7 @@
   button:active{transform:translateY(0) scale(.98)}
   button.ghost{background:var(--glass-2);box-shadow:none;font-weight:500;border:1px solid var(--stroke)}
   button.ghost:hover{border-color:var(--stroke-2);box-shadow:0 6px 18px rgba(0,0,0,.3)}
+  button:disabled,select:disabled{opacity:.45;cursor:default;transform:none;box-shadow:none}
 
   /* Tabs live inside the graph column, never in the header stack — that way they
      cannot collide with the search row regardless of window size. */
@@ -203,6 +207,26 @@
   .spin{display:inline-block;width:11px;height:11px;margin-right:6px;vertical-align:-1px;
     border:2px solid rgba(255,255,255,.2);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite}
   @keyframes sp{to{transform:rotate(360deg)}}
+  /* side panel: Overview / Transfers of the clicked address */
+  .sidetabs{margin-bottom:12px}
+  .sidetabs .tab{flex:1;text-align:center;padding:7px 10px}
+  .txctl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+  .txctl select,.txctl input{font-size:12px;padding:6px 8px;border-radius:9px;flex:1 1 30%;min-width:0}
+  .txctl input{flex-basis:100%}
+  table.txgrid{font-size:12px;margin-top:8px}
+  table.txgrid td,table.txgrid th{padding:6px 5px}
+  table.txgrid tr.noise td{opacity:.55}
+  table.txgrid td.pick{width:16px;padding-right:0}
+  table.txgrid td.pick input{margin:0;accent-color:var(--accent)}
+  .txadd{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .txadd button{font-size:12px;padding:7px 10px}
+  table.txgrid td:first-child{white-space:nowrap}
+  table.txgrid td.num b{font-weight:600;white-space:nowrap}
+  table.txgrid td.num .muted{font-size:11px}
+  table.txgrid .pill{font-size:10px;padding:1px 6px;margin-top:2px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+  table.txgrid a{color:var(--accent);text-decoration:none}
+  .txpager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;font-size:12px;color:var(--dim)}
+  .txpager button{padding:6px 12px;font-size:12px}
 </style>
 </head>
 <body>
@@ -224,13 +248,21 @@
   <select id="asset" title="Asset to trace">
     <option value="native">ETH (native)</option>
   </select>
+  <select id="mode" title="Auto trace follows the money for you; step by step starts with the address alone and grows only with the transfers you add">
+    <option value="auto">Auto trace</option>
+    <option value="step">Step by step</option>
+  </select>
   <select id="direction" title="Which way to follow the money">
     <option value="out">→ where funds went</option>
     <option value="in">← where funds came from</option>
   </select>
   <select id="depth" title="Depth"><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
   <button id="go">Investigate</button>
+  <button id="undo" class="ghost" title="Remove the last step added to the graph" disabled>Undo</button>
   <button id="fit" class="ghost" title="Fit graph to view">Fit</button>
+  <button id="save" class="ghost" title="Download this graph's steps and notes as a file; Open draws it again without fetching" disabled>Save investigation</button>
+  <button id="open" class="ghost" title="Open a saved investigation file (it is read in the browser, nothing is fetched)">Open</button>
+  <input id="openFile" type="file" accept=".json,application/json" hidden>
   <button id="casefile" class="ghost" title="Download a one-page case file for an exchange or the police">Case file</button>
   <button id="exp-gexf" class="ghost" title="Download the graph for Gephi, with its layout and colours">Gephi</button>
   <button id="exp-graphml" class="ghost" title="Download the graph for yEd or Cytoscape">GraphML</button>
@@ -262,7 +294,7 @@
     <div id="graph"></div>
     <div class="cutbanner warn" id="cutBanner" hidden></div>
     <div class="hint" id="hint">Paste an address above and hit <b style="color:var(--text);margin:0 4px">Investigate</b><br>
-      — flow runs left → right. Click a node to inspect it, click a transfer line to open it on the explorer.</div>
+      — flow runs left → right. Click a node to inspect it, click a transfer line to open it on the explorer (a line of several lists them).</div>
     <div class="view" id="v-assess"></div>
     <div class="view" id="v-timeline"></div>
     <div class="view" id="v-victims"></div>
@@ -273,6 +305,8 @@
       <button id="zin"  title="Zoom in">+</button>
       <button id="zout" title="Zoom out">−</button>
       <button id="zroot" title="Centre on the investigated address">⌖</button>
+      <button id="wider" title="Stretch the arrows (drag a node to move it alone)">⟷</button>
+      <button id="narrower" title="Compress the arrows">→←</button>
     </div>
   </div>
  </div>
@@ -303,6 +337,27 @@ const NON_EVM={btc:a=>`https://mempool.space/address/${a}`,
                ton:a=>`https://tonviewer.com/${a}`};
 const $=s=>document.querySelector(s);
 let network=null, lastGraph=null, rootId=null;
+
+// The hierarchical layout places the hops left to right, but while it is on a node
+// moves only across the flow, so an arrow can be neither stretched nor shortened.
+// Keep the positions it computed and switch it off: every node can then be dragged
+// anywhere. A redraw (new step, Undo) lays the graph out afresh.
+function freeLayout(){
+  if(!network) return;
+  const p=network.getPositions();
+  network.setOptions({layout:{hierarchical:{enabled:false}}});
+  // leaving the hierarchical layout restores vis-network's default physics, which
+  // would pull the nodes together; it has to be switched off in a call of its own
+  network.setOptions({physics:{enabled:false}});
+  network.body.data.nodes.update(Object.entries(p).map(([id,v])=>({id,x:v.x,y:v.y})));
+}
+// Stretch (f > 1) or compress (f < 1) every arrow along the flow, around the
+// investigated address; dragged positions are kept and scaled with the rest.
+function spread(f){
+  if(!network) return;
+  const p=network.getPositions(), c=p[rootId]||{x:0,y:0};
+  network.body.data.nodes.update(Object.entries(p).map(([id,v])=>({id,x:c.x+(v.x-c.x)*f,y:v.y})));
+}
 const MIN_SCALE=0.42;   // below this, nodes/labels become unreadable dots
 
 function showScale(){
@@ -339,6 +394,12 @@ const explorer=()=>EXPLORER[chain()]||EXPLORER.eth;
 const addrUrl=a=>NON_EVM[chain()]?NON_EVM[chain()](a):`${explorer()}/address/${a}`;
 // EVM: advanced filter shows all transfers A→B. Non-EVM: fall back to the recipient's page.
 const edgeUrl=(f,t)=>NON_EVM[chain()]?NON_EVM[chain()](t):`${explorer()}/advanced-filter?fadd=${f}&tadd=${t}`;
+// one transaction on the chain's explorer (as chains.TX_EXPLORER)
+const TX_EXPLORER={eth:'https://etherscan.io/tx/',bsc:'https://bscscan.com/tx/',polygon:'https://polygonscan.com/tx/',
+  arbitrum:'https://arbiscan.io/tx/',optimism:'https://optimistic.etherscan.io/tx/',base:'https://basescan.org/tx/',
+  btc:'https://mempool.space/tx/',ltc:'https://litecoinspace.org/tx/',doge:'https://blockchair.com/dogecoin/transaction/',
+  tron:'https://tronscan.org/#/transaction/',sol:'https://solscan.io/tx/',ton:'https://tonviewer.com/transaction/'};
+const txUrl=(h,c)=>(TX_EXPLORER[c]||TX_EXPLORER.eth)+encodeURIComponent(String(h??''));
 
 function setStatus(t,err,busy){
   const s=$('#status');
@@ -387,7 +448,7 @@ function renderGraph(g){
         ?`${n.label}\ntrail obscured, not followed — heuristic: coinjoin, confidence ${n.confidence}\n(click for the round transactions)`
         :n.deadend
         ?`${n.note}\n${n.id}\n(click for the transactions · double-click opens explorer)`
-        :`${n.label||n.type}\n${n.id}${n.history_cut?'\n⚠ '+n.history_cut.note:''}\n(click to inspect · double-click opens explorer)`,
+        :`${n.label||n.type}\n${n.id}${n.history_cut?'\n⚠ '+n.history_cut.note:''}${noteOf(n.id)?'\n✎ '+noteOf(n.id):''}\n(click to inspect · double-click opens explorer)`,
       shape:'dot', size:n.root?26:(n.terminal?18:14),
       color:{background:c,border:n.root?'#ffffff':c,
              highlight:{background:c,border:'#ffffff'},hover:{background:c,border:'#ffffff'}},
@@ -398,10 +459,13 @@ function renderGraph(g){
             strokeWidth:4,strokeColor:'rgba(8,11,18,.85)',multi:false}
     };
   });
-  const edges=g.edges.map(e=>({
-    from:e.from,to:e.to,arrows:{to:{enabled:true,scaleFactor:.7}},
-    label:`${e.value} ${g.symbol}${e.usd!=null?'  ≈'+fmtUsd(e.usd):''}`,
-    title:`${e.value} ${g.symbol} in ${e.tx} tx${e.memo?' · deposit memo '+e.memo:''} — click to open on explorer`,
+  // one arrow per (from, to, symbol): "<total> <symbol> ×N" (decision 6); the id is the
+  // arrow's index in g.edges, so a click finds the rows behind it
+  const edges=g.edges.map((e,i)=>({
+    id:'e'+i, from:e.from,to:e.to,arrows:{to:{enabled:true,scaleFactor:.7}},
+    label:arrowLabel(e,g.symbol),
+    title:`${e.value} ${e.symbol||g.symbol} in ${arrowCount(e)} tx${e.memo?' · deposit memo '+e.memo:''} — `+
+          (arrowCount(e)>1&&!cjNode(e.to)&&!cjNode(e.from)?'click to list the transactions':'click to open on explorer'),
     font:{color:'#93a1b5',size:10.5,strokeWidth:4,strokeColor:'rgba(8,11,18,.85)',align:'horizontal'},
     color:{color:'rgba(255,255,255,.18)',highlight:'#4d9dff',hover:'#4d9dff'},
     width:1.2, hoverWidth:2.4, selectionWidth:2.4,
@@ -429,17 +493,21 @@ function renderGraph(g){
   network=new vis.Network(el,data,opts);
   rootId=(g.nodes.find(x=>x.root)||g.nodes[0]||{}).id;
   network.on('zoom',showScale);
-  network.once('afterDrawing',()=>{ el.classList.add('on'); fitNice(); });
+  network.once('afterDrawing',()=>{ freeLayout(); el.classList.add('on'); fitNice(); });
 
   network.on('click',p=>{
     if(p.nodes.length){
       const id=p.nodes[0], cj=cjNode(id), de=deNode(id);
       cj?inspectCoinjoin(cj):de?inspectDeadend(de):inspect(id); return;
     }
-    if(p.edges.length){                       // click a transfer line → open on explorer
-      const e=data.edges.get(p.edges[0]);
+    if(p.edges.length){                       // one transaction → explorer; several → listed in the panel
+      const e=g.edges[Number(String(p.edges[0]).slice(1))];
+      if(!e) return;
       const cj=cjNode(e.to)||cjNode(e.from);
-      window.open(cj?btcTx(cj.txids[0]):edgeUrl(e.from,e.to),'_blank','noopener');
+      if(cj){ window.open(btcTx(cj.txids[0]),'_blank','noopener'); return; }
+      if(arrowCount(e)>1){ inspectArrow(e); return; }
+      const h=(e.rows||[]).map(r=>r.hash).find(Boolean);
+      window.open(h?txUrl(h,journal?journal.chain:chain()):edgeUrl(e.from,e.to),'_blank','noopener');
     }
   });
   network.on('doubleClick',p=>{
@@ -449,11 +517,193 @@ function renderGraph(g){
   });
 }
 
+// ---------- arrows and their transactions (add-step-trace-ui decision 6) ----------
+// An arrow stands for every transfer between two addresses in one symbol. An auto-trace
+// arrow counts its transactions (tx) without hashes; rows added on top are listed with it.
+const arrowCount=e=>Math.max(Number(e.tx)||0,(e.rows||[]).length);
+function arrowLabel(e,symbol){
+  const n=arrowCount(e);
+  return `${e.value} ${e.symbol||symbol}`+(n>1?` ×${n}`:'')+(e.usd!=null?'  ≈'+fmtUsd(e.usd):'');
+}
+const ARROW_PER_PAGE=200;           // one /api/transfers request lists an auto-trace arrow
+let arrowSeq=0;
+// The panel lists an arrow's transactions: from the journal when every row is there,
+// else (an auto-trace arrow) from the listing of its lighter end, filtered to the other end.
+async function inspectArrow(e){
+  const seq=++arrowSeq; inspectSeq++; txs=null;    // the open address's listing is closed
+  const c=journal?journal.chain:chain(), sym=e.symbol||(lastGraph&&lastGraph.symbol)||'';
+  // an untouched auto trace is drawn as /api/trace returned it: its arrows have no rows
+  const auto=!!e.auto||!e.rows;
+  const show=(rows,extra)=>{ if(seq===arrowSeq) $('#side').innerHTML=arrowHtml({...e,auto,symbol:sym},rows,c,extra); };
+  if(!auto){ show(e.rows); return; }
+  const fromHeavy=heavyNode(e.from), toHeavy=heavyNode(e.to);
+  const s=fromHeavy&&!toHeavy?{addr:e.to,direction:'in',counterparty:e.from}
+                              :{addr:e.from,direction:'out',counterparty:e.to};
+  const read=async()=>{
+    show(e.rows||[],{busy:`reading the transactions of ${short(s.addr)} with ${short(s.counterparty)}…`});
+    const url=transfersUrl({...s,view:'chronology',noise:'show',page:1},ARROW_PER_PAGE);
+    try{
+      let r=txCache.get(url);
+      if(!r){ r=await api(url); cacheTx(url,r); }
+      const seen=new Set(), rows=[];
+      for(const x of [...(r.rows||[]),...(e.rows||[])]) if(!seen.has(x.key)){ seen.add(x.key); rows.push(x); }
+      const total=Number(r.total)||0;
+      show(rows,{note:r.note,more:total>(r.rows||[]).length?total:0});
+    }catch(err){ show(e.rows||[],{error:err.message}); }
+  };
+  if(fromHeavy&&toHeavy){            // both ends are heavy: read only on request, as the Transfers tab
+    show(e.rows||[],{load:true});
+    const b=$('#arrowLoad'); if(b) b.onclick=ev=>{ ev.preventDefault(); read(); };
+    return;
+  }
+  read();
+}
+// The arrow's panel as HTML. Pure: e the arrow (from, to, symbol, value, tx, auto),
+// rows its transfer rows, c the chain, x {busy, error, note, more, load}.
+function arrowHtml(e,rows,c,x){
+  x=x||{};
+  const list=[...(rows||[])].sort((a,b)=>(Number(b.timestamp)||0)-(Number(a.timestamp)||0));
+  const n=arrowCount(e), sym=esc(e.symbol);
+  let h=`<div class="muted"><span class="mono" title="${esc(e.from)}">${esc(shortCp(e.from))}</span> → `+
+        `<span class="mono" title="${esc(e.to)}">${esc(shortCp(e.to))}</span></div>`+
+        kv('total',`${esc(fmtVal(e.value))} ${sym}`)+kv('transactions',esc(n));
+  if(x.busy) h+=`<div class="muted"><span class="spin"></span>${esc(x.busy)}</div>`;
+  if(x.error) h+=`<div class="err">${esc(x.error)}</div>`;
+  if(x.note) h+=`<div class="warn">${esc(x.note)}</div>`;
+  if(x.load) h+=`<div class="muted">Both ends hold long histories, so their transactions are read only when you ask.</div>
+    <a class="btnlink" href="#" id="arrowLoad">Load transactions</a>`;
+  if(list.length) h+=`<table class="grid txgrid"><tr><th>date</th><th>transaction</th><th class="num">value</th></tr>`+
+    list.map(r=>`<tr${r.noise?' class="noise"':''}><td>${esc(fmtTs(r.timestamp))}</td>`+
+      `<td><a class="mono" href="${safeUrl(txUrl(r.hash,c))}" target="_blank" rel="noopener" title="${esc(r.hash)}">${esc(shortCp(r.hash))} ↗</a>`+
+      `${r.noise?' '+pill('unknown',NOISE_NAME[r.noise]||r.noise):''}</td>`+
+      `<td class="num"><b>${esc(fmtVal(r.value))}</b> <span class="muted">${esc(r.symbol||e.symbol)}</span></td></tr>`).join('')+'</table>';
+  if(x.more) h+=`<div class="muted">the first ${esc(list.length)} of ${esc(x.more)} transfers between these two addresses</div>`;
+  if(e.auto&&!x.busy&&!x.load&&!x.error) h+=`<div class="muted">The total is the auto trace's; the listing reads the transfers anew, noise included.</div>`;
+  return card(`Arrow · ${n} transactions`,h);
+}
+
+// ---------- step by step: the graph is the seed plus a journal of steps ----------
+// (add-step-trace-ui decision 3). journal = {seed, chain, asset, steps, notes, dirty}; a step is
+// {address, keys, edges} with the transfer rows as /api/transfers gave them. An
+// auto-trace graph is step 0 ({auto:true, graph}), kept as /api/trace returned it.
+// The drawn graph is recomputed from the seed and the steps, so Undo is exact.
+let journal=null;
+const mode=()=>$('#mode').value;
+const STEP_ROW=['key','hash','from','to','value','symbol','timestamp','counterparty','cp_type','cp_label'];
+
+function journalGraph(J){
+  const base=J.steps[0]&&J.steps[0].auto?J.steps[0].graph:null;
+  const nodes=new Map(), arrows=new Map();
+  const node=id=>{ if(!nodes.has(id)) nodes.set(id,{id,short:short(id),type:'unknown',label:null}); return nodes.get(id); };
+  if(base){
+    base.nodes.forEach(n=>nodes.set(n.id,{...n}));
+    base.edges.forEach(e=>arrows.set(`${e.from}|${e.to}|${base.symbol}`,{...e,symbol:base.symbol,auto:true,rows:[]}));
+  }
+  node(J.seed);
+  for(const s of J.steps){
+    if(s.auto) continue;
+    node(s.address);
+    for(const r of s.edges){
+      node(r.from); node(r.to);
+      const cp=nodes.get(r.counterparty);
+      if(cp && cp.type==='unknown' && !cp.label && r.cp_type){ cp.type=r.cp_type; cp.label=r.cp_label||null; }
+      const k=`${r.from}|${r.to}|${r.symbol}`;
+      if(!arrows.has(k)) arrows.set(k,{from:r.from,to:r.to,symbol:r.symbol,value:0,tx:0,usd:null,rows:[]});
+      arrows.get(k).rows.push(r);
+    }
+  }
+  // one arrow per (from, to, symbol); an auto-trace arrow already totals its pair,
+  // so rows added on top of it are listed with it but not counted twice
+  for(const a of arrows.values()){
+    if(a.auto) continue;
+    a.tx=a.rows.length;
+    a.value=Number(a.rows.reduce((t,r)=>t+(Number(r.value)||0),0).toFixed(8));
+  }
+  // hop distance from the seed over the drawn arrows: receivers right, senders left
+  const adj=new Map(), link=(x,y,d)=>{ if(!adj.has(x)) adj.set(x,[]); adj.get(x).push([y,d]); };
+  for(const a of arrows.values()){ link(a.from,a.to,1); link(a.to,a.from,-1); }
+  const lv=new Map([[J.seed,0]]), queue=[J.seed];
+  for(let i=0;i<queue.length;i++){
+    for(const [y,d] of adj.get(queue[i])||[]) if(!lv.has(y)){ lv.set(y,lv.get(queue[i])+d); queue.push(y); }
+  }
+  return {nodes:[...nodes.values()].map(n=>({...n,root:n.id===J.seed,level:lv.get(n.id)??0})),
+          edges:[...arrows.values()], symbol:base?base.symbol:'', direction:'out',
+          history_cut:base?(base.history_cut||[]):[]};
+}
+
+const journalBase=()=>journal&&journal.steps[0]&&journal.steps[0].auto?1:0;
+const canUndo=()=>!!journal&&journal.steps.length>journalBase();
+function syncUndo(){ $('#undo').disabled=!canUndo(); $('#save').disabled=!journal; }
+
+function redraw(){
+  if(!journal) return;
+  const only=journal.steps.length===1&&journal.steps[0].auto;
+  const g=only?journal.steps[0].graph:journalGraph(journal);   // an untouched auto trace draws as before
+  renderGraph(g); syncUndo();
+  const tx=g.edges.reduce((t,e)=>t+(Number(e.tx)||0),0), n=journal.steps.length-journalBase();
+  setStatus(`${g.nodes.length} address${g.nodes.length===1?'':'es'} · ${tx} transfers`+
+            (n?` · ${n} step${n===1?'':'s'} added`:'')+(mode()==='step'&&!journal.steps.length?' · step by step: the address alone':''));
+}
+
+const MAX_NODES=300, MAX_TX=3000;
+// An addition that would pass a cap is refused whole, before any change (decision 3).
+// g: the graph as drawn now; addrs: the addition's endpoints; n: its new transfers.
+function capRefusal(g, addrs, n){
+  const ids=new Set(g.nodes.map(x=>x.id)), now=ids.size;
+  for(const a of addrs) if(a) ids.add(a);
+  if(ids.size>MAX_NODES) return `the graph holds at most ${MAX_NODES} addresses (${now} now); nothing added`;
+  const tx=g.edges.reduce((t,e)=>t+(Number(e.tx)||0),0);
+  if(tx+n>MAX_TX) return `the graph holds at most ${MAX_TX} transfers (${tx} now); nothing added`;
+  return null;
+}
+
+// Record one step: the chosen rows, minus any transfer already on the graph.
+// Returns {added, refused}: no step is recorded when nothing is new or a cap refuses it.
+function addStep(address, rows){
+  if(!journal) return {added:0,refused:null};
+  const have=new Set(journal.steps.flatMap(s=>s.keys||[]));
+  const fresh=[];
+  for(const r of rows) if(r&&r.key&&!have.has(r.key)){ have.add(r.key); fresh.push(r); }
+  if(!fresh.length) return {added:0,refused:null};
+  const refused=capRefusal(journalGraph(journal),fresh.flatMap(r=>[r.from,r.to]),fresh.length);
+  if(refused) return {added:0,refused};
+  journal.steps.push({address,keys:fresh.map(r=>r.key),
+    edges:fresh.map(r=>Object.fromEntries(STEP_ROW.map(k=>[k,r[k]??null])))});
+  journal.dirty=true;
+  redraw();
+  return {added:fresh.length,refused:null};
+}
+
+function undoStep(){
+  if(!canUndo()) return;
+  journal.steps.pop();
+  journal.dirty=true;
+  redraw();
+  const t=$('#sideTransfers');
+  if(txs&&t&&!t.hidden) openTransfers();   // what was undone can be ticked again
+}
+
+// Step by step: draw the investigated address alone. No /api/trace here.
+function startSteps(a){
+  const seed=NON_EVM[chain()]?a:a.toLowerCase();
+  journal={seed,chain:chain(),asset:$('#asset').value,steps:[],notes:Object.create(null),dirty:false};
+  redraw();
+  inspect(seed); loader(100);
+}
+
+function syncMode(){
+  // direction and depth steer only the auto trace
+  const step=mode()==='step';
+  $('#direction').disabled=step; $('#depth').disabled=step;
+}
+$('#mode').addEventListener('change',syncMode); syncMode();   // a reload may restore the select
+
 const card=(t,r,cls='')=>`<div class="card ${cls}"><h3>${t}</h3>${r}</div>`;
 const kv=(k,v)=>`<div class="kv"><span class="k">${k}</span><span class="v">${v}</span></div>`;
 const pill=(t,l)=>`<span class="pill t-${esc(t)}">${esc(l||t)}</span>`;
 
 function inspectCoinjoin(n){
+  arrowSeq++;
   $('#side').innerHTML=card(esc(n.label),
     `<div class="muted">Equal outputs and many unrelated inputs in one transaction mean a CoinJoin round,
     so the funds' path through it cannot be followed. A lead, not an attribution: no address gets a
@@ -463,6 +713,7 @@ function inspectCoinjoin(n){
 }
 
 function inspectDeadend(n){
+  arrowSeq++;
   $('#side').innerHTML=card(esc(n.label||short(n.id)),
     `<div class="muted">${esc(n.note)}. A lead, not an attribution: no address gets a label or risk from it.</div>`+
     kv('method','heuristic: '+esc(n.deadend))+kv('confidence',esc(n.confidence))+
@@ -471,9 +722,13 @@ function inspectDeadend(n){
   $('#deInspect').onclick=e=>{e.preventDefault(); inspect(n.id);};
 }
 
+let inspectSeq=0;
 async function inspect(addr){
-  const c=chain();
-  $('#side').innerHTML=`<div class="card"><div class="muted"><span class="spin"></span>Loading ${esc(short(addr))}…</div></div>`;
+  const c=chain(), seq=++inspectSeq; arrowSeq++;   // an arrow's listing still on its way is dropped
+  $('#side').innerHTML=sideTabs()+`<div id="sideNote">${noteHtml(addr)}</div>
+    <div id="sideOverview"><div class="card"><div class="muted"><span class="spin"></span>Loading ${esc(short(addr))}…</div></div></div>
+    <div id="sideTransfers" hidden></div>`;
+  bindSideTabs(addr); bindNote(addr);
   try{
     const [p,f,o,fz]=await Promise.all([
       api(`/api/profile?address=${q(addr)}&chain=${c}`),
@@ -484,6 +739,7 @@ async function inspect(addr){
     // A label is a claim about who controls an address — show what backs it.
     let ev={known:false};
     try{ ev=await api(`/api/evidence?address=${q(addr)}`); }catch{}
+    if(seq!==inspectSeq) return;       // another node was clicked meanwhile
     const basis = ev.known
       ? (ev.source
           ? `<div class="vfy-note"><b>basis:</b> ${esc(ev.source)}</div>`
@@ -534,8 +790,276 @@ async function inspect(addr){
         f.hops.map(x=>kv('◀ funded by',
           `<span class="mono">${esc(short(x.funder))}</span> · ${x.value.toFixed(3)} ${x.terminal?pill(x.funder_type,x.funder_label||x.funder_type):''}`)).join(''));
     }
-    $('#side').innerHTML=h;
-  }catch(e){ $('#side').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
+    if(seq===inspectSeq) $('#sideOverview').innerHTML=h;
+  }catch(e){ if(seq===inspectSeq) $('#sideOverview').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
+}
+
+// ---------- notes per address (add-step-trace-ui decision 7) ----------
+// The investigator's own words, kept with the journal and the saved file, apart from
+// the evidence: a note never changes a label, a risk or the graph.
+const NOTE_MAX=2000;
+const noteOf=id=>journal&&journal.notes?(journal.notes[id]||''):'';
+function noteHtml(addr){
+  if(!journal||!graphNode(addr)) return '';
+  return card('Note',`<textarea class="note" id="noteText" maxlength="${NOTE_MAX}"
+    placeholder="your note on this address — kept with the investigation, not evidence">${esc(noteOf(addr))}</textarea>`);
+}
+function bindNote(addr){
+  const t=$('#noteText');
+  if(!t) return;
+  t.oninput=()=>{
+    if(!journal) return;
+    const v=t.value.slice(0,NOTE_MAX);
+    if(v.trim()) journal.notes[addr]=v; else delete journal.notes[addr];
+    journal.dirty=true;
+  };
+  t.onchange=()=>{ if(network&&graphNode(addr)) redrawKeepView(); };   // the node's tooltip shows the note
+}
+// a note changes only a tooltip: keep where the user put the nodes
+function redrawKeepView(){
+  const pos=network.getPositions(), view={position:network.getViewPosition(),scale:network.getScale()};
+  redraw();
+  network.once('afterDrawing',()=>{
+    network.body.data.nodes.update(Object.entries(pos).map(([id,v])=>({id,x:v.x,y:v.y})));
+    network.moveTo(view);
+  });
+}
+
+// ---------- side panel: Overview / Transfers (add-step-trace-ui decision 5) ----------
+// The Transfers tab lists /api/transfers for the clicked address: by time or by
+// counterparty, filters, paging, hidden noise counted by reason. Exchanges, mixers,
+// bridges and addresses with a cut history load only on request. Every value in a
+// listing comes from the chain and goes through esc / safeUrl.
+const HEAVY_TYPES=['exchange','mixer','bridge'];
+const TX_PER_PAGE=50, TX_CACHE_MAX=200;
+const txCache=new Map();            // request URL -> response, for this page's lifetime
+let txs=null;                       // listing state of the open address; replaced, never mutated
+const NOISE_NAME={dust:'dust',lookalike:'lookalike',fake_token:'fake token'};
+
+function sideTabs(){
+  return `<div class="tabs sidetabs"><div class="tab on" data-st="overview">Overview</div><div class="tab" data-st="transfers">Transfers</div></div>`;
+}
+function bindSideTabs(addr){
+  txs={addr,view:'chronology',direction:'both',counterparty:'',noise:'hide',page:1,asked:false};
+  picks={rows:new Map(),groups:new Map()}; txShown=null;
+  document.querySelectorAll('#side .sidetabs .tab').forEach(t=>t.onclick=()=>showSideTab(t.dataset.st));
+}
+function showSideTab(which){
+  document.querySelectorAll('#side .sidetabs .tab').forEach(t=>t.classList.toggle('on',t.dataset.st===which));
+  $('#sideOverview').hidden=which!=='overview'; $('#sideNote').hidden=which!=='overview';
+  $('#sideTransfers').hidden=which!=='transfers';
+  if(which==='transfers') openTransfers();
+}
+const graphNode=id=>((lastGraph&&lastGraph.nodes)||[]).find(n=>n.id===id)||null;
+// an exchange's listing runs to thousands of transfers; a cut history was already too long to read whole
+function heavyNode(id){ const n=graphNode(id); return !!n&&(HEAVY_TYPES.includes(n.type)||!!n.history_cut); }
+const listAsset=()=>journal?journal.asset:$('#asset').value;
+function transfersUrl(s,per=TX_PER_PAGE){
+  const p=new URLSearchParams({address:s.addr,chain:chain(),asset:listAsset(),view:s.view,direction:s.direction,
+                               noise:s.noise,page:s.page,per_page:per});
+  if(s.counterparty) p.set('counterparty',s.counterparty);
+  return '/api/transfers?'+p;
+}
+function openTransfers(){
+  if(!txs) return;
+  if(heavyNode(txs.addr)&&!txs.asked&&!txCache.has(transfersUrl(txs))){   // already read: no need to ask again
+    const n=graphNode(txs.addr);
+    const what=n.history_cut?'This address has more history than one read takes'
+      :`This is ${n.type==='exchange'?'an exchange':'a '+esc(n.type)} address`;
+    $('#sideTransfers').innerHTML=card('Transfers',`<div class="muted">${what}: its listing can run to
+      thousands of transfers and many requests, so it is read only when you ask.</div>
+      <a class="btnlink" href="#" id="txLoad">Load transfers</a>`);
+    $('#txLoad').onclick=e=>{e.preventDefault(); txs={...txs,asked:true}; loadTransfers();};
+    return;
+  }
+  loadTransfers();
+}
+async function loadTransfers(){
+  const s=txs, url=transfersUrl(s), el=$('#sideTransfers');
+  let r=txCache.get(url);
+  if(!r){
+    el.innerHTML=txControls(s)+`<div class="muted"><span class="spin"></span>Reading transfers of ${esc(short(s.addr))}…</div>`;
+    bindTransfers();
+    try{
+      r=await api(url);
+      cacheTx(url,r);
+    }catch(e){
+      if(txs===s){ el.innerHTML=txControls(s)+`<div class="err">${esc(e.message)}</div>`; bindTransfers(); }
+      return;
+    }
+  }
+  if(txs!==s) return;                // another node, filter or page was chosen meanwhile
+  txShown=r;
+  el.innerHTML=txControls(s)+transfersHtml(r,s,pickState());
+  bindTransfers();
+}
+function cacheTx(url,r){
+  txCache.set(url,r);
+  if(txCache.size>TX_CACHE_MAX) txCache.delete(txCache.keys().next().value);
+}
+function bindTransfers(){
+  const s=txs, set=ch=>{ txs={...s,...ch}; loadTransfers(); };
+  const on=(id,ev,f)=>{ const x=$('#'+id); if(x) x['on'+ev]=f; };
+  on('txView','change',e=>set({view:e.target.value,page:1}));
+  on('txDir','change',e=>set({direction:e.target.value,page:1}));
+  on('txNoise','change',e=>set({noise:e.target.value,page:1}));
+  on('txCp','change',e=>set({counterparty:e.target.value.trim(),page:1}));
+  on('txPrev','click',()=>set({page:s.page-1}));
+  on('txNext','click',()=>set({page:s.page+1}));
+  document.querySelectorAll('#sideTransfers a.txcp').forEach(a=>a.onclick=e=>{
+    e.preventDefault(); set({counterparty:a.dataset.cp,view:'chronology',page:1}); });
+  // ticks change only the picks, not the listing state, so nothing is re-read
+  document.querySelectorAll('#sideTransfers input.txpick').forEach(b=>b.onchange=()=>{
+    const k=b.dataset.k, row=((txShown&&txShown.rows)||[]).find(x=>x.key===k);
+    if(b.checked&&row) picks.rows.set(k,row); else picks.rows.delete(k);
+    syncAddButton();
+  });
+  document.querySelectorAll('#sideTransfers input.txgpick').forEach(b=>b.onchange=()=>{
+    const id=b.dataset.g, g=((txShown&&txShown.groups)||[]).find(x=>groupId(x)===id);
+    if(b.checked&&g) picks.groups.set(id,g); else picks.groups.delete(id);
+    syncAddButton();
+  });
+  on('txAdd','click',addPicked);
+  on('txAllOut','click',()=>addAll('out'));
+  on('txAllIn','click',()=>addAll('in'));
+}
+
+function txControls(s){
+  const sel=(id,cur,opts)=>`<select id="${id}">`+
+    opts.map(([v,l])=>`<option value="${v}"${v===cur?' selected':''}>${l}</option>`).join('')+'</select>';
+  return `<div class="txctl">`+
+    sel('txView',s.view,[['chronology','By time'],['counterparty','By counterparty']])+
+    sel('txDir',s.direction,[['both','In and out'],['out','Outgoing'],['in','Incoming']])+
+    sel('txNoise',s.noise,[['hide','Hide noise'],['show','Show noise']])+
+    `<input id="txCp" class="mono" placeholder="only this counterparty (address)" value="${esc(s.counterparty)}">`+
+    `</div>`;
+}
+const fmtVal=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:8});
+const shortCp=a=>{ a=String(a??''); return a.length>14?a.slice(0,7)+'…'+a.slice(-5):a; };
+// noise rows by reason: hidden by default, listed and marked when noise is shown
+function hiddenText(h,shown){
+  const parts=Object.entries(h||{}).filter(([,n])=>Number(n)>0).map(([k,n])=>`${Number(n)} ${NOISE_NAME[k]||k}`);
+  return parts.length?(shown?'noise shown: ':'hidden: ')+parts.join(', '):'';
+}
+// a counterparty cell; clicking it lists only the transfers with that address
+function cpCell(x){
+  if(!x.counterparty) return '<span class="muted">CoinJoin round</span>';
+  const tag=x.cp_label?pill(x.cp_type,x.cp_label):(x.cp_type&&x.cp_type!=='unknown'?pill(x.cp_type):'');
+  return `<a href="#" class="txcp mono" data-cp="${esc(x.counterparty)}" title="${esc(x.counterparty)}">${esc(shortCp(x.counterparty))}</a> ${tag}`;
+}
+// One page of the listing as HTML. Pure: r is the /api/transfers response, s the state,
+// pk the ticks ({on, rows, groups}: keys on the graph, ticked keys, ticked group ids).
+function transfersHtml(r,s,pk){
+  pk=pk||{};
+  const on=new Set(pk.on||[]), tickedRows=new Set(pk.rows||[]), tickedGroups=new Set(pk.groups||[]);
+  const box=(cls,attr,id,isOn,ticked)=>`<input type="checkbox" class="${cls}" ${attr}="${esc(id)}"`+
+    (isOn?' checked disabled title="on the graph"':ticked?' checked':'')+'>';
+  const hid=hiddenText(r.hidden,s.noise==='show'), groups=s.view==='counterparty', total=Number(r.total)||0;
+  const items=(groups?r.groups:r.rows)||[];
+  let h=(r.note?`<div class="warn">${esc(r.note)}</div>`:'')+
+    (r.history_cut?`<div class="vfy-note" style="color:#ffc857"><b>History cut</b> — ${esc(r.history_cut.note)}</div>`:'')+
+    `<div class="muted">${total} ${groups?(total===1?'counterparty':'counterparties'):(total===1?'transfer':'transfers')} · ${esc(r.symbol)}`+
+    (hid?` · ${esc(hid)}`:'')+`</div>`;
+  if(!items.length){
+    if(!r.note) h+=`<div class="muted">No transfers${s.direction!=='both'||s.counterparty?' match these filters':''}.</div>`;
+    return card('Transfers',h);
+  }
+  const dir=d=>d==='out'?'<span title="outgoing">→</span>':'<span title="incoming">←</span>';
+  h+=groups
+    ? `<table class="grid txgrid"><tr><th></th><th class="num">tx</th><th>counterparty</th><th class="num">total</th></tr>`+
+      items.map(g=>`<tr title="${esc(fmtTs(g.first))} – ${esc(fmtTs(g.last))}"><td class="pick">${g.counterparty?
+        box('txgpick','data-g',groupId(g),(g.keys||[]).length>0&&g.keys.every(k=>on.has(k)),tickedGroups.has(groupId(g))):''}</td>
+        <td class="num">${Number(g.count)||0}</td>
+        <td>${dir(g.direction)} ${cpCell(g)}</td>
+        <td class="num"><b>${esc(fmtVal(g.total))}</b><br><span class="muted">${esc(g.symbol)}</span></td></tr>`).join('')+'</table>'
+    : `<table class="grid txgrid"><tr><th></th><th>date</th><th>counterparty</th><th class="num">value</th></tr>`+
+      items.map(x=>`<tr${x.noise?' class="noise"':''} title="${esc(fmtTs(x.timestamp))}"><td class="pick">${x.counterparty?
+        box('txpick','data-k',x.key,on.has(x.key),tickedRows.has(x.key)):''}</td><td>${esc(fmtTs(x.timestamp).slice(2,10))}</td>
+        <td>${dir(x.direction)} ${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
+        <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b>${esc(fmtVal(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td></tr>`).join('')+'</table>';
+  const n=Number(r.pages_total)||1, p=Number(r.page)||1;
+  if(n>1) h+=`<div class="txpager"><button class="ghost" id="txPrev"${p<=1?' disabled':''}>← ${groups?'Previous':'Newer'}</button>
+    <span>page ${p} of ${n}</span><button class="ghost" id="txNext"${p>=n?' disabled':''}>${groups?'Next':'Older'} →</button></div>`;
+  const nt=tickedRows.size+tickedGroups.size, sym=esc(r.symbol), left=s.noise==='show'?'':', noise left out';
+  h+=`<div class="txadd"><button id="txAdd"${nt?'':' disabled'}>${addLabel(nt)}</button>
+    <button class="ghost" id="txAllOut" title="every outgoing ${sym} transfer of this address${left}">Add all outgoing</button>
+    <button class="ghost" id="txAllIn" title="every incoming ${sym} transfer of this address${left}">Add all incoming</button></div>
+    <div id="txMsg" class="muted"></div>`;
+  return card('Transfers',h);
+}
+const addLabel=n=>'Add to graph'+(n?` (${n})`:'');
+const groupId=g=>`${g.direction}|${g.counterparty}`;
+
+// ---------- adding transfers (add-step-trace-ui decision 3) ----------
+// Ticked rows (key -> row) and counterparty groups (direction|counterparty -> group) of
+// the open address. They survive paging and filters; a recorded step empties them.
+let picks={rows:new Map(),groups:new Map()}, txShown=null;
+const ADD_PER_PAGE=200;             // the most /api/transfers gives per request
+const onGraph=()=>new Set(journal?journal.steps.flatMap(s=>s.keys||[]):[]);
+const pickState=()=>({on:[...onGraph()],rows:[...picks.rows.keys()],groups:[...picks.groups.keys()]});
+function syncAddButton(){
+  const b=$('#txAdd'), n=picks.rows.size+picks.groups.size;
+  if(b){ b.disabled=!n; b.textContent=addLabel(n); }
+}
+function txMsg(text,err,busy){
+  const m=$('#txMsg');
+  if(m){ m.className=err?'err':'muted'; m.innerHTML=(busy?'<span class="spin"></span>':'')+esc(text); }
+}
+// Every row of the open address's listing (its asset and noise setting) with the given
+// direction and counterparty, ADD_PER_PAGE a request. Reading stops once more rows came
+// than the transfer cap could take: that addition is refused whatever the rest holds.
+async function listingRows(s,ch){
+  const out=[], limit=MAX_TX+onGraph().size;
+  for(let page=1;;page++){
+    const url=transfersUrl({...s,...ch,view:'chronology',page},ADD_PER_PAGE);
+    let r=txCache.get(url);
+    if(!r){ r=await api(url); cacheTx(url,r); }
+    out.push(...(r.rows||[]));
+    if(page>=(Number(r.pages_total)||1)||out.length>limit) return out;
+  }
+}
+async function addPicked(){
+  const s=txs, rows=[...picks.rows.values()], groups=[...picks.groups.values()];
+  if(!journal||(!rows.length&&!groups.length)) return;
+  const have=onGraph();
+  const keys=new Set([...rows.map(r=>r.key),...groups.flatMap(g=>g.keys||[])].filter(k=>!have.has(k)));
+  // caps are checked on the keys first, so a group that would be refused is never read
+  const pre=capRefusal(journalGraph(journal),
+    [s.addr,...rows.flatMap(r=>[r.from,r.to]),...groups.map(g=>g.counterparty)],keys.size);
+  if(pre){ txMsg(pre,true); return; }
+  try{
+    for(const g of groups){
+      const want=new Set((g.keys||[]).filter(k=>!have.has(k)));
+      if(!want.size) continue;
+      txMsg(`reading the transfers with ${short(g.counterparty)}…`,false,true);
+      rows.push(...(await listingRows(s,{direction:g.direction,counterparty:g.counterparty})).filter(r=>want.has(r.key)));
+    }
+  }catch(e){ if(txs===s) txMsg(e.message,true); return; }
+  if(txs===s) finishAdd(s,rows);
+}
+// Add all outgoing / incoming: every transfer of that direction in the listed asset,
+// whatever the filters, except noise while it is hidden.
+async function addAll(direction){
+  const s=txs, what=direction==='out'?'outgoing':'incoming';
+  if(!journal) return;
+  txMsg(`reading every ${what} transfer…`,false,true);
+  let rows;
+  try{ rows=await listingRows(s,{direction,counterparty:''}); }
+  catch(e){ if(txs===s) txMsg(e.message,true); return; }
+  if(txs!==s) return;
+  rows=rows.filter(r=>r.counterparty);          // a CoinJoin round keeps its own panel
+  if(!rows.length){ txMsg(`no ${what} transfers to add`); return; }
+  finishAdd(s,rows);
+}
+async function finishAdd(s,rows){
+  const res=addStep(s.addr,rows);
+  if(res.refused){ txMsg(res.refused,true); return; }       // ticks stay, so some can be unticked
+  if(!res.added){ txMsg('all of these are already on the graph'); return; }
+  const skipped=new Set(rows.map(r=>r.key)).size-res.added;
+  picks={rows:new Map(),groups:new Map()};
+  await loadTransfers();             // what was added now shows as on the graph
+  if(txs===s) txMsg(`added ${res.added} transfer${res.added===1?'':'s'} as one step`+
+    (skipped?` (${skipped} already on the graph)`:'')+' · Undo removes it');
 }
 
 async function run(){
@@ -543,18 +1067,25 @@ async function run(){
   if(!a){ setStatus('enter an address',true); return; }
   // the page's own address becomes a link to this investigation
   const link=new URLSearchParams({address:a,chain:chain(),asset:$('#asset').value,
-                                   direction:$('#direction').value,depth:$('#depth').value});
+                                   direction:$('#direction').value,depth:$('#depth').value,mode:mode()});
   history.replaceState(null,'',`?${link}`);
-  setStatus('tracing the chain…',false,true); loader(35);
   $('#hint').classList.add('hide');
   $('#cutBanner').hidden=true;      // the old graph's cut note goes with it
   loaded={};                       // new address -> other views must reload
   $('#v-timeline').innerHTML=''; $('#v-victims').innerHTML=''; $('#v-assess').innerHTML=''; $('#v-poison').innerHTML='';
+  journal=null; syncUndo();        // a new investigation starts a new journal
+  if(mode()==='step'){ startSteps(a); return; }
+  setStatus('tracing the chain…',false,true); loader(35);
   try{
     const dir=$('#direction').value;
     const g=await api(`/api/trace?address=${q(a)}&chain=${chain()}&depth=${$('#depth').value}&asset=${q($('#asset').value)}&direction=${dir}`);
     loader(80); renderGraph(g);
     setStatus(`${g.nodes.length} addresses · ${g.edges.length} transfers`);
+    // the auto trace is step 0 of a journal, so it can be continued and undone back to
+    const seed=(g.nodes.find(x=>x.root)||{}).id||(NON_EVM[chain()]?a:a.toLowerCase());
+    journal={seed,chain:chain(),asset:$('#asset').value,steps:[{auto:true,address:seed,graph:g}],
+             notes:Object.create(null),dirty:false};
+    syncUndo();
     // BTC/Tron/Solana/TON addresses are case-sensitive — never lowercase them
     inspect(NON_EVM[chain()] ? a : a.toLowerCase()); loader(100);
     if(!g.edges.length){                     // explain an empty graph instead of showing nothing
@@ -573,6 +1104,7 @@ async function run(){
 // so ask the backend which assets it can actually trace here.
 async function syncAssets(){
   const sel=$('#asset'), c=chain();
+  delete sel.dataset.stale;
   $('#addr').placeholder = c==='btc' ? 'bc1… / 1… / 3…  Bitcoin address'
     : c==='ltc'  ? 'L… / M… / ltc1…  Litecoin address'
     : c==='doge' ? 'D…  Dogecoin address'
@@ -589,6 +1121,14 @@ async function syncAssets(){
   }catch{ /* keep whatever is there if the backend is unreachable */ }
 }
 $('#chain').addEventListener('change',syncAssets); syncAssets();
+// after Open the list holds only the file's asset: read the chain's list when it is opened
+$('#asset').addEventListener('focus',async()=>{
+  const sel=$('#asset');
+  if(!sel.dataset.stale) return;
+  delete sel.dataset.stale;
+  const keep=sel.value; await syncAssets();
+  if([...sel.options].some(o=>o.value===keep)) sel.value=keep;
+});
 
 // ---------- views: flow graph / timeline / victims ----------
 let currentView='graph', loaded={};
@@ -880,8 +1420,195 @@ function downloadCsv(){
   l.click(); URL.revokeObjectURL(u);
 }
 
+// ---------- saved investigation (add-step-trace-ui decision 7) ----------
+// Save downloads the journal and the notes; Open reads such a file in the browser,
+// with no request. A file may come from someone else, so Open checks its whole shape
+// (fields, types, lengths, the graph caps) and refuses it whole, and only the fields
+// named below are kept; everything drawn from it goes through esc / safeUrl.
+const INV_FORMAT=1, INV_MAX_BYTES=20e6, STR_MAX=1000;
+const CHAINS=[...Object.keys(EXPLORER),...Object.keys(NON_EVM)];
+// field kinds: s string, s? string or null, n number, n? number or null, b true/false,
+// S list of strings, o flat object of strings, numbers, booleans and nulls
+const NODE_FIELDS={id:'s',short:'s',type:'s',label:'s?',root:'b',terminal:'b',level:'n',deadend:'s',confidence:'s',
+  method:'s',kind:'s',note:'s',protocol:'s',txids:'S',risk:'n',history_cut:'o'};
+const ARROW_FIELDS={from:'s',to:'s',value:'n',tx:'n',usd:'n?',memo:'s'};
+const ROW_FIELDS={key:'s',hash:'s?',from:'s',to:'s',value:'n',symbol:'s',timestamp:'n?',
+  counterparty:'s?',cp_type:'s?',cp_label:'s?'};
+const isObj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+function fieldOk(kind,v){
+  const str=x=>typeof x==='string'&&x.length<=STR_MAX, num=x=>typeof x==='number'&&Number.isFinite(x);
+  switch(kind){
+    case 's': return str(v);
+    case 's?': return v===null||str(v);
+    case 'n': return num(v);
+    case 'n?': return v===null||num(v);
+    case 'b': return typeof v==='boolean';
+    case 'S': return Array.isArray(v)&&v.length<=MAX_TX&&v.every(str);
+    case 'o': return isObj(v)&&Object.keys(v).length<=20
+      &&Object.values(v).every(x=>x===null||str(x)||num(x)||typeof x==='boolean');
+  }
+  return false;
+}
+// a copy of o with only the named fields, each of its kind; need: fields that must be there
+function shaped(o,fields,need,what){
+  if(!isObj(o)) throw new Error(`${what} is not an object`);
+  const out={};
+  for(const [k,kind] of Object.entries(fields)){
+    if(!own(o,k)){ if(need.includes(k)) throw new Error(`${what} has no ${k}`); continue; }
+    if(!fieldOk(kind,o[k])) throw new Error(`${what} has a bad ${k}`);
+    out[k]=o[k];
+  }
+  return out;
+}
+const capsText=`the file exceeds the graph caps (at most ${MAX_NODES} addresses and ${MAX_TX} transfers)`;
+
+function investigationFile(J){
+  const on=new Set(journalGraph(J).nodes.map(n=>n.id)), notes={};
+  for(const [a,t] of Object.entries(J.notes||{})) if(on.has(a)&&t.trim()) notes[a]=t;   // an undone address takes its note away
+  return {chainrecon_steps:INV_FORMAT, chain:J.chain, asset:J.asset, seed:J.seed,
+          saved:new Date().toISOString().replace(/\.\d+Z$/,'Z'),
+          steps:J.steps.map(s=>s.auto?{auto:true,address:s.address,graph:s.graph}
+                                     :{address:s.address,keys:s.keys,edges:s.edges}),
+          notes};
+}
+
+// The journal a saved file describes, or an Error saying why the whole file is refused.
+function readInvestigation(text){
+  if(typeof text!=='string'||text.length>INV_MAX_BYTES) throw new Error('the file is too large');
+  let f;
+  try{ f=JSON.parse(text); }catch{ throw new Error('not a JSON file'); }
+  if(!isObj(f)||f.chainrecon_steps!==INV_FORMAT) throw new Error('not a ChainRecon investigation file (format 1)');
+  if(!CHAINS.includes(f.chain)) throw new Error('unknown chain');
+  for(const k of ['asset','seed']) if(!fieldOk('s',f[k])||!f[k]) throw new Error(`the file has a bad ${k}`);
+  if(own(f,'saved')&&!fieldOk('s',f.saved)) throw new Error('the file has a bad saved');
+  if(!Array.isArray(f.steps)) throw new Error('the file has no steps');
+  // the caps first, on raw counts, before anything large is walked
+  let rows=0;
+  for(const s of f.steps){
+    if(!isObj(s)) throw new Error('a step is not an object');
+    if(s.auto){
+      const g=s.graph;
+      if(!isObj(g)||!Array.isArray(g.nodes)||!Array.isArray(g.edges)) throw new Error('the auto trace step has no graph');
+      if(g.nodes.length>MAX_NODES||g.edges.length>MAX_TX) throw new Error(capsText);
+    }else{
+      if(!Array.isArray(s.edges)) throw new Error('a step has no edges');
+      rows+=s.edges.length;
+      if(rows>MAX_TX) throw new Error(capsText);
+    }
+  }
+  const keys=new Set(), steps=f.steps.map((s,i)=>{
+    if(s.auto){
+      if(i!==0) throw new Error('only the first step can be an auto trace');
+      const g=s.graph, ids=new Set();
+      if(!fieldOk('s',s.address)) throw new Error('the auto trace step has a bad address');
+      if(!fieldOk('s',g.symbol)||!['in','out'].includes(g.direction)) throw new Error('the auto trace has a bad symbol or direction');
+      const cuts=own(g,'history_cut')?g.history_cut:[];
+      if(!Array.isArray(cuts)||cuts.length>MAX_NODES||!cuts.every(c=>fieldOk('o',c)&&fieldOk('s',c.address)))
+        throw new Error('the auto trace has a bad history_cut');
+      return {auto:true,address:s.address,graph:{symbol:g.symbol,direction:g.direction,history_cut:cuts.map(c=>({...c})),
+        nodes:g.nodes.map(n=>{
+          const x=shaped(n,NODE_FIELDS,['id'],'a node');
+          if(ids.has(x.id)) throw new Error('a node is listed twice');
+          ids.add(x.id); x.short=x.short||short(x.id); x.type=x.type||'unknown';
+          return x;
+        }),
+        edges:g.edges.map(e=>shaped(e,ARROW_FIELDS,['from','to','value'],'an arrow'))}};
+    }
+    if(!fieldOk('s',s.address)) throw new Error('a step has a bad address');
+    if(!s.edges.length) throw new Error('a step has no transfers');
+    const edges=s.edges.map(r=>{
+      const x=shaped(r,ROW_FIELDS,['key','from','to','value','symbol'],'a transfer');
+      if(keys.has(x.key)) throw new Error('a transfer is listed twice');
+      keys.add(x.key);
+      return Object.fromEntries(STEP_ROW.map(k=>[k,x[k]??null]));
+    });
+    if(!Array.isArray(s.keys)||s.keys.length!==edges.length||s.keys.some((k,j)=>k!==edges[j].key))
+      throw new Error("a step's keys do not match its transfers");
+    return {address:s.address,keys:edges.map(r=>r.key),edges};
+  });
+  const J={seed:f.seed,chain:f.chain,asset:f.asset,steps,notes:Object.create(null),dirty:false};
+  const g=journalGraph(J);
+  if(g.nodes.length>MAX_NODES||g.edges.reduce((t,e)=>t+(Number(e.tx)||0),0)>MAX_TX) throw new Error(capsText);
+  const notes=own(f,'notes')?f.notes:{};
+  if(!isObj(notes)||Object.keys(notes).length>MAX_NODES) throw new Error('the file has bad notes');
+  const on=new Set(g.nodes.map(n=>n.id));
+  for(const [a,t] of Object.entries(notes)){
+    if(typeof t!=='string') throw new Error('a note is not text');
+    if(t.length>NOTE_MAX) throw new Error(`a note is longer than ${NOTE_MAX} characters`);
+    if(!on.has(a)) throw new Error('a note is for an address not on the graph');
+    if(t.trim()) J.notes[a]=t;
+  }
+  return {journal:J, saved:typeof f.saved==='string'?f.saved:''};
+}
+
+function saveInvestigation(){
+  if(!journal) return;
+  const J=journal, name=`chainrecon-steps_${J.chain}_${String(J.seed).replace(/[^A-Za-z0-9]/g,'').slice(0,12)}.json`;
+  const u=URL.createObjectURL(new Blob([JSON.stringify(investigationFile(J),null,1)],{type:'application/json'}));
+  const l=document.createElement('a'); l.href=u; l.download=name; l.click(); URL.revokeObjectURL(u);
+  J.dirty=false;
+  setStatus(`investigation saved: ${name}`);
+}
+
+// the panel after Open: what the file holds, its notes; nothing has been read from the chain
+function openedHtml(J,saved,name){
+  const notes=Object.entries(J.notes), n=J.steps.filter(s=>!s.auto).length;
+  return card('Investigation opened',
+    kv('file',esc(name))+kv('seed',`<span class="mono">${esc(short(J.seed))}</span>`)+kv('chain',esc(J.chain))+
+    kv('asset',esc(J.asset))+(saved?kv('saved',esc(saved)):'')+
+    kv('steps',(J.steps[0]&&J.steps[0].auto?'auto trace + ':'')+n)+
+    `<div class="vfy-note">Drawn from the file alone: nothing was fetched. Click a node to read it again.</div>`)+
+    (notes.length?card(`Notes · ${notes.length}`,notes.map(([a,t])=>
+      `<div class="kv"><span class="k mono">${esc(short(a))}</span></div><div class="muted" style="white-space:pre-wrap;margin-bottom:8px">${esc(t)}</div>`).join('')):'');
+}
+
+function openInvestigation(text,name){
+  let r;
+  try{ r=readInvestigation(text); }
+  catch(e){ setStatus(`${name} refused: ${e.message}; nothing drawn`,true); return false; }
+  const J=r.journal;
+  // no change event on the chain: it would fetch the chain's assets. The asset list holds
+  // the file's asset alone until the user opens it (then it is read as usual).
+  $('#chain').value=J.chain;
+  const as=$('#asset'), o=document.createElement('option');
+  const sym=J.steps[0]&&J.steps[0].auto?J.steps[0].graph.symbol:((J.steps[0]||{}).edges||[{}])[0].symbol;
+  o.value=J.asset; o.textContent=J.asset==='native'?`${sym||J.chain} (native)`:(sym||J.asset);
+  as.replaceChildren(o); as.value=J.asset; as.dataset.stale='1'; as.disabled=false; as.style.opacity=1;
+  $('#mode').value=J.steps[0]&&J.steps[0].auto?'auto':'step'; syncMode();
+  if(J.steps[0]&&J.steps[0].auto) $('#direction').value=J.steps[0].graph.direction;
+  $('#addr').value=J.seed;
+  history.replaceState(null,'',`?${new URLSearchParams({address:J.seed,chain:J.chain,asset:J.asset,mode:mode()})}`);
+  $('#hint').classList.add('hide');
+  loaded={}; $('#v-timeline').innerHTML=''; $('#v-victims').innerHTML=''; $('#v-assess').innerHTML=''; $('#v-poison').innerHTML='';
+  inspectSeq++; arrowSeq++; txs=null;        // answers still on their way for the old graph are dropped
+  showView('graph');
+  journal=J; redraw();
+  $('#side').innerHTML=openedHtml(J,r.saved,name);
+  return true;
+}
+
+$('#save').onclick=saveInvestigation;
+$('#open').onclick=()=>{
+  if(journal&&journal.dirty&&!confirm('The steps or notes on this graph are not saved. Open another investigation anyway?')) return;
+  $('#openFile').value=''; $('#openFile').click();
+};
+$('#openFile').onchange=async()=>{
+  const f=$('#openFile').files[0];
+  if(!f) return;
+  if(f.size>INV_MAX_BYTES){ setStatus(`${f.name} refused: the file is too large; nothing drawn`,true); return; }
+  openInvestigation(await f.text(),f.name);
+};
+// steps and notes live only in this page until saved
+window.addEventListener('beforeunload',e=>{
+  if(journal&&journal.dirty){ e.preventDefault(); e.returnValue=''; }
+});
+
 $('#go').onclick=run;
+$('#undo').onclick=undoStep;
 $('#fit').onclick=()=>network&&fitNice();
+$('#wider').onclick=()=>spread(1.3);
+$('#narrower').onclick=()=>spread(1/1.3);
 $('#zin').onclick=()=>zoomBy(1.35);
 $('#zout').onclick=()=>zoomBy(1/1.35);
 $('#zroot').onclick=()=>{
@@ -906,6 +1633,7 @@ $('#addr').addEventListener('keydown',e=>{ if(e.key==='Enter') run(); });
   };
   set('#chain',p.get('chain'));          // first: it decides which assets are offered
   set('#asset',p.get('asset')); set('#direction',p.get('direction')); set('#depth',p.get('depth'));
+  set('#mode',p.get('mode'));
   $('#addr').value=a;
   const v=p.get('tab');
   const go=()=>{
