@@ -162,7 +162,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | File | Written by | Holds |
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
-| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once) |
+| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale) |
 | `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`) |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
@@ -181,6 +181,29 @@ wallet or a CoinJoin coordinator can touch millions of addresses. Existing comma
 already work this way: `trace` has `--depth` and `--branching`, history reads take
 `--limit` (1000 by default), `gascluster.cluster` has `max_checks`, and fetched
 transfers are kept in `transfers.sqlite` (current for 24 h, `store.DEFAULT_MAX_AGE`).
+
+**EVM native history pages** (`add-evm-history-paging`). Etherscan returns an
+address's newest transactions first, so a burst of dust sent to an address after
+the event (address poisoning, airdrop spam) can fill the first page and hide the
+transfers that matter. `chains._evm_native` therefore pages `txlist` and
+`txlistinternal` back by block cursor (`endblock` = lowest block of the previous
+page, boundary rows de-duplicated) while a page came back full and the rows that
+count are fewer than `--limit`. A row counts when the address sent it or its value
+is at least `spam.dust_threshold(chain)`; every row read, dust included, is still
+returned and stored. The page cap is the global `--history-pages` (default 5,
+accepted 1–20; web parameter `pages` on `/api/trace` and `/api/report`, 400 outside
+1–20), held in `chains.HISTORY_PAGES` (`chains.pages_cap` per web request). Worst
+case per address: 2 × pages requests and 2 × pages × limit rows in memory. A list
+that stops at the cap with a full last page is **cut**: `chains.history_cut()`
+returns its record (pages, rows, dust, oldest block and date), and the tree prints
+"history cut: read 5 pages (5000 transactions, 4982 of them dust) back to
+2025-02-22 — older transfers not read; raise --history-pages", the graph sets
+`history_cut` on the node and at the top level (web banner), GEXF/GraphML/CSV carry
+a `history_cut` attribute, and case files (MD/HTML/JSON) list it under "History
+cut". The record is stored in `fetched` (store version 10): a stale record is
+extended incrementally from `newest_block`, `--fresh` re-reads it whole, and
+`--offline` gives the stored rows and the same cut note without fetching. ERC-20
+(`tokentx`) histories are not paged yet.
 
 A change that walks the transaction graph, grows a cluster, draws a graph or pulls
 a whole contract's history states in its proposal and design:

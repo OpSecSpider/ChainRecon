@@ -38,12 +38,14 @@ X_STEP, Y_STEP = 360.0, 150.0
 # x, y, size, r, g, b (nodes) and weight (edges) are the names Gephi's GraphML
 # importer takes as position, size, colour and edge weight
 NODE_KEYS = [("label", "string"), ("kind", "string"), ("hop", "int"), ("root", "boolean"),
-             ("trail_ends", "boolean"), ("chain", "string"), ("explorer", "string"),
+             ("trail_ends", "boolean"), ("history_cut", "string"), ("chain", "string"),
+             ("explorer", "string"),
              ("x", "float"), ("y", "float"), ("size", "float"), ("r", "int"), ("g", "int"), ("b", "int")]
 EDGE_KEYS = [("amount", "double"), ("symbol", "string"), ("usd", "double"), ("transfers", "int"),
              ("memo", "string"), ("weight", "double")]
 CSV_HEAD = ["from", "from_label", "from_kind", "to", "to_label", "to_kind", "amount", "symbol",
-            "usd", "transfers", "memo", "chain", "from_explorer", "to_explorer"]
+            "usd", "transfers", "memo", "chain", "from_explorer", "to_explorer",
+            "from_history_cut", "to_history_cut"]
 
 # Memos, labels and explorer names come from the chain or from imported datasets,
 # where anyone can write "=HYPERLINK(...)" or "<script>": cells go through
@@ -96,13 +98,23 @@ def _kind(n: dict) -> str:
     return n.get("deadend") or n.get("type") or "unknown"
 
 
+def _cut_attr(n: dict) -> str:
+    """'5 pages, 5000 tx, 4982 dust, back to 2025-02-22' for a node whose history
+    was cut at the page cap, else empty (add-evm-history-paging decision 5)."""
+    c = n.get("history_cut")
+    if not c:
+        return ""
+    back = f", back to {c['oldest_date']}" if c.get("oldest_date") else ""
+    return f"{c['pages']} pages, {c['rows']} tx, {c['dust']} dust{back}"
+
+
 def _node_attrs(n: dict, chain: str, pos: Tuple[float, float]) -> dict:
     kind = _kind(n)
     r, g, b = COLORS.get(kind, COLORS["unknown"])
     size = 50.0 if n.get("root") else 36.0 if kind in NOTABLE else 28.0
     return {"label": n.get("label") or n.get("short") or n["id"], "kind": kind,
             "hop": n.get("level", 0), "root": bool(n.get("root")), "trail_ends": bool(n.get("terminal")),
-            "chain": chain, "explorer": _explorer(n, chain),
+            "history_cut": _cut_attr(n), "chain": chain, "explorer": _explorer(n, chain),
             "x": round(pos[0], 1), "y": round(pos[1], 1), "size": size, "r": r, "g": g, "b": b}
 
 
@@ -157,7 +169,7 @@ def to_gexf(graph: dict, chain: str) -> str:
     symbol = graph.get("symbol", "")
     pos = layout(graph)
     node_cols = [("kind", "string"), ("hop", "integer"), ("root", "boolean"), ("trail_ends", "boolean"),
-                 ("chain", "string"), ("explorer", "string")]
+                 ("history_cut", "string"), ("chain", "string"), ("explorer", "string")]
     edge_cols = [("amount", "double"), ("symbol", "string"), ("usd", "double"), ("transfers", "integer"),
                  ("memo", "string")]
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
@@ -211,7 +223,7 @@ def to_csv(graph: dict, chain: str) -> str:
             e["from"], a.get("label") or "", _kind(a),
             e["to"], b.get("label") or "", _kind(b),
             ea["amount"], symbol, "" if ea["usd"] is None else ea["usd"], ea["transfers"],
-            ea["memo"], chain, _explorer(a, chain), _explorer(b, chain))])
+            ea["memo"], chain, _explorer(a, chain), _explorer(b, chain), _cut_attr(a), _cut_attr(b))])
     return buf.getvalue()
 
 

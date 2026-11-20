@@ -123,29 +123,40 @@ def get_balance(address: str, chain: str = "eth") -> float:
         return 0.0
 
 
-def get_txs(address: str, chain: str = "eth", limit: int = 1000,
-            sort: str = "desc") -> List[dict]:
-    """Normal (native-coin) transactions. sort='desc' (newest first) or 'asc' (oldest first)."""
+MAX_OFFSET = 10_000         # Etherscan's largest page (page × offset ≤ 10,000)
+
+
+def _history(action: str, address: str, chain: str, limit: int, sort: str,
+             startblock: Optional[int], endblock: Optional[int]) -> List[dict]:
+    """One page of an account list. With no block bounds the query is exactly the
+    one ChainRecon always sent, so HTTP-cache keys of earlier reads stay valid;
+    later pages narrow the block range instead of asking for page 2 (the cursor
+    survives any number of pages, Etherscan's page×offset cap does not)."""
     data = _call(chain, {
-        "module": "account", "action": "txlist", "address": address,
-        "startblock": "0", "endblock": "99999999",
-        "page": "1", "offset": str(limit), "sort": sort,
+        "module": "account", "action": action, "address": address,
+        "startblock": str(int(startblock)) if startblock is not None else "0",
+        "endblock": str(int(endblock)) if endblock is not None else "99999999",
+        "page": "1", "offset": str(max(1, min(int(limit), MAX_OFFSET))), "sort": sort,
     })
     result = data.get("result")
     return result if isinstance(result, list) else []
+
+
+def get_txs(address: str, chain: str = "eth", limit: int = 1000,
+            sort: str = "desc", *, startblock: Optional[int] = None,
+            endblock: Optional[int] = None) -> List[dict]:
+    """Normal (native-coin) transactions. sort='desc' (newest first) or 'asc' (oldest first).
+    startblock/endblock (inclusive) bound the block range — the paging cursor."""
+    return _history("txlist", address, chain, limit, sort, startblock, endblock)
 
 
 def get_internal_txs(address: str, chain: str = "eth", limit: int = 1000,
-                     sort: str = "desc") -> List[dict]:
+                     sort: str = "desc", *, startblock: Optional[int] = None,
+                     endblock: Optional[int] = None) -> List[dict]:
     """Internal transactions: the native coin a contract sent or received as part of a call
-    (a mixer or exchange withdrawal, ETH back from a DEX swap, a multisig payout)."""
-    data = _call(chain, {
-        "module": "account", "action": "txlistinternal", "address": address,
-        "startblock": "0", "endblock": "99999999",
-        "page": "1", "offset": str(limit), "sort": sort,
-    })
-    result = data.get("result")
-    return result if isinstance(result, list) else []
+    (a mixer or exchange withdrawal, ETH back from a DEX swap, a multisig payout).
+    startblock/endblock as in get_txs."""
+    return _history("txlistinternal", address, chain, limit, sort, startblock, endblock)
 
 
 def get_token_txs(address: str, chain: str = "eth", limit: int = 1000) -> List[dict]:

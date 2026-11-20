@@ -15,22 +15,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from chainrecon import chains
+from chainrecon import chains, spam
 from chainrecon.labels import labels
 
 
-# Amounts below these are treated as dust: spam sent to well-known addresses to
-# pollute their history (and sometimes to deanonymise the owner). Left in, dust
-# drowns out the transfers an investigation is actually about.
-DUST = {"btc": 0.0005, "ltc": 0.001, "doge": 5.0, "eth": 0.002, "bsc": 0.005, "polygon": 5.0,
-        "arbitrum": 0.002, "optimism": 0.002, "base": 0.002,
-        "tron": 5.0, "sol": 0.01, "ton": 0.01}
-
-
-def dust_threshold(chain: str, asset: Optional[dict] = None) -> float:
-    if asset:                      # stablecoins: anything under a dollar is noise
-        return 1.0 if asset.get("stable") else 0.0
-    return DUST.get(chain, 0.0)
+# The dust table lives in spam.py (chains reads it too); re-exported here.
+DUST = spam.DUST
+dust_threshold = spam.dust_threshold
 
 
 def _ts(unix) -> str:
