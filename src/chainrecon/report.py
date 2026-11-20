@@ -168,6 +168,13 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         assessment = {"error": str(e)}
         errors.append(f"assessment: {e}")
 
+    # EVM native histories read only back to a date (add-evm-history-paging decision 5)
+    cuts = list(graph.get("history_cut") or [])
+    if asset is None and me not in {c["address"] for c in cuts}:
+        rec = chains.history_cut(address, chain)
+        if rec:
+            cuts.insert(0, {"address": me, **chains.cut_summary(rec)})
+
     hit = labels.lookup(address)
     counterparties = _counterparties(me, rows)
     # provenance of every label the case file shows (task 3.3): graph nodes, the
@@ -220,6 +227,7 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         "freeze_facts": freeze_facts,
         "key_findings": findings,
         "graph": graph,
+        "history_cut": cuts,
         "label_evidence": evidence,
         "top_counterparties": counterparties,
         "tree_text": tree_text,
@@ -317,6 +325,7 @@ def _render_md(d: dict, json_name: str) -> str:
         L += _md_deadends(d)
     else:
         L.append("_None within the traced depth._\n")
+    L += _md_cuts(d)
     L += ["\n## Top counterparties\n", "| Address | Label | In | Out | Txs |\n|---|---|---|---|---|\n"]
     for c in d["top_counterparties"]:
         weak = f" ({audit.WEAK})" if c.get("label") and _weak(d, c["address"]) else ""
@@ -327,6 +336,25 @@ def _render_md(d: dict, json_name: str) -> str:
           "\n## Methodology & limitations\n", _METHOD + "\n",
           f"\n---\n_Raw structured data: `{json_name}` (same folder)._\n"]
     return "".join(L)
+
+
+_CUT_INTRO = ("These addresses have more history than was read: each list was read newest first "
+              "up to the page cap, and older transfers are not in this report. Raise --history-pages "
+              "(up to 20) to read further back.")
+
+
+def _cut_text(c: dict) -> str:
+    """'5 pages, 5000 transactions, 4982 of them dust, back to 2025-02-22': numbers only."""
+    back = f", back to {c['oldest_date']}" if c.get("oldest_date") else ""
+    return f"{c['pages']} pages, {c['rows']} transactions, {c['dust']} of them dust{back}"
+
+
+def _md_cuts(d: dict) -> List[str]:
+    cuts = d.get("history_cut") or []
+    if not cuts:
+        return []
+    return (["\n## History cut\n\n", _CUT_INTRO + "\n\n"]
+            + [f"- {_code(c['address'])}: {_cut_text(c)}\n" for c in cuts])
 
 
 def _coinjoins(d: dict) -> List[dict]:
@@ -652,6 +680,12 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
             P.append(f"<li><b>{_e(st['title'])}</b>{' <span class=pill>do this first</span>' if st.get('urgent') else ''}"
                      f"<br>{_e(st['body'])}</li>")
         P.append("</ol>")
+
+    cuts = d.get("history_cut") or []
+    if cuts:
+        P.append(f"<h2>History cut</h2><p>{_e(_CUT_INTRO)}</p><ul>"
+                 + "".join(f"<li>{_link(chains.explorer_url(c['address'], chain), c['address'])}: "
+                           f"{_e(_cut_text(c))}</li>" for c in cuts) + "</ul>")
 
     # graph
     P.append(f"<h2>Where the money went (depth {d['trace_depth']})</h2>")

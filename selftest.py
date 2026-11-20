@@ -5021,6 +5021,51 @@ finally:
      chains.HISTORY_PAGES, prices73.native_price, reads77) = saved77
     chains._READS.clear(); chains._READS.update(reads77)
 
+# ---------------------------------------------------------------- add-evm-history-paging 3.3
+section("78. Case files list the histories that were cut (add-evm-history-paging 3.3)")
+import json as json78
+from chainrecon import report as report78, assess as assess78, freeze as freeze78
+dir78 = Path(tempfile.mkdtemp(prefix="cr78-"))
+saved78 = (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH,
+           chains.HISTORY_PAGES, prices73.native_price, dict(chains._READS), chains.balance,
+           assess78.assess, freeze78.check, freeze78.stored)
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = False, False, False, 5
+    prices73.native_price = lambda chain: None
+    chains.balance = lambda address, chain="eth": 0.0
+    assess78.assess = lambda *a, **k: {"assessment": "fixture", "risk": 0, "confidence": "low"}
+    freeze78.check = lambda *a, **k: []
+    freeze78.stored = lambda *a, **k: []
+    chains._READS.clear()
+    es73.get_txs, es73.get_internal_txs = endless77, no_internal73
+    p78 = report78.generate(SEED77, "eth", 2, 3, dir78)
+    js78 = json78.loads(p78["json"].read_text(encoding="utf-8"))
+    md78 = p78["md"].read_text(encoding="utf-8")
+    html78 = p78["html"].read_text(encoding="utf-8")
+    c78 = (js78.get("history_cut") or [{}])[0]
+    check("report JSON lists the cut address with pages, rows, dust and oldest date",
+          len(js78.get("history_cut") or []) == 1 and c78.get("address") == SEED77
+          and (c78.get("pages"), c78.get("rows"), c78.get("dust"), c78.get("oldest_date")) == (5, 5000, 5000, "2025-02-22"),
+          str(js78.get("history_cut")))
+    line78 = "5 pages, 5000 transactions, 5000 of them dust, back to 2025-02-22"
+    check("report MD has a History cut section with the address and numbers",
+          "## History cut" in md78 and SEED77 in md78.split("## History cut")[1] and line78 in md78, md78[:600])
+    check("report HTML has a History cut section", "<h2>History cut</h2>" in html78 and line78 in html78)
+    check("the tree text in the case file carries the cut line", "history cut: read 5 pages" in js78["tree_text"])
+
+    chains._READS.clear()
+    es73.get_txs = server73(BYBIT73, [])
+    p78b = report78.generate(SEED73, "eth", 1, 3, dir78)
+    js78b = json78.loads(p78b["json"].read_text(encoding="utf-8"))
+    check("a run without a cut: empty list, no section in MD or HTML",
+          js78b["history_cut"] == [] and "History cut" not in p78b["md"].read_text(encoding="utf-8")
+          and "History cut" not in p78b["html"].read_text(encoding="utf-8"), str(js78b["history_cut"]))
+finally:
+    (es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH,
+     chains.HISTORY_PAGES, prices73.native_price, reads78, chains.balance,
+     assess78.assess, freeze78.check, freeze78.stored) = saved78
+    chains._READS.clear(); chains._READS.update(reads78)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
