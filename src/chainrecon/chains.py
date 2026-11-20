@@ -510,7 +510,7 @@ def _extend(address: str, chain: str, new: List[Dict], inc: History,
     return rows, hist
 
 
-# What this process's own EVM reads covered, by (chain, address, asset key — "" native,
+# What this process's own EVM and TRC-20 reads covered, by (chain, address, asset key — "" native,
 # a contract, "*" every token): the record when cut, None when read and not cut. Asked
 # before the store, so a run without the store (USE_STORE off) still reports its cuts
 # and never reads someone else's record.
@@ -525,8 +525,8 @@ def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Option
     """The record of a history that was cut (pages, rows, dust, oldest block and
     date), or None — not cut, never read, or read before records said so. A read made
     by this process answers first; otherwise the store, so it works offline."""
-    if not is_evm(chain):
-        return None
+    if not (is_evm(chain) or (chain == "tron" and asset_key)):
+        return None        # EVM histories, and TRC-20 ones on Tron
     asset_key = (asset_key or "").lower()
     key = (chain, address.lower(), asset_key)
     if key in _READS:
@@ -657,8 +657,8 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
             rows = bitcoin.transfers(address, limit, chain=chain)
         elif chain == "tron":
             # keep TRX and TRC20 strictly separate
-            if asset:
-                rows, _ = _tron_token(address, contract, limit)
+            if asset:      # TRC-20: paged past spam, its History kept (add-trc20-history-paging)
+                rows, hist = _tron_token(address, contract, limit)
             else:
                 rows = tron.transfers(address, limit)
         elif chain == "sol":

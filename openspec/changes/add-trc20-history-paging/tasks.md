@@ -7,7 +7,7 @@
 
 ## 2. Store and output
 
-- [ ] 2.1 `chains.transfers` saves and remembers the Tron token `History`; `history_cut` answers for Tron; `--offline` / `--fresh` (decisions 6, 7). Verify: selftest — offline after a cut read (same rows and cut, zero requests), `FORCE_FRESH` re-reads; `trace --asset usdt` tree line, graph node `history_cut`, report JSON entry; `tokens` cut line; no symbol text in the note.
+- [x] 2.1 `chains.transfers` saves and remembers the Tron token `History`; `history_cut` answers for Tron; `--offline` / `--fresh` (decisions 6, 7). Verify: selftest — offline after a cut read (same rows and cut, zero requests), `FORCE_FRESH` re-reads; `trace --asset usdt` tree line, graph node `history_cut`, report JSON entry; `tokens` cut line; no symbol text in the note.
 
 ## 3. Checks and docs
 

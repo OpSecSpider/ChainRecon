@@ -168,8 +168,9 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         assessment = {"error": str(e)}
         errors.append(f"assessment: {e}")
 
-    # EVM histories read only back to a date, native or the traced token's
-    # (add-evm-history-paging decision 5, add-erc20-history-paging decision 6)
+    # EVM and TRC-20 histories read only back to a date, native or the traced token's
+    # (add-evm-history-paging decision 5, add-erc20-history-paging decision 6,
+    # add-trc20-history-paging decision 6)
     cuts = list(graph.get("history_cut") or [])
     if me not in {c["address"] for c in cuts}:
         rec = chains.history_cut(address, chain, chains.asset_key(asset))
