@@ -360,7 +360,7 @@ def _token_counter(address: str, chain: str):
     0 for an unknown token). Zero-value transfers and fake tokens never count, not even
     "from" the address — poisoning `transferFrom(victim, lookalike, 0)` calls and
     fake-token events name the victim as sender. Verdicts are kept per token."""
-    me = address.lower()
+    me = norm_addr(address, chain)       # Tron rows keep their base58 case
     known = {t["contract"].lower(): t for t in assets.tokens_for(chain).values()}
     junk: Dict[Tuple[str, str, str], bool] = {}
 
@@ -398,12 +398,70 @@ def _evm_token(address: str, chain: str, contract: Optional[str], limit: int,
     return rows, hist
 
 
-def _tron_token(address: str, contract: Optional[str], limit: int) -> List[Dict]:
-    rows = tron.token_transfers(address, limit)
-    if contract:
-        want = contract.lower()
-        rows = [r for r in rows if (r.get("contract") or "").lower() == want]
-    return rows
+def _tron_key(t: dict):
+    """TRC-20 items carry no log index: like ERC-20 rows, one transaction moving the
+    same amount of the same token between the same addresses twice is one row."""
+    info = t.get("token_info") or {}
+    return (t.get("transaction_id", ""), (info.get("address") or "").lower(),
+            t.get("from", ""), t.get("to", ""), str(t.get("value", "")))
+
+
+def _tron_token(address: str, contract: Optional[str], limit: int) -> Tuple[List[Dict], History]:
+    """TRC-20 transfers, newest first: of one token (`contract`, filtered by TronGrid
+    and checked again here) or of every token (None).
+
+    TronGrid gives at most 200 items a request, so one history page is
+    ceil(limit / 200) requests. Requests follow the cursor while the last one was
+    full and fewer than `limit` rows count (`_token_counter`), up to
+    history_pages() pages; stopping there with a full last request — or on a full
+    request with nothing new (a cursor that does not move) — cuts the history. Every
+    row is returned, the History says how far the read got (no blocks: TRC-20 items
+    carry none)."""
+    want = (contract or "").lower()
+    per = max(1, -(-int(limit) // tron.PAGE))
+    budget = history_pages() * per
+    counts = _token_counter(address, "tron")
+    seen = set()
+    rows: List[Dict] = []
+    counting = dust = requests = 0
+    cursor = None
+    cut = complete = False
+    while True:
+        items, nxt = tron.token_page(address, contract=contract or None, fingerprint=cursor)
+        requests += 1
+        new = 0
+        for t in items:
+            k = _tron_key(t)
+            if k in seen:
+                continue
+            seen.add(k)
+            new += 1
+            row = tron.trc20_row(t)
+            if row is None or (want and row["contract"] != want):
+                continue
+            rows.append(row)
+            if counts(row):
+                counting += 1
+            else:
+                dust += 1
+        full = len(items) >= tron.PAGE
+        if not full or not nxt:
+            complete = not full          # a full request without a cursor cannot go on
+            cut = full
+            break
+        if new == 0:
+            cut = True
+            break
+        if counting >= limit:
+            break
+        if requests >= budget:
+            cut = True
+            break
+        cursor = nxt
+    stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
+    hist = History(pages=-(-requests // per), rows=len(rows), dust=dust,
+                   oldest_ts=min(stamps) if stamps else None, cut=cut, complete=complete)
+    return rows, hist
 
 
 def _sol_rows(address: str, limit: int, token: bool, contract: Optional[str]) -> List[Dict]:
@@ -452,7 +510,7 @@ def _extend(address: str, chain: str, new: List[Dict], inc: History,
     return rows, hist
 
 
-# What this process's own EVM reads covered, by (chain, address, asset key — "" native,
+# What this process's own EVM and TRC-20 reads covered, by (chain, address, asset key — "" native,
 # a contract, "*" every token): the record when cut, None when read and not cut. Asked
 # before the store, so a run without the store (USE_STORE off) still reports its cuts
 # and never reads someone else's record.
@@ -467,8 +525,8 @@ def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Option
     """The record of a history that was cut (pages, rows, dust, oldest block and
     date), or None — not cut, never read, or read before records said so. A read made
     by this process answers first; otherwise the store, so it works offline."""
-    if not is_evm(chain):
-        return None
+    if not (is_evm(chain) or (chain == "tron" and asset_key)):
+        return None        # EVM histories, and TRC-20 ones on Tron
     asset_key = (asset_key or "").lower()
     key = (chain, address.lower(), asset_key)
     if key in _READS:
@@ -599,8 +657,10 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
             rows = bitcoin.transfers(address, limit, chain=chain)
         elif chain == "tron":
             # keep TRX and TRC20 strictly separate
-            rows = _tron_token(address, contract, limit) if asset \
-                else tron.transfers(address, limit)
+            if asset:      # TRC-20: paged past spam, its History kept (add-trc20-history-paging)
+                rows, hist = _tron_token(address, contract, limit)
+            else:
+                rows = tron.transfers(address, limit)
         elif chain == "sol":
             rows = _sol_rows(address, limit, bool(asset), contract)
         elif chain == "ton":

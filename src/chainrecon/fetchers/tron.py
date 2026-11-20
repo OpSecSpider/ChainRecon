@@ -9,7 +9,7 @@ Tron uses an account model like EVM, but the API returns addresses in hex
 "T..." form here.
 """
 import hashlib
-from typing import List, Dict
+from typing import List, Dict, Optional, Tuple
 
 import requests
 
@@ -130,25 +130,50 @@ def _native(address: str, limit: int, oldest: bool = False) -> List[Dict]:
     return rows
 
 
+def trc20_row(t: Dict) -> Optional[Dict]:
+    """One normalised TRC-20 row, or None for an Approval event (its "value" is an
+    allowance, often 2**256-1, not money that moved) or an amount that cannot be read.
+    Addresses stay base58 as TronGrid gives them; the contract is lower-cased."""
+    if t.get("type", "Transfer") != "Transfer":
+        return None
+    info = t.get("token_info") or {}
+    try:
+        dec = int(info.get("decimals") or 6)
+        val = int(t.get("value") or 0) / (10 ** dec)
+    except (ValueError, TypeError):
+        return None
+    return {"from": t.get("from", ""), "to": t.get("to", ""), "value": val,
+            "timestamp": int((t.get("block_timestamp") or 0) / 1000),
+            "hash": t.get("transaction_id", ""),
+            "symbol": info.get("symbol", "TRC20"), "name": info.get("name", ""),
+            "contract": (info.get("address") or "").lower()}
+
+
+def token_page(address: str, *, contract: Optional[str] = None,
+               fingerprint: Optional[str] = None, size: int = PAGE) -> Tuple[List[Dict], Optional[str]]:
+    """One request of an address's TRC-20 history, newest first: the raw items and
+    the cursor of the next request (None when TronGrid gives none).
+
+    `contract` (base58, case kept — TronGrid does not match a lower-cased one) asks
+    for that token only. Without `contract` and `fingerprint` the parameters are the
+    first request ChainRecon always made, so cached all-token reads stay valid."""
+    params = {"limit": max(1, min(int(size), PAGE))}
+    if contract:
+        params["contract_address"] = contract
+    if fingerprint:
+        params["fingerprint"] = fingerprint
+    d = _get(f"/v1/accounts/{address}/transactions/trc20", params)
+    return d.get("data", []) or [], (d.get("meta") or {}).get("fingerprint")
+
+
 def token_transfers(address: str, limit: int = 200) -> List[Dict]:
-    """TRC20 transfers (USDT and friends) — already base58 in the API."""
+    """TRC20 transfers (USDT and friends) — already base58 in the API. The latest
+    `limit` items of every token, Approval events dropped."""
     rows = []
     for t in _pages(f"/v1/accounts/{address}/transactions/trc20", limit):
-        # the endpoint also lists Approval events, whose "value" is an allowance
-        # (often 2**256-1), not money that moved
-        if t.get("type", "Transfer") != "Transfer":
-            continue
-        info = t.get("token_info") or {}
-        dec = int(info.get("decimals") or 6)
-        try:
-            val = int(t.get("value") or 0) / (10 ** dec)
-        except (ValueError, TypeError):
-            continue
-        rows.append({"from": t.get("from", ""), "to": t.get("to", ""), "value": val,
-                     "timestamp": int((t.get("block_timestamp") or 0) / 1000),
-                     "hash": t.get("transaction_id", ""),
-                     "symbol": info.get("symbol", "TRC20"), "name": info.get("name", ""),
-                     "contract": (info.get("address") or "").lower()})
+        row = trc20_row(t)
+        if row is not None:
+            rows.append(row)
     return rows
 
 

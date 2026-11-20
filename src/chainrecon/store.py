@@ -196,7 +196,7 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
          complete: bool = True, history: Any = None) -> int:
     """Persist transfers and note that this address was fetched.
 
-    `history` is what an EVM native read covered (`chains.History`, or its dict):
+    `history` is what a paged read covered (`chains.History`, or its dict):
     its blocks, pages and cut are kept with the fetch record, and its `complete`
     decides — a history is complete only when every list ended on a short page."""
     hv = _history_values(history)
