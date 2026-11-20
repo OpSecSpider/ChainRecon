@@ -5902,6 +5902,41 @@ finally:
      chains.balance, assess78.assess, freeze78.check, freeze78.stored) = saved89
     chains._READS.clear(); chains._READS.update(reads89)
 
+# ---------------------------------------------------------------- native TRX paging
+section("90. TronGrid native requests: one page, today's first request; trx_row (add-trx-history-paging 1.1)")
+def hex90(n):
+    return "41" + f"{n:040x}"
+def tx90(i, frm, to, sun, kind="TransferContract", txid=None):
+    return {"txID": txid if txid is not None else f"x{i}", "block_timestamp": (3_000_000 - i) * 1000,
+            "raw_data": {"contract": [{"type": kind, "parameter": {"value": {
+                "owner_address": frm, "to_address": to, "amount": sun}}}]}}
+A90, B90 = hex90(1), hex90(2)
+calls90 = []
+def get90(path, params=None, timeout=30):
+    calls90.append((path, dict(params or {})))
+    return {"data": [tx90(0, A90, B90, 2_500_000), tx90(1, A90, B90, 0, "TriggerSmartContract"),
+                     tx90(2, A90, B90, 0)], "meta": {"fingerprint": "fp2"}}
+saved90 = tron87._get
+tron87._get = get90
+try:
+    items90, fp90 = tron87.native_page("TVictim")
+    check("first native request: today's parameters, cursor returned",
+          calls90[-1] == ("/v1/accounts/TVictim/transactions", {"limit": 200}) and fp90 == "fp2"
+          and len(items90) == 3, str(calls90[-1]))
+    tron87.native_page("TVictim", fingerprint="fp2")
+    check("a later request carries the cursor", calls90[-1][1] == {"limit": 200, "fingerprint": "fp2"})
+    r90 = [tron87.trx_row(t) for t in items90]
+    check("trx_row: a TRX transfer in base58, None for a contract call and a zero amount",
+          r90[0] == {"from": tron87.hex_to_base58(A90), "to": tron87.hex_to_base58(B90), "value": 2.5,
+                     "timestamp": 3_000_000, "hash": "x0", "symbol": "TRX"}
+          and r90[1] is None and r90[2] is None and tron87.trx_row({}) is None, str(r90))
+    calls90.clear()
+    old90 = tron87.transfers("TVictim", 10, oldest=True)
+    check("transfers(oldest=True) unchanged: one ascending request, TRX rows only",
+          calls90[0][1] == {"limit": 10, "order_by": "block_timestamp,asc"} and len(old90) == 1, str(calls90))
+finally:
+    tron87._get = saved90
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
