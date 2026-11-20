@@ -4,7 +4,7 @@
 
 - [x] 1.1 `src/chainrecon/steptrace.py`: transfer keys (decision 1), direction and counterparty per row, chronology pages and counterparty groups (decision 2). Verify: selftest — two moves in one transaction give `:0`/`:1`; a transfer listed from both ends has one key; groups never add different symbols; UTXO and CoinJoin rows from stubbed fetchers get keys.
 - [x] 1.2 Noise reasons `fake_token`, `lookalike`, `dust` and `hidden` counts (decision 4). Verify: selftest with stubbed rows — dust received hidden, dust sent kept, lookalike of a paid counterparty hidden, fake token hidden, `noise=show` returns them with reasons.
-- [ ] 1.3 Route `GET /api/transfers` in `webapp.py` with parameter checks, `pages_cap`, `history_cut`, offline note (decisions 2, 8). Verify: selftest with the Flask test client — 400 on bad address, `pages`, `per_page`; 403 cross-site; page sizes and `pages_total`; offline empty listing.
+- [x] 1.3 Route `GET /api/transfers` in `webapp.py` with parameter checks, `pages_cap`, `history_cut`, offline note (decisions 2, 8). Verify: selftest with the Flask test client — 400 on bad address, `pages`, `per_page`; 403 cross-site; page sizes and `pages_total`; offline empty listing.
 
 ## 2. Page
 

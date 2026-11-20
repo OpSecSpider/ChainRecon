@@ -43,6 +43,7 @@ The server reads `chains.transfers(address, chain, limit=1000, asset=asset)` und
 {"address": "...", "chain": "eth", "symbol": "ETH",
  "total": 812, "page": 1, "per_page": 50, "pages_total": 17,
  "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0},
+ "view": "chronology", "note": null,
  "history_cut": {"note": "history cut: read 5 pages ..."} ,
  "rows": [{"key": "...", "hash": "...", "from": "...", "to": "...", "direction": "out",
            "counterparty": "...", "value": 12.5, "symbol": "ETH", "timestamp": 1708000000,
@@ -52,7 +53,7 @@ The server reads `chains.transfers(address, chain, limit=1000, asset=asset)` und
              "cp_label": null, "cp_type": "unknown", "keys": ["..."]}]}
 ```
 
-`rows` in the chronology view, `groups` in the counterparty view (groups sorted by count, then first time; totals are per asset and the listing has one asset, so no amounts of different assets are added). Errors as the other routes: 400 with `error` for a bad address, `pages` or `per_page`; the same-origin checks apply.
+`rows` in the chronology view, `groups` in the counterparty view (groups sorted by count, then first time; totals are per asset and the listing has one asset, so no amounts of different assets are added). Errors as the other routes: 400 with `error` for a bad address, `pages` or `per_page` (and for a `page` below 1, an unknown `view`, `direction` or `noise`, or a `counterparty` that is not an address of the chain), before any read; the same-origin checks apply. `note` is null except under `--offline` for an address with nothing stored (decision 8). Explorer tags (Tron, TON) are fetched only for the counterparties of the returned page, and not offline.
 
 Alternative: send the whole listing to the page and page it there. Rejected: 20 000 rows of JSON per click on a cut history, and the browser would hold every listing it opened.
 

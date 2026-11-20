@@ -6414,6 +6414,77 @@ check("stablecoin listing: under a dollar received is dust, the real token is no
       and tl97["hidden"]["fake_token"] == 0, str(tl97))
 
 
+section("98. Step tracing: GET /api/transfers checks its parameters and pages the listing (add-step-trace-ui 1.3)")
+from chainrecon import webapp as web98, trace as trace98, store as store98
+import tempfile as tempfile98
+from pathlib import Path as Path98
+saved98 = (chains.transfers, trace98.history_cut, chains.USE_STORE, chains.OFFLINE, store98.DB_PATH)
+seen98 = []
+
+
+def transfers98(address, chain="eth", limit=1000, oldest_first=False, asset=None, fresh=False):
+    seen98.append((address, chains.history_pages(), asset))
+    many = [{"hash": f"0xm{i}", "from": A96 if i % 2 else C96, "to": C96 if i % 2 else A96,
+             "value": 1.0 + i, "timestamp": 1000 + i, "symbol": "ETH"} for i in range(120)]
+    return many + [dict(r) for r in rows97]
+
+
+try:
+    chains.transfers = transfers98
+    trace98.history_cut = lambda a, c, asset=None: (
+        {"pages": 3, "note": "history cut: read 3 pages"} if a == A96 else None)
+    c98 = web98.create_app().test_client()
+    base98 = f"/api/transfers?address={A96}&chain=eth"
+    for q98, word98 in (("address=0x12&chain=eth", "not an eth address"), (f"{base98[15:]}&pages=50", "1 to 20"),
+                        (f"{base98[15:]}&per_page=500", "1 to 200"), (f"{base98[15:]}&per_page=0", "1 to 200"),
+                        (f"{base98[15:]}&per_page=x", "1 to 200"), (f"{base98[15:]}&page=0", "page"),
+                        (f"{base98[15:]}&view=tree", "view"), (f"{base98[15:]}&direction=up", "direction"),
+                        (f"{base98[15:]}&noise=all", "noise"), (f"{base98[15:]}&counterparty=nope", "not an eth")):
+        r = c98.get("/api/transfers?" + q98)
+        check(f"/api/transfers?{q98.split('&')[-1]} -> 400 JSON ({word98})",
+              r.status_code == 400 and word98 in (r.get_json() or {}).get("error", ""), r.data[:200])
+    check("a refused request never reached the reader", seen98 == [], str(seen98))
+    r = c98.get(base98, headers={"Sec-Fetch-Site": "cross-site"})
+    check("/api/transfers from another site -> 403", r.status_code == 403 and seen98 == [])
+    j98 = c98.get(base98 + "&pages=7").get_json()
+    check("defaults: 50 rows newest first, pages_total = ceil(total / 50), cap 7 reaches the reader",
+          len(j98["rows"]) == 50 and j98["per_page"] == 50 and j98["page"] == 1
+          and j98["total"] == 124 and j98["pages_total"] == 3
+          and [r["timestamp"] for r in j98["rows"]] == sorted((r["timestamp"] for r in j98["rows"]), reverse=True)
+          and seen98[-1][1] == 7, str({k: v for k, v in j98.items() if k != "rows"}))
+    check("rows carry the listing fields; symbol, hidden counts, history_cut",
+          all(set(r) >= {"key", "hash", "from", "to", "direction", "counterparty", "value", "symbol",
+                         "timestamp", "noise", "cp_label", "cp_type"} for r in j98["rows"])
+          and j98["symbol"] == "ETH" and j98["hidden"] == {"fake_token": 1, "lookalike": 2, "dust": 1}
+          and j98["history_cut"]["note"].startswith("history cut") and j98["note"] is None, str(j98["hidden"]))
+    j98 = c98.get(base98 + "&page=3&per_page=50").get_json()
+    check("the last page holds the rest", len(j98["rows"]) == 24 and j98["page"] == 3, str(len(j98["rows"])))
+    j98 = c98.get(base98 + "&per_page=200&noise=show&direction=in").get_json()
+    check("noise=show and direction=in", j98["total"] == 60 + 6 and all(r["direction"] == "in" for r in j98["rows"])
+          and any(r["noise"] == "dust" for r in j98["rows"]), str(j98["total"]))
+    j98 = c98.get(base98 + f"&view=counterparty&counterparty={C96}").get_json()
+    check("counterparty view filtered to one counterparty: groups per direction, keys of their rows",
+          j98["view"] == "counterparty" and "rows" not in j98
+          and sorted((g["direction"], g["count"]) for g in j98["groups"]) == [("in", 61), ("out", 60)]
+          and all(len(g["keys"]) == g["count"] and g["counterparty"] == C96 for g in j98["groups"]),
+          str([(g["direction"], g["count"]) for g in j98.get("groups", [])]))
+    j98 = c98.get(base98 + "&asset=usdt").get_json()
+    check("asset reaches the reader and names the symbol",
+          seen98[-1][2] and seen98[-1][2]["symbol"] == "USDT" and j98["symbol"] == "USDT", str(seen98[-1]))
+
+    # --offline, an address never stored: an empty listing with a note, not an error
+    chains.transfers = saved98[0]
+    store98.DB_PATH = Path98(tempfile98.mkdtemp(prefix="cr98-")) / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, True
+    r = c98.get(f"/api/transfers?address={'0x' + '9' * 40}&chain=eth")
+    j98 = r.get_json() or {}
+    check("offline, nothing stored: 200, empty listing, note says so",
+          r.status_code == 200 and j98.get("rows") == [] and j98.get("total") == 0
+          and j98.get("pages_total") == 0 and j98.get("note") == "offline: nothing stored for this address", str(j98))
+finally:
+    (chains.transfers, trace98.history_cut, chains.USE_STORE, chains.OFFLINE, store98.DB_PATH) = saved98
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
