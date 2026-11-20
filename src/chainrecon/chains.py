@@ -503,6 +503,8 @@ def cut_note(c: Dict) -> str:
             f"{c['dust']} of them dust){back} — older transfers not read; raise --history-pages")
 
 
+_ALL_TOKENS = {"contract": None, "symbol": "*"}   # every token: rows filed under "*"
+
 USE_STORE = True      # keep a local copy of what we fetch
 FORCE_FRESH = False   # ignore what's stored, but still store the new pull
 OFFLINE = False       # answer only from what is already stored
@@ -695,22 +697,16 @@ def inflows(address: str, chain: str, top: int, limit: int = 1000, asset=None):
 
 
 def token_holdings(address: str, chain: str = "eth", limit: int = 1000) -> List[Dict]:
-    """Approximate token holdings from transfer history (net in − out per token)."""
+    """Approximate token holdings from transfer history (net in − out per token).
+
+    Read like every other all-token history (`transfers(asset=*)`): served from the
+    store when fresh, paged on EVM chains; `history_cut(address, chain, "*")` then
+    says whether that history was cut."""
     check(chain)
     if is_utxo(chain):
         return []
     me = norm_addr(address, chain)
-    try:
-        if is_evm(chain):
-            rows, _ = _evm_token(address, chain, None, limit)
-        elif chain == "tron":
-            rows = _tron_token(address, None, limit)
-        elif chain == "ton":
-            rows = ton.jetton_transfers(address, limit)
-        else:
-            rows = _sol_rows(address, limit, True, None)
-    except _UPSTREAM_ERRORS as e:
-        raise ChainError(str(e))
+    rows = transfers(address, chain, limit, asset=_ALL_TOKENS)
 
     agg: Dict[str, dict] = {}
     for r in rows:

@@ -36,7 +36,7 @@ Etherscan `tokentx` takes `contractaddress`, `startblock`, `endblock`, `page`, `
 
 5. **Caps and budget.** `history_pages()` bounds the token list (default 5, 1–20). Per address and asset: at most N requests and N × `limit` rows (default 5000; maximum 20 × 10,000 = 200,000, the largest structure in memory). A default `trace --asset usdt` (≤ 40 addresses) costs at most 200 requests, only for addresses whose first page is full and mostly spam.
 
-6. **Reporting a cut.** `_READS` is keyed by `(chain, address, asset_key)`; `history_cut(address, chain, asset_key)` answers for token keys too, from `_READS` first, then the store. `cut_summary` / `cut_note` take a `token` flag: the note reads "history cut: read 5 pages (5000 token transfers, 4990 of them dust or fake tokens) back to <date> — older transfers not read; raise --history-pages" — numbers and dates only, no token name or symbol from the chain. `trace.history_cut(address, chain, asset)` passes the asset key; graph, web banner, exports and case files then carry it with no other change. `report` drops its native-only gate. `profile` prints one line when its holdings (an all-token read) were cut.
+6. **Reporting a cut.** `_READS` is keyed by `(chain, address, asset_key)`; `history_cut(address, chain, asset_key)` answers for token keys too, from `_READS` first, then the store. `cut_summary` / `cut_note` take a `token` flag: the note reads "history cut: read 5 pages (5000 token transfers, 4990 of them dust or fake tokens) back to <date> — older transfers not read; raise --history-pages" — numbers and dates only, no token name or symbol from the chain. `trace.history_cut(address, chain, asset)` passes the asset key; graph, web banner, exports and case files then carry it with no other change. `report` drops its native-only gate. `tokens` (the holdings command; `profile` shows no holdings) prints one line when its holdings (an all-token read) were cut.
 
 7. **Caching.** Token reads save their `History` with the rows under their asset key (`contract` lower-cased, or `*`), in the version-10 columns of `fetched`; no migration. A stale record with `newest_block` is extended: `_extend` loads stored rows of the same asset key, and the incremental read passes `startblock`. `--offline` returns stored rows and `history_cut` reads the stored record with no request; `--fresh` re-reads from the top and replaces it. Records saved before this change have NULL blocks: read from scratch when stale, no cut note. `token_holdings` goes through `transfers(asset=*)`, so holdings reuse the store like every other all-token read (today they always fetch).
 
@@ -48,7 +48,7 @@ Etherscan `tokentx` takes `contractaddress`, `startblock`, `endblock`, `page`, `
    - *Busy token wallet*: full first page of counting rows → one call, not cut.
    - *Old stub*: a stub without keywords serving a short all-token page still works; the reference-case replay is unchanged.
    - *Store*: offline after a cut token read → same rows and cut, zero calls; aged record → first call has `startblock = newest_block` and the result holds old and new rows; `FORCE_FRESH` → no `startblock`.
-   - *Holdings*: `token_holdings` after a cut all-token read; `profile` prints the cut line.
+   - *Holdings*: `token_holdings` after a cut all-token read; `tokens` prints the cut line.
 
 ## Risks / Trade-offs
 

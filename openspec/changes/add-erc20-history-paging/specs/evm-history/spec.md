@@ -38,11 +38,11 @@ When a token history stops at the page cap while its last page was full, ChainRe
 - **WHEN** every page of an address's USDT history is full of fresh zero-value transfers and `trace --asset usdt` runs with the default cap
 - **THEN** the tree shows under the address "history cut: read 5 pages (5000 token transfers, 5000 of them dust or fake tokens) back to <date>", its graph node carries `history_cut` with `pages` 5, `rows` 5000 and `dust` 5000, and a case file written by `report --asset usdt` lists it as a cut history
 
-### Requirement: Profile says when token holdings come from a cut history
-`profile` SHALL print a history-cut line when the token history its holdings are computed from was cut.
+### Requirement: Token holdings say when they come from a cut history
+`tokens` (the command that shows token holdings) SHALL print a history-cut line when the token history its holdings are computed from was cut.
 
 #### Scenario: Holdings from a cut history
-- **WHEN** an address's all-token history stops at the page cap and `profile` is run on it
+- **WHEN** an address's all-token history stops at the page cap and `tokens` is run on it
 - **THEN** the output contains the history-cut line next to the token holdings
 
 ### Requirement: Token cut notes carry no chain text

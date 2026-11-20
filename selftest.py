@@ -5562,6 +5562,54 @@ finally:
      chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, reads84) = saved84
     chains._READS.clear(); chains._READS.update(reads84)
 
+section("85. Token holdings read through transfers(asset=*); `tokens` says when they come from a cut history (add-erc20-history-paging 2.2)")
+real85 = store.DB_PATH
+saved85 = (es73.get_token_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES,
+           prices73.token_price, dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr85-")) / "transfers.sqlite"
+SEED85 = "0x" + "e7" * 20
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
+    chains._READS.clear()
+    prices73.token_price = lambda contract, chain="eth", symbol="": 1.0 if contract == USDT83 else None
+    # uncut: 100 + 100 USDT in, 30 out, and a fake "USDT" — same holdings as computed by hand
+    SMALL85 = [tok83(1, PAYEES83[0], SEED85, 100, 100), tok83(2, PAYEES83[1], SEED85, 100, 101),
+               tok83(3, SEED85, PAYEES83[2], 30, 102),
+               tok83(4, LOOK83[0], SEED85, 5000, 103, contract=FAKE83, symbol="USDT", name="Tether USD")]
+    calls85 = []
+    es73.get_token_txs = server83(SMALL85, calls85)
+    h85 = chains.token_holdings(SEED85, "eth")
+    by85 = {h["contract"]: h for h in h85}
+    check("uncut history: holdings as before (170 USDT, the fake one marked spam), one call, no contractaddress",
+          abs(by85[USDT83]["net"] - 170) < 1e-9 and by85[USDT83]["txs"] == 3 and not by85[USDT83]["spam"]
+          and by85[FAKE83]["spam"] and len(calls85) == 1 and calls85[0]["contract"] is None, f"{h85} {calls85}")
+    es73.get_token_txs = dead75
+    check("holdings are served from the store on a repeat (no request)",
+          [(h["contract"], h["net"]) for h in chains.token_holdings(SEED85, "eth")]
+          == [(h["contract"], h["net"]) for h in h85])
+    out85 = " ".join(CliRunner().invoke(cli39.app, ["tokens", SEED85, "--chain", "eth"]).output.split())
+    check("`tokens` on an uncut history: no cut line", "history cut" not in out85 and "USDT" in out85, out85)
+
+    # cut: 50 USDT on top, then 6000 zero-value USDT rows, 1000 USDT far below the cap
+    SEED85b = "0x" + "e8" * 20
+    CUT85 = [tok83(9, PAYEES83[3], SEED85b, 50, 9000), tok83(8, PAYEES83[4], SEED85b, 1000, 100)]
+    CUT85 += [tok83(10_000 + i, LOOK83[i % 30], SEED85b, 0, 200 + i) for i in range(6000)]
+    calls85b = []
+    es73.get_token_txs = server83(CUT85, calls85b)
+    run85 = CliRunner().invoke(cli39.app, ["tokens", SEED85b, "--chain", "eth"])
+    out85b = " ".join(run85.output.split())
+    check("cut all-token history: five calls, the store record and history_cut(*) say cut",
+          len(calls85b) == 5 and (chains.history_cut(SEED85b, "eth", "*") or {}).get("pages") == 5
+          and store.history("eth", SEED85b, "*")["cut"], f"{calls85b[:2]}")
+    check("`tokens` on a cut history prints the cut line next to the holdings read",
+          run85.exit_code == 0 and "history cut: read 5 pages" in out85b and "raise --history-pages" in out85b
+          and "50.0000" in out85b and "1000.0000" not in out85b, out85b)
+finally:
+    store.DB_PATH = real85
+    (es73.get_token_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES,
+     prices73.token_price, reads85) = saved85
+    chains._READS.clear(); chains._READS.update(reads85)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

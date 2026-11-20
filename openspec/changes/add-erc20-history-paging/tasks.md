@@ -8,7 +8,7 @@
 ## 2. Store and modes
 
 - [x] 2.1 `chains.transfers`: token reads save their `History` under the asset key; stale token records with `newest_block` extend via `_extend(asset_key)` with `startblock`; `--offline`/`--fresh` as for native; `_READS` keyed by `(chain, address, asset_key)`; `history_cut(address, chain, asset_key)` answers token keys (decision 7). Verify: selftest with a temp store — offline after a cut token read (same rows, same cut, zero calls), aged record (first call `startblock = newest_block`, old and new rows), `FORCE_FRESH` (no `startblock`); a native record of the same address is not affected.
-- [ ] 2.2 `token_holdings` reads through `transfers(asset=*)` (store reuse); `profile` prints a cut line when that read was cut (decision 7). Verify: selftest holdings after a stubbed cut all-token read: same holdings as before for an uncut history, the `profile` output (CliRunner) has the cut line for a cut one.
+- [x] 2.2 `token_holdings` reads through `transfers(asset=*)` (store reuse); `tokens` prints a cut line when that read was cut (decision 7; `profile` shows no holdings, so the line is on `tokens`). Verify: selftest holdings after a stubbed cut all-token read: same holdings as before for an uncut history, the `tokens` output (CliRunner) has the cut line for a cut one.
 
 ## 3. Output
 
