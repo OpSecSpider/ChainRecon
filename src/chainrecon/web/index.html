@@ -213,6 +213,10 @@
   table.txgrid{font-size:12px;margin-top:8px}
   table.txgrid td,table.txgrid th{padding:6px 5px}
   table.txgrid tr.noise td{opacity:.55}
+  table.txgrid td.pick{width:16px;padding-right:0}
+  table.txgrid td.pick input{margin:0;accent-color:var(--accent)}
+  .txadd{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .txadd button{font-size:12px;padding:7px 10px}
   table.txgrid td:first-child{white-space:nowrap}
   table.txgrid td.num b{font-weight:600;white-space:nowrap}
   table.txgrid td.num .muted{font-size:11px}
@@ -563,24 +567,40 @@ function redraw(){
             (n?` · ${n} step${n===1?'':'s'} added`:'')+(mode()==='step'&&!journal.steps.length?' · step by step: the address alone':''));
 }
 
+const MAX_NODES=300, MAX_TX=3000;
+// An addition that would pass a cap is refused whole, before any change (decision 3).
+// g: the graph as drawn now; addrs: the addition's endpoints; n: its new transfers.
+function capRefusal(g, addrs, n){
+  const ids=new Set(g.nodes.map(x=>x.id)), now=ids.size;
+  for(const a of addrs) if(a) ids.add(a);
+  if(ids.size>MAX_NODES) return `the graph holds at most ${MAX_NODES} addresses (${now} now); nothing added`;
+  const tx=g.edges.reduce((t,e)=>t+(Number(e.tx)||0),0);
+  if(tx+n>MAX_TX) return `the graph holds at most ${MAX_TX} transfers (${tx} now); nothing added`;
+  return null;
+}
+
 // Record one step: the chosen rows, minus any transfer already on the graph.
-// Returns how many rows were added (0 adds no step).
+// Returns {added, refused}: no step is recorded when nothing is new or a cap refuses it.
 function addStep(address, rows){
-  if(!journal) return 0;
+  if(!journal) return {added:0,refused:null};
   const have=new Set(journal.steps.flatMap(s=>s.keys||[]));
   const fresh=[];
   for(const r of rows) if(r&&r.key&&!have.has(r.key)){ have.add(r.key); fresh.push(r); }
-  if(!fresh.length) return 0;
+  if(!fresh.length) return {added:0,refused:null};
+  const refused=capRefusal(journalGraph(journal),fresh.flatMap(r=>[r.from,r.to]),fresh.length);
+  if(refused) return {added:0,refused};
   journal.steps.push({address,keys:fresh.map(r=>r.key),
     edges:fresh.map(r=>Object.fromEntries(STEP_ROW.map(k=>[k,r[k]??null])))});
   redraw();
-  return fresh.length;
+  return {added:fresh.length,refused:null};
 }
 
 function undoStep(){
   if(!canUndo()) return;
   journal.steps.pop();
   redraw();
+  const t=$('#sideTransfers');
+  if(txs&&t&&!t.hidden) openTransfers();   // what was undone can be ticked again
 }
 
 // Step by step: draw the investigated address alone. No /api/trace here.
@@ -707,6 +727,7 @@ function sideTabs(){
 }
 function bindSideTabs(addr){
   txs={addr,view:'chronology',direction:'both',counterparty:'',noise:'hide',page:1,asked:false};
+  picks={rows:new Map(),groups:new Map()}; txShown=null;
   document.querySelectorAll('#side .sidetabs .tab').forEach(t=>t.onclick=()=>showSideTab(t.dataset.st));
 }
 function showSideTab(which){
@@ -719,9 +740,9 @@ const graphNode=id=>((lastGraph&&lastGraph.nodes)||[]).find(n=>n.id===id)||null;
 // an exchange's listing runs to thousands of transfers; a cut history was already too long to read whole
 function heavyNode(id){ const n=graphNode(id); return !!n&&(HEAVY_TYPES.includes(n.type)||!!n.history_cut); }
 const listAsset=()=>journal?journal.asset:$('#asset').value;
-function transfersUrl(s){
+function transfersUrl(s,per=TX_PER_PAGE){
   const p=new URLSearchParams({address:s.addr,chain:chain(),asset:listAsset(),view:s.view,direction:s.direction,
-                               noise:s.noise,page:s.page,per_page:TX_PER_PAGE});
+                               noise:s.noise,page:s.page,per_page:per});
   if(s.counterparty) p.set('counterparty',s.counterparty);
   return '/api/transfers?'+p;
 }
@@ -747,16 +768,20 @@ async function loadTransfers(){
     bindTransfers();
     try{
       r=await api(url);
-      txCache.set(url,r);
-      if(txCache.size>TX_CACHE_MAX) txCache.delete(txCache.keys().next().value);
+      cacheTx(url,r);
     }catch(e){
       if(txs===s){ el.innerHTML=txControls(s)+`<div class="err">${esc(e.message)}</div>`; bindTransfers(); }
       return;
     }
   }
   if(txs!==s) return;                // another node, filter or page was chosen meanwhile
-  el.innerHTML=txControls(s)+transfersHtml(r,s);
+  txShown=r;
+  el.innerHTML=txControls(s)+transfersHtml(r,s,pickState());
   bindTransfers();
+}
+function cacheTx(url,r){
+  txCache.set(url,r);
+  if(txCache.size>TX_CACHE_MAX) txCache.delete(txCache.keys().next().value);
 }
 function bindTransfers(){
   const s=txs, set=ch=>{ txs={...s,...ch}; loadTransfers(); };
@@ -769,6 +794,20 @@ function bindTransfers(){
   on('txNext','click',()=>set({page:s.page+1}));
   document.querySelectorAll('#sideTransfers a.txcp').forEach(a=>a.onclick=e=>{
     e.preventDefault(); set({counterparty:a.dataset.cp,view:'chronology',page:1}); });
+  // ticks change only the picks, not the listing state, so nothing is re-read
+  document.querySelectorAll('#sideTransfers input.txpick').forEach(b=>b.onchange=()=>{
+    const k=b.dataset.k, row=((txShown&&txShown.rows)||[]).find(x=>x.key===k);
+    if(b.checked&&row) picks.rows.set(k,row); else picks.rows.delete(k);
+    syncAddButton();
+  });
+  document.querySelectorAll('#sideTransfers input.txgpick').forEach(b=>b.onchange=()=>{
+    const id=b.dataset.g, g=((txShown&&txShown.groups)||[]).find(x=>groupId(x)===id);
+    if(b.checked&&g) picks.groups.set(id,g); else picks.groups.delete(id);
+    syncAddButton();
+  });
+  on('txAdd','click',addPicked);
+  on('txAllOut','click',()=>addAll('out'));
+  on('txAllIn','click',()=>addAll('in'));
 }
 
 function txControls(s){
@@ -794,8 +833,13 @@ function cpCell(x){
   const tag=x.cp_label?pill(x.cp_type,x.cp_label):(x.cp_type&&x.cp_type!=='unknown'?pill(x.cp_type):'');
   return `<a href="#" class="txcp mono" data-cp="${esc(x.counterparty)}" title="${esc(x.counterparty)}">${esc(shortCp(x.counterparty))}</a> ${tag}`;
 }
-// One page of the listing as HTML. Pure: r is the /api/transfers response, s the state.
-function transfersHtml(r,s){
+// One page of the listing as HTML. Pure: r is the /api/transfers response, s the state,
+// pk the ticks ({on, rows, groups}: keys on the graph, ticked keys, ticked group ids).
+function transfersHtml(r,s,pk){
+  pk=pk||{};
+  const on=new Set(pk.on||[]), tickedRows=new Set(pk.rows||[]), tickedGroups=new Set(pk.groups||[]);
+  const box=(cls,attr,id,isOn,ticked)=>`<input type="checkbox" class="${cls}" ${attr}="${esc(id)}"`+
+    (isOn?' checked disabled title="on the graph"':ticked?' checked':'')+'>';
   const hid=hiddenText(r.hidden,s.noise==='show'), groups=s.view==='counterparty', total=Number(r.total)||0;
   const items=(groups?r.groups:r.rows)||[];
   let h=(r.note?`<div class="warn">${esc(r.note)}</div>`:'')+
@@ -808,18 +852,100 @@ function transfersHtml(r,s){
   }
   const dir=d=>d==='out'?'<span title="outgoing">→</span>':'<span title="incoming">←</span>';
   h+=groups
-    ? `<table class="grid txgrid"><tr><th class="num">tx</th><th>counterparty</th><th class="num">total</th></tr>`+
-      items.map(g=>`<tr title="${esc(fmtTs(g.first))} – ${esc(fmtTs(g.last))}"><td class="num">${Number(g.count)||0}</td>
+    ? `<table class="grid txgrid"><tr><th></th><th class="num">tx</th><th>counterparty</th><th class="num">total</th></tr>`+
+      items.map(g=>`<tr title="${esc(fmtTs(g.first))} – ${esc(fmtTs(g.last))}"><td class="pick">${g.counterparty?
+        box('txgpick','data-g',groupId(g),(g.keys||[]).length>0&&g.keys.every(k=>on.has(k)),tickedGroups.has(groupId(g))):''}</td>
+        <td class="num">${Number(g.count)||0}</td>
         <td>${dir(g.direction)} ${cpCell(g)}</td>
         <td class="num"><b>${esc(fmtVal(g.total))}</b><br><span class="muted">${esc(g.symbol)}</span></td></tr>`).join('')+'</table>'
-    : `<table class="grid txgrid"><tr><th>date</th><th>counterparty</th><th class="num">value</th></tr>`+
-      items.map(x=>`<tr${x.noise?' class="noise"':''} title="${esc(fmtTs(x.timestamp))}"><td>${esc(fmtTs(x.timestamp).slice(2,10))}</td>
+    : `<table class="grid txgrid"><tr><th></th><th>date</th><th>counterparty</th><th class="num">value</th></tr>`+
+      items.map(x=>`<tr${x.noise?' class="noise"':''} title="${esc(fmtTs(x.timestamp))}"><td class="pick">${x.counterparty?
+        box('txpick','data-k',x.key,on.has(x.key),tickedRows.has(x.key)):''}</td><td>${esc(fmtTs(x.timestamp).slice(2,10))}</td>
         <td>${dir(x.direction)} ${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
         <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b>${esc(fmtVal(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td></tr>`).join('')+'</table>';
   const n=Number(r.pages_total)||1, p=Number(r.page)||1;
   if(n>1) h+=`<div class="txpager"><button class="ghost" id="txPrev"${p<=1?' disabled':''}>← ${groups?'Previous':'Newer'}</button>
     <span>page ${p} of ${n}</span><button class="ghost" id="txNext"${p>=n?' disabled':''}>${groups?'Next':'Older'} →</button></div>`;
+  const nt=tickedRows.size+tickedGroups.size, sym=esc(r.symbol), left=s.noise==='show'?'':', noise left out';
+  h+=`<div class="txadd"><button id="txAdd"${nt?'':' disabled'}>${addLabel(nt)}</button>
+    <button class="ghost" id="txAllOut" title="every outgoing ${sym} transfer of this address${left}">Add all outgoing</button>
+    <button class="ghost" id="txAllIn" title="every incoming ${sym} transfer of this address${left}">Add all incoming</button></div>
+    <div id="txMsg" class="muted"></div>`;
   return card('Transfers',h);
+}
+const addLabel=n=>'Add to graph'+(n?` (${n})`:'');
+const groupId=g=>`${g.direction}|${g.counterparty}`;
+
+// ---------- adding transfers (add-step-trace-ui decision 3) ----------
+// Ticked rows (key -> row) and counterparty groups (direction|counterparty -> group) of
+// the open address. They survive paging and filters; a recorded step empties them.
+let picks={rows:new Map(),groups:new Map()}, txShown=null;
+const ADD_PER_PAGE=200;             // the most /api/transfers gives per request
+const onGraph=()=>new Set(journal?journal.steps.flatMap(s=>s.keys||[]):[]);
+const pickState=()=>({on:[...onGraph()],rows:[...picks.rows.keys()],groups:[...picks.groups.keys()]});
+function syncAddButton(){
+  const b=$('#txAdd'), n=picks.rows.size+picks.groups.size;
+  if(b){ b.disabled=!n; b.textContent=addLabel(n); }
+}
+function txMsg(text,err,busy){
+  const m=$('#txMsg');
+  if(m){ m.className=err?'err':'muted'; m.innerHTML=(busy?'<span class="spin"></span>':'')+esc(text); }
+}
+// Every row of the open address's listing (its asset and noise setting) with the given
+// direction and counterparty, ADD_PER_PAGE a request. Reading stops once more rows came
+// than the transfer cap could take: that addition is refused whatever the rest holds.
+async function listingRows(s,ch){
+  const out=[], limit=MAX_TX+onGraph().size;
+  for(let page=1;;page++){
+    const url=transfersUrl({...s,...ch,view:'chronology',page},ADD_PER_PAGE);
+    let r=txCache.get(url);
+    if(!r){ r=await api(url); cacheTx(url,r); }
+    out.push(...(r.rows||[]));
+    if(page>=(Number(r.pages_total)||1)||out.length>limit) return out;
+  }
+}
+async function addPicked(){
+  const s=txs, rows=[...picks.rows.values()], groups=[...picks.groups.values()];
+  if(!journal||(!rows.length&&!groups.length)) return;
+  const have=onGraph();
+  const keys=new Set([...rows.map(r=>r.key),...groups.flatMap(g=>g.keys||[])].filter(k=>!have.has(k)));
+  // caps are checked on the keys first, so a group that would be refused is never read
+  const pre=capRefusal(journalGraph(journal),
+    [s.addr,...rows.flatMap(r=>[r.from,r.to]),...groups.map(g=>g.counterparty)],keys.size);
+  if(pre){ txMsg(pre,true); return; }
+  try{
+    for(const g of groups){
+      const want=new Set((g.keys||[]).filter(k=>!have.has(k)));
+      if(!want.size) continue;
+      txMsg(`reading the transfers with ${short(g.counterparty)}…`,false,true);
+      rows.push(...(await listingRows(s,{direction:g.direction,counterparty:g.counterparty})).filter(r=>want.has(r.key)));
+    }
+  }catch(e){ if(txs===s) txMsg(e.message,true); return; }
+  if(txs===s) finishAdd(s,rows);
+}
+// Add all outgoing / incoming: every transfer of that direction in the listed asset,
+// whatever the filters, except noise while it is hidden.
+async function addAll(direction){
+  const s=txs, what=direction==='out'?'outgoing':'incoming';
+  if(!journal) return;
+  txMsg(`reading every ${what} transfer…`,false,true);
+  let rows;
+  try{ rows=await listingRows(s,{direction,counterparty:''}); }
+  catch(e){ if(txs===s) txMsg(e.message,true); return; }
+  if(txs!==s) return;
+  rows=rows.filter(r=>r.counterparty);          // a CoinJoin round keeps its own panel
+  if(!rows.length){ txMsg(`no ${what} transfers to add`); return; }
+  finishAdd(s,rows);
+}
+async function finishAdd(s,rows){
+  const res=addStep(s.addr,rows);
+  if(res.refused){ txMsg(res.refused,true); return; }       // ticks stay, so some can be unticked
+  if(!res.added){ txMsg('all of these are already on the graph'); return; }
+  const skipped=new Set(rows.map(r=>r.key)).size-res.added;
+  picks={rows:new Map(),groups:new Map()};
+  await loadTransfers();             // what was added now shows as on the graph
+  if(txs===s) txMsg(`added ${res.added} transfer${res.added===1?'':'s'} as one step`+
+    (skipped?` (${skipped} already on the graph)`:'')+' · Undo removes it');
 }
 
 async function run(){

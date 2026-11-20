@@ -51,13 +51,17 @@ def keyed(rows: Iterable[Dict], chain: str) -> List[Dict]:
 
 
 def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
-    """Keyed rows with `direction` (`out` when the address sent, else `in`),
+    """Keyed rows with `from` / `to` as `chains.norm_addr` gives them (CoinJoin
+    rows keep theirs), `direction` (`out` when the address sent, else `in`),
     `counterparty` and its `cp_label` / `cp_type` (the labels the trace uses)."""
     me = chains.norm_addr(address, chain)
     out = keyed(rows, chain)
     for r in out:
         frm = chains.norm_addr(r.get("from") or "", chain)
         to = chains.norm_addr(r.get("to") or "", chain)
+        if r.get("kind") != "coinjoin":
+            # the page draws nodes by these: one spelling per address, as in the key
+            r["from"], r["to"] = frm, to
         if frm == me:
             r["direction"], r["counterparty"] = "out", to
         else:

@@ -37,7 +37,7 @@ Alternative: the hash alone. Rejected: internal and token transfers share a hash
 
 Parameters: `address`, `chain`, `asset` (as `/api/trace`), `pages` (as `/api/trace`), `page` (1-based, default 1), `per_page` (default 50, 1–200), `view` (`chronology` | `counterparty`), `direction` (`both` | `in` | `out`, default `both`), `counterparty` (optional filter), `noise` (`hide` | `show`, default `hide`).
 
-The server reads `chains.transfers(address, chain, limit=1000, asset=asset)` under `chains.pages_cap(pages)`, adds the key, direction and counterparty to each row, classifies noise (decision 4), filters, then cuts the page. Response:
+The server reads `chains.transfers(address, chain, limit=1000, asset=asset)` under `chains.pages_cap(pages)`, adds the key, direction and counterparty to each row (with `from` / `to` spelled as `chains.norm_addr` gives them, so the page draws one node per address), classifies noise (decision 4), filters, then cuts the page. Response:
 
 ```json
 {"address": "...", "chain": "eth", "symbol": "ETH",
@@ -62,6 +62,8 @@ Alternative: send the whole listing to the page and page it there. Rejected: 20 
 `steps = [{address, keys, edges}]`, where `edges` are the chosen rows as the page received them (key, hash, from, to, value, symbol, timestamp, and counterparty, cp_type, cp_label for the node). The drawn graph is a function of `seed` and `steps`: nodes are the seed and every endpoint, edges are all rows grouped by `(from, to, symbol)`. *Undo* pops the last step and redraws. An Auto-trace graph becomes step 0 (its edges as `/api/trace` returned them, without keys), so it can be continued and undone back to; *Undo* never removes step 0, and an auto-trace graph with no step on top is drawn exactly as `/api/trace` returned it. A row added on an arrow the auto trace already drew is listed with that arrow but not added to its total (the trace's total already includes it).
 
 Node type, label and colour come from the row's `cp_type` / `cp_label` (the same `labels.type_of` / `labels.label_of` the trace uses), so the palette and legend are unchanged. `level` is the hop distance from the seed computed in the page (breadth-first over the drawn edges), so the hierarchical layout stays left to right; incoming steps place senders to the left (negative level). The hierarchical layout only places the nodes: once drawn it is switched off (with physics), so any node can be dragged to stretch or shorten its arrows, and two buttons stretch or compress all arrows along the flow; a redraw lays the graph out afresh.
+
+Adding: ticked rows, ticked counterparty groups, or *Add all outgoing* / *Add all incoming* (every row of that direction in the listed asset, whatever the filters, except noise while it is hidden). The page reads a group's or a direction's rows from `/api/transfers` 200 a request; a ticked group is checked against the caps on its keys before its rows are read. Ticks survive paging and filters; a recorded step empties them.
 
 Caps: 300 addresses and 3000 transfers. An addition that would pass either is refused whole, before any change, with "the graph holds at most 300 addresses (N now); nothing added" (or "3000 transfers"). Largest structure held: on the server, one address's rows for one request (at most `--history-pages` × 1000 rows on EVM, as `trace` today); in the page, the journal (≤ 3000 rows) and the listings opened in this session.
 

@@ -6550,11 +6550,11 @@ check("exchanges, mixers, bridges and cut histories read the listing only on Loa
 check("the listing asks /api/transfers with view, direction, noise, page and counterparty; repeat asks use the cache",
       all(k in js_fn99("transfersUrl") for k in ("'/api/transfers?'", "view:s.view", "direction:s.direction",
                                                   "noise:s.noise", "page:s.page", "p.set('counterparty'"))
-      and "txCache.get(url)" in load100 and "txCache.set(url,r)" in load100)
+      and "txCache.get(url)" in load100 and "cacheTx(url,r)" in load100 and "txCache.set(url,r)" in js_fn99("cacheTx"))
 
 defs100 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
-    "shortCp", "hiddenText", "cpCell", "transfersHtml"))
+    "shortCp", "hiddenText", "cpCell", "addLabel", "groupId", "transfersHtml"))
 EVIL100 = "<img src=x onerror=alert(1)>"
 listing100 = {"chain": "eth", "symbol": EVIL100, "total": 2, "page": 1, "pages_total": 3,
               "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0}, "note": None,
@@ -6590,6 +6590,78 @@ if node100 and "function transfersHtml(" in defs100:
 else:
     check("the Transfers tab escapes chain text (node not found: source check only)",
           "esc(x.symbol)" in defs100 and "safeUrl(txUrl(x.hash,r.chain))" in defs100 and "esc(r.note)" in defs100)
+
+
+# ---------------------------------------------------------------- add-step-trace-ui 2.3
+section("101. Step tracing: ticks, groups, Add all, no duplicates, caps (add-step-trace-ui 2.3)")
+from chainrecon import steptrace as st101
+rows101 = st101.annotate([{"hash": "0xh", "from": "0xAbC", "to": "0xDeF", "value": 1, "timestamp": 1}], "0xabc", "eth")
+check("listed rows carry from / to in the spelling of the key, so the page draws one node per address",
+      rows101[0]["from"] == "0xabc" and rows101[0]["to"] == "0xdef" and rows101[0]["key"].startswith("0xh:0xabc:0xdef:"),
+      str(rows101))
+
+defs101 = "\n".join(js_decl100(n) for n in ("short", "STEP_ROW", "journalGraph", "MAX_NODES", "capRefusal", "addStep"))
+node101 = shutil100.which("node")
+if node101 and "function capRefusal(" in defs101 and "function addStep(" in defs101:
+    script101 = defs101 + r"""
+let journal=null, redraws=0; function redraw(){ redraws++; }
+const row=(i,from,to)=>({key:'k'+i,hash:'h'+i,from,to,value:1,symbol:'ETH',timestamp:i,counterparty:to,cp_type:'unknown',cp_label:null});
+const out={};
+// 295 addresses: the seed and 294 receivers of earlier steps
+journal={seed:'s',chain:'eth',asset:'eth',steps:[{address:'s',keys:[],edges:[]}]};
+for(let i=0;i<294;i++){ const r=row(i,'s','a'+i); journal.steps[0].keys.push(r.key); journal.steps[0].edges.push(r); }
+const ten=[...Array(10)].map((_,i)=>row(1000+i,'s','n'+i));
+out.refused=addStep('s',ten); out.stepsAfterRefusal=journal.steps.length; out.redrawsAfterRefusal=redraws;
+out.five=addStep('s',ten.slice(0,5)); out.stepsAfterFive=journal.steps.length;
+out.again=addStep('s',ten.slice(0,5)); out.stepsAfterAgain=journal.steps.length;
+out.lastKeys=journal.steps[journal.steps.length-1].keys;
+// 3000 transfers: an auto trace of 2999 on one arrow, then two more rows
+journal={seed:'s',chain:'eth',asset:'eth',steps:[{auto:true,address:'s',graph:{symbol:'ETH',
+  nodes:[{id:'s',short:'s',type:'unknown'},{id:'b',short:'b',type:'unknown'}],edges:[{from:'s',to:'b',value:1,tx:2999}]}}]};
+out.txRefused=addStep('s',[row(1,'s','c'),row(2,'s','c')]);
+out.txOne=addStep('s',[row(1,'s','c')]);
+process.stdout.write(JSON.stringify(out));
+"""
+    o101 = sp100.run([node101, "-"], input=script101, capture_output=True, text=True, timeout=30)
+    r101 = json100.loads(o101.stdout) if o101.returncode == 0 else {}
+    check("past the address cap the addition is refused whole, naming the cap and the count",
+          r101.get("refused") == {"added": 0, "refused": "the graph holds at most 300 addresses (295 now); nothing added"}
+          and r101.get("stepsAfterRefusal") == 1 and r101.get("redrawsAfterRefusal") == 0,
+          o101.stderr[:300] or str(r101)[:300])
+    check("within the caps the transfers are one step; the same transfers again add nothing",
+          r101.get("five") == {"added": 5, "refused": None} and r101.get("stepsAfterFive") == 2
+          and r101.get("again") == {"added": 0, "refused": None} and r101.get("stepsAfterAgain") == 2
+          and r101.get("lastKeys") == ["k1000", "k1001", "k1002", "k1003", "k1004"], str(r101)[:300])
+    check("the transfer cap counts the auto trace's transfers: 2999 + 2 refused, 2999 + 1 added",
+          r101.get("txRefused") == {"added": 0, "refused": "the graph holds at most 3000 transfers (2999 now); nothing added"}
+          and r101.get("txOne") == {"added": 1, "refused": None}, str(r101)[:300])
+
+    pk101 = {"on": ["k2"], "rows": ["k"], "groups": ["out|" + EVIL100]}
+    script101b = (defs100 + "\nconst r=" + json100.dumps(listing100) + ", s=" + json100.dumps(state100) +
+                  ", pk=" + json100.dumps(pk101) + ";\nprocess.stdout.write(JSON.stringify([transfersHtml(r,s,pk),"
+                  " transfersHtml(r,{...s,view:'counterparty'},pk), transfersHtml(r,{...s,noise:'show'})]));")
+    o101b = sp100.run([node101, "-"], input=script101b, capture_output=True, text=True, timeout=30)
+    ch101, gr101, none101 = json100.loads(o101b.stdout) if o101b.returncode == 0 else ["", "", ""]
+    check("rows and groups have ticks: ticked ones checked, ones on the graph checked and disabled",
+          'class="txpick" data-k="k" checked>' in ch101 and 'data-k="k2" checked disabled title="on the graph"' in ch101
+          and 'class="txgpick" data-g="out|&lt;img src=x onerror=alert(1)&gt;" checked>' in gr101
+          and "<img" not in ch101 + gr101, o101b.stderr[:300] or ch101[:300])
+    check("the panel offers Add to graph with the tick count, Add all outgoing and Add all incoming",
+          '<button id="txAdd">Add to graph (2)</button>' in ch101 and 'id="txAllOut"' in ch101 and 'id="txAllIn"' in ch101
+          and "noise left out" in ch101 and '<button id="txAdd" disabled>Add to graph</button>' in none101
+          and "noise left out" not in none101, ch101[-600:])
+else:
+    check("caps and ticks are in the page (node not found: source check only)",
+          "MAX_NODES=300, MAX_TX=3000" in html99 and "capRefusal(journalGraph(journal)" in js_fn99("addStep"))
+
+add101, all101, rows101s = js_fn99("addPicked"), js_fn99("addAll"), js_fn99("listingRows")
+check("ticked groups are checked against the caps on their keys before their rows are read",
+      0 < add101.find("capRefusal(") < add101.find("listingRows(") and "if(pre){" in add101)
+check("Add all reads every page of one direction, ignores the filters, and stops reading once past the cap",
+      "listingRows(s,{direction,counterparty:''})" in all101 and "out.length>limit" in rows101s
+      and "limit=MAX_TX+onGraph().size" in rows101s and "ADD_PER_PAGE" in rows101s)
+check("a recorded step empties the ticks and redraws the listing; Undo redraws it too",
+      "picks={rows:new Map(),groups:new Map()}" in js_fn99("finishAdd") and "openTransfers()" in js_fn99("undoStep"))
 
 
 print("\n" + "=" * 72)
