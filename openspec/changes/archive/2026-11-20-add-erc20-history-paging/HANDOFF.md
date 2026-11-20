@@ -21,6 +21,6 @@ All tasks done, one commit per step: proposal e1e5436; 1.1 9946e73; 1.2 dd6b6d1;
 ## Not done / next
 
 - Not run against live Etherscan; everything is checked with stubbed fetchers.
-- Archive the change (creates/updates the token-history spec) and merge into `main` when the owner asks.
+- Archived 2026-11-20 at the owner's request: `openspec/specs/evm-history/spec.md` gains 8 requirements (15 in all); merged into `main` the same day.
 - Follow-up change: TRC-20 paging on Tron (same poisoning pattern, TronGrid cursor).
 - Still open from the previous change: widen the Bybit reference-case window past 2025-02-21 and re-freeze it with paging.
