@@ -108,25 +108,47 @@ def _pages(path: str, limit: int, oldest: bool = False) -> List[Dict]:
     return items[:limit]
 
 
+def trx_row(tx: Dict) -> Optional[Dict]:
+    """One normalised native row from a `/transactions` item, or None for an item
+    that moved no TRX: another contract type (a USDT call, a vote, a freeze), a zero
+    or unreadable amount. Addresses are converted from hex to base58."""
+    try:
+        c = (tx.get("raw_data", {}).get("contract") or [])[0]
+        if c.get("type") != "TransferContract":
+            return None
+        v = c["parameter"]["value"]
+        frm = hex_to_base58(v.get("owner_address", ""))
+        to = hex_to_base58(v.get("to_address", ""))
+        amt = (v.get("amount") or 0) / SUN
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return None
+    if amt <= 0:
+        return None
+    return {"from": frm, "to": to, "value": amt,
+            "timestamp": int((tx.get("block_timestamp") or 0) / 1000),
+            "hash": tx.get("txID", ""), "symbol": "TRX"}
+
+
+def native_page(address: str, *, fingerprint: Optional[str] = None,
+                size: int = PAGE) -> Tuple[List[Dict], Optional[str]]:
+    """One request of an address's transactions (every type), newest first: the raw
+    items and the cursor of the next request (None when TronGrid gives none).
+    Without `fingerprint` the parameters are the first request ChainRecon always
+    made, so cached reads stay valid."""
+    params = {"limit": max(1, min(int(size), PAGE))}
+    if fingerprint:
+        params["fingerprint"] = fingerprint
+    d = _get(f"/v1/accounts/{address}/transactions", params)
+    return d.get("data", []) or [], (d.get("meta") or {}).get("fingerprint") or None
+
+
 def _native(address: str, limit: int, oldest: bool = False) -> List[Dict]:
     # the endpoint lists every transaction type; TRX transfers are a subset of it
     rows = []
     for tx in _pages(f"/v1/accounts/{address}/transactions", limit, oldest):
-        try:
-            c = (tx.get("raw_data", {}).get("contract") or [])[0]
-            if c.get("type") != "TransferContract":
-                continue
-            v = c["parameter"]["value"]
-            frm = hex_to_base58(v.get("owner_address", ""))
-            to = hex_to_base58(v.get("to_address", ""))
-            amt = (v.get("amount") or 0) / SUN
-        except (KeyError, IndexError, TypeError):
-            continue
-        if amt <= 0:
-            continue
-        rows.append({"from": frm, "to": to, "value": amt,
-                     "timestamp": int((tx.get("block_timestamp") or 0) / 1000),
-                     "hash": tx.get("txID", ""), "symbol": "TRX"})
+        row = trx_row(tx)
+        if row:
+            rows.append(row)
     return rows
 
 
