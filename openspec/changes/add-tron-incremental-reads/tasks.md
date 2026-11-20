@@ -7,7 +7,7 @@
 
 ## 2. Store and join
 
-- [ ] 2.1 Store version 12 (`fetched.newest_ts`); `_extend` joins Tron increments; `transfers` extends a stale Tron record with `newest_ts` (decisions 1, 5, 6, 7). Verify: selftest "native increment", "cut stored native record kept", "gap", "TRC-20 increment", old record without `newest_ts`, `--fresh`, `--offline`.
+- [x] 2.1 Store version 12 (`fetched.newest_ts`); `_extend` joins Tron increments; `transfers` extends a stale Tron record with `newest_ts` (decisions 1, 5, 6, 7). Verify: selftest "native increment", "cut stored native record kept", "gap", "TRC-20 increment", old record without `newest_ts`, `--fresh`, `--offline`.
 
 ## 3. Checks and docs
 

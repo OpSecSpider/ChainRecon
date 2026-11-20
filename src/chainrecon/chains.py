@@ -567,10 +567,13 @@ def _sol_rows(address: str, limit: int, token: bool, contract: Optional[str]) ->
 
 def _extend(address: str, chain: str, new: List[Dict], inc: History,
             prior: Dict, asset_key: str = "") -> Tuple[List[Dict], History]:
-    """Join an incremental read (blocks from the stored newest block on) with the
-    stored rows of the same asset key ("" native, a contract, "*" every token). Stored rows are kept — confirmed transfers are final. When the
-    increment reached the stored part, the stored record's start (oldest block,
-    pages, cut, complete) still holds and only the newest block moves up. When the
+    """Join an incremental read (EVM: blocks from the stored newest block on; Tron:
+    items after the stored newest time) with the stored rows of the same asset key
+    ("" native, a contract, "*" every token). Stored rows are kept — confirmed
+    transfers are final. When the increment reached the stored part, the stored
+    record's start (oldest block, pages, cut, complete) still holds and only the
+    newest block or time moves up. Native Tron counts transactions, not rows
+    (contract calls give none), so its transactions, dust and calls add up. When the
     increment was itself cut there is a gap below it: the record then describes the
     increment (its pages, rows, dust, oldest block and date) and is cut there."""
     from chainrecon import store
@@ -582,6 +585,13 @@ def _extend(address: str, chain: str, new: List[Dict], inc: History,
     if inc.cut:
         hist = History(**inc.as_dict())
         hist.complete = False
+    elif chain == "tron" and not asset_key:
+        hist = History(pages=prior.get("pages") or inc.pages,
+                       rows=int(prior.get("rows") or 0) + inc.rows,
+                       dust=int(prior.get("dust") or 0) + inc.dust,
+                       calls=int(prior.get("calls") or 0) + inc.calls,
+                       oldest_ts=prior.get("oldest_ts") or inc.oldest_ts,
+                       cut=bool(prior.get("cut")), complete=bool(prior.get("complete")))
     else:
         if asset_key:
             counts = _token_counter(address, chain)
@@ -597,6 +607,8 @@ def _extend(address: str, chain: str, new: List[Dict], inc: History,
                        oldest_block=prior.get("oldest_block"),
                        cut=bool(prior.get("cut")), complete=bool(prior.get("complete")))
     hist.newest_block = max(newest) if newest else None
+    newest_ts = [t for t in (inc.newest_ts, prior.get("newest_ts")) if t is not None]
+    hist.newest_ts = max(newest_ts) if newest_ts else None
     return rows, hist
 
 
@@ -722,14 +734,14 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     was_fresh = _http.FRESH
     _http.FRESH = was_fresh or fresh or FORCE_FRESH
     hist = None          # what a paged EVM or Tron read covered (blocks, pages, cut)
-    prior = None         # a stale stored record with block info: read only what is newer
-    if USE_STORE and not skip_read and is_evm(chain):
+    prior = None         # a stale stored record with its newest block (EVM) or time (Tron)
+    if USE_STORE and not skip_read and (is_evm(chain) or chain == "tron"):
         try:
             prior = store.history(chain, address, asset_key)
         except Exception:
             prior = None
-        if not prior or prior.get("newest_block") is None:
-            prior = None
+        if not prior or prior.get("newest_block" if is_evm(chain) else "newest_ts") is None:
+            prior = None        # older records, or never read: from the top
     try:
         if is_evm(chain):
             if asset and prior:
@@ -749,10 +761,14 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
             rows = bitcoin.transfers(address, limit, chain=chain)
         elif chain == "tron":
             # keep TRX and TRC20 strictly separate
+            # a stale record with its newest time: read only what is newer (add-tron-incremental-reads)
+            since = prior["newest_ts"] if prior else None
             if asset:      # TRC-20: paged past spam, its History kept (add-trc20-history-paging)
-                rows, hist = _tron_token(address, contract, limit)
+                rows, hist = _tron_token(address, contract, limit, since=since)
             else:          # TRX: paged past dust and contract calls (add-trx-history-paging)
-                rows, hist = _tron_native(address, limit)
+                rows, hist = _tron_native(address, limit, since=since)
+            if prior:
+                rows, hist = _extend(address, chain, rows, hist, prior, asset_key)
         elif chain == "sol":
             rows = _sol_rows(address, limit, bool(asset), contract)
         elif chain == "ton":

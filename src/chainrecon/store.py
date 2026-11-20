@@ -161,11 +161,18 @@ def _conn() -> sqlite3.Connection:
         _add_history_columns(c)
         c.execute("PRAGMA user_version=11")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 12:
+        # stale Tron records are extended by time (add-tron-incremental-reads): a read
+        # records its newest item. Old records keep NULL: read from the top when stale.
+        _add_history_columns(c)
+        c.execute("PRAGMA user_version=12")
+        c.commit()
     return c
 
 
 # what a paged read covered (chains.History), kept beside the fetch record
-HISTORY_COLUMNS = ("newest_block", "oldest_block", "pages", "cut", "dust", "oldest_ts", "calls")
+HISTORY_COLUMNS = ("newest_block", "oldest_block", "pages", "cut", "dust", "oldest_ts", "calls",
+                   "newest_ts")
 
 
 def _add_history_columns(c: sqlite3.Connection) -> None:

@@ -6048,7 +6048,7 @@ try:
           len(calls90) == 25 and first92 == [] and rec92 and rec92["cut"]
           and (rec92["pages"], rec92["rows"], rec92["dust"], rec92["calls"]) == (5, 5000, 5000, 5000)
           and rec92["newest_block"] is None and not rec92["complete"], str(rec92))
-    check("store version 11", store._conn().execute("PRAGMA user_version").fetchone()[0] == 11)
+    check("store version 11 or later", store._conn().execute("PRAGMA user_version").fetchone()[0] >= 11)
     check("history_cut answers native Tron from this process's read",
           (chains.history_cut(VICTIM91, "tron", "") or {}).get("calls") == 5000)
 
@@ -6176,6 +6176,124 @@ try:
           f"{calls90[0]} {len(trow94)} {thist94}")
 finally:
     tron87._get, chains.HISTORY_PAGES = saved94
+
+section("95. A stale Tron record is extended by time and joined with the stored part (add-tron-incremental-reads 2.1)")
+real95 = store.DB_PATH
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr95-")) / "transfers.sqlite"
+saved95 = (tron87._get, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES,
+           dict(chains._READS))
+def stale95():
+    c = store._conn()
+    c.execute("UPDATE fetched SET fetched_at = fetched_at - 200000")
+    c.commit()
+    c.close()
+def mins95():
+    return [c[1].get("min_timestamp") for c in calls90]
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
+    chains._READS.clear()
+    check("store version 12, fetched.newest_ts",
+          store._conn().execute("PRAGMA user_version").fetchone()[0] == 12 and "newest_ts" in store.HISTORY_COLUMNS)
+
+    # a wallet: 30 TRX outflows and 60 contract calls (items 0-89, newest at 3,000,000 s)
+    pool95 = [tx90(i, VH91, DH91[i % 30], 1000 * 10 ** 6) if i % 3 == 0 else
+              tx90(i, VH91, LH91, 0, "TriggerSmartContract") for i in range(90)]
+    tron87._get = serve94(pool95)
+    calls90.clear()
+    chains.transfers(VICTIM91, "tron", limit=1000)
+    rec95 = store.history("tron", VICTIM91, "")
+    check("a plain read stores its newest time",
+          len(calls90) == 1 and rec95["newest_ts"] == 3_000_000 and (rec95["rows"], rec95["calls"]) == (90, 60),
+          str(rec95))
+
+    # 40 newer items: 10 TRX in, 30 calls (items -40..-1)
+    pool95[:0] = [tx90(i, LH91, VH91, 20 * 10 ** 6) if i % 4 == 0 else
+                  tx90(i, VH91, LH91, 0, "TriggerSmartContract") for i in range(-40, 0)]
+    stale95()
+    calls90.clear()
+    rows95 = chains.transfers(VICTIM91, "tron", limit=1000)
+    rec95 = store.history("tron", VICTIM91, "")
+    check("native increment: one request from T+1 s, stored rows joined, counts summed",
+          mins95() == [3_000_001_000] and len(rows95) == 40 and rec95["newest_ts"] == 3_000_040
+          and (rec95["rows"], rec95["calls"], rec95["dust"]) == (130, 90, 90) and rec95["complete"]
+          and not rec95["cut"] and rec95["oldest_ts"] == 3_000_000 - 89,
+          f"{mins95()} {len(rows95)} {rec95}")
+
+    # a cut record: 6000 contract calls below 3 TRX outflows (items 0..6002)
+    vic95 = tron87.hex_to_base58(hex90(0xC0FFEE))
+    vh95 = hex90(0xC0FFEE)
+    cutpool95 = [tx90(i, vh95, LH91, 0, "TriggerSmartContract") for i in range(6000)]
+    tron87._get = serve94(cutpool95)
+    calls90.clear()
+    chains.transfers(vic95, "tron", limit=1000)
+    crec95 = store.history("tron", vic95, "")
+    check("the cut record", len(calls90) == 25 and crec95["cut"] and crec95["rows"] == 5000, str(crec95))
+    cutpool95[:0] = [tx90(i, LH91, vh95, 20 * 10 ** 6) for i in range(-40, 0)]
+    stale95()
+    calls90.clear()
+    chains.transfers(vic95, "tron", limit=1000)
+    crec2 = store.history("tron", vic95, "")
+    check("a stored cut survives an extension: same pages and date, 40 more transactions",
+          len(calls90) == 1 and crec2["cut"] and crec2["pages"] == 5 and crec2["rows"] == 5040
+          and crec2["oldest_ts"] == crec95["oldest_ts"] and crec2["newest_ts"] == 3_000_040, str(crec2))
+    chains._READS.clear()
+    check("history_cut still reports it", (chains.history_cut(vic95, "tron", "") or {}).get("rows") == 5040)
+
+    # a gap: 6000 newer calls than the stored part
+    cutpool95[:0] = [tx90(i, vh95, LH91, 0, "TriggerSmartContract") for i in range(-6040, -40)]
+    stale95()
+    calls90.clear()
+    chains.transfers(vic95, "tron", limit=1000)
+    grec95 = store.history("tron", vic95, "")
+    check("a cut increment leaves a gap: the record is the increment's, cut",
+          len(calls90) == 25 and grec95["cut"] and (grec95["pages"], grec95["rows"], grec95["calls"]) == (5, 5000, 5000)
+          and grec95["oldest_ts"] > 3_000_040 and grec95["newest_ts"] == 3_006_040, str(grec95))
+
+    # TRC-20: a USDT record extended
+    usdt95 = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+    def tok95(i, frm, to, units):
+        return {"transaction_id": f"u{i}", "block_timestamp": (3_000_000 - i) * 1000, "type": "Transfer",
+                "from": frm, "to": to, "value": str(units),
+                "token_info": {"address": usdt95, "decimals": 6, "symbol": "USDT"}}
+    tpool95 = [tok95(i, VICTIM91, "TDest", 10_000 * 10 ** 6) for i in range(20)]
+    tron87._get = serve94(tpool95)
+    usdt_asset95 = {"contract": usdt95, "symbol": "USDT"}
+    chains.transfers(VICTIM91, "tron", limit=1000, asset=usdt_asset95)
+    tpool95[:0] = [tok95(i, LOOK91, VICTIM91, 1) for i in range(-5, 0)]      # 0.000001 USDT dust
+    stale95()
+    calls90.clear()
+    trows95 = chains.transfers(VICTIM91, "tron", limit=1000, asset=usdt_asset95)
+    trec95 = store.history("tron", VICTIM91, usdt95.lower())
+    check("TRC-20 increment: contract and min_timestamp sent, 25 rows, dust recomputed",
+          len(calls90) == 1 and calls90[0][1].get("contract_address") == usdt95
+          and calls90[0][1].get("min_timestamp") == 3_000_001_000 and len(trows95) == 25
+          and (trec95["rows"], trec95["dust"]) == (25, 5) and trec95["newest_ts"] == 3_000_005, str(trec95))
+
+    # an old record without newest_ts, --fresh, --offline
+    c95 = store._conn()
+    c95.execute("UPDATE fetched SET newest_ts = NULL WHERE address = ?", (VICTIM91,))
+    c95.commit(); c95.close()
+    stale95()
+    tron87._get = serve94(pool95)
+    calls90.clear()
+    chains.transfers(VICTIM91, "tron", limit=1000)
+    check("a record without newest_ts is read from the top", mins95() == [None], str(mins95()))
+    stale95()
+    chains.FORCE_FRESH = True
+    calls90.clear()
+    chains.transfers(VICTIM91, "tron", limit=1000)
+    check("--fresh reads from the top", mins95() == [None], str(mins95()))
+    chains.FORCE_FRESH = False
+    stale95()
+    chains.OFFLINE = True
+    tron87._get = dead75
+    orows95 = chains.transfers(VICTIM91, "tron", limit=1000)
+    check("--offline: stored rows, no request", len(orows95) == 40)
+    chains.OFFLINE = False
+finally:
+    store.DB_PATH = real95
+    (tron87._get, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES, reads95) = saved95
+    chains._READS.clear(); chains._READS.update(reads95)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
