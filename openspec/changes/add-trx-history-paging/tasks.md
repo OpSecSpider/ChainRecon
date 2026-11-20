@@ -3,7 +3,7 @@
 ## 1. Reader
 
 - [x] 1.1 `fetchers/tron.py`: `native_page(address, *, fingerprint=None, size=PAGE)` returning `(items, next_fingerprint)`; `trx_row(item)`; `_native` built on `trx_row` (decision 2). Verify: selftest with stubbed `_get` — the first request is `{"limit": 200}`, the cursor is returned, `trx_row` is None for contract calls and zero amounts, `transfers(oldest=True)` unchanged.
-- [ ] 1.2 `chains._tron_read` (loop shared with `_tron_token`), `History.calls`, `_tron_native` with the native counting rule (decisions 3, 4, 5, 8). Verify: selftest "USDT-heavy wallet with dust" (recipients read, not cut), "endless" (25 requests, cut 5/5000/5000, calls 5000), "busy wallet" (5 requests); TRC-20 section 88 unchanged.
+- [x] 1.2 `chains._tron_read` (loop shared with `_tron_token`), `History.calls`, `_tron_native` with the native counting rule (decisions 3, 4, 5, 8). Verify: selftest "USDT-heavy wallet with dust" (recipients read, not cut), "endless" (25 requests, cut 5/5000/5000, calls 5000), "busy wallet" (5 requests); TRC-20 section 88 unchanged.
 
 ## 2. Store and output
 

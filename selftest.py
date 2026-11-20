@@ -5937,6 +5937,71 @@ try:
 finally:
     tron87._get = saved90
 
+section("91. Native TRX histories page back past contract calls and dust; what counts; the cap (add-trx-history-paging 1.2)")
+VH91, LH91 = hex90(0xA11CE), hex90(0xBAD)
+VICTIM91, LOOK91 = tron87.hex_to_base58(VH91), tron87.hex_to_base58(LH91)
+DH91 = [hex90(0xD000 + i) for i in range(30)]
+DEST91 = {tron87.hex_to_base58(h) for h in DH91}
+def poisoned91():
+    out = []
+    for i in range(3000):                     # newest first: USDT calls and dust after the theft
+        if i % 3 == 2:
+            out.append(tx90(i, LH91, VH91, 1))                                  # 0.000001 TRX dust
+        else:
+            out.append(tx90(i, VH91, LH91, 0, "TriggerSmartContract"))           # a USDT call
+    out += [tx90(3000 + i, VH91, DH91[i], 1000 * 10 ** 6) for i in range(30)]
+    return out
+def serve91(source):
+    def get(path, params=None, timeout=30):
+        p = dict(params or {})
+        calls90.append((path, p))
+        items = source(p)
+        start = int(p.get("fingerprint") or 0)
+        page = items[start:start + p.get("limit", 200)]
+        return {"data": page, "meta": {"fingerprint": str(start + len(page))} if page else {}}
+    return get
+POIS91 = poisoned91()
+saved91 = (tron87._get, chains.HISTORY_PAGES)
+try:
+    chains.HISTORY_PAGES = 5
+    tron87._get = serve91(lambda p: POIS91)
+    calls90.clear()
+    rows91, hist91 = chains._tron_native(VICTIM91, 1000)
+    out91 = {r["to"] for r in rows91 if r["from"] == VICTIM91}
+    check("USDT-heavy wallet with dust: 16 requests, the 30 TRX recipients read, not cut",
+          len(calls90) == 16 and out91 == DEST91 and not hist91.cut and hist91.complete,
+          f"{len(calls90)} requests, {len(out91)} recipients, {hist91}")
+    check("dust is returned but does not count; the numbers are TronGrid transactions",
+          len(rows91) == 1030 and (hist91.rows, hist91.dust, hist91.calls) == (3030, 3000, 2000)
+          and sum(1 for r in rows91 if r["value"] < 1) == 1000, str(hist91))
+
+    def endless91(p):                          # every request: 200 fresh contract calls
+        start = int(p.get("fingerprint") or 0)
+        return [None] * start + [tx90(start + j, VH91, LH91, 0, "TriggerSmartContract") for j in range(200)]
+    tron87._get = serve91(endless91)
+    calls90.clear()
+    erows91, ehist91 = chains._tron_native(VICTIM91, 1000)
+    check("endless contract calls: 25 requests, cut 5 pages / 5000 / 5000, calls 5000, no rows",
+          len(calls90) == 25 and ehist91.cut and not ehist91.complete and erows91 == []
+          and (ehist91.pages, ehist91.rows, ehist91.dust, ehist91.calls) == (5, 5000, 5000, 5000),
+          f"{len(calls90)} {ehist91}")
+
+    busy91 = [tx90(i, LH91, VH91, 50 * 10 ** 6) for i in range(3000)]
+    tron87._get = serve91(lambda p: busy91)
+    calls90.clear()
+    brows91, bhist91 = chains._tron_native(VICTIM91, 1000)
+    check("busy TRX wallet: 1000 counting rows in 5 requests, not cut",
+          len(calls90) == 5 and len(brows91) == 1000 and not bhist91.cut and bhist91.pages == 1
+          and bhist91.calls == 0, f"{len(calls90)} {bhist91}")
+
+    small91 = [tx90(i, VH91, LH91, 1) for i in range(1000)]
+    tron87._get = serve91(lambda p: small91)
+    calls90.clear()
+    chains._tron_native(VICTIM91, 1000)
+    check("the address's own small sends count", len(calls90) == 5, str(len(calls90)))
+finally:
+    tron87._get, chains.HISTORY_PAGES = saved91
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

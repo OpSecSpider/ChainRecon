@@ -157,6 +157,7 @@ class History:
     newest_block: Optional[int] = None
     cut: bool = False
     complete: bool = False
+    calls: int = 0          # native Tron: transactions read that moved no TRX (in rows and dust)
 
     def as_dict(self) -> Dict:
         return asdict(self)
@@ -406,38 +407,39 @@ def _tron_key(t: dict):
             t.get("from", ""), t.get("to", ""), str(t.get("value", "")))
 
 
-def _tron_token(address: str, contract: Optional[str], limit: int) -> Tuple[List[Dict], History]:
-    """TRC-20 transfers, newest first: of one token (`contract`, filtered by TronGrid
-    and checked again here) or of every token (None).
+def _tron_read(fetch, limit: int, *, key, build, counts) -> Tuple[List[Dict], Dict]:
+    """One TronGrid list, newest first, request by request (TRC-20 and native).
 
-    TronGrid gives at most 200 items a request, so one history page is
-    ceil(limit / 200) requests. Requests follow the cursor while the last one was
-    full and fewer than `limit` rows count (`_token_counter`), up to
+    `fetch(cursor)` makes one request and returns (items, next cursor); `key(item)`
+    says when two items are the same item; `build(item)` makes the row (None: no row
+    — an Approval, another token, a transaction that moved no TRX); `counts(row)`
+    whether a row counts toward `limit`. TronGrid gives at most 200 items a request,
+    so one history page is ceil(limit / 200) requests. Requests follow the cursor
+    while the last one was full and fewer than `limit` rows count, up to
     history_pages() pages; stopping there with a full last request — or on a full
-    request with nothing new (a cursor that does not move) — cuts the history. Every
-    row is returned, the History says how far the read got (no blocks: TRC-20 items
-    carry none)."""
-    want = (contract or "").lower()
+    request with nothing new (a cursor that does not move) — cuts the history.
+    Returns every row and what the read covered: requests, per, items, none (items
+    without a row), dust (rows that do not count), cut, complete."""
     per = max(1, -(-int(limit) // tron.PAGE))
     budget = history_pages() * per
-    counts = _token_counter(address, "tron")
     seen = set()
     rows: List[Dict] = []
-    counting = dust = requests = 0
+    counting = dust = none = requests = 0
     cursor = None
     cut = complete = False
     while True:
-        items, nxt = tron.token_page(address, contract=contract or None, fingerprint=cursor)
+        items, nxt = fetch(cursor)
         requests += 1
         new = 0
         for t in items:
-            k = _tron_key(t)
+            k = key(t)
             if k in seen:
                 continue
             seen.add(k)
             new += 1
-            row = tron.trc20_row(t)
-            if row is None or (want and row["contract"] != want):
+            row = build(t)
+            if row is None:
+                none += 1
                 continue
             rows.append(row)
             if counts(row):
@@ -458,9 +460,61 @@ def _tron_token(address: str, contract: Optional[str], limit: int) -> Tuple[List
             cut = True
             break
         cursor = nxt
+    return rows, {"requests": requests, "per": per, "items": len(seen), "none": none,
+                  "dust": dust, "cut": cut, "complete": complete}
+
+
+def _oldest_ts(rows: List[Dict]) -> Optional[int]:
     stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
-    hist = History(pages=-(-requests // per), rows=len(rows), dust=dust,
-                   oldest_ts=min(stamps) if stamps else None, cut=cut, complete=complete)
+    return min(stamps) if stamps else None
+
+
+def _tron_token(address: str, contract: Optional[str], limit: int) -> Tuple[List[Dict], History]:
+    """TRC-20 transfers, newest first: of one token (`contract`, filtered by TronGrid
+    and checked again here) or of every token (None), paged by `_tron_read` with the
+    token counting rule (`_token_counter`). Every row is returned, the History says
+    how far the read got (no blocks: TRC-20 items carry none)."""
+    want = (contract or "").lower()
+
+    def build(t):
+        row = tron.trc20_row(t)
+        return None if row is None or (want and row["contract"] != want) else row
+
+    rows, info = _tron_read(
+        lambda cur: tron.token_page(address, contract=contract or None, fingerprint=cur),
+        limit, key=_tron_key, build=build, counts=_token_counter(address, "tron"))
+    hist = History(pages=-(-info["requests"] // info["per"]), rows=len(rows), dust=info["dust"],
+                   oldest_ts=_oldest_ts(rows), cut=info["cut"], complete=info["complete"])
+    return rows, hist
+
+
+def _trx_key(tx: dict):
+    """A native item is one transaction; without a txID, what it moved and when."""
+    if tx.get("txID"):
+        return tx["txID"]
+    try:
+        v = tx["raw_data"]["contract"][0]["parameter"]["value"]
+    except (KeyError, IndexError, TypeError):
+        v = {}
+    return (str(tx.get("block_timestamp", "")), str(v.get("owner_address", "")),
+            str(v.get("to_address", "")), str(v.get("amount", "")))
+
+
+def _tron_native(address: str, limit: int) -> Tuple[List[Dict], History]:
+    """Native TRX transfers, newest first, paged by `_tron_read` past dust and
+    transactions that moved no TRX (TronGrid's /transactions lists every type).
+
+    A TRX row counts when the address sent it or it moves at least the Tron dust
+    threshold (`_counts`). The History counts TronGrid transactions: `rows` every
+    transaction read, `dust` those that did not count (small TRX rows and
+    transactions without a TRX transfer), `calls` the latter."""
+    threshold = _spam.dust_threshold("tron")
+    rows, info = _tron_read(
+        lambda cur: tron.native_page(address, fingerprint=cur), limit,
+        key=_trx_key, build=tron.trx_row, counts=lambda r: _counts(r, address, threshold))
+    hist = History(pages=-(-info["requests"] // info["per"]), rows=info["items"],
+                   dust=info["dust"] + info["none"], calls=info["none"],
+                   oldest_ts=_oldest_ts(rows), cut=info["cut"], complete=info["complete"])
     return rows, hist
 
 
