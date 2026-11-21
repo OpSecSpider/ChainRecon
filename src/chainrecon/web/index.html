@@ -194,6 +194,7 @@
   .t-exchange{color:var(--green);background:rgba(63,223,135,.12)}
   .t-mixer{color:var(--purple);background:rgba(196,140,255,.12)}
   .t-sanctioned,.t-scam{color:var(--red);background:rgba(255,107,96,.12)}
+  .riskcat{color:var(--red);background:rgba(255,107,96,.12)}
   .t-bridge{color:var(--cyan);background:rgba(63,216,232,.12)}
   .t-unknown,.t-offramp{color:var(--dim);background:rgba(147,161,181,.12)}
   .muted{color:var(--dim);font-size:13px;line-height:1.55}
@@ -427,6 +428,14 @@ const short=a=>a.slice(0,10)+'…'+a.slice(-6);
 // Everything from the backend is data: token symbols and names come straight
 // from the chain, where anyone can deploy a token called whatever they like.
 const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
+// risk categories (spec risk-scoring): fixed vocabulary, basis and dataset as escaped text
+function riskChips(cats){
+  return (cats||[]).map(c=>`<span class="pill riskcat" title="${esc(c.basis)} · ${esc(c.dataset)}">${esc(c.category)}${c.hidden?' (hidden on this machine)':''}</span>`).join(' ');
+}
+function screeningText(s){
+  if(!s||!s.screened) return 'sanctions lists not loaded — not screened';
+  return `sanctions lists from ${s.newest||'an unknown date'}`+(s.stale?' — stale, run update-labels':'');
+}
 const safeUrl=u=>/^https?:\/\//i.test(String(u??''))?esc(u):'#';
 const q=encodeURIComponent;
 
@@ -885,6 +894,8 @@ async function inspect(addr){
       (p.entity?kv('entity',`<span title="${esc(p.entity.id)} · ${esc(p.entity.how)}">${esc(p.entity.name)}</span>`):'')+
       ((p.sanctioned_by||[]).length?kv('sanctioned by',(p.sanctioned_by||[]).map(s=>`<span title="${esc(s.authority)}${s.program?' · '+esc(s.program):''}">${esc(s.list)}</span>`).join(', ')+(p.sanctioned_as?` — ${esc(p.sanctioned_as)}`:'')):'')+
       kv('risk',`${p.risk||0}/100`)+
+      ((p.risk_categories||[]).length?kv('risk categories',riskChips(p.risk_categories)):'')+
+      (p.screening?kv('sanctions screening',esc(screeningText(p.screening))):'')+
       basis+
       `<a class="btnlink" href="${safeUrl(addrUrl(addr))}" target="_blank" rel="noopener">Open on explorer ↗</a>`);
     h+=card('Profile',

@@ -294,6 +294,24 @@ _md, _code = untrusted.md, untrusted.md_code
 
 # ------------------------------------------------------------------ markdown
 
+def _risk_rows(d: dict) -> List[tuple]:
+    """(address, entry) for the subject's and each finding's risk categories
+    (spec risk-scoring); a case file saved before add-risk-engine has none."""
+    out, seen = [], set()
+    for a, cats in [(d["subject"], (d.get("summary") or {}).get("risk_categories") or [])] + \
+            [(f.get("address"), f.get("risk_categories") or []) for f in d.get("key_findings") or []]:
+        if not a or a in seen:
+            continue
+        seen.add(a)
+        out += [(a, c) for c in cats]
+    return out
+
+
+def _screening_text(d: dict) -> str:
+    s = (d.get("summary") or {}).get("screening")
+    return risk_mod.screening_line(s) if s else ""
+
+
 def _render_md(d: dict, json_name: str) -> str:
     s = d["summary"]
     a = d.get("assessment") or {}
@@ -318,8 +336,18 @@ def _render_md(d: dict, json_name: str) -> str:
           f"| Transfers analysed | {s['transfers_analysed']} |\n",
           f"| First seen | {s['first_seen']} |\n", f"| Last seen | {s['last_seen']} |\n",
           f"| Label | {_md(s['label']) or '—'}{' (' + audit.WEAK + ')' if s.get('label_weak') else ''} |\n",
-          f"| Risk score | {s['risk_score']}/100 |\n",
-          "\n## Key findings\n"]
+          f"| Risk score | {s['risk_score']}/100 |\n"]
+    if _screening_text(d):
+        L.append(f"| Sanctions screening | {_md(_screening_text(d))} |\n")
+    rrows = _risk_rows(d)
+    if rrows:
+        L.append("\n## Risk categories\n\nWhat a named source says about the address, not proof of "
+                 "wrongdoing.\n\n| Address | Category | Weight | Basis | Dataset |\n|---|---|---|---|---|\n")
+        for a, c in rrows:
+            hid = " (hidden on this machine)" if c.get("hidden") else ""
+            L.append(f"| {_code(a)} | {_md(c['category'])}{hid} | {c['weight']} | {_md(c['basis'])} | "
+                     f"{_md(c['dataset'])} |\n")
+    L += ["\n## Key findings\n"]
     if d["key_findings"]:
         L.append("| Entity | Type | Risk | Value reached | ≈ USD |\n|---|---|---|---|---|\n")
         for f in d["key_findings"]:
@@ -770,11 +798,25 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
 
     # summary + counterparties
     P.append("<h2>Subject address</h2><table>")
-    for k, v in [("Balance", f"{s['balance_native']} {s['native_symbol']}"),
-                 ("Transfers analysed", s["transfers_analysed"]), ("First seen", s["first_seen"]),
-                 ("Last seen", s["last_seen"]), ("Label", s["label"] or "—")]:
+    subject_rows = [("Balance", f"{s['balance_native']} {s['native_symbol']}"),
+                    ("Transfers analysed", s["transfers_analysed"]), ("First seen", s["first_seen"]),
+                    ("Last seen", s["last_seen"]), ("Label", s["label"] or "—"),
+                    ("Risk score", f"{s['risk_score']}/100")]
+    if _screening_text(d):
+        subject_rows.append(("Sanctions screening", _screening_text(d)))
+    for k, v in subject_rows:
         P.append(f"<tr><th>{_e(k)}</th><td>{_e(v)}</td></tr>")
     P.append("</table>")
+    rrows = _risk_rows(d)
+    if rrows:
+        P.append("<h2>Risk categories</h2><p class='muted'>What a named source says about the address, "
+                 "not proof of wrongdoing.</p><table><tr><th>Address</th><th>Category</th><th>Weight</th>"
+                 "<th>Basis</th><th>Dataset</th></tr>")
+        for a, c in rrows:
+            hid = " (hidden on this machine)" if c.get("hidden") else ""
+            P.append(f"<tr><td>{_link(chains.explorer_url(a, chain), a)}</td><td>{_e(c['category'] + hid)}</td>"
+                     f"<td>{int(c['weight'])}</td><td>{_e(c['basis'])}</td><td>{_e(c['dataset'])}</td></tr>")
+        P.append("</table>")
     if d["top_counterparties"]:
         P.append(f"<h2>Largest counterparties</h2><table><tr><th>Address</th><th>Label</th>"
                  f"<th>In ({_e(sym)})</th><th>Out ({_e(sym)})</th><th>Txs</th></tr>")

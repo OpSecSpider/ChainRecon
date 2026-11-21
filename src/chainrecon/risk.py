@@ -127,6 +127,10 @@ def official_entries(rows: List[dict]) -> List[dict]:
     an OpenSanctions row whose holder the FBI list also names gives `dprk`."""
     from chainrecon.labels import bulk
     out: List[dict] = []
+    # lists in their naming order (OFAC first), a row naming its programme first,
+    # so a basis reads "OFAC SDN · DPRK3" rather than another list's
+    rows = sorted(rows, key=lambda r: (bulk.LIST_ORDER.get(r["dataset"], 9), not _claim(r)["program"],
+                                       r["dataset"]))
     for r in rows:
         if r.get("kind") == "heuristic" or bulk.tier(r) != 0:
             continue
@@ -214,3 +218,25 @@ def screening_line(s: dict) -> str:
         return "sanctions lists not loaded — not screened"
     line = f"sanctions lists from {s['newest'] or 'an unknown date'}"
     return line + (" — stale, run update-labels" if s.get("stale") else "")
+
+
+# ---------------------------------------------------------------- text
+
+def categories_text(entries: List[dict]) -> str:
+    """'sanctions (OFAC SDN · DPRK3), dprk' — a basis is named once, a hidden row
+    says so (plain text; the caller escapes)."""
+    parts, said = [], set()
+    for e in entries:
+        text = e["category"]
+        if e.get("basis") and e["basis"] not in said:
+            text += f" ({e['basis']})"
+            said.add(e["basis"])
+        if e.get("hidden"):
+            text += " (hidden on this machine)"
+        parts.append(text)
+    return ", ".join(parts)
+
+
+def risk_text(score_value: int, entries: List[dict]) -> str:
+    """'risk 100/100 — sanctions (OFAC SDN · DPRK3), dprk', or 'risk 20/100'."""
+    return f"risk {score_value}/100" + (f" — {categories_text(entries)}" if entries else "")

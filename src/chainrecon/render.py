@@ -49,8 +49,16 @@ def profile_table(address: str, chain: str, balance: float, txs: list,
     hit = labels.lookup(address)
     if hit:
         t.add_row("Label", untrusted.rich(f"{hit['name']} ({hit['type']})"))
-    t.add_row("Risk score", f"{labels.risk_score(address)}/100")
+    t.add_row("Risk score", _risk_cell(address))
     return t
+
+
+def _risk_cell(address: str) -> str:
+    """'100/100 — sanctions (OFAC SDN · DPRK3), dprk' with the screening state (escaped)."""
+    from chainrecon import risk as risk_mod
+    cats = labels.risk_categories(address)
+    text = risk_mod.risk_text(labels.risk_score(address), cats)[len("risk "):]
+    return untrusted.rich(text + "; " + risk_mod.screening_line(risk_mod.screening()))
 
 
 def counterparties_table(address: str, txs: list, top: int = 10) -> Table:
@@ -103,7 +111,7 @@ def profile_rows_table(address: str, chain: str, balance: float, rows: list,
     hit = labels.lookup(address)
     if hit:
         t.add_row("Label", untrusted.rich(f"{hit['name']} ({hit['type']})"))
-    t.add_row("Risk score", f"{labels.risk_score(address)}/100")
+    t.add_row("Risk score", _risk_cell(address))
     return t
 
 

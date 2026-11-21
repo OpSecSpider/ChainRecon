@@ -187,6 +187,8 @@ def _facts(doc: Dict, lang: str) -> Dict:
     method = t["method_text"].format(chain=chain.upper(), sources=SOURCES.get(chain, "public node APIs"),
                                      tool=doc["tool"], generated=doc["generated"],
                                      cmd=f"chainrecon check {res['address']} --chain {chain}")
+    if doc.get("screening"):
+        method += f" Sanctions screening: {risk.screening_line(doc['screening'])}."
     labels_ = []
     for a in ([res["to"]] if res.get("to_label") else []) + [d["exchange_address"] for d in doc["deposits"]]:
         e = ev.get(a)

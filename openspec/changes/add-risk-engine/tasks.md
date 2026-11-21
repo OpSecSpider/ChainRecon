@@ -12,7 +12,7 @@
 
 - [x] 2.1 `assess`: counterparty map over every read transfer in both directions; `sanctions` / `dprk` / `terrorism` from every counterparty at any amount, other categories from the top `branching` per direction; new signals and weights replacing the old exposure buckets (decision 6). Verify: selftest with stubbed transfers — 40th sender from an OFAC wallet with 0.0001 BTC is reported in and out; `--offline` gives the same signals; a 1,000-transfer fixture assesses under 0.5 s.
 - [x] 2.2 Label JSON and trace findings: `risk_categories`, `screening` in `/api/label`, `/api/profile`, `/api/trace` nodes and findings, JSON reports, case files, evidence provenance (decision 7). Verify: selftest — JSON shape for a DPRK wallet and an unknown address with and without lists.
-- [ ] 2.3 Text and HTML: `label` line "risk N/100 — …" and screening line, `labels why` per-row "gives <category>" / "not the shown label — no risk", case-file and evidence-pack risk table and screening line, side-panel chips. Verify: selftest — hostile category / programme text escaped in MD/HTML/PDF source and the panel template; unknown-address line with no lists says "not screened"; by hand in the web UI.
+- [x] 2.3 Text and HTML: `label` line "risk N/100 — …" and screening line, `labels why` per-row "gives <category>" / "not the shown label — no risk", case-file and evidence-pack risk table and screening line, side-panel chips. Verify: selftest — hostile category / programme text escaped in MD/HTML/PDF source and the panel template; unknown-address line with no lists says "not screened"; by hand in the web UI.
 
 ## 3. Checks and docs
 

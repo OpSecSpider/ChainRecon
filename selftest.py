@@ -618,6 +618,7 @@ try:
 
     import json as _json
     data = _json.loads(paths["json"].read_text(encoding="utf-8"))
+    REPORT_FIXTURE = _json.loads(paths["json"].read_text(encoding="utf-8"))   # reused by section 137
     data["summary"]["label"] = "<img src=x onerror=alert(1)>"
     data["key_findings"][0]["label"] = "</script><script>alert(2)</script>"
     raw = _json.dumps(data)
@@ -1503,8 +1504,8 @@ try:
     out_phish31 = run31.invoke(cli31.app, ["label", PHISH]).output
     out_sanc31 = run31.invoke(cli31.app, ["label", SANC]).output
     check("ScamSniffer and OFAC ETH labels still answer `chainrecon label`",
-          "Phishing (ScamSniffer blacklist)" in out_phish31 and "risk: 85/100" in out_phish31
-          and "OFAC SDN (sanctioned)" in out_sanc31 and "risk: 100/100" in out_sanc31,
+          "Phishing (ScamSniffer blacklist)" in out_phish31 and "risk 85/100" in out_phish31
+          and "OFAC SDN (sanctioned)" in out_sanc31 and "risk 100/100" in out_sanc31,
           out_phish31 + out_sanc31)
     ev31 = audit.evidence(PHISH)
     check("labels why explains an imported label",
@@ -1670,7 +1671,7 @@ try:
           "9 addresses" in run39.output and "XMR 2" in run39.output, run39.output)
     out39 = CliRunner().invoke(cli39.app, ["label", USDT_T39]).output
     check("`chainrecon label` answers for a sanctioned Tron USDT address",
-          "OFAC SDN (sanctioned)" in out39 and "risk: 100/100" in out39, out39)
+          "OFAC SDN (sanctioned)" in out39 and "risk 100/100" in out39, out39)
     # TRX cannot be fetched: the whole list keeps its previous copy, ETH included
     answers39[labels.ofac_url("TRX")] = labels.requests.ConnectionError("down")
     answers39[labels.ofac_url("ETH")] = ""
@@ -3286,7 +3287,7 @@ try:
     out52 = " ".join(Runner52().invoke(cli52.app, ["label", SUBJ]).output.split())
     why52 = " ".join(Runner52().invoke(cli52.app, ["labels", "why", SUBJ]).output.split())
     check("terminal: `label` and `labels why` show the dispute and risk 0",
-          "(disputed)" in out52 and "risk: 0/100" in out52 and "recorded as scam" in out52
+          "(disputed)" in out52 and "risk 0/100" in out52 and "recorded as scam" in out52
           and "dispute : disputed since 2026-11-19 (issue #52)" in why52
           and "not used for risk until reviewed" in why52, out52 + why52[:500])
 
@@ -9118,6 +9119,82 @@ try:
 finally:
     bulk136.DB_PATH, bulk136.HIDDEN_PATH, chains.flows, prices136.native_price = real136
     bulk136._reset()
+    labels._KNOWN.clear()
+
+section("137. Risk categories in text, labels why, case files and the side panel; hostile text stays text (add-risk-engine 2.3)")
+import copy as copy137, json as json137, pathlib as pathlib137, re as re137
+from typer.testing import CliRunner as Runner137
+from chainrecon import cli as cli137, report as report137, webapp as webapp137, risk as risk137
+from chainrecon.labels import bulk as bulk137, audit as audit137
+dir137 = pathlib137.Path(tempfile.mkdtemp())
+real137 = (bulk137.DB_PATH, bulk137.HIDDEN_PATH)
+bulk137.DB_PATH, bulk137.HIDDEN_PATH = dir137 / "bulk_labels.sqlite", dir137 / "hidden_labels.json"
+bulk137._reset()
+labels._KNOWN.clear()
+DP137, UNK137, CUR137, OTHER137 = "0x" + "f2" * 20, "0x" + "f3" * 20, "0x" + "f4" * 20, "0x" + "f5" * 20
+EVIL137 = "DPRK3 <img src=x onerror=alert(1)> javascript:alert(1) | =HYPERLINK(1)"
+try:
+    run137 = Runner137()
+    out137 = " ".join(run137.invoke(cli137.app, ["label", UNK137]).output.split())
+    check("an unknown address with no lists says it was not screened",
+          "Unknown address — no label, risk 0/100; sanctions lists not loaded — not screened" in out137, out137)
+    bulk137.replace_dataset({"dataset": "os-us_ofac_sdn", "title": "OFAC", "source": "OFAC",
+                             "source_kind": "official-list", "url": "", "licence": "", "imported_at": "2026-11-20"},
+                            [{"key": k, "chain": "eth", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "", "upstream": "", "licence": "", "imported_at": "2026-11-20",
+                              "lastmod": "", "confidence": "", "strength": 3, "kind": "attribution", "actor": "",
+                              "sanction": json137.dumps({"list": "OFAC SDN", "program": p})}
+                             for k, p in ((DP137, "DPRK3"), (CUR137, EVIL137))])
+    bulk137.replace_dataset({"dataset": "scamsniffer", "title": "ScamSniffer", "source": "ScamSniffer",
+                             "source_kind": "community", "url": "", "licence": "", "imported_at": "2026-11-20"},
+                            [{"key": DP137, "chain": "eth", "name": "phishing", "type": "scam",
+                              "category": "phishing", "upstream": "", "licence": "", "imported_at": "2026-11-20",
+                              "lastmod": "", "confidence": "", "strength": 1, "kind": "attribution", "actor": ""}])
+    labels._KNOWN[OTHER137] = {"name": "Other", "type": "bridge", "source": "fixture"}
+    out137 = " ".join(run137.invoke(cli137.app, ["label", DP137]).output.split())
+    check("the label line names the score and the categories with their basis",
+          "risk 100/100 — sanctions (OFAC SDN · DPRK3), dprk" in out137, out137)
+    check("and the screening state", "sanctions lists from 2026-11-20" in out137, out137)
+    out137 = " ".join(run137.invoke(cli137.app, ["label", UNK137]).output.split())
+    check("an unknown address with lists names their date",
+          "Unknown address — no label, risk 0/100; sanctions lists from 2026-11-20" in out137, out137)
+    why137 = " ".join(run137.invoke(cli137.app, ["labels", "why", DP137]).output.split())
+    check("labels why says which row gives which category and which gives none",
+          "risk : gives sanctions, dprk" in why137 and "risk : not the shown label — no risk" in why137, why137)
+    check("the provenance note lists the categories",
+          "risk categories: sanctions (OFAC SDN · DPRK3), dprk" in audit137.provenance(DP137)["note"])
+    data137 = copy137.deepcopy(REPORT_FIXTURE)
+    data137["summary"]["risk_categories"] = labels.risk_categories(CUR137)
+    data137["summary"]["screening"] = risk137.screening()
+    md137 = report137._render_md(data137, "x.json")
+    check("the Markdown case file has the risk-categories table and the screening line",
+          "## Risk categories" in md137 and "| Sanctions screening | sanctions lists from 2026-11-20 |" in md137
+          and "| sanctions | 100 |" in md137, md137[-900:])
+    check("hostile programme text cannot open markup or a new cell in Markdown",
+          not re137.search(r"(?<!\\)<img", md137) and "\\| =HYPERLINK" in md137)
+    html137 = report137.render_html(data137, json137.dumps(data137), "0" * 64, "x.json")
+    check("the HTML case file shows the categories as text and links nothing from them",
+          "<h2>Risk categories</h2>" in html137 and "<img src=x" not in html137
+          and "href='javascript" not in html137 and 'href="javascript' not in html137
+          and "&lt;img src=x onerror=alert(1)&gt;" in html137)
+    page137 = (pathlib137.Path(webapp137.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+    check("the side panel prints categories, basis and dataset through esc()",
+          "${esc(c.basis)} · ${esc(c.dataset)}\">${esc(c.category)}" in page137
+          and "kv('sanctions screening',esc(screeningText(p.screening)))" in page137)
+    for ds137 in ("ofac-0xb10c", "os-jp_mof_sanctions"):
+        bulk137.replace_dataset({"dataset": ds137, "title": ds137, "source": ds137, "source_kind": "official-list",
+                                 "url": "", "licence": "", "imported_at": "2026-11-20"},
+                                [{"key": DP137, "chain": "eth", "name": "listed", "type": "sanctioned",
+                                  "category": "", "upstream": "", "licence": "", "imported_at": "2026-11-20",
+                                  "lastmod": "", "confidence": "", "strength": 3, "kind": "attribution", "actor": "",
+                                  "sanction": json137.dumps({"list": "Japan MoF", "program": "freeze"})
+                                  if ds137.startswith("os-") else ""}])
+    check("with three lists the basis comes from OFAC's row that names the programme",
+          [(c["category"], c["basis"]) for c in labels.risk_categories(DP137)]
+          == [("sanctions", "OFAC SDN · DPRK3"), ("dprk", "OFAC SDN · DPRK3")], str(labels.risk_categories(DP137)))
+finally:
+    bulk137.DB_PATH, bulk137.HIDDEN_PATH = real137
+    bulk137._reset()
     labels._KNOWN.clear()
 
 print("\n" + "=" * 72)

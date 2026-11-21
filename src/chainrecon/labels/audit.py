@@ -339,6 +339,9 @@ def describe(e: Dict) -> str:
         from chainrecon.labels import labels
         parts.append(labels.describe_dispute(e["disputed"])
                      + f"; recorded as {e.get('claimed_type') or 'unknown'}, not used for risk until reviewed")
+    if e.get("risk_categories"):
+        from chainrecon import risk as _risk
+        parts.append("risk categories: " + _risk.categories_text(e["risk_categories"]))
     srcs = e.get("sources") or []
     others = [r["dataset"] for r in srcs
               if not r["shown"] and r["kind"] != "heuristic" and not r.get("hidden")]
