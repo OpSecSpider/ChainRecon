@@ -50,8 +50,8 @@ Score = max(`RISK[type]`, max(category weights)). A maximum, not a sum: two sour
 - **Shown label** (curated or imported, not disputed, not heuristic) by dataset and category, first match wins:
   - dataset `ransomwhere` or category starting `ransomware` → `ransomware`;
   - category `hack`, `heist`, `exploit`, `service_hack` or ending `-exploit` → `hack` (eth-labels `phish-hack` mixes phishing and hacks and stays `scam`; the selftest pins it);
-  - category `darknet`, `darknet_market`, GraphSense `market` (only if the GraphSense concept description says darknet market — verified in task 1.1, else left out) → `darknet`;
-  - category `terrorism`, `terrorist_financing`, `extremism` → `terrorism`;
+  - category `darknet`, `darknet_market`, GraphSense abuse `dark_web` → `darknet`. GraphSense entity concept `market` gives nothing: the INTERPOL DW-VA taxonomy (checked 2026-11-21) defines it as any marketplace for "legitimate or illegitimate goods and services" (found in task 1.1);
+  - category `terrorism`, `terrorist_financing`, `extremism` (GraphSense abuses `terrorism`, `extremism`; wallet-attribution categories) → `terrorism`;
   - type `scam` otherwise → `scam`; type `mixer` → `mixer`.
 - **Curated entities**: an `entities.json` record with `"risk": "high-risk-exchange"` and a non-empty `risk_source` gives that category to an address whose shown label's entity resolves to the record (directly or through `same_as`). Records added: Garantex, Grinex, Cryptex, SUEX, Chatex, Bitzlato, Huione, each with its official source (OFAC press release / FinCEN 311 order) and `same_as` to GraphSense actor ids that exist (checked against the ActorPack in task 1.4; ids that do not exist are left out).
 

@@ -8724,6 +8724,57 @@ finally:
     bulk129._reset()
     labels._KNOWN.clear()
 
+# ---------------------------------------------------------------- risk engine
+section("130. Risk categories: vocabulary, weights, programme and source-category mapping (add-risk-engine 1.1)")
+from chainrecon import risk as risk130
+check("the vocabulary and weights are fixed",
+      list(risk130.WEIGHTS.items()) == [("sanctions", 100), ("dprk", 100), ("terrorism", 100), ("mixer", 90),
+                                        ("ransomware", 85), ("hack", 85), ("darknet", 85), ("scam", 85),
+                                        ("high-risk-exchange", 70)])
+for ds130, prog130, want130 in (
+        ("os-us_ofac_sdn", "DPRK3", ["sanctions", "dprk"]),
+        ("os-us_ofac_sdn", "SDGT", ["sanctions", "terrorism"]),
+        ("os-us_ofac_sdn", "FTO", ["sanctions", "terrorism"]),
+        ("os-us_ofac_sdn", "CYBER2", ["sanctions"]),
+        ("os-us_ofac_sdn", "ILLICIT-DRUGS-EO14059", ["sanctions"]),
+        ("os-us_ofac_sdn", "SDGT; DPRK4", ["sanctions", "dprk", "terrorism"]),
+        ("os-gb_fcdo_sanctions", "The Counter-Terrorism (Sanctions) (EU Exit) Regulations 2019", ["sanctions", "terrorism"]),
+        ("os-gb_fcdo_sanctions", "The Russia (Sanctions) (EU Exit) Regulations 2019", ["sanctions"]),
+        ("os-il_mod_crypto", "FO 43/25: FO (Forfeiture)", ["sanctions", "terrorism"]),
+        ("ofac-0xb10c", "", ["sanctions"])):
+    check(f"official row {ds130} {prog130 or '(no programme)'} gives {', '.join(want130)}",
+          risk130.program_categories(ds130, prog130) == want130, str(risk130.program_categories(ds130, prog130)))
+for ds130, cat130, typ130, want130 in (
+        ("ransomwhere", "ransomware: Locky", "scam", "ransomware"),
+        ("graphsense-tagpacks", "ransomware", "scam", "ransomware"),
+        ("wallet-attribution", "hack", "scam", "hack"),
+        ("os-us_fbi_lazarus_crypto", "hack", "scam", "hack"),
+        ("graphsense-tagpacks", "service_hack", "scam", "hack"),
+        ("eth-labels", "bybit-exploit, heist", "scam", "hack"),
+        ("eth-labels", "phish-hack", "scam", "scam"),
+        ("wallet-attribution", "darknet", "unknown", "darknet"),
+        ("graphsense-tagpacks", "dark_web", "unknown", "darknet"),
+        ("graphsense-tagpacks", "market", "unknown", None),
+        ("wallet-attribution", "extremism", "unknown", "terrorism"),
+        ("graphsense-tagpacks", "terrorism", "unknown", "terrorism"),
+        ("scamsniffer", "phishing", "scam", "scam"),
+        ("", "", "mixer", "mixer"),
+        ("wallet-attribution", "exchange", "exchange", None),
+        ("", "", "bridge", None)):
+    check(f"shown label {ds130 or 'curated'} '{cat130}' ({typ130}) gives {want130}",
+          risk130.label_category(ds130, cat130, typ130) == want130, str(risk130.label_category(ds130, cat130, typ130)))
+e130 = [risk130.entry("hack", "x", "hack"), risk130.entry("sanctions", "a", "OFAC SDN", hidden=True),
+        risk130.entry("dprk", "b", "OFAC SDN · DPRK3"), risk130.entry("sanctions", "c", "UK FCDO")]
+o130 = risk130.ordered(e130)
+check("entries are one per category, by weight then vocabulary order, a shown row before a hidden one",
+      [e["category"] for e in o130] == ["sanctions", "dprk", "hack"] and o130[0]["dataset"] == "c"
+      and not o130[0]["hidden"], str(o130))
+check("the score is the maximum, never a sum",
+      risk130.score(40, []) == 40 and risk130.score(20, [risk130.entry("high-risk-exchange", "d", "x")]) == 70
+      and risk130.score(85, e130) == 100)
+check("the basis names the list and the programme",
+      risk130.basis("OFAC SDN", "DPRK3") == "OFAC SDN · DPRK3" and risk130.basis("OFAC SDN") == "OFAC SDN")
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
