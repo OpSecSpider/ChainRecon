@@ -10,7 +10,7 @@
 
 ## 2. Output
 
-- [ ] 2.1 `labels why`: entity block, each source's entity, "sources disagree", "entity record not found", withheld when disputed (decision 3). Verify: selftest on stub data; hostile name printed literally.
+- [x] 2.1 `labels why`: entity block, each source's entity, "sources disagree", "entity record not found", withheld when disputed (decision 3). Verify: selftest on stub data; hostile name printed literally.
 - [ ] 2.2 `labels entity QUERY [--chain] [--limit] [--json]` and `GET /api/entity` (decision 7). Verify: selftest — id, name, host, several candidates, none (exit 1 / 404), limit 0 and 5000 refused, capped message, `--offline` same output, 400/403 on the route.
 - [ ] 2.3 `company(label, address)` prefers the entity; callers in `trace.py`, `investigate.py`, `offramp.py`, `evidence.py`, `report.py` pass the address (decision 6). Verify: selftest — `huobi` tag → HTX in the KYC line; label without entity unchanged; reference cases replay unchanged except entity names they now resolve.
 - [ ] 2.4 `entity` in the label object (`/api/label`, `/api/profile`, JSON reports, case files, evidence-pack provenance), `/api/trace` nodes, `/api/transfers` `cp_entity`; page side panel shows the entity as text (decisions 8, 9). Verify: selftest — JSON shapes, exports unchanged, hostile name escaped in the page and HTML report; by hand in the web UI.

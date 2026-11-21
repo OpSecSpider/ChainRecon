@@ -105,9 +105,11 @@ def evidence(address: str) -> Dict:
     # stablecoin blacklists: facts beside the label, never the label
     freezes = stored_freezes(address)
     sources = _sources(address, known=raw_meta, shown=meta)
+    disagree = entities_disagree(sources)
     if not meta:
         return {"address": address, "known": False, "sanctions": sanctions,
-                "freezes": freezes, "sources": sources}
+                "freezes": freezes, "sources": sources, "entity": None,
+                "entity_withheld": False, "entities_disagree": disagree}
     # a disputed curated label: shown as disputed, type unknown (decision 14)
     meta = labels.as_disputed(meta)
     strength = meta.get("strength")
@@ -123,7 +125,39 @@ def evidence(address: str) -> Dict:
         "sanctions": sanctions,
         "freezes": freezes,
         "sources": sources,
+        # add-entity-model decision 3: the entity of the shown label's own source
+        "entity": entity_detail((labels.attribution(address) or {}).get("entity")),
+        "entity_withheld": bool(meta.get("disputed") is not None and raw_meta
+                                and raw_meta.get("entity")),
+        "entities_disagree": disagree,
     }
+
+
+def entity_detail(ref: Optional[dict]) -> Optional[dict]:
+    """An entity reference {id, name, how} with its record: categories,
+    jurisdictions, website, aliases, same_as, source, lastmod, dataset. A
+    reference to an id with no record keeps `missing`."""
+    from chainrecon.labels import labels
+    if not ref:
+        return None
+    out = dict(ref)
+    rec = None if ref.get("missing") else labels.entity(ref["id"])
+    if rec:
+        out.update({k: rec.get(k) for k in ("categories", "jurisdictions", "website", "aliases",
+                                             "same_as", "source", "lastmod", "dataset")})
+    return out
+
+
+def entities_disagree(sources: List[dict]) -> List[dict]:
+    """The entities named by the sources (hidden ones left out) when they are not
+    all the same: [{id, name, datasets}]; empty when they agree or name one."""
+    named: Dict[str, dict] = {}
+    for r in sources:
+        ref = r.get("entity")
+        if ref and not r.get("hidden"):
+            e = named.setdefault(ref["id"], {"id": ref["id"], "name": ref["name"], "datasets": []})
+            e["datasets"].append(r["dataset"])
+    return list(named.values()) if len(named) > 1 else []
 
 
 def stored_freezes(address: str) -> List[dict]:
@@ -158,7 +192,8 @@ def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List
                     "strength": known.get("strength", SOURCE_RANK.get(kind, 0)),
                     "kind": "attribution", "source_kind": kind, "actor": "",
                     "hidden": None, "disputed": labels.disputed_info(known),
-                    "shown": shown is known})
+                    "entity": labels.entity_ref(known.get("entity"), "curated"),
+                    "entity_name": "", "shown": shown is known})
     shown_ds = (shown or {}).get("dataset") if shown is not known else None
     for r in bulk.imported_rows(address):
         out.append({"dataset": r["dataset"], "name": r["name"] or "", "type": r["type"] or "",
@@ -168,6 +203,9 @@ def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List
                     "strength": r["strength"] or 0, "kind": r["kind"] or "attribution",
                     "source_kind": r["source_kind"] or "", "actor": r["actor"] or "",
                     "hidden": r["hidden"], "disputed": None,
+                    "entity": labels.entity_ref(r["actor"], (r.get("entity_how") or "actor tag")
+                                                if r["actor"] else ""),
+                    "entity_name": r.get("entity_name") or "",
                     "shown": (r["dataset"] == shown_ds and r["kind"] != "heuristic"
                               and not r["hidden"])})
     held = bulk.lookup(address, include_hidden=True)
@@ -181,6 +219,8 @@ def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List
                     "strength": SOURCE_RANK.get(held.get("source_kind", ""), 0),
                     "kind": "attribution", "source_kind": held.get("source_kind", ""),
                     "actor": "", "hidden": held.get("hidden"), "disputed": None,
+                    "entity": labels.entity_ref(held.get("set_entity"), "set"),
+                    "entity_name": "",
                     "shown": held.get("dataset") == shown_ds and not held.get("hidden")})
     return out
 

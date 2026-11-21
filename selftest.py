@@ -2423,7 +2423,9 @@ try:
           "graphsense-tagpacks" in why46 and "eth-labels" in why46
           and "https://example.org/proof" in why46 and "licence : MIT" in why46
           and "service_data → strength 2/3, attribution" in why46
-          and "upstream date 2025-01-02" in why46 and "actor : fixture_ex" in why46, why46)
+          and "upstream date 2025-01-02" in why46
+          # the actor line became the entity line (add-entity-model 2.1)
+          and "entity : fixture_ex (fixture_ex), actor tag" in why46, why46)
     check("a dataset without an upstream says 'no upstream source cited'; strength 1 is weak",
           "no upstream source cited" in why46 and "strength 1/3, attribution, explorer-tag weak" in why46,
           why46)
@@ -7828,6 +7830,65 @@ new117 = [{"key": "0x" + "71" * 20, "chain": None, "name": "HTX reserve wallet",
 out117 = json.loads(rp117.apply(txt117, "htx", new117, [], "2026-11-21", "2026-11-01"))
 check("refresh_por writes the family's entity on the labels it adds",
       out117["0x" + "71" * 20].get("entity") == "cr:htx", str(out117))
+
+section("118. labels why shows the entity, each source's entity and disagreements (add-entity-model 2.1)")
+import pathlib as pathlib118
+from chainrecon.labels import bulk as bulk118
+from chainrecon import cli as cli118
+dir118 = pathlib118.Path(tempfile.mkdtemp())
+real118 = (bulk118.DB_PATH, bulk118.HIDDEN_PATH)
+bulk118.DB_PATH, bulk118.HIDDEN_PATH = dir118 / "bulk_labels.sqlite", dir118 / "hidden_labels.json"
+bulk118._reset()
+A118 = {n: "0x" + f"{i:02d}" * 20 for i, n in enumerate(("dis", "wa", "miss", "disp", "evil"), start=80)}
+try:
+    m118 = lambda ds: {"dataset": ds, "title": ds, "source": ds, "source_kind": "research", "url": "",
+                       "licence": "CC0", "imported_at": "2026-11-21"}
+    r118 = lambda key, actor="", name="row", ename="": {
+        "key": key, "chain": "eth", "name": name, "type": "exchange", "category": "exchange", "upstream": "",
+        "licence": "CC0", "imported_at": "2026-11-21", "lastmod": "", "confidence": "high", "strength": 2,
+        "kind": "attribution", "actor": actor, "entity_name": ename}
+    bulk118.replace_dataset(m118("graphsense-tagpacks"),
+                            [r118(A118["dis"], "fixc"), r118(A118["miss"], "nope"), r118(A118["evil"], "evil")],
+                            entities=[{"id": "fixb", "name": "Fix B", "categories": ["exchange"], "jurisdictions": ["MT"],
+                                       "website": "fixb.example", "source": "fixture pack", "lastmod": "2026-10-14"},
+                                      {"id": "fixc", "name": "Fix C"},
+                                      {"id": "evil", "name": "[bold red]<b>Evil</b>", "website": "evil.example"}])
+    bulk118.replace_dataset(m118("wallet-attribution"), [r118(A118["wa"], ename="Unmatched Co")])
+    labels._KNOWN.clear()
+    labels._load()
+    labels._KNOWN[A118["dis"]] = {"name": "Fix B 1", "type": "exchange", "source": "fixture",
+                                  "source_kind": "research", "entity": "fixb"}
+    labels._KNOWN[A118["disp"]] = {"name": "Fix B 2", "type": "exchange", "source": "fixture",
+                                   "source_kind": "research", "entity": "fixb", "disputed": "fixture"}
+    why118 = lambda k: " ".join(CliRunner().invoke(cli118.app, ["labels", "why", A118[k]]).output.split())
+    out118 = why118("dis")
+    check("the shown label's entity with id, how, categories, jurisdictions, website, record source and date",
+          "entity : Fix B (fixb), curated" in out118 and "categories: exchange" in out118
+          and "jurisdictions: MT" in out118 and "website: fixb.example" in out118
+          and "record: fixture pack, 2026-10-14" in out118, out118)
+    check("each source lists its own entity and the disagreement is named; the shown entity stays",
+          "entity : Fix C (fixc), actor tag" in out118
+          and "sources disagree on the entity: Fix B (fixb) per known.json; Fix C (fixc) per graphsense-tagpacks" in out118
+          and audit.evidence(A118["dis"])["entity"]["id"] == "fixb", out118)
+    out118 = why118("wa")
+    check("an unmatched wallet-attribution name is shown as named but not matched",
+          "named Unmatched Co by wallet-attribution; not matched to an entity record" in out118
+          and "none named by the label's source" in out118, out118)
+    out118 = why118("miss")
+    check("an id with no record says entity record not found", "nope (actor tag) — entity record not found" in out118, out118)
+    out118 = why118("disp")
+    check("a disputed label's entity is withheld", "entity : withheld while the label is disputed" in out118
+          and audit.evidence(A118["disp"])["entity"] is None, out118)
+    raw118 = CliRunner().invoke(cli118.app, ["labels", "why", A118["evil"]]).output
+    check("a hostile entity name is printed literally, not styled", "[bold red]<b>Evil</b>" in raw118, raw118)
+    ev118 = audit.provenance(A118["dis"])
+    check("evidence and provenance carry the entity record for reports and case files",
+          ev118["entity"]["id"] == "fixb" and ev118["entity"]["website"] == "fixb.example"
+          and ev118["shown_source"]["entity"]["id"] == "fixb", str(ev118.get("entity")))
+finally:
+    bulk118.DB_PATH, bulk118.HIDDEN_PATH = real118
+    bulk118._reset()
+    labels._KNOWN.clear()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

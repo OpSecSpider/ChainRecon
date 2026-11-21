@@ -618,13 +618,49 @@ def labels_why(
             console.print(f"      confidence: {escape(r['confidence'] or '—')} → strength "
                           f"{r['strength']}/3, {r['kind']}"
                           + (f", {escape(r['source_kind'])}" if r["source_kind"] else "") + weak)
-            if r["actor"]:
+            if r.get("entity"):
+                ent = r["entity"]
+                console.print(f"      entity    : {escape(ent['name'])} ({escape(ent['id'])}), "
+                              f"{escape(ent['how'])}"
+                              + (" — entity record not found" if ent.get("missing") else ""))
+            elif r.get("entity_name"):
+                console.print(f"      entity    : named {escape(r['entity_name'])} by "
+                              f"{escape(r['dataset'])}; not matched to an entity record")
+            elif r["actor"]:
                 console.print(f"      actor     : {escape(r['actor'])}")
             if r.get("disputed") is not None:
                 console.print(f"      [yellow]dispute   : {escape(labels.describe_dispute(r['disputed']))}[/yellow]")
             if r.get("hidden"):
                 console.print(f"      [yellow]hidden    : {escape(audit_mod.describe_hidden(r['hidden']))}[/yellow]"
                               f" — `chainrecon labels unhide` shows it again")
+    def entity_block():
+        # add-entity-model decision 3: the entity of the shown label's own source;
+        # imported text printed literally, a website as text
+        ent = e.get("entity")
+        if e.get("entity_withheld"):
+            console.print("  entity  : [yellow]withheld while the label is disputed[/yellow]")
+        elif ent and ent.get("missing"):
+            console.print(f"  entity  : {escape(ent['id'])} ({escape(ent['how'])}) — "
+                          "[yellow]entity record not found[/yellow]")
+        elif ent:
+            console.print(f"  entity  : [bold]{escape(ent['name'])}[/bold] ({escape(ent['id'])}), "
+                          f"{escape(ent['how'])}")
+            if ent.get("same_as"):
+                console.print(f"            same as GraphSense {escape(', '.join(ent['same_as']))}")
+            for label, key in (("categories", "categories"), ("jurisdictions", "jurisdictions")):
+                if ent.get(key):
+                    console.print(f"            {label}: {escape(', '.join(ent[key]))}")
+            if ent.get("website"):
+                console.print(f"            website: {escape(ent['website'])}")
+            console.print(f"            record: {escape(ent.get('source') or 'no source recorded')}"
+                          + (f", {escape(ent['lastmod'])}" if ent.get("lastmod") else ""))
+        else:
+            console.print("  entity  : [dim]none named by the label's source[/dim]")
+        if e.get("entities_disagree"):
+            console.print("  [yellow]sources disagree on the entity:[/yellow] " + escape("; ".join(
+                f"{d['name']} ({d['id']}) per {', '.join(d['datasets'])}"
+                for d in e["entities_disagree"])))
+
     if not e["known"]:
         console.print("[dim]No label for this address — the tool makes no claim about it.[/dim]")
         console.print("[dim]Unlabelled does not mean innocent; it means unknown.[/dim]")
@@ -636,6 +672,7 @@ def labels_why(
         console.print(f"  [yellow]dispute : {_t(labels.describe_dispute(e['disputed']))}[/yellow]")
         console.print(f"            recorded as {_t(e['claimed_type'])}; shown as disputed, "
                       "not used for risk until reviewed")
+    entity_block()
     console.print(f"  source  : {_t(e['source']) if e['source'] else '[yellow]none recorded[/yellow]'}")
     console.print(f"  kind    : {_t(e['source_kind'] or '—')}  (strength {e['strength']}/3)")
     if e.get("added"):
