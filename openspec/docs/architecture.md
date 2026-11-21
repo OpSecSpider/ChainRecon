@@ -220,7 +220,12 @@ returns its record (pages, rows, dust, oldest block and date), and the tree prin
 a `history_cut` attribute, and case files (MD/HTML/JSON) list it under "History
 cut". The record is stored in `fetched` (store version 10): a stale record is
 extended incrementally from `newest_block`, `--fresh` re-reads it whole, and
-`--offline` gives the stored rows and the same cut note without fetching.
+`--offline` gives the stored rows and the same cut note without fetching. Rows
+and fetch records are filed under the lowercase address: `chains.transfers` and
+`history_cut` lowercase an EVM address first (as `norm_addr` does for TON), so a
+checksummed seed is served from the store, read under `--offline` and extended
+from its newest block like a lowercase one (`widen-bybit-case-window`; a record
+stored under a checksummed key before that is not found and is read once again).
 
 **ERC-20 token history pages** (`add-erc20-history-paging`). Poisoning on token
 contracts looks the same: zero-value `transferFrom(victim, lookalike, 0)` calls on
@@ -346,14 +351,21 @@ A new label source with a live URL needs a stub in every section that runs
 
 `tools/fixtures/cases/<case>/` holds real, publicly documented thefts replayed
 offline (spec `reference-cases`): `ronin-2022` (Ethereum, OFAC-listed Ronin Bridge
-exploiter), `bybit-2025` (Ethereum, Bybit exploiter, the day of the theft) and
+exploiter), `bybit-2025` (Ethereum, Bybit exploiter, 2025-02-21 … 2025-03-03: the theft
+and the emptying of the 10,000 ETH wallets) and
 `dmm-2024` (Bitcoin, DMM Bitcoin attacker and Beosin's ten split addresses).
 Each case has `case.json` (seed, chain, window, trace parameters, sources, cited
 facts, `truncated`, notes), one trimmed upstream history per address the trace
 reads (Etherscan `txlist`/`txlistinternal` or Esplora transactions, only inside the
 window) and `expected.json`, the trace output the owner accepted (tree text,
 findings, graph). `tools/reference_cases.py` replays a case with the fetchers
-stubbed, every request failing and only the shipped labels; selftest checks the
+stubbed, every request failing and only the shipped labels. The Etherscan stubs
+page like Etherscan: they take `startblock`/`endblock` (inclusive), sort by block
+then time and return at most `min(limit, etherscan.MAX_OFFSET)` rows, so a frozen
+list longer than one page is read through the same `endblock` paging as a live
+trace. In `bybit-2025` the seed's newest rows in the window are thousands of dust
+transfers from 2025-02-22 on; its 40 payouts of 10,000 ETH are only reached by
+paging back past them, so the case checks EVM history paging. Selftest checks the
 window, the cited facts, that every address read is frozen, and that the output
 equals `expected.json`, and replays one case again with `--offline` from the store.
 
@@ -368,8 +380,14 @@ Freezing a case again reads the chain (by hand only; an Ethereum case needs
 
     python3 tools/refresh_reference_cases.py <case>
 
-Caps: depth ≤ 4, branching ≤ 5, at most 1000 items per address (one Etherscan
-page per list, at most 60 mempool.space pages), ≤ 3 MB per case; an address cut
-at a cap is listed in `truncated`. The windows freeze the chain as it was: the live
-CLI reads the latest 1000 transfers, so on an address spammed after the theft (the
-Bybit exploiter from 2025-02-22) it can show less than the case.
+The tool reads each Etherscan list newest first inside the window, 1000 rows a
+page, page k+1 with `endblock` = the lowest block of page k; the rows of that
+block are dropped from page k and read whole from page k+1, so nothing is read
+twice and two equal internal transfers of one transaction stay two. A list ends at
+a short page.
+
+Caps: depth ≤ 4, branching ≤ 5, at most 5 pages of 1000 rows per Etherscan list
+(the `--history-pages` default; a list is truncated when the 5th page is full or
+the cursor cannot move), at most 1000 transactions in 60 mempool.space pages per
+Bitcoin address, ≤ 3 MB per case; an address cut at a cap is listed in
+`truncated`. The windows freeze the chain as it was.

@@ -3,7 +3,7 @@
  "seed": "0x47666Fab8bd0Ac7003bce3f5C3585383F09486E2",
  "chain": "eth",
  "from": "2025-02-21",
- "until": "2025-02-21",
+ "until": "2025-03-03",
  "direction": "out",
  "depth": 3,
  "branching": 3,
@@ -88,5 +88,5 @@
   }
  ],
  "truncated": [],
- "notes": "Window limited to the day of the theft (owner decision 2026-11-19): from 2025-02-22 the seed received 982 dust transfers by 2025-03-03, which fill the 1000-row history limit and push the 2025-02-21 payouts out of the trace (handled in a separate change on EVM history reading). Inside this window the seed pays 40 wallets 10,000 ETH each (Nansen: 'over 40 wallets'; Elliptic: ~50); three of the three shown are on the FBI PSA 250226 list. The wallets had not moved their ETH by the end of 2025-02-21, so they are leaves here."
+ "notes": "Window 2025-02-21 to 2025-03-03 (widen-bybit-case-window; Elliptic: the last of the ~50 wallets was emptied on 3 March). From 2025-02-22 the seed received thousands of dust transfers (frozen 2026-11-20: 4,410 txlist rows in the window), so the 2025-02-21 payouts are only read by paging back past the dust: the case checks EVM history paging. Inside this window the seed pays 40 wallets 10,000 ETH each (Nansen: 'over 40 wallets'; Elliptic: ~50); the three shown are on the FBI PSA 250226 list. Each of the three empties its 10,000 ETH in many smaller transfers before 3 March; 0x1f9b4d91…6887ce receives from two of them (the tree shows the second as already visited). Earlier version (2026-11-19) covered 2025-02-21 only, because one 1000-row page was all dust."
 }

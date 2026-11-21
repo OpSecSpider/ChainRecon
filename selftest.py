@@ -4806,14 +4806,15 @@ try:
         check(f"{n74}: trace output equals the accepted output", d74 == [],
               "\n" + "\n".join(d74[:40]) + "\n        if intended: " + rc72.ACCEPT_CMD.format(name=n74)
               + " (then review the diff of expected.json)")
-    dmm74 = rc72.load("dmm-2024")
-    store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr74-")) / "transfers.sqlite"
-    on74 = rc72.run(dmm74, use_store=True)
-    off74 = rc72.run(dmm74, data={}, use_store=True, offline=True)
-    check("dmm-2024 replayed again with --offline from the store gives the same tree, findings and graph",
-          rc72.accepted(on74) == rc72.accepted(off74) and off74["network_calls"] == []
-          and len(off74["graph"]["nodes"]) > 3,
-          "\n".join(__import__('difflib').unified_diff(rc72.text(rc72.accepted(on74)), rc72.text(rc72.accepted(off74)), lineterm="")))
+    for n74 in ("dmm-2024", "bybit-2025"):      # Bybit: the paged seed history (widen-bybit-case-window 2.2)
+        c74 = rc72.load(n74)
+        store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr74-")) / "transfers.sqlite"
+        on74 = rc72.run(c74, use_store=True)
+        off74 = rc72.run(c74, data={}, use_store=True, offline=True)
+        check(f"{n74} replayed again with --offline from the store gives the same tree, findings and graph",
+              rc72.accepted(on74) == rc72.accepted(off74) and off74["network_calls"] == []
+              and len(off74["graph"]["nodes"]) > 3,
+              "\n".join(__import__('difflib').unified_diff(rc72.text(rc72.accepted(on74)), rc72.text(rc72.accepted(off74)), lineterm="")))
 finally:
     for n, f in saved74.items():
         setattr(bitcoin, n, f)
@@ -6812,6 +6813,194 @@ check("the page warns before unload while steps or notes are unsaved",
       "window.addEventListener('beforeunload'" in html99 and "journal&&journal.dirty" in html99
       and "journal.dirty=true" in js_fn99("addStep") and "journal.dirty=true" in js_fn99("undoStep")
       and "J.dirty=false" in js_fn99("saveInvestigation"))
+
+
+section("104. Refreshing a reference case pages Etherscan lists by the end-block cursor (widen-bybit-case-window 1.1)")
+import refresh_reference_cases as rr104
+from chainrecon.fetchers import etherscan as es104
+A104 = "0x" + "a1" * 20
+CALLS104 = []
+
+
+def rows104(n, per_block=3, top=21_000_000, ts=None):
+    """n rows newest first, `per_block` rows a block; internal-style twins in each block."""
+    out = []
+    for i in range(n):
+        b = top - i // per_block
+        out.append({"hash": f"0x{b:062x}{i % per_block:02x}" if per_block > 1 else f"0x{i:064x}",
+                    "from": A104, "to": "0x" + "b2" * 20, "value": "1", "isError": "0",
+                    "timeStamp": str(ts if ts is not None else 1_740_200_000 - i), "blockNumber": str(b)})
+    return out
+
+
+def call104(lists):
+    def call(params):
+        CALLS104.append(dict(params))
+        lo, hi = int(params["startblock"]), int(params["endblock"])
+        got = [t for t in lists.get(params["action"], []) if lo <= int(t["blockNumber"]) <= hi]
+        got.sort(key=lambda t: int(t["blockNumber"]), reverse=params["sort"] == "desc")
+        return {"status": "1", "message": "OK", "result": got[:int(params["offset"])]}
+    return call
+
+
+# two equal internal transfers of one transaction in the boundary block must stay two
+twin104 = rows104(2300)
+twin104[998] = dict(twin104[997])           # same block, same hash, from, to, value
+del CALLS104[:]
+got104, cut104 = rr104.eth_list(call104({"txlistinternal": twin104}), "txlistinternal", A104, 20_000_000, 21_000_000)
+check("page 1 is the window's block range, newest first, 1000 rows",
+      CALLS104[0] == {"module": "account", "action": "txlistinternal", "address": A104, "startblock": "20000000",
+                      "endblock": "21000000", "page": "1", "offset": "1000", "sort": "desc"}, str(CALLS104[0]))
+check("2300 rows are read in 3 pages, each once, not cut",
+      len(CALLS104) == 3 and not cut104 and len(got104) == 2300
+      and sorted(map(json72.dumps, got104)) == sorted(map(json72.dumps, twin104)), f"{len(CALLS104)} {len(got104)} {cut104}")
+check("page k+1 asks endblock = the lowest block of page k",
+      [c["endblock"] for c in CALLS104] == ["21000000", str(21_000_000 - 999 // 3), str(21_000_000 - 1998 // 3)],
+      str([c["endblock"] for c in CALLS104]))
+check("two equal transfers in the boundary block stay two",
+      sum(1 for t in got104 if t == twin104[997]) == 2)
+
+del CALLS104[:]
+got104b, cut104b = rr104.eth_list(call104({"txlist": rows104(6000)}), "txlist", A104, 20_000_000, 21_000_000)
+check("at 5 full pages the list is cut, the cut page kept",
+      len(CALLS104) == 5 and cut104b and 4000 < len(got104b) <= 5000, f"{len(CALLS104)} {len(got104b)}")
+
+del CALLS104[:]
+got104c, cut104c = rr104.eth_list(call104({"txlist": rows104(1200, per_block=1200)}), "txlist", A104, 1, 21_000_000)
+check("a full page of one block cannot move the cursor: cut, no second request",
+      cut104c and len(CALLS104) == 1 and len(got104c) == 1000, f"{len(CALLS104)} {len(got104c)}")
+
+del CALLS104[:]
+nob104 = [{k: v for k, v in t.items() if k != "blockNumber"} for t in rows104(1000)]
+_, cut104d = rr104.eth_list(lambda params: (CALLS104.append(params), {"result": nob104})[1], "txlist", A104, 1, 2)
+check("a full page with a row without a block number is cut, not paged", cut104d and len(CALLS104) == 1)
+
+# the case's fetcher: pages, filters by the window's time, records the cut address
+case104 = {"chain": "eth", "from": "2025-02-21", "until": "2025-03-03"}
+start104, end104 = rc72.window(case104)
+inwin104 = rows104(2100, ts=start104 + 100)
+outwin104 = rows104(5, top=21_100_000, ts=end104 + 10)
+
+
+def es_call104(chain, params, *a, **k):
+    if params.get("action") == "getblocknobytime":
+        return {"status": "1", "result": "20000000" if params["closest"] == "after" else "21100000"}
+    if params["address"].lower() == A104:
+        return call104({"txlist": outwin104 + inwin104, "txlistinternal": []})(params)
+    return call104({"txlist": rows104(7000)})(params)
+
+
+saved104 = es104._call
+try:
+    es104._call = es_call104
+    trunc104 = set()
+    fetch104 = rr104.eth_fetcher(case104, trunc104)
+    h104 = fetch104(A104.upper().replace("0X", "0x"))
+    check("the fetcher keeps every row inside the window, trimmed, and none after it",
+          len(h104["txlist"]) == 2100 and h104["txlistinternal"] == []
+          and all(set(t) <= set(rr104.ETH_KEEP) for t in h104["txlist"]), str(len(h104["txlist"])))
+    check("an address read past one page and not to the cap is not truncated", trunc104 == set(), str(trunc104))
+    B104 = "0x" + "c3" * 20
+    fetch104(B104)
+    check("an address still full at the page cap is recorded as truncated (lowercase key)",
+          trunc104 == {B104}, str(trunc104))
+finally:
+    es104._call = saved104
+
+
+section("105. The replay answers frozen Etherscan lists page by page, past dust (widen-bybit-case-window 1.2)")
+from chainrecon.fetchers import etherscan as es105
+SPAM105 = "0x" + "d5" * 20
+PAY105 = ["0x" + f"{0xe0 + i:02x}" * 20 for i in range(3)]
+payouts105 = [etx72(10 + i, SEED72, PAY105[i], 10_000, T72 + i) for i in range(3)]
+dust105 = [etx72(100 + i, SPAM105, SEED72, 0.00001, T72 + 1000 + i) for i in range(1100)]
+seed105 = {"txlist": dust105 + payouts105}
+extra105 = {SEED72: seed105}
+extra105.update({a: {"txlist": [t]} for a, t in zip(PAY105, payouts105)})
+saved105 = {n: getattr(bitcoin, n) for n in ("transfers", "change")}
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+REQ105 = []
+try:
+    case105 = case72("dusty", [{"kind": "fan-out", "min": 9000, "max": 11000, "at_least": 3, "source": "s"}],
+                     extra105)
+    raw105 = json72.loads((case105["dir"] / "case.json").read_text(encoding="utf-8"))
+    raw105["depth"] = 1
+    (case105["dir"] / "case.json").write_text(json72.dumps(raw105), encoding="utf-8")
+    case105 = rc72.load("dusty", ROOT72)
+    inner105 = rc72._page
+    rc72._page = lambda rows, limit, sort, startblock=None, endblock=None: (
+        REQ105.append((limit, startblock, endblock)), inner105(rows, limit, sort, startblock, endblock))[1]
+    try:
+        res105 = rc72.run(case105)
+    finally:
+        rc72._page = inner105
+    check("the payouts under 1100 newer dust rows are in the tree",
+          all(any(a[:10] in l for l in res105["tree"]) for a in PAY105), "\n".join(res105["tree"]))
+    check("the fan-out fact holds past the dust", all(ok for _, ok, _ in rc72.facts(case105, res105)),
+          str(rc72.facts(case105, res105)))
+    check("the seed's txlist was read with the end-block cursor, without the network",
+          any(e is not None for _, _, e in REQ105) and res105["network_calls"] == [], str(REQ105[:4]))
+    page105 = rc72._page(seed105["txlist"], 1000, "desc")
+    low105 = min(int(t["blockNumber"]) for t in page105)
+    next105 = rc72._page(seed105["txlist"], 1000, "desc", endblock=low105)
+    check("a page is the newest 1000 rows; endblock is inclusive and the next page starts at it",
+          len(page105) == 1000 and page105[0]["hash"] == dust105[-1]["hash"]
+          and next105[0]["blockNumber"] == str(low105) and len(next105) == 104, f"{len(next105)}")
+    check("startblock bounds from below, asc sorts oldest first, the page size follows limit up to Etherscan's",
+          [t["hash"] for t in rc72._page(seed105["txlist"], 5, "asc", startblock=14_000_011)]
+          == [payouts105[1]["hash"], payouts105[2]["hash"]] + [d["hash"] for d in dust105[:3]]
+          and len(rc72._page(seed105["txlist"], 50_000, "desc")) == min(1103, es105.MAX_OFFSET))
+    nob105 = [{k: v for k, v in t.items() if k != "blockNumber"} for t in payouts105]
+    check("a frozen row without a block number is kept by time",
+          len(rc72._page(nob105, 1000, "desc", startblock=1, endblock=2)) == 3)
+finally:
+    bitcoin.transfers, bitcoin.change = saved105["transfers"], saved105["change"]
+
+
+section("106. A checksummed EVM address finds its stored history: fresh, offline, extended (widen-bybit-case-window 2.2)")
+from chainrecon import chains as ch106
+from chainrecon.fetchers import etherscan as es106
+SUM106 = "0x47666Fab8bd0Ac7003bce3f5C3585383F09486E2"
+LOW106 = SUM106.lower()
+pay106 = [etx72(500 + i, LOW106, "0x" + f"{0xa0 + i:02x}" * 20, 10_000, T72 + i) for i in range(3)]
+dust106 = [etx72(600 + i, "0x" + "d6" * 20, LOW106, 0.00001, T72 + 100 + i) for i in range(30)]
+CALLS106 = []
+
+
+def txs106(address, chain="eth", limit=1000, sort="desc", startblock=None, endblock=None):
+    CALLS106.append((address, startblock, endblock))
+    return rc72._page(pay106 + dust106, limit, sort, startblock, endblock)
+
+
+saved106 = (es106.get_txs, es106.get_internal_txs, ch106.USE_STORE, ch106.OFFLINE, store.DB_PATH)
+try:
+    es106.get_txs, es106.get_internal_txs = txs106, lambda *a, **k: []
+    ch106.USE_STORE, ch106.OFFLINE = True, False
+    store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr106-")) / "transfers.sqlite"
+    first106 = ch106.transfers(SUM106, "eth")
+    n106 = len(CALLS106)
+    again106 = ch106.transfers(SUM106, "eth")
+    check("a second read of the checksummed address is served from the store, all rows, no request",
+          len(first106) == 33 and len(again106) == 33 and len(CALLS106) == n106, f"{len(again106)} {CALLS106[n106:]}")
+    rec106 = store.history("eth", LOW106)
+    check("the store files the record under the lowercase address, with every row counted",
+          rec106 is not None and rec106["rows"] == 33 and store.history("eth", SUM106) is None, str(rec106))
+    ch106.OFFLINE = True
+    off106 = ch106.transfers(SUM106, "eth")
+    check("--offline reads the checksummed address from the store, payouts included",
+          len(off106) == 33 and sum(1 for r in off106 if r["value"] >= 9000) == 3, str(len(off106)))
+    ch106.OFFLINE = False
+    import sqlite3 as sq106
+    db106 = sq106.connect(store.DB_PATH)
+    db106.execute("UPDATE fetched SET fetched_at = fetched_at - 2 * 86400")
+    db106.commit()
+    db106.close()
+    ext106 = ch106.transfers(SUM106, "eth")
+    check("a stale record of the checksummed address is extended and keeps its stored rows",
+          len(ext106) == 33 and CALLS106[-1][1] is not None and store.history("eth", LOW106)["rows"] == 33,
+          f"{len(ext106)} {CALLS106[-1]} {store.history('eth', LOW106)}")
+finally:
+    es106.get_txs, es106.get_internal_txs, ch106.USE_STORE, ch106.OFFLINE, store.DB_PATH = saved106
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

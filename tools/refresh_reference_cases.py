@@ -9,7 +9,8 @@ reads, trimmed to what ChainRecon's normalisers read, inside the window only
 (design.md decisions 1, 5, 6):
 
 * Ethereum: Etherscan `txlist` and `txlistinternal` for the window's block range,
-  one page of at most ITEM_CAP each. Needs ETHERSCAN_API_KEY (the one ChainRecon
+  newest first, ITEM_CAP rows a page by the end-block cursor, at most PAGE_CAP
+  pages each; dust rows are kept (widen-bybit-case-window). Needs ETHERSCAN_API_KEY (the one ChainRecon
   already uses); without it the tool stops and changes nothing.
 * Bitcoin: mempool.space `/address/<a>/txs` paged back until older than the
   window, at most BTC_PAGE_CAP pages and ITEM_CAP transactions.
@@ -36,7 +37,8 @@ if __name__ == "__main__":
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reference_cases as rc  # noqa: E402
 
-ITEM_CAP = 1000
+ITEM_CAP = 1000          # rows a page (Etherscan list) or transactions per address (Bitcoin)
+PAGE_CAP = 5             # Etherscan pages per list: the --history-pages default
 BTC_PAGE_CAP = 60
 SIZE_BUDGET = 3 * 1024 * 1024
 ETH_KEEP = ("hash", "from", "to", "value", "timeStamp", "isError", "blockNumber")
@@ -65,6 +67,37 @@ def trim_btc(tx: dict) -> dict:
     }
 
 
+def eth_list(call, action: str, address: str, first, last, page_cap: int = None):
+    """One Etherscan list of `address` inside blocks [first, last], newest first,
+    read ITEM_CAP rows a page by the end-block cursor ChainRecon uses (design.md
+    decision 2). Returns (rows, cut).
+
+    A full page's lowest block may go on below it, so its rows are dropped and the
+    next page asks `endblock` = that block, which returns the block whole: no row
+    is read twice and none is lost (two equal internal transfers of one
+    transaction stay two). A short page ends the list. The list is cut when
+    `page_cap` pages were full, or a full page is all one block or has a row
+    without a block number (the cursor cannot move); the cut page is kept whole."""
+    page_cap = PAGE_CAP if page_cap is None else page_cap
+    rows, endblock, pages = [], int(last), 0
+    while True:
+        d = call({"module": "account", "action": action, "address": address,
+                  "startblock": str(first), "endblock": str(endblock),
+                  "page": "1", "offset": str(ITEM_CAP), "sort": "desc"})
+        page = d.get("result") if isinstance(d.get("result"), list) else []
+        pages += 1
+        if len(page) < ITEM_CAP:
+            return rows + page, False
+        blocks = [t.get("blockNumber") for t in page]
+        if any(b in (None, "") for b in blocks) or pages >= page_cap:
+            return rows + page, True
+        lowest = min(int(b) for b in blocks)
+        if lowest >= endblock:
+            return rows + page, True
+        rows += [t for t in page if int(t["blockNumber"]) != lowest]
+        endblock = lowest
+
+
 def eth_fetcher(case: dict, truncated: set):
     from chainrecon.fetchers import etherscan
     chain = case["chain"]
@@ -80,14 +113,10 @@ def eth_fetcher(case: dict, truncated: set):
     def fetch(address):
         out = {}
         for action in ("txlist", "txlistinternal"):
-            d = etherscan._call(chain, {"module": "account", "action": action, "address": address,
-                                        "startblock": first, "endblock": last,
-                                        "page": "1", "offset": str(ITEM_CAP), "sort": "desc"})
-            rows = d.get("result") if isinstance(d.get("result"), list) else []
-            if len(rows) >= ITEM_CAP:
+            rows, cut = eth_list(lambda params: etherscan._call(chain, params), action, address, first, last)
+            if cut:
                 truncated.add(rc.key(address, chain))
-            out[action] = [trim_eth(t) for t in rows[:ITEM_CAP]
-                           if start <= int(t.get("timeStamp") or 0) < end]
+            out[action] = [trim_eth(t) for t in rows if start <= int(t.get("timeStamp") or 0) < end]
         return out
     return fetch
 
