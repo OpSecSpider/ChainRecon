@@ -587,9 +587,14 @@ def tier(row: dict) -> int:
 def lookup_imported(address: str) -> Optional[dict]:
     """The label shown for an address from the imported lists: an official list
     first, then a self-published set, then the strongest other attribution (ties
-    by dataset name). Heuristic rows and rows the user hid are never chosen."""
+    by dataset name). Among official lists a sanctions row wins over another
+    official attribution (the FBI's), and one naming the listed holder over one
+    that does not (add-opensanctions decision 5). Heuristic rows and rows the
+    user hid are never chosen."""
     rows = [r for r in imported_rows(address) if r["kind"] != "heuristic" and not r["hidden"]]
-    row = min(rows, key=lambda r: (tier(r), -(r["strength"] or 0), r["dataset"]), default=None)
+    row = min(rows, key=lambda r: (tier(r), tier(r) == 0 and r["type"] != "sanctioned",
+                                   tier(r) == 0 and not r["actor"],
+                                   -(r["strength"] or 0), r["dataset"]), default=None)
     if row is None:
         return None
     name, entity = row["name"], None
@@ -597,9 +602,12 @@ def lookup_imported(address: str) -> Optional[dict]:
     # GraphSense or by matching a wallet-attribution name (entity_how)
     how = (row.get("entity_how") or "actor tag") if row["actor"] else ""
     if tier(row) == 0 and row["type"] == "sanctioned":
-        # the official list gives the flag; another dataset's sanctions tag
-        # (GraphSense `aidecisions_ofac`) may give the sanctioned entity's name
-        entity = next((c for c in sanction_claims(rows) if c["name"]), None)
+        # the official list gives the flag and, from OpenSanctions, the listed
+        # holder; otherwise another dataset's sanctions tag (GraphSense
+        # `aidecisions_ofac`) may give the sanctioned entity's name
+        holder = stored_entity(row["actor"]) if (row["actor"] or "").startswith("os:") else None
+        entity = ({"name": holder["name"], "dataset": row["dataset"]} if holder else
+                  next((c for c in sanction_claims(rows) if c["name"]), None))
         if entity:
             name = f"{name}: {entity['name']}"
     source = row["source"] or row["title"] or row["dataset"]
@@ -607,7 +615,7 @@ def lookup_imported(address: str) -> Optional[dict]:
         source += f"; upstream: {row['upstream']}"
     if row["imported_at"]:
         source += f", downloaded {row['imported_at']}"
-    if entity:
+    if entity and entity["dataset"] != row["dataset"]:
         source += f"; entity name from {entity['dataset']}"
     return {"name": name, "type": row["type"], "source": source,
             "source_kind": row["source_kind"] or "", "added": row["imported_at"],

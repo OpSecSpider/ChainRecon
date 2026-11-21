@@ -8327,6 +8327,86 @@ finally:
     bulk123.DB_PATH, bulk123.HIDDEN_PATH, os123.requests.get = real123
     bulk123._reset()
 
+section("124. OpenSanctions rows: types, holders, lookup order among official lists (add-opensanctions 1.3)")
+import json as json124, pathlib as pathlib124
+from chainrecon.labels import bulk as bulk124, opensanctions as os124
+dir124 = pathlib124.Path(tempfile.mkdtemp())
+real124 = (bulk124.DB_PATH, bulk124.HIDDEN_PATH)
+bulk124.DB_PATH, bulk124.HIDDEN_PATH = dir124 / "bulk_labels.sqlite", dir124 / "hidden_labels.json"
+bulk124._reset()
+labels._KNOWN.clear()
+FBI124, BOTH124, GONE124, TAG124 = ("0x" + "a1" * 20, "0x" + "a2" * 20, "0x" + "a3" * 20, "0x" + "a4" * 20)
+
+
+def parsed124(*wallets, holders=None):
+    return {"wallets": [{"id": f"w{i}", "key": k, "chain": "eth", "holders": [h] if h else [],
+                         "topics": [], "source_url": "", "sanctions": []}
+                        for i, (k, h) in enumerate(wallets)],
+            "holders": holders or {}, "skipped": {}}
+
+
+LAZ124 = {"NK-laz": {"id": "NK-laz", "schema": "Organization", "name": "Lazarus Group", "aliases": ["APT38"],
+                     "jurisdictions": ["kp"], "website": "", "topics": ["crime.cyber"], "lastmod": "2024-07-26",
+                     "sanctions": [{"authority": "Office of Foreign Assets Control", "program": "DPRK3",
+                                    "startDate": "2019-09-13", "sourceUrl": "https://ofac.treasury.gov/x"}]}}
+
+
+def store124(source, parsed, publisher):
+    rows, holders = os124.rows_for(source, parsed, publisher, "2026-11-21", "v1")
+    return bulk124.replace_dataset({"dataset": os124.dataset_name(source), "title": source, "source": source,
+                                    "source_kind": "official-list", "url": "", "licence": os124.LICENCE,
+                                    "imported_at": "2026-11-21", "version": "v1"}, rows, holders=holders)
+
+
+try:
+    store124("us_fbi_lazarus_crypto", parsed124((FBI124, "NK-laz"), (BOTH124, "NK-laz"), holders=LAZ124),
+             "Federal Bureau of Investigation")
+    store124("us_ofac_sdn", parsed124((BOTH124, "NK-laz"), (GONE124, "NK-laz"), holders=LAZ124),
+             "Office of Foreign Assets Control")
+    f124 = labels.lookup(FBI124)
+    check("an address only on the FBI list is scam/hack, risk 85, named after its holder, not sanctioned",
+          f124["type"] == "scam" and f124["category"] == "hack" and labels.risk_score(FBI124) == 85
+          and f124["name"] == "Lazarus Group — Federal Bureau of Investigation attribution"
+          and not f124.get("sanctioned_as"), str(f124))
+    check("its entity is the holder, resolved from the sanctions list",
+          f124["entity"] == {"id": "os:NK-laz", "name": "Lazarus Group", "how": "sanctions list"},
+          str(f124["entity"]))
+    b124 = labels.lookup(BOTH124)
+    check("an address on the FBI and OFAC lists is sanctioned (the sanctions row wins)",
+          b124["type"] == "sanctioned" and b124["dataset"] == "os-us_ofac_sdn"
+          and b124["name"] == "OFAC SDN (sanctioned): Lazarus Group"
+          and b124["sanctioned_as"] == "Lazarus Group" and "entity name from" not in b124["source"], str(b124))
+    claim124 = json124.loads(bulk124.imported_rows(BOTH124)[0]["sanction"]
+                             if bulk124.imported_rows(BOTH124)[0]["dataset"] == "os-us_ofac_sdn"
+                             else bulk124.imported_rows(BOTH124)[1]["sanction"])
+    check("the OFAC row carries list, authority, programme, start date and URL from the holder's sanctions",
+          claim124 == {"list": "OFAC SDN", "authority": "Office of Foreign Assets Control", "program": "DPRK3",
+                       "startDate": "2019-09-13", "sourceUrl": "https://ofac.treasury.gov/x"}, str(claim124))
+    store124("us_ofac_sdn", parsed124((BOTH124, "NK-laz"), holders=LAZ124), "Office of Foreign Assets Control")
+    check("a wallet taken off the list loses its row on the next import",
+          labels.lookup(GONE124) is None and bulk124.imported_rows(GONE124) == [])
+    bulk124.replace_dataset({"dataset": "ofac-0xb10c", "title": "OFAC", "source": "0xB10C",
+                             "source_kind": "official-list", "url": "", "licence": "MIT",
+                             "imported_at": "2026-11-21"},
+                            [{"key": BOTH124, "chain": "eth", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "sanctioned", "upstream": "OFAC", "licence": "MIT",
+                              "imported_at": "2026-11-21", "lastmod": "", "confidence": "authority_data",
+                              "strength": 3, "kind": "attribution", "actor": ""}])
+    check("with 0xB10C's copy too, the row naming the holder is shown",
+          labels.lookup(BOTH124)["dataset"] == "os-us_ofac_sdn")
+    bulk124.replace_dataset({"dataset": "graphsense-tagpacks", "title": "GraphSense", "source": "GraphSense",
+                             "source_kind": "research", "url": "", "licence": "MIT", "imported_at": "2026-11-21"},
+                            [{"key": TAG124, "chain": "eth", "name": "Some mixer", "type": "unknown",
+                              "category": "sanction", "upstream": "", "licence": "MIT", "imported_at": "2026-11-21",
+                              "lastmod": "", "confidence": "authority_data", "strength": 3, "kind": "attribution",
+                              "actor": "", "sanction": json124.dumps({"name": "Some mixer", "list": "OFAC"})}])
+    check("a sanctions tag from another dataset still does not make an address sanctioned",
+          labels.lookup(TAG124)["type"] == "unknown" and bulk124.sanctions_notes(TAG124))
+finally:
+    bulk124.DB_PATH, bulk124.HIDDEN_PATH = real124
+    bulk124._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
