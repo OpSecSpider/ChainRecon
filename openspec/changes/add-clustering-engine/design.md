@@ -98,6 +98,7 @@ Largest structure in memory: the cluster's member map (≤ `--max-addresses`, 10
 
 - `--offline`: load and show the stored cluster; read nothing; `stop_reason` shown as stored plus "offline". No stored cluster → "offline: no stored cluster for this address", exit 0.
 - `--fresh`: as decision 5; also bypasses the HTTP cache (`http.FRESH`).
+- A seed the explorer rejects (invalid or unknown address) on its first read is an error and stores nothing; the CLI leaves address checks to the explorer, as before, while `/api/cluster` validates first (HTTP 400).
 - A rate limit (429 after retries) or a network error during growth stops the run, keeps what was stored and reports "stopped: <host> rate limit — run again later to grow"; it is not shown as complete.
 
 ### 7. Output

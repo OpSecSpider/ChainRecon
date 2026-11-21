@@ -203,6 +203,85 @@ def coinjoin_cluster_note(chain: str, skipped: int) -> str:
             "— a round's inputs belong to many owners, so they link nothing.")
 
 
+def _day(unix) -> str:
+    try:
+        return datetime.fromtimestamp(int(unix), tz=timezone.utc).strftime("%Y-%m-%d")
+    except (ValueError, TypeError):
+        return "?"
+
+
+def cluster_report(res: dict, show: int = 50):
+    """A transitive common-input cluster (spec address-clusters): summary with method,
+    confidence, size and completeness, labelled members and members with risk
+    categories as leads, the closest members, and the caveat. `res["members"]` carry
+    labels (cluster.with_labels). Every chain- or label-derived string is plain Text."""
+    from rich.console import Group
+    parts = []
+    head = Text()
+    head.append("Cluster of ", style="bold")
+    head.append(untrusted.plain(res["seed"]), style="bold")
+    head.append(f" — heuristic: {res['method']} — confidence {res['confidence']}", style="bold")
+    parts.append(head)
+    parts.append(Text(f"  {untrusted.plain(res['confidence_reason'])}", style="dim"))
+    as_of = f" · as of {_day(res['as_of'])}" if res.get("as_of") else ""
+    parts.append(Text(f"  {res['size']:,} addresses · {res['read']:,} of {res['size']:,} histories read"
+                      f" ({res.get('reads', 0)} this run){as_of}"))
+    for m in res.get("merged_from") or []:
+        parts.append(Text(f"  merged with a stored cluster of {m['size']:,} addresses (seed "
+                          f"{untrusted.plain(m['seed'])})", style="cyan"))
+    if res["complete"]:
+        parts.append(Text("  complete: every member's history was read", style="green"))
+    else:
+        reason = untrusted.plain(res.get("stop_reason") or "not every member was read")
+        parts.append(Text(f"  incomplete: {reason}", style="yellow"))
+    parts.append(Text("  " + coinjoin_cluster_note(res["chain"], res.get("coinjoins_skipped") or 0), style="dim"))
+
+    ms = res["members"]
+    lab = [m for m in ms if m.get("label")]
+    if lab:
+        parts.append(Text("\nLabelled members (their own labels; a member's label does not label the cluster)",
+                          style="bold"))
+        for m in lab[:show]:
+            line = Text(f"  {untrusted.plain(m['address'])}  ")
+            line.append(f"{untrusted.plain(m['label'])} ({untrusted.plain(m.get('type') or 'unknown')})")
+            if m.get("not_expanded"):
+                line.append(" — not expanded", style="yellow")
+            parts.append(line)
+    risky = [m for m in ms if m.get("risk_categories")]
+    if risky:
+        parts.append(Text("\nMembers with risk categories (leads)", style="bold red"))
+        for m in risky[:show]:
+            cats = ", ".join(untrusted.plain(c["category"]) for c in m["risk_categories"])
+            line = Text(f"  {untrusted.plain(m['address'])}  ")
+            line.append(f"{untrusted.plain(m.get('label') or '')} — {cats}", style="red")
+            parts.append(line)
+
+    t = Table(title=f"Members (closest {min(show, len(ms)):,} of {len(ms):,}; --show N for more)",
+              header_style="bold")
+    for col, j in (("Address", "left"), ("Distance", "right"), ("Via transaction", "left"),
+                   ("Links", "right"), ("History", "left")):
+        t.add_column(col, justify=j)
+    for m in ms[:show]:
+        if m.get("not_expanded"):
+            hist = "not expanded (service)"
+        elif m.get("read_at"):
+            hist = f"read {_day(m['read_at'])}" + (" · cut" if m.get("cut") else "")
+        else:
+            hist = "not read yet"
+        via = untrusted.plain(m.get("via_tx") or "")
+        via = (via[:12] + "…") if len(via) > 13 else via
+        t.add_row(Text(untrusted.plain(m["address"])), str(m.get("distance") or 0), Text(via),
+                  str(m.get("links") or 0), Text(hist + (" · wide" if m.get("wide") else "")))
+    parts.append(Text(""))
+    parts.append(t)
+    parts.append(Text("\nHeuristic (common-input): addresses that co-sign inputs of one transaction are almost "
+                      "always one party's, and the link is transitive. One wrong link (a PayJoin, an unrecognised "
+                      "CoinJoin, a shared custodial wallet) joins two owners, so check the via transaction of a "
+                      "surprising member. A strong lead, not proof; no address gets a label or risk from it.",
+                      style="dim"))
+    return Group(*parts)
+
+
 def gas_cluster_report(res: dict, symbol: str = "ETH"):
     """EVM clustering by gas funding: the funder, siblings and children, with the caveat."""
     from rich.console import Group

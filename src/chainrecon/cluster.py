@@ -83,6 +83,7 @@ def grow(address: str, chain: str = "btc", max_addresses: Optional[int] = None,
         return result(store.cluster_load(cid), offline=True)
 
     now = int(time.time())
+    new_cluster = cid is None
     if cid is None:
         cid = store.cluster_create(chain, METHOD, address, json.dumps(caps), now)
         store.cluster_write(cid, chain, METHOD, {}, [{"address": address, "distance": 0, "links": 0}])
@@ -178,6 +179,11 @@ def grow(address: str, chain: str = "btc", max_addresses: Optional[int] = None,
         http.FRESH = was_fresh
 
     k = store.cluster_load(cid)
+    if new_cluster and error and reads == 0 and not merged:
+        store.cluster_delete(cid)            # the seed itself could not be read: keep nothing
+        out = result({**k, "members": []}, error=error)
+        out["seed"] = address
+        return out
     status = _status(k, caps, stopped, error)
     fields.update(status["stored"], updated_at=int(time.time()))
     store.cluster_write(cid, chain, METHOD, fields, [])

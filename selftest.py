@@ -9480,6 +9480,66 @@ finally:
     labels._KNOWN.clear()
     store.clear()
 
+# ---------------------------------------------------------------- clusters: CLI
+section("141. cluster on UTXO chains: report, JSON, caps refused, store clusters; hostile text stays text (add-clustering-engine 2.1)")
+import json as json141
+saved141 = (bitcoin.co_inputs, chains.OFFLINE)
+run141 = CliRunner()
+try:
+    store.clear()
+    labels._KNOWN.clear()
+    labels._load()
+    labels._KNOWN["bad141"] = {"name": "<script>x</script>[bold]Evil[/bold]", "type": "exchange",
+                               "source": "fixture", "source_kind": "research"}
+    G140.clear()
+    G140.update({"S141": [link140("t1", ["A141", "BAD141"])], "A141": [link140("t1", ["S141"])]})
+    bitcoin.co_inputs = co140
+    out141 = run141.invoke(cli64.app, ["cluster", "S141", "--chain", "btc"], terminal_width=200)
+    o141 = " ".join(out141.output.split())
+    check("report: summary with method, confidence, size, histories read",
+          out141.exit_code == 0 and "Cluster of S141 — heuristic: common-input — confidence high" in o141
+          and "3 addresses · 2 of 3 histories read" in o141, o141[:600])
+    check("an exchange member makes it incomplete and the report says which",
+          "incomplete: reaches <script>x</script>[bold]Evil[/bold] (exchange) — not expanded" in o141, o141[:900])
+    check("a hostile label is printed as text, markup and all",
+          "[bold]Evil[/bold]" in out141.output and "Labelled members" in o141)
+    check("members table and caveat", "Members (closest 3 of 3" in o141 and "not expanded (service)" in o141
+          and "no address gets a label or risk from it" in o141)
+    j141 = json141.loads(run141.invoke(cli64.app, ["cluster", "A141", "--chain", "btc", "--json"]).output)
+    mem141 = {m["address"]: m for m in j141["members"]}
+    check("JSON: heuristic common-input with confidence, completeness, stop reason and labelled members",
+          j141["kind"] == "heuristic" and j141["method"] == "common-input" and j141["confidence"] == "high"
+          and j141["complete"] is False and j141["size"] == 3 and j141["seed"] == "S141"
+          and mem141["BAD141"]["label"].startswith("<script>") and mem141["BAD141"]["type"] == "exchange"
+          and {"address", "distance", "via_tx", "read_at", "label", "risk_categories"} <= set(mem141["A141"]),
+          str(j141)[:500])
+    cap141 = run141.invoke(cli64.app, ["cluster", "S141", "--chain", "btc", "--max-addresses", "20000"])
+    check("a cap above the maximum is refused with exit 1", cap141.exit_code == 1 and "10,000" in cap141.output,
+          cap141.output)
+    del labels._KNOWN["bad141"]
+    G140.update({"BAD141": [link140("t1", ["S141"])]})
+    store.clear()
+    done141 = " ".join(run141.invoke(cli64.app, ["cluster", "S141", "--chain", "btc"], terminal_width=200).output.split())
+    check("a closed cluster says complete", "complete: every member's history was read" in done141, done141[:500])
+    lst141 = " ".join(run141.invoke(cli64.app, ["store", "clusters"], terminal_width=200).output.split())
+    check("store clusters lists it", "S141" in lst141 and "common-input" in lst141 and "complete" in lst141, lst141)
+    info141 = " ".join(run141.invoke(cli64.app, ["store", "info"]).output.split())
+    check("store info counts clusters", "clusters stored : 1 (3 addresses" in info141, info141)
+
+    def gone141(address, chain="btc", max_txs=None):
+        raise bitcoin.BitcoinError("Address not found on the Bitcoin chain.")
+    bitcoin.co_inputs = gone141
+    bad141 = run141.invoke(cli64.app, ["cluster", "NOSUCH", "--chain", "btc"])
+    check("a seed the explorer rejects is an error and stores nothing",
+          bad141.exit_code == 1 and "Address not found" in bad141.output
+          and store.cluster_id_of("btc", "common-input", "NOSUCH") is None, bad141.output)
+    off141 = run141.invoke(cli64.app, ["--offline", "cluster", "NOSUCH", "--chain", "btc"])
+    check("offline with no stored cluster says so", "offline: no stored cluster for this address" in off141.output)
+finally:
+    bitcoin.co_inputs, chains.OFFLINE = saved141
+    labels._KNOWN.clear()
+    store.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -8,7 +8,7 @@
 
 ## 2. Output
 
-- [ ] 2.1 CLI: `cluster` UTXO path with `--max-addresses`, `--max-reads`, `--show`, `--json`, caps above the maximum refused; `store clusters`; `store info` count; `render.cluster_report` (decision 7). Verify: selftest — report text for complete and incomplete clusters, JSON shape, hostile label escaped; EVM `cluster` output unchanged.
+- [x] 2.1 CLI: `cluster` UTXO path with `--max-addresses`, `--max-reads`, `--show`, `--json`, caps above the maximum refused; `store clusters`; `store info` count; `render.cluster_report` (decision 7). Verify: selftest — report text for complete and incomplete clusters, JSON shape, hostile label escaped; EVM `cluster` output unchanged.
 - [ ] 2.2 Web: `/api/cluster` (stored, grow once with defaults, paging 200, 400 for non-UTXO and invalid address, caps not raisable) and the side panel Overview line with *Find cluster* / *Grow*. Verify: selftest — route JSON and paging; panel template escapes a hostile label; by hand in the web UI offline on a stored cluster.
 
 ## 3. Checks and docs

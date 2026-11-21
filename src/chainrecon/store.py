@@ -561,6 +561,16 @@ def cluster_absorb(into: int, other: int, join: str, join_distance: int) -> Dict
     return {"seed": o[0], "size": size, "complete": bool(o[1])}
 
 
+def cluster_delete(cluster_id: int) -> None:
+    c = _conn()
+    try:
+        with c:
+            c.execute("DELETE FROM cluster_members WHERE cluster_id=?", (cluster_id,))
+            c.execute("DELETE FROM clusters WHERE id=?", (cluster_id,))
+    finally:
+        c.close()
+
+
 def cluster_list() -> List[Dict[str, Any]]:
     """Stored clusters, newest update first, with their size."""
     c = _conn()
