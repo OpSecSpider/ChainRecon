@@ -41,7 +41,7 @@ The OpenSanctions import SHALL print, before the first source, that the data is 
 - **THEN** that row shows the licence "CC BY-NC 4.0", the publisher "Foreign, Commonwealth & Development Office" (as OpenSanctions names it), the OpenSanctions version and the source URL
 
 ### Requirement: Which wallets are imported
-A wallet SHALL be imported when its address validates for a chain ChainRecon traces, chosen from its currency, or, when the currency is missing or names no traced chain, for any traced chain. Wallets that have only an exchange account id and no address, wallets on chains ChainRecon does not trace, and invalid addresses SHALL be counted and skipped, and the source's line SHALL give each count.
+A wallet SHALL be imported when its address validates for a chain ChainRecon traces, chosen from its currency, or, when the currency is missing or names no traced chain, for any traced chain. Wallets that have only an exchange account id and no address, wallets on chains ChainRecon does not trace, wallets whose own orders all ended before the import date, and invalid addresses SHALL be counted and skipped, and the source's line SHALL give each count.
 
 #### Scenario: Exchange account without an address
 - **WHEN** an `il_mod_crypto` wallet has `accountId` and a managing exchange but no `publicKey`
@@ -50,6 +50,10 @@ A wallet SHALL be imported when its address validates for a chain ChainRecon tra
 #### Scenario: Monero address
 - **WHEN** an OFAC wallet's currency is XMR
 - **THEN** it is skipped and counted under chains ChainRecon does not trace
+
+#### Scenario: Order that has ended
+- **WHEN** an `il_mod_crypto` wallet's only forfeiture order has an end date before today
+- **THEN** no row is stored for it and the line says how many wallets were skipped because their orders ended
 
 #### Scenario: USDT on Tron
 - **WHEN** a wallet's currency is USDT and its address starts with `T`

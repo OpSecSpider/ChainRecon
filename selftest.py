@@ -8166,6 +8166,167 @@ finally:
     bulk122.DB_PATH, bulk122.HIDDEN_PATH = real122
     bulk122._reset()
 
+section("123. OpenSanctions sources: version check, streamed download, two-pass parse, skips (add-opensanctions 1.2)")
+import json as json123, pathlib as pathlib123, requests as requests123
+from chainrecon.labels import bulk as bulk123, opensanctions as os123
+from chainrecon import config as config123
+dir123 = pathlib123.Path(tempfile.mkdtemp())
+real123 = (bulk123.DB_PATH, bulk123.HIDDEN_PATH, os123.requests.get)
+bulk123.DB_PATH, bulk123.HIDDEN_PATH = dir123 / "bulk_labels.sqlite", dir123 / "hidden_labels.json"
+bulk123._reset()
+BTC123, TRON123, ETH123 = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "0x" + "23" * 20
+
+
+def ftm123(*ents):
+    return "\n".join(json123.dumps(e) for e in ents) + "\n"
+
+
+def wallet123(i, key=None, cur=None, holder="NK-h1", **props):
+    p = {"holder": [holder]} if holder else {}
+    if key:
+        p["publicKey"] = [key]
+    if cur:
+        p["currency"] = [cur]
+    p.update(props)
+    return {"id": f"w{i}", "schema": "CryptoWallet", "properties": p}
+
+
+HOLDER123 = {"id": "NK-h1", "schema": "Organization", "caption": "Garantex",
+             "properties": {"name": ["Garantex"], "alias": ["Garantex Europe OU"], "country": ["ru"],
+                            "topics": ["sanction"], "birthDate": ["1970-01-01"]}}
+SANCTION123 = {"id": "s1", "schema": "Sanction",
+               "properties": {"entity": ["NK-h1"], "authority": ["Office of Foreign Assets Control"],
+                              "program": ["CYBER2"], "startDate": ["2022-04-05"],
+                              "sourceUrl": ["https://ofac.treasury.gov/x"]}}
+GOOD123 = ftm123(wallet123(1, BTC123, "XBT"), wallet123(2, TRON123, "USDT"), wallet123(3, ETH123, "ETH"),
+                 wallet123(4, "48abc", "XMR"), wallet123(5, None, None, accountId=["12345"]),
+                 wallet123(6, "not-an-address", "ETH"), HOLDER123, SANCTION123,
+                 {"id": "NK-other", "schema": "Person", "properties": {"name": ["Somebody else"]}})
+FILES123 = {}           # source → (version, ftm text, artifact url override)
+SEEN123 = []
+
+
+class Resp123:
+    def __init__(self, url, body=b"", data=None, status=200):
+        self.url, self.status_code, self._body, self._data = url, status, body, data
+        self.headers = {"Content-Length": str(len(body))} if body else {}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests123.HTTPError(f"{self.status_code} for {self.url}")
+
+    def json(self):
+        return self._data
+
+    def iter_content(self, chunk_size=1):
+        for i in range(0, len(self._body), 7):
+            yield self._body[i:i + 7]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def get123(url, timeout=None, stream=False, **kw):
+    SEEN123.append(url)
+    if url == os123.CATALOG_URL:
+        return Resp123(url, data={"datasets": [
+            {"name": "us_ofac_sdn", "type": "source", "tags": ["sector.crypto"]},
+            {"name": "ransomwhere", "type": "source", "tags": ["sector.crypto"]},
+            {"name": "xx_new_crypto", "type": "source", "tags": ["sector.crypto"]},
+            {"name": "eu_fsf", "type": "source", "tags": ["list.sanction"]}]})
+    for src, (ver, text, art) in FILES123.items():
+        if url == f"{os123.BASE}/datasets/latest/{src}/index.json":
+            if text is None:
+                raise requests123.ConnectionError("no route to host")
+            return Resp123(f"{os123.BASE}/artifacts/{src}/{ver}/index.json", data={
+                "version": ver, "title": f"Title {src}", "publisher": {"name": f"Publisher {src}"},
+                "resources": [{"name": "entities.ftm.json",
+                               "url": art or f"{os123.BASE}/artifacts/{src}/{ver}/entities.ftm.json"}]})
+        if url.endswith(f"/artifacts/{src}/{ver}/entities.ftm.json"):
+            return Resp123(url, body=text.encode())
+    raise requests123.ConnectionError(f"unexpected url {url}")
+
+
+os123.requests.get = get123
+try:
+    FILES123["us_ofac_sdn"] = ("v1", GOOD123, None)
+    title123, n123, err123, note123 = os123.import_source("us_ofac_sdn", today="2026-11-20")
+    rows123 = {r["key"]: r for k in (BTC123, TRON123, ETH123) for r in bulk123.imported_rows(k)}
+    check("first import stores the usable wallets as dataset os-us_ofac_sdn",
+          err123 is None and n123 == 3 and title123 == "OpenSanctions us_ofac_sdn"
+          and {r["dataset"] for r in rows123.values()} == {"os-us_ofac_sdn"}, f"{n123} {err123}")
+    check("USDT with a T… address is stored on tron, XBT on btc",
+          rows123[TRON123.lower()]["chain"] == "tron" and rows123[BTC123.lower()]["chain"] == "btc")
+    check("account ids, Monero and invalid addresses are skipped and counted",
+          "1 exchange account ids without an address" in note123
+          and "1 on chains ChainRecon does not trace (XMR 1)" in note123
+          and "1 that are not valid addresses" in note123 and "version v1" in note123, note123)
+    ds123 = bulk123.datasets()["os-us_ofac_sdn"]
+    check("the dataset records version, licence and source kind",
+          ds123["version"] == "v1" and ds123["licence"] == "CC BY-NC 4.0"
+          and ds123["source_kind"] == "official-list" and ds123["count"] == 3, str(ds123))
+    check("the temporary download is removed", not list(config123.DATA_DIR.glob("opensanctions-*.tmp")))
+    SEEN123.clear()
+    _, n123b, err123b, note123b = os123.import_source("us_ofac_sdn", today="2026-11-21")
+    check("an unchanged version is not downloaded again and its rows stay",
+          n123b is None and err123b is None and note123b.startswith("unchanged since v1")
+          and not any(u.endswith("entities.ftm.json") for u in SEEN123)
+          and len(bulk123.imported_rows(BTC123)) == 1, f"{note123b} {SEEN123}")
+    FILES123["us_ofac_sdn"] = ("v2", GOOD123[:-40], None)          # cut inside the last line
+    _, n123c, err123c, _ = os123.import_source("us_ofac_sdn", today="2026-11-21")
+    check("a truncated file keeps the previous copy",
+          n123c == 0 and "could not read the file" in err123c
+          and "kept the previous copy (3 addresses" in err123c
+          and bulk123.datasets()["os-us_ofac_sdn"]["version"] == "v1", str(err123c))
+    FILES123["us_ofac_sdn"] = ("v3", GOOD123, None)
+    _, n123d, err123d, _ = os123.import_source("us_ofac_sdn", today="2026-11-21", limit=100)
+    check("a file over the cap keeps the previous copy",
+          n123d == 0 and "cap" in err123d and "kept the previous copy" in err123d, str(err123d))
+    FILES123["us_ofac_sdn"] = ("v4", GOOD123, "https://evil.example/entities.ftm.json")
+    _, n123e, err123e, _ = os123.import_source("us_ofac_sdn", today="2026-11-21")
+    check("an artifact URL outside data.opensanctions.org is refused",
+          n123e == 0 and "outside data.opensanctions.org" in err123e
+          and not any("evil.example" in u for u in SEEN123), str(err123e))
+    FILES123.clear()
+    expired123 = ftm123(wallet123(1, BTC123, "BTC", holder=None),
+                        wallet123(2, ETH123, "ETH", holder=None),
+                        {"id": "o1", "schema": "Sanction", "properties": {
+                            "entity": ["w1"], "authority": ["NBCTF"], "authorityId": ["FO 1/23"],
+                            "provisions": ["FO (Forfeiture)"], "endDate": ["2026-07-31"]}},
+                        {"id": "o2", "schema": "Sanction", "properties": {
+                            "entity": ["w2"], "authority": ["NBCTF"], "authorityId": ["FO 2/26"],
+                            "provisions": ["FO (Forfeiture)"], "endDate": ["2027-01-01"],
+                            "sourceUrl": ["javascript:alert(1)", "https://matal.example/fo-226/"]}})
+    FILES123["il_mod_crypto"] = ("v1", expired123, None)
+    FILES123["gb_fcdo_sanctions"] = ("v1", None, None)               # unreachable
+    FILES123["us_fbi_lazarus_crypto"] = ("v1", GOOD123, None)
+    res123 = {r[0]: r for r in os123.update(timeout=5)}
+    check("one unreachable source does not stop the others",
+          res123["OpenSanctions gb_fcdo_sanctions"][1] == 0
+          and "no route to host" in res123["OpenSanctions gb_fcdo_sanctions"][2]
+          and "no previous copy to keep" in res123["OpenSanctions gb_fcdo_sanctions"][2]
+          and res123["OpenSanctions us_fbi_lazarus_crypto"][1] == 3, str(res123))
+    il123 = bulk123.imported_rows(ETH123)
+    il123 = [r for r in il123 if r["dataset"] == "os-il_mod_crypto"]
+    check("an order that ended before today is skipped; a current one is kept with its order number",
+          res123["OpenSanctions il_mod_crypto"][1] == 1
+          and "1 whose orders ended before today" in res123["OpenSanctions il_mod_crypto"][3]
+          and il123 and json123.loads(il123[0]["sanction"])["program"] == "FO 2/26: FO (Forfeiture)",
+          str(res123["OpenSanctions il_mod_crypto"]))
+    check("only an http(s) source URL is kept",
+          json123.loads(il123[0]["sanction"])["sourceUrl"] == "https://matal.example/fo-226/")
+    check("a new sector.crypto source in the catalog is named as not imported; ransomwhere is not",
+          "xx_new_crypto" in res123["OpenSanctions catalog"][3]
+          and "ransomwhere" not in res123["OpenSanctions catalog"][3])
+    check("every request went to data.opensanctions.org over https",
+          all(u.startswith("https://data.opensanctions.org/") for u in SEEN123), str(SEEN123))
+finally:
+    bulk123.DB_PATH, bulk123.HIDDEN_PATH, os123.requests.get = real123
+    bulk123._reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

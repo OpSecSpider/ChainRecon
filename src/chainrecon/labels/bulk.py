@@ -208,7 +208,8 @@ def _entity_aliases(e: dict) -> set:
 
 def replace_dataset(meta: dict, rows: Iterable[dict],
                     freezes: Optional[Iterable[dict]] = None,
-                    entities: Optional[Iterable[dict]] = None) -> int:
+                    entities: Optional[Iterable[dict]] = None,
+                    holders: Optional[Iterable[dict]] = None) -> int:
     """Store one dataset's rows, replacing its previous copy in one transaction.
 
     `meta` holds the DATASET_COLS (count is filled in); each row the IMPORTED_COLS
@@ -216,7 +217,10 @@ def replace_dataset(meta: dict, rows: Iterable[dict],
     dataset's stored stablecoin freezes in the same transaction; None leaves them
     as they are. `entities` (id, name, categories, jurisdictions, website, aliases,
     hosts, lastmod, source) replace the dataset's stored entities the same way
-    (add-entity-model decision 2). A failure leaves the previous copy in place.
+    (add-entity-model decision 2). `holders` (id, schema, name, aliases,
+    jurisdictions, website, topics, sanctions, lastmod) replace the holders this
+    sanctions list names, and the `os:` entities are rebuilt from every list's
+    holders (add-opensanctions decision 7). A failure leaves the previous copy in place.
     Returns the number of addresses stored.
     """
     name = meta["dataset"]
@@ -264,6 +268,12 @@ def replace_dataset(meta: dict, rows: Iterable[dict],
                                json.dumps(list(e.get("sanctions") or []))))
                     c.executemany("INSERT OR IGNORE INTO entity_aliases VALUES (?, ?)",
                                   [(a, e["id"]) for a in _entity_aliases(e)])
+            if holders is not None:
+                c.execute("DELETE FROM sanction_holders WHERE dataset = ?", (name,))
+                c.executemany(f"INSERT OR REPLACE INTO sanction_holders VALUES "
+                              f"({','.join('?' * len(HOLDER_COLS))})",
+                              [_holder_row(h, name) for h in holders])
+                _rebuild_holders(c, meta.get("imported_at", ""))
             c.execute(f"INSERT OR REPLACE INTO datasets VALUES "
                       f"({','.join('?' * len(DATASET_COLS))})",
                       tuple(len(fresh) if col == "count" else meta.get(col, "")
@@ -272,6 +282,68 @@ def replace_dataset(meta: dict, rows: Iterable[dict],
         c.close()
     _reset()
     return len(fresh)
+
+
+def _holder_row(h: dict, dataset: str) -> tuple:
+    """A sanctions-list holder as stored: only the kept properties (decision 7)."""
+    def texts(v):
+        return [_clean(str(x)) for x in (v or []) if str(x).strip()]
+    sanctions = [{k: _clean(str(s.get(k) or "")) for k in SANCTION_KEYS}
+                 for s in h.get("sanctions") or [] if isinstance(s, dict)]
+    aliases = texts(h.get("aliases"))
+    if h.get("website"):
+        aliases.append(_clean(str(h["website"])))
+    return (str(h["id"]), dataset, _clean(str(h.get("schema") or "LegalEntity")),
+            _clean(str(h.get("name") or h["id"])), json.dumps(aliases, ensure_ascii=False),
+            json.dumps(texts(h.get("jurisdictions"))), json.dumps(texts(h.get("topics"))),
+            json.dumps(sanctions, ensure_ascii=False), _clean(str(h.get("lastmod") or "")))
+
+
+# a more specific FtM schema wins when two lists file one holder differently
+_SCHEMA_RANK = {"Person": 0, "Company": 1, "Organization": 2, "PublicBody": 3, "LegalEntity": 4}
+
+
+def _rebuild_holders(c: sqlite3.Connection, imported_at: str) -> None:
+    """Rebuild the `os:` entities from every list's holders: one record per
+    OpenSanctions id, its aliases, countries, topics and sanctions merged."""
+    c.execute("DELETE FROM entity_aliases WHERE id IN "
+              "(SELECT id FROM entities WHERE dataset = ?)", (OS_ENTITY_DATASET,))
+    c.execute("DELETE FROM entities WHERE dataset = ?", (OS_ENTITY_DATASET,))
+    merged: Dict[str, dict] = {}
+    for row in c.execute(f"SELECT {', '.join(HOLDER_COLS)} FROM sanction_holders "
+                         "ORDER BY id, dataset").fetchall():
+        h = dict(zip(HOLDER_COLS, row))
+        m = merged.setdefault(h["id"], {"name": h["name"], "schema": h["schema"], "aliases": [],
+                                        "jurisdictions": [], "topics": [], "sanctions": [],
+                                        "lists": [], "lastmod": ""})
+        if _SCHEMA_RANK.get(h["schema"], 9) < _SCHEMA_RANK.get(m["schema"], 9):
+            m["schema"] = h["schema"]
+        for col in ("aliases", "jurisdictions", "topics"):
+            try:
+                m[col] += [str(x) for x in json.loads(h[col] or "[]")]
+            except (TypeError, ValueError):
+                pass
+        if h["name"] != m["name"]:
+            m["aliases"].append(h["name"])
+        m["sanctions"] += _sanction_list(h["sanctions"])
+        m["lists"].append(h["dataset"])
+        m["lastmod"] = max(m["lastmod"], h["lastmod"] or "")
+    for hid, m in merged.items():
+        eid = f"os:{hid}"
+        aliases = [a for a in dict.fromkeys(m["aliases"]) if a and a != m["name"]]
+        hosts = [host(a) for a in aliases if "://" in a]
+        sanctions = [dict(s) for s in {json.dumps(s, sort_keys=True): s
+                                       for s in m["sanctions"]}.values()]
+        c.execute(f"INSERT OR REPLACE INTO entities VALUES ({','.join('?' * len(ENTITY_COLS))})",
+                  (eid, m["name"], "[]", json.dumps(list(dict.fromkeys(m["jurisdictions"]))),
+                   "", json.dumps(aliases, ensure_ascii=False),
+                   "OpenSanctions (CC BY-NC 4.0): " + ", ".join(m["lists"]), OS_ENTITY_DATASET,
+                   m["lastmod"], imported_at, m["schema"],
+                   json.dumps(list(dict.fromkeys(m["topics"]))),
+                   json.dumps(sanctions, ensure_ascii=False)))
+        e = {"id": hid, "name": m["name"], "aliases": aliases, "hosts": [h for h in hosts if h]}
+        c.executemany("INSERT OR IGNORE INTO entity_aliases VALUES (?, ?)",
+                      [(a, eid) for a in _entity_aliases(e) | {normalise(eid)}])
 
 
 def drop_dataset(name: str) -> int:
@@ -288,6 +360,9 @@ def drop_dataset(name: str) -> int:
                 c.execute("DELETE FROM freezes WHERE dataset = ?", (name,))
             if _has_table(c, "datasets"):
                 c.execute("DELETE FROM datasets WHERE dataset = ?", (name,))
+            if _has_table(c, "sanction_holders") and c.execute(
+                    "DELETE FROM sanction_holders WHERE dataset = ?", (name,)).rowcount:
+                _rebuild_holders(c, time.strftime("%Y-%m-%d"))
     finally:
         c.close()
     _reset()

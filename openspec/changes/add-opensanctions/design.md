@@ -39,7 +39,7 @@ The file is streamed with `requests` into a temporary file in `~/.chainrecon` (`
 1. collect wallets (`CryptoWallet` with `publicKey`), counting skipped ones, and the set of holder ids;
 2. collect the holder entities and the `Sanction` entities whose `entity` is one of those holders.
 
-The largest structure held is the wallet list plus the holders and their sanctions: for OFAC ≈1,100 wallets, ≈400 holders, a few hundred sanctions — well under 10 MB. A line that is not valid JSON fails the source (decision 7 of add-open-attribution-sources: never store a partial list). The temporary file is deleted in `finally`.
+The largest structure held is the wallet list plus the holders and their sanctions: for OFAC ≈1,100 wallets, ≈400 holders, a few hundred sanctions — well under 10 MB. A line that is not valid JSON fails the source (decision 7 of add-open-attribution-sources: never store a partial list). The temporary file is deleted in `finally`. Pass 2 also collects `Sanction` entities that point at a wallet: Israel's orders attach to wallets, not holders, and carry `authorityId` (order number), `provisions` (seizure / forfeiture) and `endDate`. A wallet whose own sanctions all ended before the import date is skipped and counted (174 of 774 addressed `il_mod_crypto` wallets on 2026-11-20 had only expired orders); the order number and provision stand in for the programme (found during 1.2).
 
 ### 4. Chain from currency, then address format
 
