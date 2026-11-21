@@ -1569,7 +1569,7 @@ try:
     with c38:                                      # OKX's signed set, as import_okx stores it
         c38.executemany("INSERT INTO labels VALUES (?, 'eth', 'okx')", [(ALL38,), (SELF38,), (OKX38,)])
         c38.execute("INSERT INTO sets VALUES ('okx', 'OKX deposit address', 'exchange', 'deposit', "
-                    "'OKX fixture', 'self-published', '2026-09-08', '', 3, 0)")
+                    "'OKX fixture', 'self-published', '2026-09-08', '', 3, 0, 'cr:okx')")
     c38.close()
     bulk31._reset()
     labels._KNOWN.clear()
@@ -7463,6 +7463,63 @@ check("From a case… lists /api/cases and opens /api/case-graph through openInv
 check("clicking a summary node or its arrow opens its panel; a double-click opens no explorer",
       "sm?inspectSummary(sm)" in html112 and "if(sm){ inspectSummary(sm); return; }" in html112
       and "if(!p.nodes.length||sumNode(p.nodes[0])) return;" in html112)
+
+# ---------------------------------------------------------------- entity model
+section("113. Entity tables, columns and an older database upgraded in place (add-entity-model 1.1)")
+import sqlite3 as sqlite113, pathlib as pathlib113
+from chainrecon.labels import bulk as bulk113
+dir113 = pathlib113.Path(tempfile.mkdtemp())
+real113 = (bulk113.DB_PATH, bulk113.HIDDEN_PATH)
+bulk113.DB_PATH, bulk113.HIDDEN_PATH = dir113 / "bulk_labels.sqlite", dir113 / "hidden_labels.json"
+bulk113._reset()
+E113 = "0x" + "13" * 20
+try:
+    old113 = sqlite113.connect(bulk113.DB_PATH)      # a database from before add-entity-model
+    old113.execute("CREATE TABLE imported (key TEXT NOT NULL, dataset TEXT NOT NULL, chain TEXT, "
+                   "name TEXT, type TEXT, category TEXT, upstream TEXT, licence TEXT, imported_at TEXT, "
+                   "lastmod TEXT, confidence TEXT, strength INTEGER, kind TEXT, actor TEXT, sanction TEXT, "
+                   "PRIMARY KEY (key, dataset)) WITHOUT ROWID")
+    old113.execute("CREATE TABLE sets (set_name TEXT PRIMARY KEY, name TEXT, type TEXT, role TEXT, "
+                   "source TEXT, source_kind TEXT, snapshot TEXT, url TEXT, count INTEGER, imported_at INTEGER)")
+    old113.execute("CREATE TABLE labels (key TEXT PRIMARY KEY, chain TEXT, set_name TEXT) WITHOUT ROWID")
+    old113.execute("CREATE TABLE datasets (dataset TEXT PRIMARY KEY, title TEXT, source TEXT, source_kind TEXT, "
+                   "url TEXT, licence TEXT, count INTEGER, imported_at TEXT)")
+    old113.execute("INSERT INTO imported VALUES (?, 'fixture113', 'eth', 'Old row', 'exchange', 'exchange', "
+                   "'', 'CC0', '2026-11-01', '', 'high', 2, 'attribution', 'kucoin', NULL)", (E113,))
+    old113.commit()
+    old113.close()
+    c113 = bulk113._db()
+    icols113 = [r[1] for r in c113.execute("PRAGMA table_info(imported)")]
+    scols113 = [r[1] for r in c113.execute("PRAGMA table_info(sets)")]
+    idx113 = {r[1] for r in c113.execute("PRAGMA index_list(imported)")}
+    check("an older database gains entity_name/entity_how, sets.entity, the actor index and both entity tables",
+          icols113[-2:] == ["entity_name", "entity_how"] and tuple(icols113) == bulk113.IMPORTED_COLS
+          and scols113[-1] == "entity" and "imported_actor" in idx113
+          and bulk113._has_table(c113, "entities") and bulk113._has_table(c113, "entity_aliases"),
+          f"{icols113} {scols113} {idx113}")
+    r113 = bulk113.imported_rows(E113)
+    check("its rows survive the upgrade with empty entity columns",
+          len(r113) == 1 and r113[0]["actor"] == "kucoin" and r113[0]["entity_name"] is None
+          and r113[0]["entity_how"] is None, str(r113))
+    ecols113 = tuple(r[1] for r in c113.execute("PRAGMA table_info(entities)"))
+    check("the entities table has the columns of ENTITY_COLS", ecols113 == bulk113.ENTITY_COLS, str(ecols113))
+    bulk113._reset()
+    again113 = bulk113._db()
+    check("opening an upgraded database again changes nothing",
+          [r[1] for r in again113.execute("PRAGMA table_info(imported)")] == icols113)
+    meta113 = {"dataset": "fixture113", "title": "fixture", "source": "fixture", "source_kind": "research",
+               "url": "", "licence": "CC0", "imported_at": "2026-11-21"}
+    n113 = bulk113.replace_dataset(meta113, [{"key": E113, "chain": "eth", "name": "New row", "type": "exchange",
+                                              "category": "exchange", "upstream": "", "licence": "CC0",
+                                              "imported_at": "2026-11-21", "lastmod": "", "confidence": "high",
+                                              "strength": 2, "kind": "attribution", "actor": "",
+                                              "entity_name": "KuCoin", "entity_how": ""}])
+    r113 = bulk113.imported_rows(E113)
+    check("a dataset replaced after the upgrade stores entity_name",
+          n113 == 1 and r113[0]["entity_name"] == "KuCoin" and r113[0]["name"] == "New row", str(r113))
+finally:
+    bulk113.DB_PATH, bulk113.HIDDEN_PATH = real113
+    bulk113._reset()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

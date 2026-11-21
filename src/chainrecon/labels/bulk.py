@@ -68,17 +68,28 @@ def _create(c: sqlite3.Connection) -> None:
               "set_name TEXT) WITHOUT ROWID")
     c.execute("CREATE TABLE IF NOT EXISTS sets (set_name TEXT PRIMARY KEY, name TEXT, "
               "type TEXT, role TEXT, source TEXT, source_kind TEXT, snapshot TEXT, "
-              "url TEXT, count INTEGER, imported_at INTEGER)")
+              "url TEXT, count INTEGER, imported_at INTEGER, entity TEXT)")
     # imported lists: one row per (address, dataset), provenance per row
     c.execute("CREATE TABLE IF NOT EXISTS imported (key TEXT NOT NULL, dataset TEXT NOT NULL, "
               "chain TEXT, name TEXT, type TEXT, category TEXT, upstream TEXT, licence TEXT, "
               "imported_at TEXT, lastmod TEXT, confidence TEXT, strength INTEGER, kind TEXT, "
-              "actor TEXT, sanction TEXT, PRIMARY KEY (key, dataset)) WITHOUT ROWID")
+              "actor TEXT, sanction TEXT, entity_name TEXT, entity_how TEXT, "
+              "PRIMARY KEY (key, dataset)) WITHOUT ROWID")
     c.execute("CREATE TABLE IF NOT EXISTS datasets (dataset TEXT PRIMARY KEY, title TEXT, "
               "source TEXT, source_kind TEXT, url TEXT, licence TEXT, count INTEGER, "
               "imported_at TEXT)")
     _upgrade(c)
 
+
+# entities (add-entity-model, design.md decision 2): one record per GraphSense
+# actor, replaced with the TagPacks dataset; aliases are normalised names, ids
+# and website hosts used for exact matching (decision 4)
+_ENTITIES_SQL = ("CREATE TABLE IF NOT EXISTS entities (id TEXT PRIMARY KEY, name TEXT, "
+                 "categories TEXT, jurisdictions TEXT, website TEXT, aliases TEXT, source TEXT, "
+                 "dataset TEXT, lastmod TEXT, imported_at TEXT) WITHOUT ROWID")
+_ALIASES_SQL = ("CREATE TABLE IF NOT EXISTS entity_aliases (alias TEXT NOT NULL, id TEXT NOT NULL, "
+                "PRIMARY KEY (alias, id)) WITHOUT ROWID")
+_ACTOR_INDEX_SQL = "CREATE INDEX IF NOT EXISTS imported_actor ON imported (actor)"
 
 _FREEZES_SQL = ("CREATE TABLE IF NOT EXISTS freezes (key TEXT NOT NULL, chain TEXT NOT NULL, "
                 "issuer TEXT NOT NULL, token TEXT, dataset TEXT NOT NULL, as_of TEXT, "
@@ -96,12 +107,29 @@ def _upgrade(c: sqlite3.Connection) -> None:
     if not _has_table(c, "freezes"):    # add-stablecoin-freeze-facts
         with c:
             c.execute(_FREEZES_SQL)
+    # add-entity-model (decisions 2, 10): entity tables, the wallet-attribution
+    # entity name and how a row's entity was resolved, a set's entity
+    with c:
+        if _has_table(c, "imported"):
+            cols = {r[1] for r in c.execute("PRAGMA table_info(imported)")}
+            for col in ("entity_name", "entity_how"):
+                if col not in cols:
+                    c.execute(f"ALTER TABLE imported ADD COLUMN {col} TEXT")
+            c.execute(_ACTOR_INDEX_SQL)
+        if _has_table(c, "sets") and "entity" not in {
+                r[1] for r in c.execute("PRAGMA table_info(sets)")}:
+            c.execute("ALTER TABLE sets ADD COLUMN entity TEXT")
+        c.execute(_ENTITIES_SQL)
+        c.execute(_ALIASES_SQL)
 
 
 # columns of an imported row, in table order
 IMPORTED_COLS = ("key", "dataset", "chain", "name", "type", "category", "upstream", "licence",
                  "imported_at", "lastmod", "confidence", "strength", "kind", "actor",
-                 "sanction")
+                 "sanction", "entity_name", "entity_how")
+# columns of a stored entity, in table order (add-entity-model decision 2)
+ENTITY_COLS = ("id", "name", "categories", "jurisdictions", "website", "aliases", "source",
+               "dataset", "lastmod", "imported_at")
 # columns of a stored stablecoin freeze, in table order
 FREEZE_COLS = ("key", "chain", "issuer", "token", "dataset", "as_of", "imported_at", "upstream")
 DATASET_COLS = ("dataset", "title", "source", "source_kind", "url", "licence", "count",
@@ -534,12 +562,12 @@ def import_okx(source: Optional[str] = None,
             with c:
                 c.execute("DELETE FROM labels WHERE set_name = 'okx'")
                 c.executemany("INSERT OR REPLACE INTO labels VALUES (?, ?, ?)", rows.values())
-                c.execute("INSERT OR REPLACE INTO sets VALUES (?,?,?,?,?,?,?,?,?,?)", (
+                c.execute("INSERT OR REPLACE INTO sets VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
                     "okx", "OKX deposit address", "exchange", "deposit",
                     f"one of the ~{len(rows) // 1000}k addresses OKX signed ('I am an OKX "
                     f"address') in its proof-of-reserves snapshot {snapshot} ({url}); most are "
                     "customer deposit addresses. Signature not verified by ChainRecon.",
-                    "self-published", snapshot, url, len(rows), int(time.time())))
+                    "self-published", snapshot, url, len(rows), int(time.time()), "cr:okx"))
         finally:
             c.close()
     finally:

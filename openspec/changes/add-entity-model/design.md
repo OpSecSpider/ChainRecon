@@ -37,7 +37,7 @@ Alternative: a service record per (entity, category). Rejected: GraphSense gives
 
 Table `entities` in `bulk_labels.sqlite`:
 
-`id TEXT PRIMARY KEY, name TEXT, categories TEXT (JSON list), jurisdictions TEXT (JSON list), website TEXT, source TEXT, dataset TEXT, lastmod TEXT, imported_at TEXT`
+`id TEXT PRIMARY KEY, name TEXT, categories TEXT (JSON list), jurisdictions TEXT (JSON list), website TEXT, aliases TEXT (JSON list of other website hosts, shown as FtM `alias`), source TEXT, dataset TEXT, lastmod TEXT, imported_at TEXT`
 
 and `entity_aliases (alias TEXT, id TEXT, PRIMARY KEY (alias, id)) WITHOUT ROWID` with the normalised name, id and every website host (`uri` and `context.uris`), for matching (decision 4).
 
