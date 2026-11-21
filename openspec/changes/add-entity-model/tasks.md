@@ -6,7 +6,7 @@
 - [x] 1.2 Read the ActorPack from the TagPacks archive and store entities with the dataset; curated `labels/entities.json` with `same_as`; report line; no-PyYAML and unreadable-pack paths (decision 2). Verify: selftest with a stub archive — entities stored, replaced on the next import, previous kept on a broken pack, `cr:htx` same as `huobi`, alias ids resolve.
 - [x] 1.3 Resolve the entity in `attribution()` from the shown label's source, with `how`; none for disputed, heuristic, hidden; missing record marked (decision 3). Verify: selftest — one case per row of the decision 3 table, disputed, heuristic-only, hidden, missing id.
 - [x] 1.4 Keep wallet-attribution `entity_name` for service types, exact matching with normalisation, re-match on either import, matched/unmatched counts (decision 4). Verify: selftest — `bitget`→`Bitget`, host form, ambiguous name, scam row, junk values, re-match after GraphSense replaced.
-- [ ] 1.5 `entity` in `known.json` exchange entries and on exchange-published sets; curated entities for exchanges GraphSense lacks, each with a source (decision 5). Verify: the company → entity review table shown to the owner before commit; selftest — every `entity` in `known.json` resolves to a record.
+- [x] 1.5 `entity` in `known.json` exchange entries and on exchange-published sets; curated entities for exchanges GraphSense lacks, each with a source (decision 5). Verify: the company → entity review table shown to the owner before commit; selftest — every `entity` in `known.json` resolves to a record.
 
 ## 2. Output
 

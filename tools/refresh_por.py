@@ -48,6 +48,8 @@ FAMILIES = {
     "mexc": "MEXC proof-of-reserves audit by Hacken",
     "bybit": "Bybit proof-of-reserves audit by Hacken",
 }
+# each family's entity id (add-entity-model decision 5), written on the labels it adds
+ENTITIES = {"binance": "binance", "htx": "cr:htx", "mexc": "cr:mexc", "bybit": "bybit"}
 # an exchange's older list: its labels are renewed where the current list still has
 # the wallet, and marked possibly retired where it does not
 LEGACY = {"bybit": "static.bycustody.com/download/app/bybit_por_202212.csv"}
@@ -341,7 +343,8 @@ def apply(text: str, family: str, new: List[dict], gone: List[str], today: str, 
     for e in renew:                   # same wallet, current list: its name and source, its old date
         _replace(lines, e["key"], lambda v, e=e: {
             "name": e["name"], "type": "exchange", **({"chain": e["chain"]} if e["chain"] else {}),
-            "source": e["source"], "source_kind": "self-published", "added": v.get("added", today)})
+            "source": e["source"], "source_kind": "self-published", "added": v.get("added", today),
+            **({"entity": ENTITIES[family]} if family in ENTITIES else {})})
     for k in gone:
         i = next(n for n, l in enumerate(lines) if l.startswith(f"  {json.dumps(k)}:"))
         key, _, rest = lines[i].partition(": ")
@@ -356,6 +359,8 @@ def apply(text: str, family: str, new: List[dict], gone: List[str], today: str, 
             if e["chain"]:
                 v["chain"] = e["chain"]
             v.update(source=e["source"], source_kind="self-published", added=today)
+            if family in ENTITIES:
+                v["entity"] = ENTITIES[family]
             add.append(f"  {json.dumps(e['key'])}: {json.dumps(v, ensure_ascii=False)},")
         at = max((n for n, l in enumerate(lines) if marker in l), default=None)
         if at is None:                       # first labels of this exchange: a new group at the end

@@ -1,11 +1,79 @@
 {
   "cr:htx": {
     "name": "HTX",
-    "categories": ["organization", "exchange"],
-    "jurisdictions": ["SC"],
+    "categories": [
+      "organization",
+      "exchange"
+    ],
+    "jurisdictions": [
+      "SC"
+    ],
     "website": "htx.com",
-    "same_as": ["huobi"],
+    "same_as": [
+      "huobi"
+    ],
     "source": "GraphSense ActorPack record `huobi` (lastmod 2026-10-14): describes the exchange as \"HTX (previously Huobi)\" and lists alias `htx`; the exchange's site is htx.com. Curated so the name shown is the current one.",
+    "added": "2026-11-21"
+  },
+  "cr:mexc": {
+    "name": "MEXC",
+    "categories": [
+      "exchange"
+    ],
+    "jurisdictions": [
+      "SG",
+      "SC"
+    ],
+    "website": "mexc.com",
+    "same_as": [
+      "mxc"
+    ],
+    "source": "GraphSense ActorPack record `mxc` (lastmod 2026-10-14) names it \"MEXC Global\"; the exchange calls itself MEXC on mexc.com and in its Hacken proof-of-reserves audits (the source of ChainRecon's MEXC labels). Curated so contact lines say MEXC.",
+    "added": "2026-11-21"
+  },
+  "cr:kucoin": {
+    "name": "KuCoin",
+    "categories": [
+      "organization",
+      "exchange",
+      "mining_service"
+    ],
+    "jurisdictions": [
+      "SC"
+    ],
+    "website": "kucoin.com",
+    "same_as": [
+      "kucoin"
+    ],
+    "source": "GraphSense ActorPack record `kucoin` (lastmod 2026-10-14) names it \"KuCoin & KuCoin Futures\"; one exchange, KuCoin (kucoin.com; futures at futures.kucoin.com in the same record). Curated so contact lines say KuCoin.",
+    "added": "2026-11-21"
+  },
+  "cr:ftx": {
+    "name": "FTX",
+    "categories": [
+      "exchange"
+    ],
+    "jurisdictions": [
+      "AG"
+    ],
+    "website": "ftx.com",
+    "same_as": [
+      "ftx"
+    ],
+    "source": "GraphSense ActorPack record `ftx` (lastmod 2026-10-14) names it \"Ftx\"; active: false; the exchange's name is FTX (ftx.com, ftx.us). Defunct since its November 2022 collapse; funds there are handled by the FTX bankruptcy estate. Curated for the spelling.",
+    "added": "2026-11-21"
+  },
+  "cr:wormhole": {
+    "name": "Wormhole",
+    "categories": [
+      "defi_bridge"
+    ],
+    "jurisdictions": [],
+    "website": "wormhole.com",
+    "same_as": [
+      "portal"
+    ],
+    "source": "GraphSense ActorPack record `portal` (lastmod 2026-10-14) names it \"Portal\"; with alias `wormhole` and site portalbridge.com: Portal is the token bridge built on Wormhole, and Wormhole is the name its contracts and incident reports use (\"Wormhole: Token Bridge\" in known.json). Curated so the bridge is named Wormhole.",
     "added": "2026-11-21"
   }
 }

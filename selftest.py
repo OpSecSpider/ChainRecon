@@ -7664,12 +7664,12 @@ try:
         "licence": "CC0", "imported_at": "2026-11-21", "lastmod": "", "confidence": "high",
         "strength": 2 if kind == "attribution" else 0, "kind": kind, "actor": actor, "entity_how": how}
     bulk115.replace_dataset(meta115("graphsense-tagpacks"),
-                            [row115(A115["tag"], "kucoin"), row115(A115["heur"], "kucoin", "heuristic"),
-                             row115(A115["hid"], "kucoin"), row115(A115["miss"], "796"),
-                             row115(A115["alias"], "kucoinglobal"), row115(A115["same"], "huobi"),
+                            [row115(A115["tag"], "gemini"), row115(A115["heur"], "gemini", "heuristic"),
+                             row115(A115["hid"], "gemini"), row115(A115["miss"], "796"),
+                             row115(A115["alias"], "geminiglobal"), row115(A115["same"], "huobi"),
                              row115(A115["noent"])],
-                            entities=[{"id": "kucoin", "name": "KuCoin", "categories": ["exchange"],
-                                       "aliases": ["kucoinglobal"], "website": "kucoin.com"},
+                            entities=[{"id": "gemini", "name": "Gemini", "categories": ["exchange"],
+                                       "aliases": ["geminiglobal"], "website": "gemini.com"},
                                       {"id": "okex", "name": "OKX", "website": "okx.com"},
                                       {"id": "bitget", "name": "Bitget"}])
     bulk115.replace_dataset(meta115("wallet-attribution"), [row115(A115["wa"], "bitget", how="name match")])
@@ -7683,18 +7683,18 @@ try:
     bulk115.hide(A115["hid"], "graphsense-tagpacks", "fixture", today="2026-11-21")
     labels._KNOWN.clear()
     labels._load()
-    labels._KNOWN[A115["cur"]] = {"name": "KuCoin 7", "type": "exchange", "source": "fixture",
-                                  "source_kind": "research", "entity": "kucoin"}
-    labels._KNOWN[A115["disp"]] = {"name": "KuCoin 8", "type": "exchange", "source": "fixture",
-                                   "source_kind": "research", "entity": "kucoin", "disputed": "fixture"}
+    labels._KNOWN[A115["cur"]] = {"name": "Gemini 7", "type": "exchange", "source": "fixture",
+                                  "source_kind": "research", "entity": "gemini"}
+    labels._KNOWN[A115["disp"]] = {"name": "Gemini 8", "type": "exchange", "source": "fixture",
+                                   "source_kind": "research", "entity": "gemini", "disputed": "fixture"}
     ent115 = lambda k: (labels.lookup(A115[k]) or {}).get("entity", "no label")
     check("a curated entry's entity field → curated",
-          ent115("cur") == {"id": "kucoin", "name": "KuCoin", "how": "curated"}, str(ent115("cur")))
+          ent115("cur") == {"id": "gemini", "name": "Gemini", "how": "curated"}, str(ent115("cur")))
     check("a disputed curated entry names no entity", ent115("disp") is None, str(ent115("disp")))
     check("an exchange-published set's entity → set",
           ent115("set") == {"id": "okex", "name": "OKX", "how": "set"}, str(ent115("set")))
     check("a GraphSense tag's actor → actor tag",
-          ent115("tag") == {"id": "kucoin", "name": "KuCoin", "how": "actor tag"}, str(ent115("tag")))
+          ent115("tag") == {"id": "gemini", "name": "Gemini", "how": "actor tag"}, str(ent115("tag")))
     check("a matched wallet-attribution name → name match",
           ent115("wa") == {"id": "bitget", "name": "Bitget", "how": "name match"}, str(ent115("wa")))
     check("an address known only to heuristic rows has no label and so no entity",
@@ -7702,7 +7702,7 @@ try:
     check("a hidden row gives neither label nor entity", labels.lookup(A115["hid"]) is None)
     check("an actor id with no record is kept and marked missing",
           ent115("miss") == {"id": "796", "name": "796", "how": "actor tag", "missing": True}, str(ent115("miss")))
-    check("a GraphSense alias id resolves to its actor", ent115("alias")["id"] == "kucoin", str(ent115("alias")))
+    check("a GraphSense alias id resolves to its actor", ent115("alias")["id"] == "gemini", str(ent115("alias")))
     check("a curated same_as gives the curated record: huobi → cr:htx",
           ent115("same") == {"id": "cr:htx", "name": "HTX", "how": "actor tag"}, str(ent115("same")))
     check("a row without an actor has a label but entity null",
@@ -7710,7 +7710,7 @@ try:
     check("knowing the entity does not change the label's type or risk",
           labels.type_of(A115["tag"]) == "exchange" and labels.risk_score(A115["tag"]) == labels.RISK["exchange"])
     check("the curated entry in memory is not changed by the lookup",
-          labels._KNOWN[A115["cur"]]["entity"] == "kucoin")
+          labels._KNOWN[A115["cur"]]["entity"] == "gemini")
     old115 = dir115 / "old.sqlite"
     bulk115.DB_PATH = old115
     bulk115._reset()
@@ -7802,6 +7802,32 @@ finally:
     bulk116.DB_PATH, bulk116.HIDDEN_PATH, labels.LAST_MATCH = real116
     bulk116._reset()
     labels._KNOWN.clear()
+
+section("117. Curated labels and exchange lists name their entity (add-entity-model 1.5)")
+KJ117 = json.loads((Path(__file__).parent / "src/chainrecon/labels/known.json").read_text(encoding="utf-8"))
+ids117 = {v["entity"] for v in KJ117.values() if v.get("entity")}
+cur117 = labels.curated_entities()
+check("every curated (cr:) entity named in known.json is shipped in entities.json",
+      all(i in cur117 for i in ids117 if i.startswith("cr:")), str(sorted(ids117)))
+check("every other entity id in known.json is a plain GraphSense-style id (checked against the 2026-10-14 ActorPack by hand)",
+      all(re99.fullmatch(r"[a-z0-9_]+", i) for i in ids117 if not i.startswith("cr:")), str(sorted(ids117)))
+check("exchange labels name their entity; scam and sanctioned labels name none",
+      all(v.get("entity") for v in KJ117.values() if v.get("type") == "exchange")
+      and not any(v.get("entity") for v in KJ117.values() if v.get("type") in ("scam", "sanctioned")))
+check("MEXC, HTX, KuCoin, FTX and Wormhole are curated under their current names, same as the GraphSense id",
+      [(labels.entity(g)["id"], labels.entity(g)["name"]) for g in ("mxc", "huobi", "kucoin", "ftx", "portal")]
+      == [("cr:mexc", "MEXC"), ("cr:htx", "HTX"), ("cr:kucoin", "KuCoin"), ("cr:ftx", "FTX"), ("cr:wormhole", "Wormhole")])
+labels._KNOWN.clear()
+check("a curated Binance label resolves its entity as curated (record missing until update-labels)",
+      labels.lookup("0x28c6c06298d514db089934071355e5743bf21d60")["entity"]["id"] == "binance"
+      and labels.lookup("0x28c6c06298d514db089934071355e5743bf21d60")["entity"]["how"] == "curated")
+import importlib as importlib117
+rp117 = importlib117.import_module("refresh_por")
+txt117 = '{\n  "0x' + "17" * 20 + '": {"name": "HTX reserve wallet", "type": "exchange", "source": "github.com/huobiapi/Tool-Node.js-VerifyAddress x", "source_kind": "self-published", "entity": "cr:htx"}\n}\n'
+new117 = [{"key": "0x" + "71" * 20, "chain": None, "name": "HTX reserve wallet", "source": "github.com/huobiapi/Tool-Node.js-VerifyAddress y"}]
+out117 = json.loads(rp117.apply(txt117, "htx", new117, [], "2026-11-21", "2026-11-01"))
+check("refresh_por writes the family's entity on the labels it adds",
+      out117["0x" + "71" * 20].get("entity") == "cr:htx", str(out117))
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
