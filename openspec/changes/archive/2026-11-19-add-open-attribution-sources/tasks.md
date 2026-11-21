@@ -48,13 +48,16 @@
 - [ ] 4.12 CoinJoin detector in BTC tracing (Whirlpool 5×5 equal outputs, Wasabi, JoinMarket rules from the papers in design.md); marks the trail as obscured, `heuristic`. Test against crocs-muni `false_cjtxs.json` and BlockSec Wasabi transactions.
 - [ ] 4.13 Tornado Cash deposit↔withdrawal linking (Tutela heuristics from the paper, UZH FIFO rule), `heuristic` with method and confidence; decide the data source (Etherscan logs vs Dune, which adds a host and a key). Caps and caching per "Resource limits" in openspec/docs/architecture.md.
 - [ ] 4.14 Custodial mixers (ChipMixer, Blender, Sinbad, Bitcoin Fog): OFAC and court-document addresses as seeds, expansion only as `heuristic` clusters.
-- [ ] 4.15 Hacks catalogue (DefiLlama `api.llama.fi/hacks`, terms to verify) for case context; attacker addresses only from cited post-mortems.
+- [ ] 4.15 Hacks catalogue (DefiLlama `api.llama.fi/hacks`, terms to verify) for case context; attacker addresses only from cited post-mortems. Second source: SlowMist Hacked (hacked.slowmist.io), whose entries carry descriptions, links to post-mortems and sometimes attacker addresses; no documented API or terms seen on 2026-11-20, so check terms and a stable export before parsing the page.
 - [ ] 4.16 THORChain via the keyless Midgard API: follow swaps across chains as explicit links.
 - [ ] 4.17 Trace marks dead ends (Lightning channel open, swap to Monero) instead of showing them as unknown.
 - [ ] 4.18 Reference cases (Ronin, Bybit, DMM): freeze their chain data as offline fixtures and add regression checks for trace heuristics to `selftest.py`.
 - [ ] 4.19 Chainabuse reports as `community` labels (needs an API key; terms first).
 - [ ] 4.20 Step-by-step tracing in the web UI (OpenSpec change `add-step-trace-ui`): the graph starts with the investigated address alone; clicking a node opens its transfers in the side panel, and the transfers the investigator picks add their counterparties to the graph, one step at a time, with undo and a saved investigation file.
 - [ ] 4.9 Chains not yet supported: XRP and others from the target list (check `chains.py` first).
+- [ ] 4.21 Phishing domains: MetaMask `eth-phishing-detect` (`src/config.json`, 121,625 blacklisted domains, 59 whitelisted, fuzzylist on 2026-11-20; DBAD licence, read it before importing). Domains, not addresses: mark a domain found in a case (victim's report, contract metadata, token name) as known phishing, with the list as provenance. Downloaded on the user's machine like the other lists, not shipped.
+- [ ] 4.22 Social identity links (address ↔ X / Farcaster account), e.g. bluepages.fyi (6M+ addresses, 4M+ accounts). Its API is paid per query (x402, USDC on Base) and every query sends the address under investigation to a third party, which design.md decision 7 rules out by default. Only as an explicit opt-in per lookup with a warning, or from a bulk export if one appears; results are `heuristic` leads, never labels.
+- [ ] 4.23 Off-chain entity pivots after 4.5: ICIJ Offshore Leaks bulk CSV (ODbL database, contents CC BY-SA, cite ICIJ) matched offline against entity names; OCCRP Aleph needs an account and API key, terms first. Matches are shown as leads with their source, not merged into entities.
 
 ## 5. Checks and docs
 
