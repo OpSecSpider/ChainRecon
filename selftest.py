@@ -7245,6 +7245,51 @@ try:
 finally:
     case110.CASES_DIR = saved110
 
+section("111. Case graphs in the web UI: GET /api/cases and /api/case-graph, read-only (add-graph-summaries 1.5)")
+from chainrecon import webapp as web111, chains as ch111
+tmp111 = Path110(tempfile110.mkdtemp(prefix="cr111-"))
+saved111 = (case110.CASES_DIR, ch111.OFFLINE)
+try:
+    case110.CASES_DIR = tmp111 / "cases"
+    case110.new("theft")
+    case110.add_graph("theft", str(good110), title="first hop")
+    case110.new("empty")
+    (case110.CASES_DIR / "broken.json").write_text("{not json", encoding="utf-8")
+    c111 = web111.create_app().test_client()
+    mtimes111 = {q.name: q.stat().st_mtime_ns for q in case110.CASES_DIR.iterdir()}
+    l111 = c111.get("/api/cases").get_json()
+    byname111 = {c["name"]: c for c in l111}
+    check("/api/cases lists the cases with their graphs, skips an unreadable file",
+          set(byname111) == {"theft", "empty"} and byname111["theft"]["graphs"][0]["title"] == "first hop"
+          and byname111["theft"]["graphs"][0]["addresses"] == 22 and byname111["empty"]["graphs"] == []
+          and "graph" not in byname111["theft"]["graphs"][0], str(l111)[:300])
+    g111 = c111.get("/api/case-graph?case=theft&n=1")
+    check("/api/case-graph returns the stored file", g111.status_code == 200
+          and g111.get_json()["seed"] == SEED109 and g111.get_json()["chainrecon_steps"] == 2, str(g111.status_code))
+    codes111 = {q: c111.get("/api/case-graph?" + q).status_code for q in (
+        "case=../../etc/passwd&n=1", "case=x.json&n=1", "case=..&n=1", "case=a/b&n=1", "case=&n=1",
+        "case=theft&n=0", "case=theft&n=x", "case=theft", "case=nope&n=1", "case=theft&n=9")}
+    check("path-like names and bad n give 400; unknown case or graph 404",
+          all(codes111[q] == 400 for q in list(codes111)[:8])
+          and codes111["case=nope&n=1"] == 404 and codes111["case=theft&n=9"] == 404, str(codes111))
+    raw111 = json110.loads((case110.CASES_DIR / "theft.json").read_text(encoding="utf-8"))
+    raw111["graphs"][0]["graph"]["steps"] = [step109(SEED109, big109)]
+    (case110.CASES_DIR / "theft.json").write_text(json110.dumps(raw111), encoding="utf-8")
+    e111 = c111.get("/api/case-graph?case=theft&n=1")
+    check("a stored graph edited to 10001 transfers gives 400 naming the caps",
+          e111.status_code == 400 and "graph caps" in e111.get_json()["error"], str(e111.get_json())[:200])
+    cs111 = c111.get("/api/cases", headers={"Sec-Fetch-Site": "cross-site"})
+    cg111 = c111.get("/api/case-graph?case=empty&n=1", headers={"Sec-Fetch-Site": "cross-site"})
+    check("both routes refuse other sites (403)", cs111.status_code == 403 and cg111.status_code == 403, "")
+    ch111.OFFLINE = True
+    check("both routes answer under --offline",
+          c111.get("/api/cases").status_code == 200 and c111.get("/api/case-graph?case=empty&n=1").status_code == 404, "")
+    check("no route wrote a case file",
+          all(q.stat().st_mtime_ns == mtimes111[q.name] for q in case110.CASES_DIR.iterdir() if q.name != "theft.json")
+          and not list(case110.CASES_DIR.glob("*.tmp")), "")
+finally:
+    case110.CASES_DIR, ch111.OFFLINE = saved111
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
