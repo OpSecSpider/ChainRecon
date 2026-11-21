@@ -1,54 +1,95 @@
 # ChainRecon
 
+[![selftest](https://github.com/OpSecSpider/ChainRecon/actions/workflows/selftest.yml/badge.svg)](https://github.com/OpSecSpider/ChainRecon/actions/workflows/selftest.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-> ChainRecon is based on [crypttrace](https://github.com/bobslayerX/crypttrace)
-> 0.35.1 (commit 07fafc5), MIT-licensed; the original copyright notice is kept in
-> [LICENSE](LICENSE). [CHANGELOG.md](CHANGELOG.md) is crypttrace's history up to
-> that version; local changes since are listed in [ЛОКАЛЬНІ-ЗМІНИ.md](ЛОКАЛЬНІ-ЗМІНИ.md).
+**Open-source OSINT toolkit for crypto investigations.** Give it a suspicious
+address: ChainRecon reads the public on-chain history, labels known entities
+(exchanges, mixers, bridges, sanctioned and phishing wallets), scores risk with
+the reason for every point, and maps where the money went — on Ethereum and the
+EVM chains, Bitcoin, Litecoin, Dogecoin, Tron, Solana and TON.
 
-Open-source OSINT toolkit for crypto investigations. Give it a suspicious
-address; it pulls the public on-chain history, labels known entities (exchanges,
-mixers, sanctioned wallets), scores risk, and maps where the funds moved —
-across Ethereum, Bitcoin, Tron, Solana, TON, Litecoin, Dogecoin and more.
+It is built for the case that actually happens: *someone's crypto was stolen,
+here is the wallet — where did the money go, and where can it still be stopped?*
+It runs on your machine as a terminal tool and as a local web app with an
+interactive fund-flow graph. Nothing you investigate is uploaded anywhere.
 
-Built for the investigation that actually happens: *someone's crypto was stolen,
-here's the wallet — where did the money go, and where can it still be stopped?*
+## Highlights
 
-Works as a terminal tool **and** as a local web app with an interactive
-fund-flow graph.
+- **One-command investigation** — `investigate` follows the money, finds where
+  it ended up, saves a case file and tells a victim what to do next.
+- **Drain check and evidence packs** — `check` says whether a wallet was
+  drained and by whom; `evidence` turns it into a PDF for the exchange or the
+  police.
+- **Forward and backward tracing** — hop by hop, stopping at identifiable
+  entities; step-by-step tracing in the web UI.
+- **Cash-out detection** — exchange deposit addresses by behaviour, OKX's signed
+  deposit list, TON deposit memos that name one exchange account.
+- **Stablecoin freezes** — whether USDT/USDC at an address is frozen and who can
+  freeze it.
+- **Address poisoning** — look-alike addresses planted in a wallet's history,
+  from the victim's side and the attacker's.
+- **Clustering** — common-input ownership on Bitcoin, Litecoin and Dogecoin
+  (stored and grown across runs), gas-funding siblings on EVM chains.
+- **Labels with provenance** — curated seed, exchange proof-of-reserves lists,
+  OFAC and other sanctions lists, ScamSniffer, GraphSense, Ransomwhere; every
+  label names its source, licence, date and strength.
+- **Watch and alerts** — a loud alert the moment watched funds head for an
+  exchange, optionally to Telegram.
+- **Reports and exports** — self-contained HTML case files, Markdown, JSON,
+  GEXF (Gephi), GraphML (yEd, Cytoscape), CSV (Maltego).
+- **Self-verification** — `verify` re-derives totals and checks them against
+  the chain.
 
-![ChainRecon investigating the Ronin bridge exploiter in the web UI](assets/web-ronin.png)
+## Contents
 
-*Real case: the Ronin bridge exploiter (Lazarus, 2022). The graph shows the
-stolen ETH leaving in three transfers of 23,500–33,600 ETH, every one to a
-wallet on the US sanctions list. The side panel shows what is known about the
-address and where it comes from: the OFAC listing behind the label, USDT and
-USDC blacklisted by Tether and Circle, and the first funding of the wallet —
-1.06 ETH from a Binance reserve wallet, an exchange that knows who withdrew it.*
+- [Quick start](#quick-start)
+- [Supported chains](#supported-chains)
+- [If your crypto was stolen — start here](#if-your-crypto-was-stolen--start-here)
+- [Was my wallet drained?](#was-my-wallet-drained)
+- [Web UI](#web-ui)
+- [Commands](#commands)
+- [Capabilities in depth](#capabilities-in-depth)
+- [Labels and sources](#labels-and-sources)
+- [Reports and verification](#reports-and-verification)
+- [Honest limitations](#honest-limitations)
+- [Project layout](#project-layout)
+- [Usage policy and wrong labels](#usage-policy-and-wrong-labels)
+- [Contributing](#contributing)
 
 ---
 
-## Install
+## Quick start
 
-ChainRecon is not published on PyPI: install it from this folder. A package
-named `chainrecon` on PyPI, if one ever appears, is not this project.
+ChainRecon is not published on PyPI: install it from a clone of this
+repository. A package named `chainrecon` on PyPI, if one ever appears, is not
+this project.
 
 ```bash
-cd chainrecon
+git clone https://github.com/OpSecSpider/ChainRecon.git
+cd ChainRecon
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[web]"
 python selftest.py                 # offline checks, no API keys needed
 ```
 
-`[web]` also installs Flask for the web UI and fpdf2 for PDF evidence packs; leave
-it off for the terminal tool alone (`[pdf]` adds only the PDF part). Python 3.10 or newer.
+Python 3.10 or newer. `[web]` also installs Flask for the web UI and fpdf2 for
+PDF evidence packs; leave it off for the terminal tool alone (`[pdf]` adds only
+the PDF part, `[labels]` adds PyYAML for the GraphSense import).
+
+Then:
+
+```bash
+chainrecon investigate 0xADDRESS --chain eth   # the whole investigation in one command
+chainrecon serve                               # web UI at http://127.0.0.1:8000
+```
 
 ### API keys — what's actually required
 
 | | Needed? | How to get it |
 |---|---|---|
-| **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base) | **Required** | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon and Arbitrum. BSC, Optimism and Base need a paid Etherscan plan; on a free key chainrecon says so instead of showing an empty wallet. |
+| **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base) | **Required** | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon and Arbitrum. BSC, Optimism and Base need a paid Etherscan plan; on a free key ChainRecon says so instead of showing an empty wallet. |
 | **Bitcoin, Litecoin, Dogecoin, Tron, Solana, TON** | **Not required** | Work out of the box via public endpoints. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. |
 
 ```bash
@@ -98,17 +139,39 @@ the number either way.
 | TON (TON + jettons, e.g. USDT) | `ton` | toncenter v3 | account |
 
 Every network is normalized to the same transfer shape, so `profile`, `trace`,
-`funder`, `report` and the web graph behave identically everywhere. Bitcoin
-additionally unlocks `cluster`. Tron matters for everyday victim cases — most
-romance / "pig butchering" scams move USDT-TRC20 because fees are near zero.
-TON matters for the same reason: USDT on TON is built into Telegram's wallet,
-so scams that start in a Telegram chat often end there. TON addresses are
-accepted in any form (`UQ…`, `EQ…` or raw `0:…`) and shown as wallets show
-them (`UQ…`); jetton transfers are reported between the owners' wallets.
+`funder`, `report` and the web graph behave identically everywhere. The UTXO
+chains additionally unlock common-input `cluster`. Tron matters for everyday
+victim cases — most romance / "pig butchering" scams move USDT-TRC20 because
+fees are near zero. TON matters for the same reason: USDT on TON is built into
+Telegram's wallet, so scams that start in a Telegram chat often end there. TON
+addresses are accepted in any form (`UQ…`, `EQ…` or raw `0:…`) and shown as
+wallets show them (`UQ…`); jetton transfers are reported between the owners'
+wallets.
 
-![A Binance reserve wallet on Dogecoin: 2.12 billion DOGE, labelled from Binance's own proof-of-reserves list](assets/web-dogecoin.png)
+## If your crypto was stolen — start here
 
----
+```bash
+chainrecon investigate 0xADDRESS_THE_FUNDS_WENT_TO
+```
+
+One command. It follows the money, works out where it ended up, saves a case
+file you can send to an exchange or attach to a police report, and then explains
+**in plain language what to do next** — which exchange to contact, where to file,
+how to keep watching the money, and how to avoid the "recovery services" that
+target victims a second time.
+
+It is also honest with you: most stolen crypto is not recovered, and what
+matters is speed and whether the funds touch a regulated exchange. The tool
+gives you evidence and timing — it cannot move funds or name a person by itself.
+
+**Stolen USDT or USDC?** Check at once whether it is still sitting at the
+thief's address — Tether and Circle can freeze it there, and only there:
+`chainrecon freeze THEIR_ADDRESS --chain tron`. `investigate` does this too
+and puts it first.
+
+**Sent money to an address that looked right?** That is usually address
+poisoning — see [below](#address-poisoning). Check your own wallet with
+`chainrecon poisoning YOUR_ADDRESS`.
 
 ## Was my wallet drained?
 
@@ -127,7 +190,7 @@ history and answers in plain language:
 - **is the key still in use?** — money that arrived after the drain and was
   taken too;
 - **where the money went next** — exchange deposits with the memo that names the
-  account (see *Exchange deposits with a memo*);
+  account (see [Exchange deposits with a memo](#exchange-deposits-with-a-memo));
 - **what to do now** — what is still on the wallet worth moving (on TON: real
   jetton balances and NFTs from trusted collections, not airdropped spam), and
   who to report to.
@@ -136,9 +199,7 @@ It also names any payment the wallet made to an address on a phishing or
 sanctions list (ScamSniffer's phishing blacklist and OFAC's, downloaded with
 `chainrecon update-labels`). A fake site or a signed token approval takes money
 in one transfer, so there is no burst to find, but the destination gives it
-away:
-
-![A payment to a listed phishing address, found by the drain check](assets/web-check-phishing.png)
+away.
 
 The web UI has the same check in its **Was I drained?** tab.
 
@@ -159,7 +220,7 @@ Name, contact and signature are left blank to fill in. Saved as a printable
 **PDF** (A4, every transaction a clickable link), plus HTML, Markdown and JSON;
 the **Was I drained?** tab has PDF and HTML downloads in both languages.
 
-The PDF needs the `pdf` extra (part of `web`): `pip install "chainrecon[pdf]"`.
+The PDF needs the `pdf` extra (part of `web`): `pip install -e ".[pdf]"`.
 It uses a system font with Cyrillic — Arial or Segoe UI on Windows and macOS,
 DejaVu, Liberation or Noto Sans on Linux — or the `.ttf` named by
 `CHAINRECON_PDF_FONT`. Without them the pack is still saved, as HTML to print.
@@ -173,14 +234,14 @@ chainrecon serve            # then open http://127.0.0.1:8000
 Paste an address, pick a chain and direction, and get an interactive fund-flow
 graph: nodes coloured by what they are, arrows showing where value went, click a
 node for its full profile, click a transfer line to open it on the block
-explorer. A side panel shows the profile, first-funder chain, off-ramp check
-and whether USDT/USDC at the address is frozen. Tabs add the assessment, the
-timeline, the list of who sent funds here, and address poisoning (look-alikes
-planted in the wallet's history, and payments lured by this address). **Case
-file** downloads the same one-page HTML report `chainrecon report` writes;
-**Gephi**, **GraphML** and **CSV** download the graph for Gephi (with its
-layout and colours), yEd or Cytoscape, and Maltego. The page's
-address is a link to the investigation
+explorer. A side panel shows the profile, the label's entity, first-funder
+chain, off-ramp check, the address's cluster and whether USDT/USDC at the
+address is frozen. Tabs add the assessment, the timeline, the list of who sent
+funds here, and address poisoning (look-alikes planted in the wallet's history,
+and payments lured by this address). **Case file** downloads the same one-page
+HTML report `chainrecon report` writes; **Gephi**, **GraphML** and **CSV**
+download the graph for Gephi (with its layout and colours), yEd or Cytoscape,
+and Maltego. The page's address is a link to the investigation
 (`/?address=…&chain=…&direction=…&depth=…&tab=check`), ready to bookmark or
 send. Everything runs on your machine — nothing is uploaded anywhere.
 
@@ -214,43 +275,8 @@ chainrecon serve --graph-nodes 600 --graph-transfers 8000 --graph-fanout 30
 
 (ranges 50–1000 addresses, 100–10000 transfers, 5–100 per summary).
 
-This exists so non-technical victims can use the tool at all: a form and a
-picture, instead of command-line flags.
-
-**Both directions of the same investigation.** Forward — where the stolen money
-went:
-
-![Tracing stolen funds forward](assets/graph-outflow.png)
-
-Backward — how that wallet was funded in the first place, which is how you tie
-an anonymous wallet to something identifiable:
-
-![Tracing a wallet's funding backward](assets/graph-inflow.png)
-
-## If your crypto was stolen — start here
-
-```bash
-chainrecon investigate 0xADDRESS_THE_FUNDS_WENT_TO
-```
-
-One command. It follows the money, works out where it ended up, saves a case
-file you can send to an exchange or attach to a police report, and then explains
-**in plain language what to do next** — which exchange to contact, where to file,
-how to keep watching the money, and how to avoid the "recovery services" that
-target victims a second time.
-
-It is also honest with you: most stolen crypto is not recovered, and what
-matters is speed and whether the funds touch a regulated exchange. The tool
-gives you evidence and timing — it cannot move funds or name a person by itself.
-
-**Stolen USDT or USDC?** Check at once whether it is still sitting at the
-thief's address — Tether and Circle can freeze it there, and only there:
-`chainrecon freeze THEIR_ADDRESS --chain tron`. `investigate` does this too
-and puts it first.
-
-**Sent money to an address that looked right?** That is usually address
-poisoning — see below. Check your own wallet with
-`chainrecon poisoning YOUR_ADDRESS`.
+The web UI exists so non-technical victims can use the tool at all: a form and
+a picture, instead of command-line flags.
 
 ## Commands
 
@@ -317,24 +343,24 @@ chainrecon crosschain 0xADDRESS --window 48
 chainrecon watch add TADDRESS --chain tron --note "my stolen USDT"
 chainrecon watch run --interval 300     # or --once for cron / Task Scheduler
 
+# An investigation kept as a file: addresses, roles, notes, snapshots
+chainrecon case new mycase --note "what happened"
+
 # Full investigation as a case file to send: one HTML page (plus Markdown + JSON)
 chainrecon report 0xADDRESS --depth 3
 
-# Refresh label lists (OFAC sanctions, …)
+# Re-derive an address's totals and check them against the chain
+chainrecon verify bc1qADDRESS --chain btc
+
+# Refresh label lists (OFAC sanctions, ScamSniffer, GraphSense, …)
 chainrecon update-labels
+chainrecon update-labels --okx                 # + OKX's ~300k signed deposit addresses (~80 MB once)
+chainrecon update-labels --opensanctions       # + OpenSanctions lists (CC BY-NC 4.0, see below)
+chainrecon update-labels --etherscan-derived   # + labels copied from Etherscan (off by default, see below)
 
-# Who is behind a label: an entity and the addresses this machine knows for it
+# Where a label comes from, and who is behind it
+chainrecon labels why 0xADDRESS
 chainrecon labels entity binance --limit 20
-
-# …and add OKX's ~300k signed deposit addresses (downloads ~80 MB once)
-chainrecon update-labels --okx
-
-# …and labels copied from Etherscan's label clouds (off by default, see below)
-chainrecon update-labels --etherscan-derived
-
-# …and sanctioned wallets from OpenSanctions (UK, France, Japan, Israel, FBI, OFAC;
-# CC BY-NC 4.0: non-commercial use only, see below)
-chainrecon update-labels --opensanctions
 
 # Launch the web UI / list chains
 chainrecon serve
@@ -364,7 +390,9 @@ Legend: 🟢 exchange · 🟣 mixer · 🔴 sanctioned/scam · 🌉 bridge · �
 entities — that's the OSINT handoff point. `--direction out` (default) answers
 "where did the money go"; `--direction in` answers "where did this wallet's
 money come from", which is how you vet a suspicious address or find a victim's
-source of funds.
+source of funds. Forward — where stolen money went; backward — how a wallet was
+funded in the first place, which is how you tie an anonymous wallet to
+something identifiable.
 
 ### Cases — an investigation kept as a file
 
@@ -485,6 +513,35 @@ point)". It works on every supported chain; on Tron and Solana, where deposits
 are usually swept as stablecoins, it checks USDT and USDC as well as the native
 coin.
 
+#### Exchange deposits with a memo
+
+A TON exchange takes all customers' deposits into one hot wallet and tells them
+apart by the transfer comment, the *memo*. The memo is the lead: it names one
+account at the exchange, which holds that customer's KYC. `trace`, `profile`,
+the web UI and the HTML report show every deposit an address made to an
+exchange with its memo:
+
+```
+├── ──1280.0000 TON (1 tx)──▶ 🟢 UQCA1BI4QR…la6Yug  [KuCoin hot wallet (memo required)]
+│   └── ↳ deposit memo 2093842166 — names one account at KuCoin, which holds its KYC
+```
+
+In the fragment-api case this found the attacker's KuCoin account directly, and
+the account of the exchange service he cashed out through (its relay deposits
+under one memo every time).
+
+#### Deposit addresses, labelled outright
+
+OKX signs every address that holds customer funds — over 300,000, nearly all of
+them per-customer deposit addresses — and publishes the list with its proof of
+reserves. `chainrecon update-labels --okx` downloads the latest one into
+`~/.chainrecon/` (about 18 MB once imported). With it, funds landing on an OKX
+deposit address are identified the moment they arrive, before OKX sweeps them
+onward — which is when a freeze request still has something to freeze. Without
+it, `offramp` only recognises a deposit address after it has forwarded the
+money. Rows without OKX's signature are ignored, and every address is checked
+before it is stored.
+
 ### First-funder (deanonymization)
 
 `funder` follows a wallet's funding link backward: whoever sent its first gas,
@@ -496,11 +553,6 @@ the first funding of a years-old, busy wallet is found too; Bitcoin and Solana
 explorers list newest first, so there it is the earliest of the latest 200
 transfers. On EVM chains a first funding sent by a contract (a mixer or bridge
 withdrawal, an internal transaction) counts and is flagged.
-
-![funder on the Ronin exploiter, and verify on a Dogecoin wallet](assets/cli-funder-verify.png)
-
-*Above: the Ronin exploiter's first gas came from a Binance reserve wallet. Below:
-`verify` re-derives a Dogecoin wallet's totals and matches them with the chain.*
 
 ### Victim lists and timing analysis
 
@@ -518,12 +570,10 @@ ordinary wallet use: hundreds of transfers inside minutes is an automated tool
 spending keys it already holds, whereas a real owner's activity is spread over
 months. The tool says so in plain language rather than leaving you to eyeball it.
 
-```
+```bash
 chainrecon victims  bc1qADDRESS --chain btc --depth 2 -o victims.csv
 chainrecon timeline bc1qADDRESS --chain btc --buckets 24
 ```
-
-![The victim list for one branch of the Coldcard sweep in the web UI](assets/web-victims.jpg)
 
 A worked example — 1,169 swept addresses, 1,082.58 BTC, with the commands to
 reproduce it — is in [`cases/coldcard-2026`](cases/coldcard-2026). A TON one — 200
@@ -544,13 +594,13 @@ and `victims` leaves them out. It also counts the NFTs (Telegram usernames,
 numbers, domains) each wallet lost — a victim who lost only NFTs is listed too,
 with an `nfts` column in the CSV. Failed (aborted) NFT transfers are not counted.
 
-### Bitcoin clustering (common-input-ownership)
+### UTXO clustering (common-input ownership)
 
-Bitcoin's UTXO model (Litecoin's and Dogecoin's too) enables the strongest clustering heuristic in blockchain
-forensics: if several addresses sign the inputs of one transaction, one party
-almost certainly controls all of them. The relation is transitive, so `cluster`
-follows it: it reads the address's history, adds every co-signer, reads theirs,
-and so on, closest members first.
+The UTXO model of Bitcoin, Litecoin and Dogecoin enables the strongest
+clustering heuristic in blockchain forensics: if several addresses sign the
+inputs of one transaction, one party almost certainly controls all of them. The
+relation is transitive, so `cluster` follows it: it reads the address's
+history, adds every co-signer, reads theirs, and so on, closest members first.
 
 ```bash
 chainrecon cluster bc1qADDRESS                       # grow the cluster (25 histories a run)
@@ -653,11 +703,20 @@ Only the real stablecoin contract gets the $1 — a token anyone minted and call
 domain), and on TON anything the indexer flags as a scam. `--all` lists them
 with the reason.
 
-### Labels
+### Caching & rate limits
 
-Ships a curated seed set (major exchanges, Tornado Cash, bridges, notable
-hacks). `update-labels` pulls public lists and merges them into the local DB
-in `~/.chainrecon/`:
+Every API response is cached in SQLite under `~/.chainrecon/`, so re-running a
+trace — or revisiting an address within one trace — costs no requests. Non-EVM
+fetchers additionally throttle per host and retry with exponential backoff on
+HTTP 429, so free endpoints degrade gracefully instead of erroring out.
+
+---
+
+## Labels and sources
+
+ChainRecon ships a curated seed set (major exchanges, Tornado Cash, bridges,
+notable hacks). `update-labels` pulls public lists and merges them into the
+local DB in `~/.chainrecon/`:
 
 - **ScamSniffer's phishing blacklist** — about 2,500 EVM addresses of
   phishing sites and wallet drainers, kept by a security team whose lists
@@ -705,19 +764,20 @@ Each download replaces that list's previous copy, so an address taken off a
 list loses its label too. A download that fails, comes back empty or cannot
 be read stores nothing: the previous copy stays, and `update-labels` says how
 many addresses it holds and when it was imported. For every list it prints the
-count, the licence and how many entries were skipped and why, or the error. The lists are fetched on your machine rather than
-shipped with ChainRecon (ScamSniffer's is GPL-licensed, and both change
-daily); run `update-labels` now and then. The curated seed wins on conflicts,
-so richer names survive. Add sources in `labels/labels.py` → `SOURCES`.
+count, the licence and how many entries were skipped and why, or the error. The
+lists are fetched on your machine rather than shipped with ChainRecon
+(ScamSniffer's is GPL-licensed, and both change daily); run `update-labels` now
+and then. The curated seed wins on conflicts, so richer names survive. Add
+sources in `labels/labels.py` → `SOURCES`.
 
-Sanctions are current, not historical. Only the latest OFAC download makes an
+**Sanctions are current, not historical.** Only the latest OFAC download makes an
 address `sanctioned`. GraphSense, eth-labels and wallet-attribution keep old
 copies of sanctions tags (Tornado Cash left the SDN list on 21 March 2025);
 such a tag never sets the type or the risk, and `labels why` shows it as a
 note: "listed by OFAC per graphsense-tagpacks, 2022-08-08; not on the current
 list". A Tornado Cash pool stays a mixer.
 
-Labels copied from Etherscan are opt-in. Etherscan's terms (etherscan.io/terms,
+**Labels copied from Etherscan are opt-in.** Etherscan's terms (etherscan.io/terms,
 last updated 13 August 2026) forbid reproducing its public labels and name tags
 without its consent and scraping its pages, and eth-labels, GraphSense's
 `etherscan-*` packs and wallet-attribution's `etherscan-labels` rows are copies
@@ -729,15 +789,17 @@ them, after quoting the terms; they stay on your machine — do not
 redistribute them. Forta rows inside wallet-attribution are partly
 Etherscan-derived too, but the aggregator does not say which, so they are kept.
 
-One address can be known to several lists. The label shown comes from the
-strongest source (curated seed, then the official list, then self-published
-sets, then the rest by strength); `chainrecon labels why ADDRESS` lists every
-source that knows it, the shown one first, each with its dataset, the upstream
-it cites (or "no upstream source cited"), licence, import and upstream dates,
-confidence, strength and kind. Weak (strength 1) sources are marked, and
-heuristic rows are listed as "heuristic — not a label".
+**Provenance.** One address can be known to several lists. The label shown comes
+from the strongest source (curated seed, then the official list, then
+self-published sets, then the rest by strength); `chainrecon labels why ADDRESS`
+lists every source that knows it, the shown one first, each with its dataset,
+the upstream it cites (or "no upstream source cited"), licence, import and
+upstream dates, confidence, strength and kind. Weak (strength 1) sources are
+marked, and heuristic rows are listed as "heuristic — not a label".
 
-**Entities.** A label says *what* an address is; its entity says *who* runs it.
+### Entities
+
+A label says *what* an address is; its entity says *who* runs it.
 `update-labels` stores GraphSense's actors (from the ActorPack in the TagPacks
 archive it already downloads) and ChainRecon ships a few curated records under
 current names (HTX for GraphSense's `huobi`, MEXC for `mxc`). An address's entity
@@ -753,9 +815,10 @@ side panel shows the entity under the label, and `GET /api/entity` returns the
 same JSON (FollowTheMoney property names: `name`, `alias`, `jurisdiction`,
 `website`).
 
-**Sanctions lists from OpenSanctions (`--opensanctions`, off by default).** The
-default OFAC list (0xB10C's extract) names no one and covers only the US. With
-`chainrecon update-labels --opensanctions` ChainRecon also downloads, from
+### Sanctions lists from OpenSanctions (`--opensanctions`, off by default)
+
+The default OFAC list (0xB10C's extract) names no one and covers only the US.
+With `chainrecon update-labels --opensanctions` ChainRecon also downloads, from
 data.opensanctions.org, the crypto wallets of the US OFAC SDN list, the UK FCDO
 list, the French asset-freeze list, the Japanese MoF list, Israel's NBCTF seizure
 and forfeiture orders and the FBI's Lazarus Group wallets (about 1,750 addresses on
@@ -774,16 +837,18 @@ from OpenSanctions. Every label from it cites "OpenSanctions (CC BY-NC 4.0)" and
 list's publisher. No address you investigate is sent to OpenSanctions; lookups stay
 local.
 
-**Risk categories.** The label's type says what an address is in a trace
-(an exchange the trail stops at, a mixer, a bridge); beside it, `label`,
-`profile`, case files, evidence packs and the web UI list *why* a source calls it
-risky, from a fixed set: `sanctions`, `dprk`, `terrorism` (100), `mixer` (90),
-`ransomware`, `hack`, `darknet`, `scam` (85) and `high-risk-exchange` (70). Each
-names its basis — the list and programme ("OFAC SDN · DPRK3", "Israel NBCTF · FO
-43/25"), the source's own category ("ransomware: Locky") or a curated record
-with its official source (Garantex, Grinex, SUEX, Chatex, Cryptex, Bitzlato,
-Huione, MEXC after FinCEN's November 2026 order). The score is the highest of
-the type's weight and the categories' weights, never a sum:
+### Risk categories
+
+The label's type says what an address is in a trace (an exchange the trail stops
+at, a mixer, a bridge); beside it, `label`, `profile`, case files, evidence packs
+and the web UI list *why* a source calls it risky, from a fixed set: `sanctions`,
+`dprk`, `terrorism` (100), `mixer` (90), `ransomware`, `hack`, `darknet`, `scam`
+(85) and `high-risk-exchange` (70). Each names its basis — the list and programme
+("OFAC SDN · DPRK3", "Israel NBCTF · FO 43/25"), the source's own category
+("ransomware: Locky") or a curated record with its official source (Garantex,
+Grinex, SUEX, Chatex, Cryptex, Bitzlato, Huione, MEXC after FinCEN's November 2026
+order). The score is the highest of the type's weight and the categories' weights,
+never a sum:
 
 ```
 $ chainrecon label 0x0872…7243
@@ -804,9 +869,7 @@ the history it read, in both directions and at any amount, for sanctioned, DPRK 
 terrorism-listed wallets. A category names what a source says; it is not proof of
 wrongdoing.
 
-With the phishing list in place, `check` also names any payment the wallet
-made to a listed address. A fake site or a signed token approval takes money
-in a single transfer, so there is no burst for the drain check to find.
+### Exchange coverage and explorer tags
 
 On Bitcoin, Tron and Solana the labels cover the reserve wallets of Binance,
 OKX and HTX — each taken from the address list the exchange publishes itself
@@ -814,9 +877,9 @@ for proof-of-reserves; on TON and the EVM chains (Ethereum, BNB Chain,
 Arbitrum, Polygon, Base, Optimism), Binance's reserve wallets. Bybit's (274)
 and MEXC's reserve wallets are covered on every one of these chains, from the
 "verified wallets" table of their monthly Hacken proof-of-reserves audits.
-That is what lets `offramp` flag deposit addresses on those chains. Funds sent to an exchange not on that
-list still show as `unknown`. Every label records where it came from — see
-`chainrecon labels audit`.
+That is what lets `offramp` flag deposit addresses on those chains. Funds sent
+to an exchange not on that list still show as `unknown`. Every label records
+where it came from — see `chainrecon labels audit`.
 
 **TON: names from tonapi.** On TON, addresses the curated set does not know are
 looked up on tonapi, which names exchange hot wallets ("Bybit 7", "Kucoin 1"),
@@ -833,32 +896,11 @@ exchange labels and a red tag (scam, phishing) makes the address a scam — both
 as `explorer-tag` labels naming Tronscan as the source, cached for a week.
 Without a key nothing is fetched.
 
-**Exchange deposits with a memo.** A TON exchange takes all customers' deposits
-into one hot wallet and tells them apart by the transfer comment, the *memo*.
-The memo is the lead: it names one account at the exchange, which holds that
-customer's KYC. `trace`, `profile`, the web UI and the HTML report show every
-deposit an address made to an exchange with its memo:
+---
 
-```
-├── ──1280.0000 TON (1 tx)──▶ 🟢 UQCA1BI4QR…la6Yug  [KuCoin hot wallet (memo required)]
-│   └── ↳ deposit memo 2093842166 — names one account at KuCoin, which holds its KYC
-```
+## Reports and verification
 
-In the fragment-api case this found the attacker's KuCoin account directly, and
-the account of the exchange service he cashed out through (its relay deposits
-under one memo every time).
-
-**Deposit addresses, labelled outright.** OKX signs every address that holds
-customer funds — over 300,000, nearly all of them per-customer deposit addresses
-— and publishes the list with its proof of reserves. `chainrecon update-labels
---okx` downloads the latest one into `~/.chainrecon/` (about 18 MB once
-imported). With it, funds landing on an OKX deposit address are identified the
-moment they arrive, before OKX sweeps them onward — which is when a freeze
-request still has something to freeze. Without it, `offramp` only recognises a
-deposit address after it has forwarded the money. Rows without OKX's signature
-are ignored, and every address is checked before it is stored.
-
-### Reports
+### Case files
 
 `report` runs the full analysis and writes a **case file** to
 `~/chainrecon-reports/` (override with `--out`); `investigate` saves the same
@@ -884,9 +926,10 @@ with its SHA-256 printed on the page; a Markdown version is written too.
 A forensics tool that quietly miscounts is worse than no tool: the output looks
 authoritative and ends up in reports. `verify` re-derives the totals from what
 the tool parsed and compares them against the figures the chain index reports
-independently.
+independently — so a bug such as crediting a whole multi-input Bitcoin
+transaction to its first input address is caught automatically.
 
-```
+```bash
 chainrecon verify bc1qADDRESS --chain btc
 ```
 
@@ -901,18 +944,6 @@ It reports one of:
 
 `victims` runs this automatically, because that list is the output most likely
 to be quoted as evidence; the web UI shows the same status as a badge.
-
-This exists because the tool *did* once miscount — attributing a whole
-multi-input Bitcoin transaction to its first input address, crediting one
-wallet with 89 BTC it never handled. That was caught by hand against a block
-explorer; the check now catches it automatically.
-
-### Caching & rate limits
-
-Every API response is cached in SQLite under `~/.chainrecon/`, so re-running a
-trace — or revisiting an address within one trace — costs no requests. Non-EVM
-fetchers additionally throttle per host and retry with exponential backoff on
-HTTP 429, so free endpoints degrade gracefully instead of erroring out.
 
 ---
 
@@ -937,7 +968,7 @@ victim.
 - **Recovery depends on others.** ChainRecon can tell you *when* and *where* to
   act; freezing funds depends on exchanges and law enforcement responding.
 
-## Layout
+## Project layout
 
 ```
 src/chainrecon/
@@ -946,30 +977,39 @@ src/chainrecon/
   config.py        # chains, keys, paths
   fetchers/
     etherscan.py   # EVM (Etherscan v2) + SQLite cache
-    bitcoin.py     # Bitcoin UTXO (mempool.space) + clustering
+    bitcoin.py     # Bitcoin-family UTXO (mempool.space, litecoinspace, BlockCypher)
     tron.py        # Tron / TRC20 (TronGrid) + base58 conversion
     solana.py      # Solana JSON-RPC
     ton.py         # TON + jettons (toncenter v3)
     http.py        # shared cache, throttling, 429 backoff
   labels/
     known.json     # curated label DB, one source per claim
-    partial.json   # addresses known only in truncated form
-    labels.py      # lookup, risk scoring, source imports
+    entities.json  # curated entity records
+    labels.py      # lookup, source imports, provenance
+    opensanctions.py, tonapi.py, tronscan.py   # optional label sources
     audit.py       # checksum + provenance audit of the label DB
   addresses.py     # per-chain address validation (checksums)
   store.py         # local SQLite store of every transfer read
   trace.py         # fund-flow tree + graph builder
   steptrace.py     # transfer listing for step-by-step tracing (keys, groups, noise)
   investigate.py   # one-command victim workflow
+  drain.py         # "was I drained?" check
+  evidence.py      # evidence packs for exchanges and police
   analysis.py      # victim lists, timeline, burst detection
   assess.py        # reasoned assessment with evidence and confidence
+  risk.py          # risk categories and scores
   verify.py        # reconcile computed totals against the chain
   funder.py        # first-funder heuristic
   offramp.py       # exchange-deposit detection
+  cluster.py       # common-input clustering (UTXO chains)
+  gascluster.py    # gas-funding clustering (EVM)
+  coinjoin.py      # CoinJoin detection
+  poisoning.py     # address poisoning
+  freeze.py        # USDT/USDC freeze status
   bridges.py       # cross-chain matching
   watch.py         # watchlist + alerts
   case.py          # investigations as files: addresses, roles, notes, snapshots
-  report.py        # Markdown + JSON reports
+  report.py        # HTML, Markdown + JSON reports
   pdf.py           # PDF page setup and font discovery (evidence packs)
   export.py        # traced graph as GEXF (Gephi), GraphML (yEd) and edge-list CSV (Maltego)
   prices.py        # USD valuation
@@ -977,8 +1017,9 @@ src/chainrecon/
   webapp.py        # Flask backend for the web UI
   web/index.html   # single-page frontend (interactive graph)
 selftest.py        # offline end-to-end checks, run by CI
-tools/refresh_por.py  # maintainer: refresh exchange reserve-wallet labels
+tools/             # maintainer scripts (exchange reserve lists, reference cases, fixtures)
 cases/             # worked investigations with their data
+openspec/          # specs and change history
 ```
 
 ## Roadmap
@@ -986,8 +1027,7 @@ cases/             # worked investigations with their data
 - More exchanges on Bitcoin, Tron, Solana (now: Binance, OKX, HTX, Bybit, MEXC),
   TON and the EVM chains (now: Binance, HTX, Bybit, MEXC)
 - More label sources: Chainabuse (needs an API key), more exchange
-  deposit-address sets (OKX's is in). CryptoScamDB is gone (its API has been
-  down since 2023); ScamSniffer's list took its place.
+  deposit-address sets (OKX's is in).
 
 ## Usage policy and wrong labels
 
@@ -1017,7 +1057,7 @@ private data). Then:
   ChainRecon re-imports what they publish. Until then you can hide it on your
   machine:
 
-  ```
+  ```bash
   chainrecon labels hide ADDRESS --dataset graphsense-tagpacks --reason "…"
   chainrecon labels hide ADDRESS --reason "…"      # every imported label
   chainrecon labels hidden
@@ -1048,7 +1088,8 @@ Bybit, the one from bybit.com/en/app/user/audit-report with `--bybit FILE`.
 
 ## Licence
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Third-party licences are in
+[`licenses-third-party/`](licenses-third-party).
 
 *Use responsibly. This is an investigative aid, not evidence of wrongdoing, and
 not a substitute for law enforcement.*
