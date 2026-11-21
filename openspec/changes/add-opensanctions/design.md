@@ -53,7 +53,7 @@ One `imported` row per (address, `os-<source>`): `name` "<list short name> (sanc
 
 ### 6. `sanctioned_by` and `sanctioned_as`
 
-For a sanctioned address `sanctioned_by` is built from every non-hidden tier-0 `sanctioned` row: `ofac-0xb10c` gives `{list: "OFAC SDN", authority: "Office of Foreign Assets Control", program: "", dataset}`; an `os-*` row gives its stored sanction JSON. Duplicates by list are merged (OFAC from both copies is one entry naming both datasets). `sanctioned_as` is the holder's name when any OpenSanctions row has a holder; otherwise the existing claim from other datasets. The label's `entity` is that holder (`how` `sanctions list`), per the modified entities requirement.
+For a sanctioned address `sanctioned_by` is built from every non-hidden tier-0 `sanctioned` row: `ofac-0xb10c` gives `{list: "OFAC SDN", authority: "Office of Foreign Assets Control", program: "", dataset}`; an `os-*` row gives its stored sanction JSON. Duplicates by list are merged (OFAC from both copies is one entry naming both datasets). Lists are named in a fixed order — OFAC (either copy), UK, France, Japan, Israel, FBI — and the same order breaks ties when choosing the shown row, so a Garantex address is labelled from OFAC, not from whichever dataset sorts first (added during 2.1). `sanctioned_as` is the holder's name when any OpenSanctions row has a holder; otherwise the existing claim from other datasets. The label's `entity` is that holder (`how` `sanctions list`), per the modified entities requirement.
 
 ### 7. Holders in the entities table
 

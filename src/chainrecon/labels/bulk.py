@@ -581,6 +581,13 @@ TIERS = {"official-list": 0, "self-published": 1}
 OTHER_TIER = 2
 
 
+# official lists in the order they are named (add-opensanctions decision 6):
+# OFAC (either copy) first, then the UK, France, Japan, Israel, the FBI
+LIST_ORDER = {"ofac-0xb10c": 0, "os-us_ofac_sdn": 0, "os-gb_fcdo_sanctions": 1,
+              "os-fr_tresor_gels_avoir": 2, "os-jp_mof_sanctions": 3, "os-il_mod_crypto": 4,
+              "os-us_fbi_lazarus_crypto": 5}
+
+
 def tier(row: dict) -> int:
     """Where a label's source sits in the lookup order; lower wins."""
     return TIERS.get(row.get("source_kind") or "", OTHER_TIER)
@@ -596,7 +603,8 @@ def lookup_imported(address: str) -> Optional[dict]:
     rows = [r for r in imported_rows(address) if r["kind"] != "heuristic" and not r["hidden"]]
     row = min(rows, key=lambda r: (tier(r), tier(r) == 0 and r["type"] != "sanctioned",
                                    tier(r) == 0 and not r["actor"],
-                                   -(r["strength"] or 0), r["dataset"]), default=None)
+                                   -(r["strength"] or 0), LIST_ORDER.get(r["dataset"], 9),
+                                   r["dataset"]), default=None)
     if row is None:
         return None
     name, entity = row["name"], None
@@ -626,6 +634,47 @@ def lookup_imported(address: str) -> Optional[dict]:
             "strength": row["strength"], "kind": row["kind"], "category": row["category"],
             "actor": row["actor"] or "", "entity_how": how,
             "sanctioned_as": entity["name"] if entity else ""}
+
+
+# the 0xB10C copy names no programme: what its entry in `sanctioned_by` says
+_B10C = {"list": "OFAC SDN", "authority": "Office of Foreign Assets Control"}
+
+
+def sanctioned_by(address: str) -> List[dict]:
+    """Every current official list that sanctions the address (add-opensanctions
+    decision 6): [{list, authority, program, dataset}], one entry per list, the
+    two OFAC copies merged (dataset names both). Hidden rows are left out."""
+    out: Dict[str, dict] = {}
+    for r in sorted(imported_rows(address), key=lambda r: (LIST_ORDER.get(r["dataset"], 9), r["dataset"])):
+        if tier(r) != 0 or r["type"] != "sanctioned" or r["hidden"] or r["kind"] == "heuristic":
+            continue
+        claim: dict = {}
+        if r["dataset"] == "ofac-0xb10c":
+            claim = dict(_B10C)
+        elif r.get("sanction"):
+            try:
+                got = json.loads(r["sanction"])
+                claim = got if isinstance(got, dict) else {}
+            except (TypeError, ValueError):
+                claim = {}
+        name = str(claim.get("list") or r["title"] or r["dataset"])
+        e = out.setdefault(name, {"list": name, "authority": "", "program": "", "datasets": []})
+        e["authority"] = e["authority"] or str(claim.get("authority") or "")
+        e["program"] = e["program"] or str(claim.get("program") or "")
+        e["datasets"].append(r["dataset"])
+    return [{"list": e["list"], "authority": e["authority"], "program": e["program"],
+             "dataset": ", ".join(e["datasets"])} for e in out.values()]
+
+
+def sanctioned_holder(address: str) -> str:
+    """The listed holder's name an OpenSanctions row gives for the address, or ''."""
+    for r in imported_rows(address):
+        if tier(r) == 0 and r["type"] == "sanctioned" and not r["hidden"] \
+                and (r["actor"] or "").startswith("os:"):
+            rec = stored_entity(r["actor"])
+            if rec:
+                return rec["name"]
+    return ""
 
 
 def sanction_claims(rows: List[dict]) -> List[dict]:

@@ -213,6 +213,8 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "type": labels.type_of(addr),
             "risk": labels.risk_score(addr),
             "entity": hit.get("entity") if hit else None,
+            "sanctioned_by": (hit or {}).get("sanctioned_by") or [],
+            "sanctioned_as": (hit or {}).get("sanctioned_as") or "",
         })
 
     @app.route("/api/entity")
@@ -258,6 +260,8 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "type": labels.type_of(addr),
             "risk": labels.risk_score(addr),
             "entity": hit.get("entity") if hit else None,
+            "sanctioned_by": (hit or {}).get("sanctioned_by") or [],
+            "sanctioned_as": (hit or {}).get("sanctioned_as") or "",
             "explorer": chains.explorer_url(addr, chain),
             "deposits": chains.exchange_deposits(addr, chain)[:5],
         })

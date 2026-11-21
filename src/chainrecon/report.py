@@ -220,6 +220,8 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
             "last_seen": _ts(rows[0]["timestamp"]) if rows else None,
             "label": hit["name"] if hit else None,
             "entity": hit.get("entity") if hit else None,
+            "sanctioned_by": (hit or {}).get("sanctioned_by") or [],
+            "sanctioned_as": (hit or {}).get("sanctioned_as") or "",
             "label_source": subject_ev.get("note") or None,
             "label_weak": bool(subject_ev.get("weak")),
             "type": labels.type_of(address),

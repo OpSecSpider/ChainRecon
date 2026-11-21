@@ -108,10 +108,12 @@ def evidence(address: str) -> Dict:
     disagree = entities_disagree(sources)
     if not meta:
         return {"address": address, "known": False, "sanctions": sanctions,
+                "sanctioned_by": [], "sanctioned_as": "", "sanctions_line": "",
                 "freezes": freezes, "sources": sources, "entity": None,
                 "entity_withheld": False, "entities_disagree": disagree}
     # a disputed curated label: shown as disputed, type unknown (decision 14)
     meta = labels.as_disputed(meta)
+    shown_label = labels.with_sanctions(address, meta) or {}
     strength = meta.get("strength")
     return {
         "address": address, "known": True,
@@ -130,6 +132,10 @@ def evidence(address: str) -> Dict:
         "entity_withheld": bool(meta.get("disputed") is not None and raw_meta
                                 and raw_meta.get("entity")),
         "entities_disagree": disagree,
+        # add-opensanctions decision 6: every current list and the listed party
+        "sanctioned_by": shown_label.get("sanctioned_by") or [],
+        "sanctioned_as": shown_label.get("sanctioned_as") or "",
+        "sanctions_line": labels.sanctions_line(shown_label),
     }
 
 

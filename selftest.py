@@ -8539,6 +8539,79 @@ finally:
     bulk126._reset()
     labels._KNOWN.clear()
 
+section("127. Every list that sanctions an address is named: sanctioned_by, sanctioned_as, text line (add-opensanctions 2.1)")
+import pathlib as pathlib127
+from chainrecon.labels import bulk as bulk127, opensanctions as os127, audit as audit127
+from chainrecon import webapp as webapp127
+import chainrecon.cli as cli127
+dir127 = pathlib127.Path(tempfile.mkdtemp())
+real127 = (bulk127.DB_PATH, bulk127.HIDDEN_PATH)
+bulk127.DB_PATH, bulk127.HIDDEN_PATH = dir127 / "bulk_labels.sqlite", dir127 / "hidden_labels.json"
+bulk127._reset()
+labels._KNOWN.clear()
+G127, B127, N127 = "0x" + "d1" * 20, "0x" + "d2" * 20, "0x" + "d3" * 20
+
+
+def store127(source, key, program):
+    parsed = {"wallets": [{"id": "w", "key": key, "chain": "eth", "holders": ["NK-g"], "topics": [],
+                           "source_url": "", "sanctions": []}],
+              "holders": {"NK-g": {"id": "NK-g", "schema": "Organization", "name": "Garantex", "aliases": [],
+                                   "jurisdictions": ["ru"], "website": "", "topics": ["sanction"], "lastmod": "",
+                                   "sanctions": [{"authority": f"Authority {source}", "program": program,
+                                                  "startDate": "", "sourceUrl": ""}]}}, "skipped": {}}
+    rows, holders = os127.rows_for(source, parsed, f"Publisher {source}", "2026-11-21", "v1")
+    bulk127.replace_dataset({"dataset": os127.dataset_name(source), "title": source, "source": source,
+                             "source_kind": "official-list", "url": "", "licence": os127.LICENCE,
+                             "imported_at": "2026-11-21", "version": "v1"}, rows, holders=holders)
+
+
+try:
+    for s127, p127 in (("us_ofac_sdn", "CYBER2"), ("gb_fcdo_sanctions", "Cyber"),
+                       ("fr_tresor_gels_avoir", "UE 2025/389")):
+        store127(s127, G127, p127)
+    bulk127.replace_dataset({"dataset": "ofac-0xb10c", "title": "OFAC", "source": "0xB10C",
+                             "source_kind": "official-list", "url": "", "licence": "MIT",
+                             "imported_at": "2026-11-21"},
+                            [{"key": k, "chain": "eth", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "sanctioned", "upstream": "OFAC", "licence": "MIT",
+                              "imported_at": "2026-11-21", "lastmod": "", "confidence": "authority_data",
+                              "strength": 3, "kind": "attribution", "actor": ""} for k in (G127, B127)])
+    wc127 = webapp127.create_app().test_client()
+    j127 = wc127.get(f"/api/label?address={G127}").get_json()
+    check("Garantex on three lists: /api/label gives type sanctioned, three lists and the holder",
+          j127["type"] == "sanctioned" and [s["list"] for s in j127["sanctioned_by"]]
+          == ["OFAC SDN", "UK FCDO", "France DG Trésor"] and j127["sanctioned_as"] == "Garantex", str(j127))
+    check("the two OFAC copies are one entry naming both datasets, with the programme; OFAC is the shown label",
+          j127["sanctioned_by"][0] == {"list": "OFAC SDN", "authority": "Office of Foreign Assets Control",
+                                       "program": "CYBER2", "dataset": "ofac-0xb10c, os-us_ofac_sdn"}
+          and j127["label"] == "OFAC SDN (sanctioned): Garantex", str(j127))
+    out127 = " ".join(CliRunner().invoke(cli127.app, ["label", G127]).output.split())
+    check("the text output lists the three lists and the holder on one line",
+          "Sanctioned: OFAC SDN, UK FCDO, France DG Trésor — Garantex" in out127, out127)
+    why127 = " ".join(CliRunner().invoke(cli127.app, ["labels", "why", G127]).output.split())
+    check("labels why prints the same line", "Sanctioned: OFAC SDN, UK FCDO, France DG Trésor — Garantex" in why127,
+          why127[:400])
+    b127 = labels.lookup(B127)
+    check("an address only in 0xB10C's copy: one OFAC entry, no holder",
+          b127["type"] == "sanctioned" and b127["sanctioned_by"] == [
+              {"list": "OFAC SDN", "authority": "Office of Foreign Assets Control", "program": "",
+               "dataset": "ofac-0xb10c"}] and b127["sanctioned_as"] == "", str(b127))
+    n127 = wc127.get(f"/api/label?address={N127}").get_json()
+    check("an address that is not sanctioned gives [] and an empty sanctioned_as",
+          n127["sanctioned_by"] == [] and n127["sanctioned_as"] == "")
+    p127 = audit127.provenance(G127)
+    check("label provenance (case files, evidence packs) carries sanctioned_by and sanctioned_as",
+          len(p127["sanctioned_by"]) == 3 and p127["sanctioned_as"] == "Garantex")
+    check("trace graph nodes carry the lists", len(labels.sanctioned_by_of(G127)) == 3
+          and labels.sanctioned_by_of(N127) == [])
+    bulk127.hide(G127, "os-gb_fcdo_sanctions", "fixture", today="2026-11-21")
+    check("a list hidden on this machine is left out",
+          [s["list"] for s in labels.lookup(G127)["sanctioned_by"]] == ["OFAC SDN", "France DG Trésor"])
+finally:
+    bulk127.DB_PATH, bulk127.HIDDEN_PATH = real127
+    bulk127._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

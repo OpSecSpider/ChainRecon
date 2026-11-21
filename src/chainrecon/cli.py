@@ -509,6 +509,8 @@ def label(
     if hit:
         console.print(f"{labels.icon(address)} [bold]{_t(hit['name'])}[/bold] "
                       f"— type: {_t(hit['type'])}, risk: {labels.risk_score(address)}/100")
+        if labels.sanctions_line(hit):
+            console.print(f"  [red]{_t(labels.sanctions_line(hit))}[/red]")
         if hit.get("disputed") is not None:
             console.print(f"  [yellow]{_t(labels.describe_dispute(hit['disputed']))}[/yellow] — "
                           f"recorded as {_t(hit['claimed_type'])}; not used for risk until reviewed")
@@ -668,6 +670,8 @@ def labels_why(
         sources()
         raise typer.Exit()
     console.print(f"  claim   : [bold]{_t(e['name'])}[/bold] ({_t(e['type'])})")
+    if e.get("sanctions_line"):
+        console.print(f"  [red]{_t(e['sanctions_line'])}[/red]")
     if e.get("disputed") is not None:
         console.print(f"  [yellow]dispute : {_t(labels.describe_dispute(e['disputed']))}[/yellow]")
         console.print(f"            recorded as {_t(e['claimed_type'])}; shown as disputed, "
