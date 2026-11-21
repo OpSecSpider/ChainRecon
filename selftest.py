@@ -7890,6 +7890,107 @@ finally:
     bulk118._reset()
     labels._KNOWN.clear()
 
+section("119. labels entity and GET /api/entity: record, counts, capped listing (add-entity-model 2.2)")
+import sqlite3 as sqlite119, pathlib as pathlib119
+from chainrecon.labels import bulk as bulk119, entities as ents119
+from chainrecon import cli as cli119, webapp as web119, chains as chains119
+dir119 = pathlib119.Path(tempfile.mkdtemp())
+real119 = (bulk119.DB_PATH, bulk119.HIDDEN_PATH)
+bulk119.DB_PATH, bulk119.HIDDEN_PATH = dir119 / "bulk_labels.sqlite", dir119 / "hidden_labels.json"
+bulk119._reset()
+bulk119._hidden_cache.clear()
+EV119 = ["0x" + f"{i:040x}" for i in range(1, 61)]          # 60 imported EVM addresses
+TR119 = "TFixtureTron119" + "y" * 19
+try:
+    m119 = lambda ds: {"dataset": ds, "title": ds, "source": ds, "source_kind": "research", "url": "",
+                       "licence": "CC0", "imported_at": "2026-11-21"}
+    r119 = lambda key, actor="fixb", kind="attribution", chain="eth": {
+        "key": key, "chain": chain, "name": f"FixB {key[-4:]}", "type": "exchange", "category": "exchange",
+        "upstream": "", "licence": "CC0", "imported_at": "2026-11-21", "lastmod": "", "confidence": "high",
+        "strength": 2 if kind == "attribution" else 0, "kind": kind, "actor": actor}
+    bulk119.replace_dataset(m119("graphsense-tagpacks"),
+                            [r119(k) for k in EV119] + [r119(TR119, chain="tron"),
+                                                         r119("0x" + "ee" * 20, kind="heuristic")],
+                            entities=[{"id": "fixb", "name": "Fix B", "categories": ["exchange"],
+                                       "jurisdictions": ["MT"], "website": "fixb.example",
+                                       "aliases": ["fixbee"], "source": "fixture pack", "lastmod": "2026-10-14"},
+                                      {"id": "twin1", "name": "Twin"}, {"id": "twin2", "name": "TWIN"}])
+    bulk119.replace_dataset(m119("wallet-attribution"), [r119(EV119[0]), r119(EV119[1])])  # same keys again
+    c119 = sqlite119.connect(bulk119.DB_PATH)
+    with c119:
+        c119.executemany("INSERT INTO labels VALUES (?, 'eth', 'fixset')", [("0x" + "a1" * 20,), ("0x" + "a2" * 20,)])
+        c119.execute("INSERT INTO sets VALUES ('fixset', 'FixB deposit', 'exchange', 'deposit', 'fixture set', "
+                     "'self-published', '2026-09-08', '', 2, 0, 'fixb')")
+    c119.close()
+    bulk119._reset()
+    bulk119.hide(EV119[59], "graphsense-tagpacks", "fixture", today="2026-11-21")
+    labels._KNOWN.clear()
+    labels._load()
+    for i in range(3):
+        labels._KNOWN["0x" + f"c{i}" * 20] = {"name": f"Fix B curated {i}", "type": "exchange", "source": "fixture",
+                                              "source_kind": "research", "entity": "fixb"}
+    d119 = ents119.describe("fixb", limit=50)
+    check("counts: 3 curated + 2 set + 61 imported (one hidden, one on tron), duplicates once, heuristic left out",
+          d119["counts"]["total"] == 65 and d119["counts"]["by_chain"] == {"eth": 64, "tron": 1}
+          and d119["counts"]["by_source"] == {"fixset": 2, "graphsense-tagpacks": 60, "known.json": 3,
+                                               "wallet-attribution": 2}, str(d119["counts"]))
+    check("the listing is capped at the limit, curated first, then the set, then imported; each address once",
+          d119["shown"] == 50 and d119["capped"] and d119["addresses"][0]["source"] == "known.json"
+          and d119["addresses"][3]["publicKey"] == "0x" + "a1" * 20 and d119["addresses"][3]["how"] == "set"
+          and len({a["publicKey"] for a in d119["addresses"]}) == 50
+          and "0x" + "ee" * 20 not in {a["publicKey"] for a in d119["addresses"]}, str(d119["addresses"][:5]))
+    check("JSON uses FollowTheMoney names", d119["schema"] == "Organization" and d119["jurisdiction"] == ["MT"]
+          and d119["alias"] == ["fixbee"] and d119["website"] == "fixb.example"
+          and set(d119["addresses"][0]) >= {"publicKey", "chain", "label", "source", "how"})
+    d119t = ents119.describe("fixb", chain="tron")
+    check("--chain filters counts and listing", d119t["total"] == 1 and d119t["addresses"][0]["publicKey"] == TR119.lower()
+          and not d119t["capped"], str(d119t["counts"]))
+    full119 = ents119.describe("fixb", limit=1000)
+    check("the hidden row's address is not listed", EV119[59] not in {a["publicKey"] for a in full119["addresses"]}
+          and full119["shown"] == 65 and not full119["capped"], f"{full119['shown']} {EV119[59] in {a['publicKey'] for a in full119['addresses']}}")
+    check("by name, alias and host", [ents119.describe(q, limit=1)["id"] for q in ("Fix B", "fixbee", "https://www.fixb.example/x")]
+          == ["fixb"] * 3)
+    run119 = lambda *a: CliRunner().invoke(cli119.app, list(a))
+    o119 = run119("labels", "entity", "fixb")
+    t119 = " ".join(o119.output.split())
+    check("the command prints the record, counts per chain and source, and the capped message",
+          o119.exit_code == 0 and "Fix B (fixb)" in t119 and "jurisdictions: MT" in t119
+          and "addresses known on this machine: 65" in t119 and "by chain : eth 64, tron 1" in t119
+          and "showing 50 of 65 addresses; --limit up to 1000" in t119, t119[-300:])
+    o119b = run119("labels", "entity", "fixb", "--limit", "5000")
+    check("--limit 5000 is refused naming the limit", o119b.exit_code == 2 and "--limit" in o119b.output and "1000" in o119b.output,
+          o119b.output)
+    o119c = run119("labels", "entity", "twin")
+    check("several candidates are listed without addresses", o119c.exit_code == 0
+          and "2 entities match twin" in o119c.output and "twin1" in o119c.output and "0x" not in o119c.output, o119c.output)
+    o119d = run119("labels", "entity", "nobody-at-all")
+    check("no match prints it and exits 1", o119d.exit_code == 1 and "no entity matches nobody-at-all" in o119d.output)
+    off119 = chains119.OFFLINE
+    o119e = run119("--offline", "labels", "entity", "fixb")
+    chains119.OFFLINE = off119
+    check("--offline gives the same output", o119e.exit_code == 0 and o119e.output == o119.output)
+    j119 = json.loads(run119("labels", "entity", "fixb", "--json", "--limit", "3").output)
+    check("--json prints the same object as the route", j119["shown"] == 3 and j119["total"] == 65 and j119["capped"],
+          str(j119)[:200])
+    wc119 = web119.create_app().test_client()
+    g119 = wc119.get("/api/entity?q=fixb&limit=10")
+    check("/api/entity returns the entity with at most limit addresses and capped",
+          g119.status_code == 200 and g119.get_json()["schema"] == "Organization"
+          and len(g119.get_json()["addresses"]) == 10 and g119.get_json()["capped"], str(g119.status_code))
+    check("/api/entity: candidates 200, unknown 404, bad limit or chain 400, cross-site 403",
+          wc119.get("/api/entity?q=twin").get_json().get("candidates") is not None
+          and wc119.get("/api/entity?q=nobody").status_code == 404
+          and wc119.get("/api/entity?q=fixb&limit=0").status_code == 400
+          and wc119.get("/api/entity?q=fixb&limit=x").status_code == 400
+          and wc119.get("/api/entity?q=fixb&chain=mars").status_code == 400
+          and wc119.get("/api/entity?q=fixb", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403)
+    check("a query with SQL in it is just text", wc119.get("/api/entity?q=x' OR '1'='1").status_code == 404)
+finally:
+    bulk119.DB_PATH, bulk119.HIDDEN_PATH = real119
+    bulk119._reset()
+    bulk119._hidden_cache.clear()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

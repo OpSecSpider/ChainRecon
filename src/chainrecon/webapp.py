@@ -214,6 +214,21 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "risk": labels.risk_score(addr),
         })
 
+    @app.route("/api/entity")
+    def api_entity():
+        """An entity and the addresses known locally for it (add-entity-model
+        decision 7): read-only, local data only, same JSON as `labels entity --json`."""
+        from chainrecon.labels import entities as entities_mod
+        try:
+            limit = int(request.args.get("limit", entities_mod.LIMIT_DEFAULT))
+            d = entities_mod.describe(request.args.get("q", ""), request.args.get("chain") or None,
+                                      limit)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        if d is None:
+            return jsonify({"error": "no entity matches"}), 404
+        return jsonify(d)
+
     @app.route("/api/profile")
     def api_profile():
         addr = request.args.get("address", "")

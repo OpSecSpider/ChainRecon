@@ -709,6 +709,63 @@ def labels_hide(
                   "report it to the dataset's maintainers too.[/dim]")
 
 
+@labels_app.command("entity")
+def labels_entity(
+    query: str = typer.Argument(..., help="Entity id (binance, cr:htx), name or website host"),
+    chain: Optional[str] = typer.Option(None, "--chain", "-c", help="Only addresses on this chain"),
+    limit: int = typer.Option(50, "--limit", "-n", min=1, max=1000,
+                              help="Addresses to list (1-1000); all are counted"),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON (FollowTheMoney names)"),
+):
+    """Who is an entity, and which addresses does this machine know for it? Local data only."""
+    import json as _json
+    from rich.markup import escape
+    from chainrecon.labels import entities as entities_mod
+    try:
+        d = entities_mod.describe(query, chain, limit)
+    except ValueError as e:
+        console.print(f"[red]{_t(str(e))}[/red]")
+        raise typer.Exit(2)
+    if d is None:
+        console.print(f"no entity matches {_t(query)}")
+        raise typer.Exit(1)
+    if as_json:
+        typer.echo(_json.dumps(d, indent=2, ensure_ascii=False))
+        return
+    if "candidates" in d:
+        console.print(f"{len(d['candidates']) + d['more']} entities match {_t(query)}:")
+        for c in d["candidates"]:
+            console.print(f"  {escape(c['id'])}  {escape(c['name'])}")
+        if d["more"]:
+            console.print(f"  and {d['more']} more")
+        return
+    # imported text: printed literally, the website as text
+    console.print(f"[bold]{escape(d['name'])}[/bold] ({escape(d['id'])})")
+    if d["same_as"]:
+        console.print(f"  same as GraphSense: {escape(', '.join(d['same_as']))}")
+    for label, key in (("categories", "categories"), ("jurisdictions", "jurisdiction"),
+                       ("aliases", "alias")):
+        if d[key]:
+            console.print(f"  {label}: {escape(', '.join(d[key]))}")
+    if d["website"]:
+        console.print(f"  website: {escape(d['website'])}")
+    console.print(f"  record: {escape(d['source'] or 'no source recorded')}"
+                  + (f", {escape(d['lastmod'])}" if d["lastmod"] else ""))
+    c = d["counts"]
+    console.print(f"\n  [bold]addresses known on this machine: {c['total']}[/bold]"
+                  + (f" on {escape(chain)}" if chain else ""))
+    if c["by_chain"]:
+        console.print("  by chain : " + escape(", ".join(f"{k} {v}" for k, v in c["by_chain"].items())))
+        console.print("  by source: " + escape(", ".join(f"{k} {v}" for k, v in c["by_source"].items())))
+    for a in d["addresses"]:
+        console.print(f"  {escape(a['publicKey'])}  {escape(a['chain'])}  {escape(a['label'])}"
+                      f"  [dim]{escape(a['source'])}"
+                      + (f", {escape(a['how'])}" if a["how"] else "") + "[/dim]")
+    if d["capped"]:
+        console.print(f"  [yellow]showing {d['shown']} of {d['total']:,} addresses; "
+                      f"--limit up to {entities_mod.LIMIT_MAX}[/yellow]")
+
+
 @labels_app.command("unhide")
 def labels_unhide(
     address: str = typer.Argument(..., help="Address to show imported labels for again"),
