@@ -39,7 +39,7 @@ ChainRecon SHALL ship the cases `ronin-2022` (Ethereum, Ronin Bridge exploiter),
 
 ### Requirement: Selftest replays the cases offline
 
-Selftest SHALL run the trace of every reference case over its frozen data with no network request and no API key, and SHALL produce the tree text, the findings and the graph as `trace`, case files and `/api/trace` would. Prices SHALL be absent, and labels SHALL come only from the labels shipped with ChainRecon. Frozen Etherscan histories SHALL be answered page by page as Etherscan answers them: newest first, as many rows as the request asks up to Etherscan's largest page, bounded by the requested start and end blocks.
+Selftest SHALL run the trace of every reference case over its frozen data with no network request and no API key, and SHALL produce the tree text, the findings and the graph as `trace`, case files and `/api/trace` would. Prices SHALL be absent, and labels SHALL come only from the labels shipped with ChainRecon.
 
 #### Scenario: No network
 - **WHEN** selftest replays the cases with every network call made to fail
@@ -48,6 +48,10 @@ Selftest SHALL run the trace of every reference case over its frozen data with n
 #### Scenario: Offline from the store
 - **WHEN** a case is replayed once to fill the local store and then again with `--offline`
 - **THEN** both runs give the same tree, findings and graph
+
+### Requirement: Frozen Etherscan histories are replayed page by page
+
+The replay SHALL answer frozen Etherscan histories as Etherscan answers them: newest first, as many rows as the request asks up to Etherscan's largest page, bounded by the requested start and end blocks.
 
 #### Scenario: History longer than one page
 - **WHEN** a frozen address holds more rows inside the window than one request returns
