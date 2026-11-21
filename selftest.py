@@ -7914,7 +7914,8 @@ try:
                             entities=[{"id": "fixb", "name": "Fix B", "categories": ["exchange"],
                                        "jurisdictions": ["MT"], "website": "fixb.example",
                                        "aliases": ["fixbee"], "source": "fixture pack", "lastmod": "2026-10-14"},
-                                      {"id": "twin1", "name": "Twin"}, {"id": "twin2", "name": "TWIN"}])
+                                      {"id": "twin1", "name": "Twin"}, {"id": "twin2", "name": "TWIN"},
+                                      {"id": "binance", "name": "Binance"}])
     bulk119.replace_dataset(m119("wallet-attribution"), [r119(EV119[0]), r119(EV119[1])])  # same keys again
     c119 = sqlite119.connect(bulk119.DB_PATH)
     with c119:
@@ -7943,6 +7944,12 @@ try:
           and d119["alias"] == ["fixbee"] and d119["website"] == "fixb.example"
           and set(d119["addresses"][0]) >= {"publicKey", "chain", "label", "source", "how"})
     d119t = ents119.describe("fixb", chain="tron")
+    check("an imported base58 key stored lower-case is marked case_lost; EVM keys are not",
+          d119t["addresses"][0]["case_lost"] and not d119["addresses"][0]["case_lost"])
+    bn119 = ents119.describe("binance", chain="btc", limit=1000)
+    check("curated keys are listed as known.json spells them (base58 keeps its capitals)",
+          any(a["publicKey"] == "1DEuKerATHWRfyB14s6QCt4LPkfCTx4zaW" and not a["case_lost"] for a in bn119["addresses"]),
+          str(bn119["addresses"][:2]))
     check("--chain filters counts and listing", d119t["total"] == 1 and d119t["addresses"][0]["publicKey"] == TR119.lower()
           and not d119t["capped"], str(d119t["counts"]))
     full119 = ents119.describe("fixb", limit=1000)

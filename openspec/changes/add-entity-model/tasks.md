@@ -18,7 +18,7 @@
 ## 3. Checks and docs
 
 - [x] 3.1 `openspec/docs/architecture.md` (Layers: entities, tables in `bulk_labels.sqlite`), `README.md` (`labels entity`, entities in `labels why`), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name the command, route, tables, `--limit` range and that no host is added.
-- [ ] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-entity-model --strict`; HANDOFF.md. Verify: both pass.
+- [x] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-entity-model --strict`; HANDOFF.md. Verify: both pass.
 
 ## Workflow follow-up
 

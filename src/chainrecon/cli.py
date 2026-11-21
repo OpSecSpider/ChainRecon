@@ -758,9 +758,12 @@ def labels_entity(
         console.print("  by chain : " + escape(", ".join(f"{k} {v}" for k, v in c["by_chain"].items())))
         console.print("  by source: " + escape(", ".join(f"{k} {v}" for k, v in c["by_source"].items())))
     for a in d["addresses"]:
-        console.print(f"  {escape(a['publicKey'])}  {escape(a['chain'])}  {escape(a['label'])}"
-                      f"  [dim]{escape(a['source'])}"
+        console.print(f"  {escape(a['publicKey'])}{'*' if a.get('case_lost') else ''}  "
+                      f"{escape(a['chain'])}  {escape(a['label'])}  [dim]{escape(a['source'])}"
                       + (f", {escape(a['how'])}" if a["how"] else "") + "[/dim]")
+    if any(a.get("case_lost") for a in d["addresses"]):
+        console.print("  [dim]* stored lower-case by its dataset; the chain spells it with "
+                      "capitals — find the original spelling before using it[/dim]")
     if d["capped"]:
         console.print(f"  [yellow]showing {d['shown']} of {d['total']:,} addresses; "
                       f"--limit up to {entities_mod.LIMIT_MAX}[/yellow]")

@@ -8,9 +8,11 @@ The JSON uses FollowTheMoney's `Organization` property names (`name`, `alias`,
 `jurisdiction`, `website`) and lists addresses as `CryptoWallet`-like objects
 (`publicKey`), so OpenSanctions entities (4.3) can sit next to them.
 """
+import json
+import re
 from typing import Dict, Iterator, List, Optional, Tuple
 
-from chainrecon import chains
+from chainrecon import addresses, chains
 from chainrecon.labels import bulk, labels
 
 LIMIT_DEFAULT, LIMIT_MAX = 50, 1000
@@ -54,6 +56,30 @@ def _ids(rec: dict) -> List[str]:
             out += stored.get("aliases") or []
     out += rec.get("aliases") or []
     return list(dict.fromkeys(x for x in out if x))
+
+
+_ORIGINAL: Dict[str, str] = {}
+
+
+def _original(key: str) -> str:
+    """A curated key as written in known.json: lookups lower-case keys, but
+    base58 addresses (Bitcoin legacy, Tron, Solana, TON) are case-sensitive."""
+    if not _ORIGINAL:
+        try:
+            raw = json.loads((labels._HERE / "known.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw = {}
+        for k, v in raw.items():
+            if isinstance(v, dict) and v.get("chain") == "ton":
+                k = addresses.ton_friendly(k) or k
+            _ORIGINAL[k.lower()] = k
+    return _ORIGINAL.get(key, key)
+
+
+def case_lost(key: str) -> bool:
+    """An imported key stored lower-case whose chain spells addresses with case
+    (anything but EVM hex and bech32): shown as stored, marked."""
+    return not re.match(r"^(0x|bc1|tb1|ltc1)", key) and key == key.lower() and bool(re.search(r"[a-z]", key))
 
 
 def _chain_ok(key: str, chain: str, want: Optional[str]) -> bool:
@@ -162,20 +188,22 @@ def describe(query: str, chain: Optional[str] = None, limit: int = LIMIT_DEFAULT
     counts = _counts(ids, known, chain)
     listed, seen = [], set()
 
-    def add(key: str, chain_of: str):
+    def add(key: str, chain_of: str, curated: bool = False):
         if key in seen or len(listed) >= limit:
             return
         seen.add(key)
         shown = labels.lookup(key) or {}
         ent = shown.get("entity") or {}
-        listed.append({"publicKey": key, "chain": chain_of or "",
+        spelled = _original(key) if curated or labels.known_entry(key) else key
+        listed.append({"publicKey": spelled, "chain": chain_of or "",
+                       "case_lost": case_lost(spelled),
                        "label": shown.get("name", ""), "source": shown.get("dataset")
                        or ("known.json" if labels.known_entry(key) else ""),
                        "how": ent.get("how", "") if ent.get("id") == rec["id"] else "",
                        "entity": ent.get("id", "")})
 
     for key, chain_of, _ in known:
-        add(key, chain_of)
+        add(key, chain_of, curated=True)
     if len(listed) < limit:
         for key, chain_of, ds in _sql_rows(ids, chain):
             if len(listed) >= limit:
