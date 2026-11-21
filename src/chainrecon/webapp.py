@@ -74,6 +74,8 @@ def history_pages_arg():
 
 
 PER_PAGE = (1, 200)       # rows or groups per page of /api/transfers
+CLUSTER_PAGE = 200        # members per page of /api/cluster
+WEB_CLUSTER_READS = 5     # member histories per /api/cluster?grow=1: a busy member takes about a minute
 
 
 def _int_arg(name: str, default: int, lo: int, hi):
@@ -349,6 +351,44 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         if chains.OFFLINE and not rows:
             res["note"] = "offline: nothing stored for this address"
         return jsonify(res)
+
+    @app.route("/api/cluster")
+    def api_cluster():
+        """The heuristic common-input cluster of a UTXO address (spec address-clusters):
+        grow=0 the stored one or {"cluster": null}; grow=1 one run with the default caps,
+        which a request cannot raise. Members are paged 200 at a time by `offset`."""
+        from chainrecon import cluster as cluster_mod
+        args = request.args
+        addr = (args.get("address") or "").strip()
+        chain = args.get("chain", "btc")
+        if not chains.is_utxo(chain):
+            return jsonify({"error": "clusters are built on Bitcoin, Litecoin and Dogecoin only"}), 400
+        bad = validate(addr, chain)
+        offset, bad_off = _int_arg("offset", 0, 0, None)
+        grow = args.get("grow", "0")
+        if grow not in ("0", "1"):
+            bad = bad or "grow must be 0 or 1"
+        if bad or bad_off:
+            return jsonify({"error": bad or bad_off}), 400
+        try:
+            res = cluster_mod.grow(addr, chain, max_reads=min(WEB_CLUSTER_READS, cluster_mod.DEFAULT_MAX_READS[chain])) \
+                if grow == "1" else cluster_mod.stored(addr, chain)
+        except (cluster_mod.ClusterError, *_KNOWN_ERRORS) as e:
+            return jsonify({"error": str(e)}), 400
+        if res is None:
+            return jsonify({"cluster": None,
+                            "note": "offline: no stored cluster for this address" if chains.OFFLINE else None})
+        if res.get("error") and res["size"] == 0:
+            return jsonify({"error": res["error"]}), 400
+        members = res.pop("members")
+        res["offline"] = bool(res.get("offline") or chains.OFFLINE)
+        # one more run with the default caps can add something only below the address cap
+        res["can_grow"] = (not res["offline"] and res["unread"] > 0
+                           and res["size"] < cluster_mod.DEFAULT_MAX_ADDRESSES)
+        res["offset"] = offset
+        res["members"] = cluster_mod.with_labels(members[offset:offset + CLUSTER_PAGE])
+        res["labelled"] = sum(1 for m in members if labels.attribution(m["address"]))
+        return jsonify({"cluster": res})
 
     @app.route("/api/assess")
     def api_assess():

@@ -361,6 +361,31 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
     return rows
 
 
+WIDE_INPUTS = 20            # distinct input addresses from which a co-spend is a weaker link
+CLUSTER_DEPTH = {"esplora": 500, "blockcypher": BLOCKCYPHER_MAX_TXS}
+
+
+def co_inputs(address: str, chain: str = "btc", max_txs: Optional[int] = None) -> Dict:
+    """Common-input links of one address: every transaction it signed an input of
+    together with other addresses.
+
+    Returns {"links": [{"txid", "inputs" (other distinct input addresses),
+    "wide" (≥ WIDE_INPUTS distinct inputs), "coinjoin" (protocol or None; Bitcoin only)}],
+    "txs" (transactions read), "cut" (the history may be longer than what was read)}.
+    """
+    depth = max_txs or CLUSTER_DEPTH[_net(chain)["api"]]
+    txs = raw_txs(address, max_txs=depth, chain=chain)
+    links = []
+    for tx in txs:
+        ins = list(dict.fromkeys(_in_addrs(tx)))
+        if address not in ins or len(ins) < 2:
+            continue
+        cj = coinjoin.detect(tx) if chain == "btc" else None
+        links.append({"txid": tx.get("txid") or "", "inputs": [a for a in ins if a != address],
+                      "wide": len(ins) >= WIDE_INPUTS, "coinjoin": cj["protocol"] if cj else None})
+    return {"links": links, "txs": len(txs), "cut": len(txs) >= depth}
+
+
 def cluster(address: str, chain: str = "btc") -> Tuple[List[tuple], int]:
     """Common-input-ownership: addresses that co-signed inputs with `address`.
 
@@ -371,13 +396,10 @@ def cluster(address: str, chain: str = "btc") -> Tuple[List[tuple], int]:
     """
     peers: Dict[str, int] = {}
     skipped = 0
-    for tx in raw_txs(address, chain=chain):
-        ins = _in_addrs(tx)
-        if address in ins and len(set(ins)) > 1:
-            if chain == "btc" and coinjoin.detect(tx):
-                skipped += 1
-                continue
-            for a in set(ins):
-                if a != address:
-                    peers[a] = peers.get(a, 0) + 1
+    for link in co_inputs(address, chain, max_txs=500)["links"]:
+        if link["coinjoin"]:
+            skipped += 1
+            continue
+        for a in link["inputs"]:
+            peers[a] = peers.get(a, 0) + 1
     return sorted(peers.items(), key=lambda kv: kv[1], reverse=True), skipped

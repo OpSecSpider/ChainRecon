@@ -4,6 +4,7 @@ Give it a suspicious address; it pulls the public on-chain history, labels
 known entities (exchanges, mixers, sanctioned wallets), and traces where the
 funds went.
 """
+import json
 import sys
 import zipfile
 from datetime import datetime
@@ -13,6 +14,8 @@ from typing import Optional
 import requests
 import typer
 from rich.console import Console
+from rich.table import Table
+from rich.text import Text
 
 from chainrecon import __version__, config, untrusted
 from chainrecon.fetchers import etherscan
@@ -1117,15 +1120,24 @@ def verify(
 
 @app.command()
 def cluster(
-    address: str = typer.Argument(..., help="Bitcoin (bc1…/1…/3…) or EVM (0x…) address"),
+    address: str = typer.Argument(..., help="Bitcoin (bc1…/1…/3…), Litecoin, Dogecoin or EVM (0x…) address"),
     chain: Optional[str] = typer.Option(None, "--chain", "-c",
-                                        help="btc, or an EVM chain (eth, bsc, …); guessed from the address"),
+                                        help="btc, ltc, doge, or an EVM chain (eth, bsc, …); guessed from the address"),
     checks: int = typer.Option(60, "--checks", help="EVM: how many of the funder's wallets to check"),
+    max_addresses: Optional[int] = typer.Option(None, "--max-addresses",
+                                                help="UTXO: stop the cluster at this many addresses "
+                                                     "(default 500, at most 10,000)"),
+    max_reads: Optional[int] = typer.Option(None, "--max-reads",
+                                            help="UTXO: member histories to read this run "
+                                                 "(default 25, Dogecoin 5, at most 500)"),
+    show: int = typer.Option(50, "--show", help="UTXO: how many members to list"),
+    as_json: bool = typer.Option(False, "--json", help="UTXO: print the cluster as JSON"),
 ):
     """Addresses likely owned by the same party.
 
-    Bitcoin: common-input ownership. EVM: gas funding — wallets whose first funding came
-    from the same wallet, and wallets this one funded first."""
+    Bitcoin, Litecoin, Dogecoin: common-input ownership, followed transitively and
+    stored, so the next run grows the cluster from where it stopped. EVM: gas funding —
+    wallets whose first funding came from the same wallet, and wallets this one funded first."""
     chain = chain or ("btc" if not address.lower().startswith("0x") else "eth")
     if chain in config.CHAINS:
         from chainrecon import gascluster
@@ -1143,23 +1155,36 @@ def cluster(
     if not chains_mod.is_utxo(chain):
         console.print("[red]Error:[/red] cluster works on Bitcoin, Litecoin, Dogecoin and EVM chains")
         raise typer.Exit(1)
-    from chainrecon.fetchers import bitcoin
+    from chainrecon import cluster as cluster_mod
     try:
-        peers, skipped = bitcoin.cluster(address, chain)
-    except bitcoin.BitcoinError as e:
+        cluster_mod.check_caps(chain, max_addresses, max_reads)
+    except cluster_mod.ClusterError as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
-    cj_note = render.coinjoin_cluster_note(chain, skipped)
-    if not peers:
-        console.print("[dim]No co-spending found — this address never signed inputs "
-                      "alongside others (or has too little history).[/dim]")
-        console.print(f"[dim]{cj_note}[/dim]")
+    if show < 0:
+        show = 0
+    if as_json:
+        res = cluster_mod.grow(address, chain, max_addresses, max_reads)
+    else:
+        with console.status("Reading member histories…") as st:
+            res = cluster_mod.grow(address, chain, max_addresses, max_reads,
+                                   progress=lambda r, n, size: st.update(
+                                       f"Reading member histories… {r}/{n} read, {size:,} addresses"))
+    if res and res.get("error") and res["size"] == 0:
+        console.print(f"[red]Error:[/red] {untrusted.rich(res['error'])}")
+        raise typer.Exit(1)
+    if res is None:
+        msg = "offline: no stored cluster for this address"
+        if as_json:
+            typer.echo(json.dumps({"cluster": None, "note": msg}))
+        else:
+            console.print(f"[dim]{msg}[/dim]")
         return
-    console.print(render.cluster_table(address, peers))
-    console.print(f"[dim]{cj_note}[/dim]")
-    console.print("\n[dim]Heuristic (common-input): addresses that co-sign inputs of one transaction are "
-                  "almost always controlled by the same party. Strong lead, not proof; "
-                  "no address gets a label from it.[/dim]")
+    res["members"] = cluster_mod.with_labels(res["members"])
+    if as_json:
+        typer.echo(json.dumps(res, indent=2, ensure_ascii=False))
+        return
+    console.print(render.cluster_report(res, show))
 
 
 store_app = typer.Typer(help="Inspect and manage locally stored chain data.")
@@ -1175,6 +1200,8 @@ def store_info():
     console.print(f"  addresses fetched: [bold]{s['addresses']}[/bold]")
     for ch, n in sorted(s["by_chain"].items(), key=lambda kv: -kv[1]):
         console.print(f"     {ch:<10} {n}")
+    console.print(f"  clusters stored  : [bold]{s['clusters']}[/bold] ({s['cluster_members']} addresses; "
+                  "store clusters lists them)")
     console.print(f"  file             : {s['path']}")
     console.print(f"  size             : {s['size_bytes']/1024:.0f} KB")
     if s["addresses"]:
@@ -1195,6 +1222,24 @@ def store_clear(
             raise typer.Exit()
     store_mod.clear()
     console.print("[green]✓ Local store cleared.[/green]")
+
+
+@store_app.command("clusters")
+def store_clusters():
+    """Stored heuristic address clusters (cluster ADDRESS grows or shows one)."""
+    from chainrecon import store as store_mod
+    rows = store_mod.cluster_list()
+    if not rows:
+        console.print("[dim]No stored clusters.[/dim]")
+        return
+    t = Table(title="Stored clusters (heuristic)", header_style="bold")
+    for col in ("Chain", "Seed", "Method", "Addresses", "Confidence", "State", "Updated"):
+        t.add_column(col)
+    for r in rows:
+        state = "complete" if r["complete"] else "incomplete: " + untrusted.plain(r["stop_reason"] or "")
+        t.add_row(r["chain"], Text(untrusted.plain(r["seed"])), r["method"], f"{r['size']:,}",
+                  r["confidence"] or "", Text(state), render._day(r["updated_at"]))
+    console.print(t)
 
 
 @store_app.command("link")
