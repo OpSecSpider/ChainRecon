@@ -13,6 +13,7 @@ hidden: the honest position is to show which claims are evidenced and which are
 inherited.
 """
 import json
+import re
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -201,6 +202,7 @@ def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List
                     "entity": labels.entity_ref(known.get("entity"), "curated"),
                     "entity_name": "", "shown": shown is known})
     shown_ds = (shown or {}).get("dataset") if shown is not known else None
+    stored = bulk.datasets()
     for r in bulk.imported_rows(address):
         out.append({"dataset": r["dataset"], "name": r["name"] or "", "type": r["type"] or "",
                     "category": r["category"] or "", "upstream": r["upstream"] or "",
@@ -212,6 +214,9 @@ def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List
                     "entity": labels.entity_ref(r["actor"], (r.get("entity_how") or "actor tag")
                                                 if r["actor"] else ""),
                     "entity_name": r.get("entity_name") or "",
+                    # add-opensanctions 2.2: an official list's claim and its version
+                    "sanction": official_claim(r),
+                    "version": (stored.get(r["dataset"]) or {}).get("version") or "",
                     "shown": (r["dataset"] == shown_ds and r["kind"] != "heuristic"
                               and not r["hidden"])})
     held = bulk.lookup(address, include_hidden=True)
@@ -228,6 +233,25 @@ def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List
                     "entity": labels.entity_ref(held.get("set_entity"), "set"),
                     "entity_name": "",
                     "shown": held.get("dataset") == shown_ds and not held.get("hidden")})
+    return out
+
+
+def official_claim(row: dict) -> Optional[dict]:
+    """An official list's sanction claim on a row: {list, authority, program,
+    startDate, sourceUrl}, the URL kept only when it is http(s); None for rows of
+    other datasets (their claims are sanctions notes, design.md decision 12)."""
+    from chainrecon.labels import bulk
+    if bulk.tier(row) != 0 or not row.get("sanction"):
+        return None
+    try:
+        got = json.loads(row["sanction"])
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(got, dict):
+        return None
+    out = {k: str(got.get(k) or "") for k in ("list", "authority", "program", "startDate", "sourceUrl")}
+    if not re.match(r"^https?://", out["sourceUrl"], re.I):
+        out["sourceUrl"] = ""
     return out
 
 

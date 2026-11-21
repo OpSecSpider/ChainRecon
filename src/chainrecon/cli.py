@@ -613,9 +613,18 @@ def labels_why(
             console.print(f"      upstream  : {escape(r['upstream']) if r['upstream'] else audit_mod.NO_UPSTREAM}")
             console.print(f"      licence   : {escape(r['licence']) if r['licence'] else 'not recorded'}")
             dates = f"imported {r['imported_at'] or '—'}"
-            if r["lastmod"]:
+            if r.get("version"):
+                dates += f", OpenSanctions version {r['version']}"
+            elif r["lastmod"]:
                 dates += f", upstream date {r['lastmod']}"
             console.print(f"      dates     : {escape(dates)}")
+            s = r.get("sanction")
+            if s:
+                what = "; ".join(x for x in (s["authority"], f"programme {s['program']}" if s["program"] else "",
+                                             f"since {s['startDate']}" if s["startDate"] else "") if x)
+                console.print(f"      listed by : {escape(s['list'])}" + (f" — {escape(what)}" if what else ""))
+                if s["sourceUrl"]:
+                    console.print(f"      list entry: {escape(s['sourceUrl'])}")
             weak = "  [yellow]weak[/yellow]" if r["strength"] == 1 and r["kind"] != "heuristic" else ""
             console.print(f"      confidence: {escape(r['confidence'] or '—')} → strength "
                           f"{r['strength']}/3, {r['kind']}"
@@ -744,7 +753,8 @@ def labels_entity(
             console.print(f"  and {d['more']} more")
         return
     # imported text: printed literally, the website as text
-    console.print(f"[bold]{escape(d['name'])}[/bold] ({escape(d['id'])})")
+    console.print(f"[bold]{escape(d['name'])}[/bold] ({escape(d['id'])})"
+                  + (f" — {escape(d['schema'])}" if d.get("schema") not in (None, "Organization") else ""))
     if d["same_as"]:
         console.print(f"  same as GraphSense: {escape(', '.join(d['same_as']))}")
     for label, key in (("categories", "categories"), ("jurisdictions", "jurisdiction"),
@@ -755,6 +765,12 @@ def labels_entity(
         console.print(f"  website: {escape(d['website'])}")
     console.print(f"  record: {escape(d['source'] or 'no source recorded')}"
                   + (f", {escape(d['lastmod'])}" if d["lastmod"] else ""))
+    for s in d.get("sanctions") or []:
+        # add-opensanctions: each list that names the holder, its URL as text (http/https only)
+        url = s["sourceUrl"] if s["sourceUrl"].lower().startswith(("http://", "https://")) else ""
+        console.print("  sanction: " + escape("; ".join(x for x in (
+            s["list"], s["authority"], f"programme {s['program']}" if s["program"] else "",
+            f"since {s['startDate']}" if s["startDate"] else "", url) if x)))
     c = d["counts"]
     console.print(f"\n  [bold]addresses known on this machine: {c['total']}[/bold]"
                   + (f" on {escape(chain)}" if chain else ""))

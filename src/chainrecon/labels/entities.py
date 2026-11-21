@@ -222,7 +222,10 @@ def describe(query: str, chain: Optional[str] = None, limit: int = LIMIT_DEFAULT
             "website": rec.get("website") or "", "categories": list(rec.get("categories") or []),
             "same_as": list(rec.get("same_as") or []), "source": rec.get("source") or "",
             "topics": list(rec.get("topics") or []),
-            "sanctions": [dict(s) for s in rec.get("sanctions") or []],
+            # a source URL is given only when it is http(s) (add-opensanctions)
+            "sanctions": [dict(s, sourceUrl=s.get("sourceUrl") if re.match(
+                r"^https?://", s.get("sourceUrl") or "", re.I) else "")
+                for s in rec.get("sanctions") or []],
             "lastmod": rec.get("lastmod") or "", "dataset": rec.get("dataset") or "",
             "counts": counts, "addresses": listed, "shown": len(listed),
             "total": counts["total"], "capped": counts["total"] > len(listed)}

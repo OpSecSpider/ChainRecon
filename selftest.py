@@ -8612,6 +8612,59 @@ finally:
     bulk127._reset()
     labels._KNOWN.clear()
 
+section("128. labels why and labels entity show each list's claim, version and licence; URLs only if http(s) (add-opensanctions 2.2)")
+import json as json128, pathlib as pathlib128
+from chainrecon.labels import bulk as bulk128, opensanctions as os128, entities as entities128
+from chainrecon import webapp as webapp128
+import chainrecon.cli as cli128
+dir128 = pathlib128.Path(tempfile.mkdtemp())
+real128 = (bulk128.DB_PATH, bulk128.HIDDEN_PATH)
+bulk128.DB_PATH, bulk128.HIDDEN_PATH = dir128 / "bulk_labels.sqlite", dir128 / "hidden_labels.json"
+bulk128._reset()
+labels._KNOWN.clear()
+A128 = "0x" + "e1" * 20
+EVIL128 = "<script>alert(1)</script>"
+try:
+    parsed128 = {"wallets": [{"id": "w", "key": A128, "chain": "eth", "holders": ["NK-x"], "topics": [],
+                              "source_url": "", "sanctions": []}],
+                 "holders": {"NK-x": {"id": "NK-x", "schema": "Person", "name": "Evil Person",
+                                      "aliases": [EVIL128], "jurisdictions": ["ru"], "website": "",
+                                      "topics": ["sanction"], "lastmod": "",
+                                      "sanctions": [{"authority": "Foreign, Commonwealth & Development Office",
+                                                     "program": "Russia", "startDate": "2024-05-01",
+                                                     "sourceUrl": "javascript:alert(1)"}]}},
+                 "skipped": {}}
+    rows128, holders128 = os128.rows_for("gb_fcdo_sanctions", parsed128,
+                                         "Foreign, Commonwealth & Development Office", "2026-11-21", "20261121-x")
+    bulk128.replace_dataset({"dataset": "os-gb_fcdo_sanctions", "title": "OpenSanctions — UK", "source": "os",
+                             "source_kind": "official-list", "url": "", "licence": os128.LICENCE,
+                             "imported_at": "2026-11-21", "version": "20261121-x"}, rows128, holders=holders128)
+    why128 = " ".join(CliRunner().invoke(cli128.app, ["labels", "why", A128]).output.split())
+    check("labels why shows the list, authority, programme and start date of the row",
+          "listed by : UK FCDO — Foreign, Commonwealth & Development Office; programme Russia; since 2024-05-01"
+          in why128, why128)
+    check("labels why shows the OpenSanctions version and the CC BY-NC 4.0 licence with the publisher",
+          "OpenSanctions version 20261121-x" in why128
+          and "CC BY-NC 4.0 (OpenSanctions); source: Foreign, Commonwealth & Development Office" in why128, why128)
+    check("a javascript: URL is not shown", "javascript" not in why128 and "list entry" not in why128, why128)
+    j128 = entities128.describe("os:NK-x")
+    check("labels entity --json: schema Person, the hostile alias as plain text, no javascript: URL",
+          j128["schema"] == "Person" and EVIL128 in j128["alias"]
+          and j128["sanctions"][0]["sourceUrl"] == "" and j128["sanctions"][0]["program"] == "Russia", str(j128))
+    api128 = webapp128.create_app().test_client().get("/api/entity?q=os:NK-x")
+    check("GET /api/entity returns the holder as JSON text with its sanctions",
+          api128.status_code == 200 and api128.get_json()["alias"] == [EVIL128]
+          and api128.get_json()["schema"] == "Person", api128.get_data(as_text=True)[:300])
+    ent128 = " ".join(CliRunner().invoke(cli128.app, ["labels", "entity", "os:NK-x"]).output.split())
+    off128 = " ".join(CliRunner().invoke(cli128.app, ["--offline", "labels", "entity", "os:NK-x"]).output.split())
+    check("labels entity prints the schema and the sanction; --offline prints the same",
+          "Evil Person (os:NK-x) — Person" in ent128 and "sanction: UK FCDO; Foreign, Commonwealth" in ent128
+          and EVIL128 in ent128 and ent128 == off128, f"{ent128} || {off128}")
+finally:
+    bulk128.DB_PATH, bulk128.HIDDEN_PATH = real128
+    bulk128._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
