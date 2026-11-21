@@ -1392,17 +1392,21 @@ def with_sanctions(address: str, hit: Optional[dict]) -> Optional[dict]:
     is not `sanctioned` (add-opensanctions decision 6)."""
     if not hit:
         return hit
-    if hit.get("type") == "sanctioned":
-        by = bulk.sanctioned_by(address)
+    # a current official row names its lists whatever label is shown: a curated
+    # entry of another type does not hide a sanctions listing (add-risk-engine decision 4)
+    by = bulk.sanctioned_by(address)
+    if by or hit.get("type") == "sanctioned":
         as_ = bulk.sanctioned_holder(address) or hit.get("sanctioned_as") or ""
     else:
-        by, as_ = [], ""
-    return dict(hit, sanctioned_by=by, sanctioned_as=as_)
+        as_ = ""
+    out = dict(hit, sanctioned_by=by, sanctioned_as=as_)
+    out["risk_categories"] = risk.categories(address, out)
+    return out
 
 
 def sanctions_line(hit: Optional[dict]) -> str:
     """'Sanctioned: OFAC SDN, UK FCDO — Garantex', or '' (plain text; the caller escapes)."""
-    if not hit or hit.get("type") != "sanctioned":
+    if not hit or (hit.get("type") != "sanctioned" and not hit.get("sanctioned_by")):
         return ""
     lists = ", ".join(s["list"] for s in hit.get("sanctioned_by") or [])
     if not lists and not hit.get("sanctioned_as"):
@@ -1492,11 +1496,21 @@ def risk_categories(address: str, hit: Optional[dict] = None) -> List[dict]:
     label is shown, and the shown label `hit` (looked up when not given)."""
     if not address:
         return []
-    return risk.categories(address, hit if hit is not None else lookup(address))
+    if hit is None:
+        hit = lookup(address)
+        if hit and hit.get("risk_categories") is not None:
+            return hit["risk_categories"]
+    return risk.categories(address, hit)
 
 
 def risk_score(address: str) -> int:
-    return RISK.get(type_of(address), 0)
+    """The maximum of the shown type's weight and the address's risk categories
+    (spec risk-scoring): an official sanctions row counts even with no label shown."""
+    hit = lookup(address)
+    cats = (hit or {}).get("risk_categories")
+    if cats is None:
+        cats = risk.categories(address, hit)
+    return risk.score(RISK.get(hit["type"] if hit else "unknown", 0), cats)
 
 
 def icon(address: str) -> str:

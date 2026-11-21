@@ -8364,8 +8364,8 @@ try:
     store124("us_ofac_sdn", parsed124((BOTH124, "NK-laz"), (GONE124, "NK-laz"), holders=LAZ124),
              "Office of Foreign Assets Control")
     f124 = labels.lookup(FBI124)
-    check("an address only on the FBI list is scam/hack, risk 85, named after its holder, not sanctioned",
-          f124["type"] == "scam" and f124["category"] == "hack" and labels.risk_score(FBI124) == 85
+    check("an address only on the FBI list is scam/hack, risk 100 from dprk (add-risk-engine), named after its holder, not sanctioned",
+          f124["type"] == "scam" and f124["category"] == "hack" and labels.risk_score(FBI124) == 100
           and f124["name"] == "Lazarus Group — Federal Bureau of Investigation attribution"
           and not f124.get("sanctioned_as"), str(f124))
     check("its entity is the holder, resolved from the sanctions list",
@@ -8838,6 +8838,58 @@ try:
 finally:
     bulk131.DB_PATH, bulk131.HIDDEN_PATH = real131
     bulk131._reset()
+    labels._KNOWN.clear()
+
+section("132. The score is the maximum of type and categories; sanctioned_by whatever label is shown (add-risk-engine 1.3)")
+import json as json132, pathlib as pathlib132
+from chainrecon.labels import bulk as bulk132
+dir132 = pathlib132.Path(tempfile.mkdtemp())
+real132 = (bulk132.DB_PATH, bulk132.HIDDEN_PATH)
+bulk132.DB_PATH, bulk132.HIDDEN_PATH = dir132 / "bulk_labels.sqlite", dir132 / "hidden_labels.json"
+bulk132._reset()
+labels._KNOWN.clear()
+CUR132, BRI132, DARK132, HID132, FBI132, RAN132 = ("0x" + f"{i:02x}" * 20 for i in range(0xc1, 0xc7))
+
+
+def row132(key, typ, category="", dataset_kind="", strength=3, actor=""):
+    return {"key": key, "chain": "eth", "name": "row", "type": typ, "category": category, "upstream": "",
+            "licence": "", "imported_at": "2026-11-21", "lastmod": "", "confidence": "", "strength": strength,
+            "kind": "attribution", "actor": actor}
+
+
+def store132(dataset, kind, rows):
+    bulk132.replace_dataset({"dataset": dataset, "title": dataset, "source": dataset, "source_kind": kind,
+                             "url": "", "licence": "", "imported_at": "2026-11-21"}, rows)
+
+
+try:
+    store132("ofac-0xb10c", "official-list", [row132(CUR132, "sanctioned"), row132(HID132, "sanctioned")])
+    store132("wallet-attribution", "aggregator", [row132(DARK132, "unknown", "darknet", strength=2)])
+    store132("ransomwhere", "community", [row132(RAN132, "scam", "ransomware: Locky", strength=1)])
+    store132("os-us_fbi_lazarus_crypto", "official-list", [row132(FBI132, "scam", "hack", actor="os:NK-laz")])
+    labels._KNOWN[CUR132] = {"name": "Curated Exchange", "type": "exchange", "source": "fixture"}
+    labels._KNOWN[BRI132] = {"name": "Some Bridge", "type": "bridge", "source": "fixture"}
+    bulk132.hide(HID132, "ofac-0xb10c", "fixture", today="2026-11-21")
+    c132 = labels.lookup(CUR132)
+    check("a curated exchange OFAC lists: type exchange, risk 100, sanctioned_by OFAC SDN, the Sanctioned line",
+          c132["type"] == "exchange" and labels.risk_score(CUR132) == 100
+          and [s["list"] for s in c132["sanctioned_by"]] == ["OFAC SDN"]
+          and labels.sanctions_line(c132).startswith("Sanctioned: OFAC SDN"), str(c132))
+    check("a bridge with no category keeps 40", labels.risk_score(BRI132) == 40
+          and labels.lookup(BRI132)["risk_categories"] == [] and labels.lookup(BRI132)["sanctioned_by"] == [])
+    check("a darknet row (type unknown) scores 85", labels.type_of(DARK132) == "unknown"
+          and labels.risk_score(DARK132) == 85)
+    check("a ransomware row keeps type scam and scores 85 with category ransomware",
+          labels.type_of(RAN132) == "scam" and labels.risk_score(RAN132) == 85
+          and labels.lookup(RAN132)["risk_categories"][0]["basis"] == "ransomware: Locky")
+    check("an FBI-only Lazarus wallet: type scam, risk 100, no Sanctioned line",
+          labels.type_of(FBI132) == "scam" and labels.risk_score(FBI132) == 100
+          and labels.sanctions_line(labels.lookup(FBI132)) == "")
+    check("a hidden OFAC row with no label shown still scores 100",
+          labels.lookup(HID132) is None and labels.risk_score(HID132) == 100)
+finally:
+    bulk132.DB_PATH, bulk132.HIDDEN_PATH = real132
+    bulk132._reset()
     labels._KNOWN.clear()
 
 print("\n" + "=" * 72)
