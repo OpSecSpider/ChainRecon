@@ -7002,6 +7002,57 @@ try:
 finally:
     es106.get_txs, es106.get_internal_txs, ch106.USE_STORE, ch106.OFFLINE, store.DB_PATH = saved106
 
+# ---------------------------------------------------------------- graph summaries
+section("107. What --branching leaves out: flows(rest=True) and `others` on graph nodes (add-graph-summaries 1.1)")
+from chainrecon import chains as ch107, trace as trace107, prices as prices107
+SEED107 = "0x" + "a7" * 20
+PAY107 = ["0x" + f"{i:040x}" for i in range(1, 44)]
+# 43 payees: payee i gets (44 - i) ETH in one transfer, payee 0 a second 1 ETH; one incoming row
+ROWS107 = [{"from": SEED107, "to": PAY107[i], "value": float(44 - i), "timestamp": 1_700_000_000 + i,
+            "hash": f"0x{i:064x}", "symbol": "ETH"} for i in range(43)]
+ROWS107.append({"from": SEED107, "to": PAY107[0], "value": 1.0, "timestamp": 1_700_000_100,
+                "hash": "0x" + "f" * 64, "symbol": "ETH"})
+ROWS107.append({"from": PAY107[5], "to": SEED107, "value": 3.0, "timestamp": 1_700_000_200,
+                "hash": "0x" + "e" * 64, "symbol": "ETH"})
+
+
+def transfers107(address, chain, limit=1000, asset=None, **kw):
+    a = ch107.norm_addr(address, chain)
+    return [dict(r) for r in ROWS107 if a in (r["from"], r["to"])]
+
+
+saved107 = (ch107.transfers, prices107.native_price)
+try:
+    ch107.transfers, prices107.native_price = transfers107, (lambda chain: None)
+    top107 = ch107.flows(SEED107, "eth", 3)
+    head107, rest107 = ch107.flows(SEED107, "eth", 3, rest=True)
+    check("flows(rest=True) returns the same top list as flows()", head107 == top107, str(head107))
+    exp107 = sum(float(44 - i) for i in range(3, 43))
+    check("others: 40 counterparties left out, their total and transfer count",
+          rest107 == {"count": 40, "value": exp107, "tx": 40}, str(rest107))
+    none107 = ch107.flows(SEED107, "eth", 50, rest=True)[1]
+    check("nothing left out: others.count is 0", none107["count"] == 0 and none107["value"] == 0, str(none107))
+    g107 = trace107.build_graph(SEED107, "eth", 1, 3)
+    root107 = next(n for n in g107["nodes"] if n["id"] == SEED107)
+    check("the followed seed carries others {count 40, value, tx 40}",
+          root107.get("others", {}).get("count") == 40 and root107["others"]["tx"] == 40
+          and abs(root107["others"]["value"] - exp107) < 1e-6, str(root107.get("others")))
+    check("the graph still draws only branching (3) recipients",
+          len({e["to"] for e in g107["edges"]}) == 3, str(len(g107["edges"])))
+    check("nodes not followed (depth reached) carry no others",
+          all("others" not in n for n in g107["nodes"] if n["id"] != SEED107))
+    gin107 = trace107.build_graph(SEED107, "eth", 1, 3, direction="in")
+    rin107 = next(n for n in gin107["nodes"] if n["id"] == SEED107)
+    check("direction=in: one sender, nothing left out, no others", "others" not in rin107, str(rin107.get("others")))
+    tree107, _ = trace107.build(SEED107, "eth", 1, 3)
+    check("the terminal tree does not mention what was left out",
+          "others" not in str(tree107) and "more" not in str(tree107).lower(), "")
+    from chainrecon import export as export107
+    gml107 = export107.render(g107, "eth", "graphml")
+    check("GraphML export unchanged by others (no such key)", "others" not in gml107, "")
+finally:
+    ch107.transfers, prices107.native_price = saved107
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -8,10 +8,10 @@ from chainrecon.labels import labels
 from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin, deadend
 
 
-def _outflows(address, chain, top, asset, direction="out"):
+def _outflows(address, chain, top, asset, direction="out", rest=False):
     """Flows for one asset on any supported chain (native coin or a token)."""
     from chainrecon import chains
-    return chains.flows(address, chain, top, direction, asset=asset)
+    return chains.flows(address, chain, top, direction, asset=asset, rest=rest)
 
 
 def coinjoin_steps(address, chain, asset=None, direction="out"):
@@ -290,7 +290,12 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
             src, dst = (key, cid) if direction == "out" else (cid, key)
             edges.append({"from": src, "to": dst, "value": round(step["value"], 8), "tx": step["tx_count"],
                           "usd": prices.usd(step["value"], price)})
-        outs = _outflows(addr, chain, branching, asset, direction)
+        # what --branching leaves out, from the same read: the page draws it as a
+        # summary node (add-graph-summaries decision 3); the tree and exports ignore it
+        outs, others = _outflows(addr, chain, branching, asset, direction, rest=True)
+        if others["count"]:
+            nodes[key]["others"] = {"count": others["count"], "value": round(others["value"], 8),
+                                    "tx": others["tx"], "usd": prices.usd(others["value"], price)}
         cut = history_cut(addr, chain, asset)
         if cut:
             nodes[key]["history_cut"] = cut
