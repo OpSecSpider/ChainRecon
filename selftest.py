@@ -9235,6 +9235,46 @@ store.clear()
 check("store clear deletes clusters too",
       store.cluster_list() == [] and store.cluster_id_of("btc", "common-input", "S1") is None)
 
+# ---------------------------------------------------------------- clusters: co-input links
+section("139. Co-input links of one address: wide, CoinJoin and cut flags (add-clustering-engine 1.2)")
+
+
+def ctx139(txid, ins, outs=(70_000, 29_000)):
+    """A plain spend: inputs from `ins` (addresses), unequal outputs, so no CoinJoin."""
+    return {"txid": txid, "status": {"confirmed": True, "block_height": 850_000, "block_time": 1_750_000_000},
+            "vin": [{"is_coinbase": False, "prevout": {"scriptpubkey_address": a, "value": 50_000 + i,
+                                                        "scriptpubkey_type": "v0_p2wpkh"}}
+                    for i, a in enumerate(ins)],
+            "vout": [{"scriptpubkey_address": f"bc1qout{txid}{j}", "value": v, "scriptpubkey_type": "v0_p2wpkh"}
+                     for j, v in enumerate(outs)]}
+
+
+saved139 = bitcoin.raw_txs
+H139 = [ctx139("t1", ["ME", "A", "A"]), ctx139("t2", ["X", "Y"]), ctx139("t3", ["ME"]),
+        ctx139("t4", ["ME"] + [f"W{i}" for i in range(24)]), w2_64]
+try:
+    bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H139[:max_txs]
+    w2_64["vin"][40]["prevout"]["scriptpubkey_address"] = "ME"
+    co139 = bitcoin.co_inputs("ME", "btc")
+    by139 = {l["txid"]: l for l in co139["links"]}
+    check("only transactions the address co-signed with others are links, inputs distinct",
+          set(by139) == {"t1", "t4", w2_64["txid"]} and by139["t1"]["inputs"] == ["A"], str(list(by139)))
+    check("a 25-input spend is a wide link, a 3-input spend is not",
+          by139["t4"]["wide"] and not by139["t1"]["wide"])
+    check("a Wasabi 2 round is flagged as CoinJoin on Bitcoin",
+          by139[w2_64["txid"]]["coinjoin"] == "wasabi2" and by139["t1"]["coinjoin"] is None)
+    check("Litecoin does not run the CoinJoin detector",
+          all(l["coinjoin"] is None for l in bitcoin.co_inputs("ME", "ltc")["links"]))
+    check("a history that fills the depth is marked cut, a shorter one is not",
+          bitcoin.co_inputs("ME", "btc", max_txs=3)["cut"] and not co139["cut"] and co139["txs"] == 5)
+    peers139, skipped139 = bitcoin.cluster("ME")
+    check("the one-hop cluster() is built on the same links",
+          skipped139 == 1 and dict(peers139).get("A") == 1 and dict(peers139).get("W3") == 1
+          and "X" not in dict(peers139))
+finally:
+    bitcoin.raw_txs = saved139
+    w2_64["vin"][40]["prevout"]["scriptpubkey_address"] = ME61
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
