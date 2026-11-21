@@ -738,6 +738,36 @@ from OpenSanctions. Every label from it cites "OpenSanctions (CC BY-NC 4.0)" and
 list's publisher. No address you investigate is sent to OpenSanctions; lookups stay
 local.
 
+**Risk categories.** The label's type says what an address is in a trace
+(an exchange the trail stops at, a mixer, a bridge); beside it, `label`,
+`profile`, case files, evidence packs and the web UI list *why* a source calls it
+risky, from a fixed set: `sanctions`, `dprk`, `terrorism` (100), `mixer` (90),
+`ransomware`, `hack`, `darknet`, `scam` (85) and `high-risk-exchange` (70). Each
+names its basis — the list and programme ("OFAC SDN · DPRK3", "Israel NBCTF · FO
+43/25"), the source's own category ("ransomware: Locky") or a curated record
+with its official source (Garantex, Grinex, SUEX, Chatex, Cryptex, Bitzlato,
+Huione, MEXC after FinCEN's November 2026 order). The score is the highest of
+the type's weight and the categories' weights, never a sum:
+
+```
+$ chainrecon label 0x0872…7243
+🔴 OFAC SDN (sanctioned): Bluenoroff — type: sanctioned, risk 100/100 — sanctions (OFAC SDN · DPRK3), dprk
+  sanctions lists from 2026-11-20
+  Sanctioned: OFAC SDN, Japan MoF — Bluenoroff
+```
+
+Categories come only from official lists, the FBI's Lazarus list, the label shown
+and its curated entity; another dataset's tag on an exchange wallet does not turn
+it red (`labels why` says which row gives which category). Sanctions fail closed:
+a current official listing counts even under a curated label of another type,
+a disputed label, or a row you hid on this machine (marked "hidden on this
+machine"). Every answer says whether sanctions lists are loaded and how old they
+are — "sanctions lists not loaded — not screened" means risk 0 says nothing.
+The assessment (`investigate`, `report`, the web UI) checks every counterparty in
+the history it read, in both directions and at any amount, for sanctioned, DPRK and
+terrorism-listed wallets. A category names what a source says; it is not proof of
+wrongdoing.
+
 With the phishing list in place, `check` also names any payment the wallet
 made to a listed address. A fake site or a signed token approval takes money
 in a single transfer, so there is no burst for the drain check to find.

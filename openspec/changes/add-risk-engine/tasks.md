@@ -17,7 +17,7 @@
 ## 3. Checks and docs
 
 - [x] 3.1 Live check on the owner's database (no network): counts per category, number of scores that changed and in which direction, five sample addresses per new category, timing of `assess` on a busy address. Verify: numbers in HANDOFF.md.
-- [ ] 3.2 Docs: `openspec/docs/architecture.md` (risk module, what it reads), `README.md` (risk categories, the score is a maximum, a category names what a source says, not proof; screening line), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian (scores that rise). Verify: docs name the vocabulary, the fail-closed rules and the screening line.
+- [x] 3.2 Docs: `openspec/docs/architecture.md` (risk module, what it reads), `README.md` (risk categories, the score is a maximum, a category names what a source says, not proof; screening line), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian (scores that rise). Verify: docs name the vocabulary, the fail-closed rules and the screening line.
 - [ ] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-risk-engine --strict`; HANDOFF.md. Verify: both pass.
 
 ## Workflow follow-up

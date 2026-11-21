@@ -204,6 +204,31 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   2-of-3 and unsorted 2-of-2 spends; the swap case is synthetic, no public swap txid
   could be confirmed), refreshed by hand with `tools/refresh_deadend_fixtures.py`.
 
+## Risk
+
+`risk.py` (add-risk-engine) answers "why is this address risky": a list of risk
+categories beside the label's type, which is left alone (trace decisions, colours
+and filters still read the type).
+
+- **Vocabulary.** `risk.WEIGHTS`: sanctions, dprk, terrorism 100; mixer 90;
+  ransomware, hack, darknet, scam 85; high-risk-exchange 70. `labels.risk_score()` =
+  max(`labels.RISK[type]`, category weights).
+- **Where categories come from** (`risk.categories(address, hit, entity_rec)`, called
+  by `labels.with_sanctions`, so every label object carries `risk_categories`):
+  official rows from `bulk.imported_rows()` whatever label is shown, hidden ones
+  included and marked (`program_categories`: `DPRK*` → dprk; SDGT, FTO, UK
+  Counter-Terrorism, `os-il_mod_crypto` → terrorism; FBI list → dprk + hack; an
+  `os-*` holder the FBI list names → dprk via the `imported_actor` index); the shown
+  label's dataset/category/type (`label_category`); the shown label's curated entity
+  record when it carries `risk` and `risk_source` in `entities.json`. Nothing else.
+- **Screening.** `risk.screening()` reads `datasets`: `ofac-0xb10c` and `os-*` except
+  the FBI list; stale after 30 days. In `/api/label`, `/api/profile`, the case-file
+  summary and evidence packs.
+- **Exposure.** `assess.exposure_signals()` builds counterparty totals from the rows
+  `assess` already read (≤1,000, no dust floor, no CoinJoin rows) and looks up every
+  counterparty for sanctions/dprk/terrorism; other categories, exchanges and bridges
+  from the top `branching` per direction. SQLite reads only, no new cache.
+
 ## Chains and their sources
 
 | Chain | Fetcher | Host | Key |
