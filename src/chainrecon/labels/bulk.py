@@ -29,6 +29,7 @@ import json
 import re
 import sqlite3
 import time
+import unicodedata
 import zipfile
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
@@ -68,17 +69,28 @@ def _create(c: sqlite3.Connection) -> None:
               "set_name TEXT) WITHOUT ROWID")
     c.execute("CREATE TABLE IF NOT EXISTS sets (set_name TEXT PRIMARY KEY, name TEXT, "
               "type TEXT, role TEXT, source TEXT, source_kind TEXT, snapshot TEXT, "
-              "url TEXT, count INTEGER, imported_at INTEGER)")
+              "url TEXT, count INTEGER, imported_at INTEGER, entity TEXT)")
     # imported lists: one row per (address, dataset), provenance per row
     c.execute("CREATE TABLE IF NOT EXISTS imported (key TEXT NOT NULL, dataset TEXT NOT NULL, "
               "chain TEXT, name TEXT, type TEXT, category TEXT, upstream TEXT, licence TEXT, "
               "imported_at TEXT, lastmod TEXT, confidence TEXT, strength INTEGER, kind TEXT, "
-              "actor TEXT, sanction TEXT, PRIMARY KEY (key, dataset)) WITHOUT ROWID")
+              "actor TEXT, sanction TEXT, entity_name TEXT, entity_how TEXT, "
+              "PRIMARY KEY (key, dataset)) WITHOUT ROWID")
     c.execute("CREATE TABLE IF NOT EXISTS datasets (dataset TEXT PRIMARY KEY, title TEXT, "
               "source TEXT, source_kind TEXT, url TEXT, licence TEXT, count INTEGER, "
               "imported_at TEXT)")
     _upgrade(c)
 
+
+# entities (add-entity-model, design.md decision 2): one record per GraphSense
+# actor, replaced with the TagPacks dataset; aliases are normalised names, ids
+# and website hosts used for exact matching (decision 4)
+_ENTITIES_SQL = ("CREATE TABLE IF NOT EXISTS entities (id TEXT PRIMARY KEY, name TEXT, "
+                 "categories TEXT, jurisdictions TEXT, website TEXT, aliases TEXT, source TEXT, "
+                 "dataset TEXT, lastmod TEXT, imported_at TEXT) WITHOUT ROWID")
+_ALIASES_SQL = ("CREATE TABLE IF NOT EXISTS entity_aliases (alias TEXT NOT NULL, id TEXT NOT NULL, "
+                "PRIMARY KEY (alias, id)) WITHOUT ROWID")
+_ACTOR_INDEX_SQL = "CREATE INDEX IF NOT EXISTS imported_actor ON imported (actor)"
 
 _FREEZES_SQL = ("CREATE TABLE IF NOT EXISTS freezes (key TEXT NOT NULL, chain TEXT NOT NULL, "
                 "issuer TEXT NOT NULL, token TEXT, dataset TEXT NOT NULL, as_of TEXT, "
@@ -96,12 +108,29 @@ def _upgrade(c: sqlite3.Connection) -> None:
     if not _has_table(c, "freezes"):    # add-stablecoin-freeze-facts
         with c:
             c.execute(_FREEZES_SQL)
+    # add-entity-model (decisions 2, 10): entity tables, the wallet-attribution
+    # entity name and how a row's entity was resolved, a set's entity
+    with c:
+        if _has_table(c, "imported"):
+            cols = {r[1] for r in c.execute("PRAGMA table_info(imported)")}
+            for col in ("entity_name", "entity_how"):
+                if col not in cols:
+                    c.execute(f"ALTER TABLE imported ADD COLUMN {col} TEXT")
+            c.execute(_ACTOR_INDEX_SQL)
+        if _has_table(c, "sets") and "entity" not in {
+                r[1] for r in c.execute("PRAGMA table_info(sets)")}:
+            c.execute("ALTER TABLE sets ADD COLUMN entity TEXT")
+        c.execute(_ENTITIES_SQL)
+        c.execute(_ALIASES_SQL)
 
 
 # columns of an imported row, in table order
 IMPORTED_COLS = ("key", "dataset", "chain", "name", "type", "category", "upstream", "licence",
                  "imported_at", "lastmod", "confidence", "strength", "kind", "actor",
-                 "sanction")
+                 "sanction", "entity_name", "entity_how")
+# columns of a stored entity, in table order (add-entity-model decision 2)
+ENTITY_COLS = ("id", "name", "categories", "jurisdictions", "website", "aliases", "source",
+               "dataset", "lastmod", "imported_at")
 # columns of a stored stablecoin freeze, in table order
 FREEZE_COLS = ("key", "chain", "issuer", "token", "dataset", "as_of", "imported_at", "upstream")
 DATASET_COLS = ("dataset", "title", "source", "source_kind", "url", "licence", "count",
@@ -125,15 +154,49 @@ def _clean(v):
     return untrusted.plain(v) if isinstance(v, str) else v
 
 
+def normalise(name: str) -> str:
+    """A name or id as entity matching compares it (add-entity-model decision 4):
+    lower case, accents dropped, only letters and digits, a trailing 'exchange',
+    'com' or 'io' dropped ('Binance.com' and 'binance' are the same)."""
+    t = unicodedata.normalize("NFKD", untrusted.plain(name)).encode("ascii", "ignore").decode()
+    t = re.sub(r"[^a-z0-9]", "", t.lower())
+    stripped = re.sub(r"(?:exchange|com|io)$", "", t)
+    return stripped or t
+
+
+def host(uri: str) -> str:
+    """A website's host: 'https://www.Binance.com/en' → 'binance.com'; '' if none."""
+    t = untrusted.plain(uri).strip().lower()
+    t = re.sub(r"^[a-z][a-z0-9+.-]*://", "", t).split("/", 1)[0].split("?", 1)[0]
+    t = t.rsplit("@", 1)[-1].split(":", 1)[0]
+    t = t[4:] if t.startswith("www.") else t
+    return t if re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", t) else ""
+
+
+def _entity_aliases(e: dict) -> set:
+    """The normalised forms an entity is matched by: id, name, aliases, hosts."""
+    forms = {normalise(e["id"]), normalise(e.get("name") or "")}
+    for a in e.get("aliases") or []:
+        forms.add(normalise(a))
+    for h in [e.get("website") or ""] + list(e.get("hosts") or []):
+        if h:
+            forms.add(h)
+            forms.add(normalise(h))
+    return {f for f in forms if f}
+
+
 def replace_dataset(meta: dict, rows: Iterable[dict],
-                    freezes: Optional[Iterable[dict]] = None) -> int:
+                    freezes: Optional[Iterable[dict]] = None,
+                    entities: Optional[Iterable[dict]] = None) -> int:
     """Store one dataset's rows, replacing its previous copy in one transaction.
 
     `meta` holds the DATASET_COLS (count is filled in); each row the IMPORTED_COLS
     except `dataset`. `freezes` (FREEZE_COLS except `dataset`) replace the
     dataset's stored stablecoin freezes in the same transaction; None leaves them
-    as they are. A failure leaves the previous copy in place. Returns the number
-    of addresses stored.
+    as they are. `entities` (id, name, categories, jurisdictions, website, aliases,
+    hosts, lastmod, source) replace the dataset's stored entities the same way
+    (add-entity-model decision 2). A failure leaves the previous copy in place.
+    Returns the number of addresses stored.
     """
     name = meta["dataset"]
     fresh: Dict[str, tuple] = {}
@@ -158,6 +221,26 @@ def replace_dataset(meta: dict, rows: Iterable[dict],
                               [tuple(f["key"].strip().lower() if col == "key"
                                      else name if col == "dataset" else _clean(f.get(col))
                                      for col in FREEZE_COLS) for f in freezes])
+            if entities is not None:
+                c.execute("DELETE FROM entity_aliases WHERE id IN "
+                          "(SELECT id FROM entities WHERE dataset = ?)", (name,))
+                c.execute("DELETE FROM entities WHERE dataset = ?", (name,))
+                for e in entities:
+                    e = {k: _clean(v) if isinstance(v, str) else
+                         [_clean(x) for x in v] if isinstance(v, list) else v
+                         for k, v in e.items()}
+                    shown = list(dict.fromkeys(list(e.get("aliases") or [])
+                                               + list(e.get("hosts") or [])))
+                    c.execute(f"INSERT OR REPLACE INTO entities VALUES "
+                              f"({','.join('?' * len(ENTITY_COLS))})",
+                              (e["id"], e.get("name") or e["id"],
+                               json.dumps(list(e.get("categories") or [])),
+                               json.dumps(list(e.get("jurisdictions") or [])),
+                               e.get("website") or "", json.dumps(shown),
+                               e.get("source") or "", name, e.get("lastmod") or "",
+                               meta.get("imported_at", "")))
+                    c.executemany("INSERT OR IGNORE INTO entity_aliases VALUES (?, ?)",
+                                  [(a, e["id"]) for a in _entity_aliases(e)])
             c.execute(f"INSERT OR REPLACE INTO datasets VALUES "
                       f"({','.join('?' * len(DATASET_COLS))})",
                       tuple(len(fresh) if col == "count" else meta.get(col, "")
@@ -186,6 +269,63 @@ def drop_dataset(name: str) -> int:
         c.close()
     _reset()
     return gone
+
+
+def stored_entity(entity_id: str) -> Optional[dict]:
+    """One stored entity record (ENTITY_COLS, lists decoded), or None."""
+    c = _db()
+    if c is None or not _has_table(c, "entities"):
+        return None
+    r = c.execute(f"SELECT {', '.join(ENTITY_COLS)} FROM entities WHERE id = ?",
+                  (entity_id,)).fetchone()
+    if not r:
+        return None
+    e = dict(zip(ENTITY_COLS, r))
+    for col in ("categories", "jurisdictions", "aliases"):
+        try:
+            e[col] = [str(x) for x in json.loads(e[col] or "[]")]
+        except (TypeError, ValueError):
+            e[col] = []
+    return e
+
+
+def entity_ids_for(form: str) -> List[str]:
+    """Ids of stored entities matched by a normalised name or a host."""
+    c = _db()
+    if c is None or not _has_table(c, "entity_aliases") or not form:
+        return []
+    return [r[0] for r in c.execute("SELECT DISTINCT id FROM entity_aliases WHERE alias = ? "
+                                    "ORDER BY id", (form,))]
+
+
+def entity_names(dataset: str) -> Dict[str, int]:
+    """A dataset's stored entity names (not empty) → number of rows."""
+    c = _db()
+    if c is None or not _has_table(c, "imported"):
+        return {}
+    return dict(c.execute("SELECT entity_name, COUNT(*) FROM imported WHERE dataset = ? "
+                          "AND entity_name IS NOT NULL AND entity_name <> '' "
+                          "GROUP BY entity_name", (dataset,)).fetchall())
+
+
+def set_entity_matches(dataset: str, found: Dict[str, Optional[str]]) -> None:
+    """Record name matches on a dataset's rows: the matched id as the row's actor
+    with entity_how 'name match', or no actor when the name matched nothing."""
+    c = _db()
+    if c is None or not found:
+        return
+    with c:
+        c.executemany("UPDATE imported SET actor = ?, entity_how = ? "
+                      "WHERE dataset = ? AND entity_name = ?",
+                      [(i or "", "name match" if i else "", dataset, n) for n, i in found.items()])
+
+
+def entity_count() -> int:
+    """Stored entity records."""
+    c = _db()
+    if c is None or not _has_table(c, "entities"):
+        return 0
+    return c.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
 
 
 def datasets() -> Dict[str, dict]:
@@ -339,6 +479,9 @@ def lookup_imported(address: str) -> Optional[dict]:
     if row is None:
         return None
     name, entity = row["name"], None
+    # the address's entity (add-entity-model decision 3): the row's actor, set by
+    # GraphSense or by matching a wallet-attribution name (entity_how)
+    how = (row.get("entity_how") or "actor tag") if row["actor"] else ""
     if tier(row) == 0 and row["type"] == "sanctioned":
         # the official list gives the flag; another dataset's sanctions tag
         # (GraphSense `aidecisions_ofac`) may give the sanctioned entity's name
@@ -357,8 +500,8 @@ def lookup_imported(address: str) -> Optional[dict]:
             "chain": row["chain"], "dataset": row["dataset"], "upstream": row["upstream"],
             "licence": row["licence"], "confidence": row["confidence"],
             "strength": row["strength"], "kind": row["kind"], "category": row["category"],
-            "actor": row["actor"] or "",
-            "entity": entity["name"] if entity else ""}
+            "actor": row["actor"] or "", "entity_how": how,
+            "sanctioned_as": entity["name"] if entity else ""}
 
 
 def sanction_claims(rows: List[dict]) -> List[dict]:
@@ -422,18 +565,18 @@ def lookup(address: str, include_hidden: bool = False) -> Optional[dict]:
     if c is None:
         return None
     row = c.execute("SELECT s.name, s.type, s.role, s.source, s.source_kind, s.snapshot, l.chain, "
-                    "s.set_name, s.url "
+                    "s.set_name, s.url, s.entity "
                     "FROM labels l JOIN sets s USING (set_name) WHERE l.key = ?",
                     (address.strip().lower(),)).fetchone()
     if not row:
         return None
-    name, typ, role, source, kind, snapshot, chain, set_name, url = row
+    name, typ, role, source, kind, snapshot, chain, set_name, url, ent = row
     hid = hidden_entry(address, set_name)
     if hid and not include_hidden:
         return None
     return {"name": name, "type": typ, "role": role, "source": source,
             "source_kind": kind, "added": snapshot, "chain": chain, "dataset": set_name,
-            "url": url or "", "hidden": hid}
+            "url": url or "", "hidden": hid, "set_entity": ent or ""}
 
 
 def sets() -> Dict[str, dict]:
@@ -534,12 +677,12 @@ def import_okx(source: Optional[str] = None,
             with c:
                 c.execute("DELETE FROM labels WHERE set_name = 'okx'")
                 c.executemany("INSERT OR REPLACE INTO labels VALUES (?, ?, ?)", rows.values())
-                c.execute("INSERT OR REPLACE INTO sets VALUES (?,?,?,?,?,?,?,?,?,?)", (
+                c.execute("INSERT OR REPLACE INTO sets VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
                     "okx", "OKX deposit address", "exchange", "deposit",
                     f"one of the ~{len(rows) // 1000}k addresses OKX signed ('I am an OKX "
                     f"address') in its proof-of-reserves snapshot {snapshot} ({url}); most are "
                     "customer deposit addresses. Signature not verified by ChainRecon.",
-                    "self-published", snapshot, url, len(rows), int(time.time())))
+                    "self-published", snapshot, url, len(rows), int(time.time()), "okex"))
         finally:
             c.close()
     finally:

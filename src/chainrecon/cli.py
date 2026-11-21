@@ -618,13 +618,49 @@ def labels_why(
             console.print(f"      confidence: {escape(r['confidence'] or '—')} → strength "
                           f"{r['strength']}/3, {r['kind']}"
                           + (f", {escape(r['source_kind'])}" if r["source_kind"] else "") + weak)
-            if r["actor"]:
+            if r.get("entity"):
+                ent = r["entity"]
+                console.print(f"      entity    : {escape(ent['name'])} ({escape(ent['id'])}), "
+                              f"{escape(ent['how'])}"
+                              + (" — entity record not found" if ent.get("missing") else ""))
+            elif r.get("entity_name"):
+                console.print(f"      entity    : named {escape(r['entity_name'])} by "
+                              f"{escape(r['dataset'])}; not matched to an entity record")
+            elif r["actor"]:
                 console.print(f"      actor     : {escape(r['actor'])}")
             if r.get("disputed") is not None:
                 console.print(f"      [yellow]dispute   : {escape(labels.describe_dispute(r['disputed']))}[/yellow]")
             if r.get("hidden"):
                 console.print(f"      [yellow]hidden    : {escape(audit_mod.describe_hidden(r['hidden']))}[/yellow]"
                               f" — `chainrecon labels unhide` shows it again")
+    def entity_block():
+        # add-entity-model decision 3: the entity of the shown label's own source;
+        # imported text printed literally, a website as text
+        ent = e.get("entity")
+        if e.get("entity_withheld"):
+            console.print("  entity  : [yellow]withheld while the label is disputed[/yellow]")
+        elif ent and ent.get("missing"):
+            console.print(f"  entity  : {escape(ent['id'])} ({escape(ent['how'])}) — "
+                          "[yellow]entity record not found[/yellow]")
+        elif ent:
+            console.print(f"  entity  : [bold]{escape(ent['name'])}[/bold] ({escape(ent['id'])}), "
+                          f"{escape(ent['how'])}")
+            if ent.get("same_as"):
+                console.print(f"            same as GraphSense {escape(', '.join(ent['same_as']))}")
+            for label, key in (("categories", "categories"), ("jurisdictions", "jurisdictions")):
+                if ent.get(key):
+                    console.print(f"            {label}: {escape(', '.join(ent[key]))}")
+            if ent.get("website"):
+                console.print(f"            website: {escape(ent['website'])}")
+            console.print(f"            record: {escape(ent.get('source') or 'no source recorded')}"
+                          + (f", {escape(ent['lastmod'])}" if ent.get("lastmod") else ""))
+        else:
+            console.print("  entity  : [dim]none named by the label's source[/dim]")
+        if e.get("entities_disagree"):
+            console.print("  [yellow]sources disagree on the entity:[/yellow] " + escape("; ".join(
+                f"{d['name']} ({d['id']}) per {', '.join(d['datasets'])}"
+                for d in e["entities_disagree"])))
+
     if not e["known"]:
         console.print("[dim]No label for this address — the tool makes no claim about it.[/dim]")
         console.print("[dim]Unlabelled does not mean innocent; it means unknown.[/dim]")
@@ -636,6 +672,7 @@ def labels_why(
         console.print(f"  [yellow]dispute : {_t(labels.describe_dispute(e['disputed']))}[/yellow]")
         console.print(f"            recorded as {_t(e['claimed_type'])}; shown as disputed, "
                       "not used for risk until reviewed")
+    entity_block()
     console.print(f"  source  : {_t(e['source']) if e['source'] else '[yellow]none recorded[/yellow]'}")
     console.print(f"  kind    : {_t(e['source_kind'] or '—')}  (strength {e['strength']}/3)")
     if e.get("added"):
@@ -670,6 +707,66 @@ def labels_hide(
                   f"for {_t(address)} on this machine ({_t(str(bulk.HIDDEN_PATH))}).")
     console.print("[dim]It stays in the database and in `labels why`, marked hidden; "
                   "report it to the dataset's maintainers too.[/dim]")
+
+
+@labels_app.command("entity")
+def labels_entity(
+    query: str = typer.Argument(..., help="Entity id (binance, cr:htx), name or website host"),
+    chain: Optional[str] = typer.Option(None, "--chain", "-c", help="Only addresses on this chain"),
+    limit: int = typer.Option(50, "--limit", "-n", min=1, max=1000,
+                              help="Addresses to list (1-1000); all are counted"),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON (FollowTheMoney names)"),
+):
+    """Who is an entity, and which addresses does this machine know for it? Local data only."""
+    import json as _json
+    from rich.markup import escape
+    from chainrecon.labels import entities as entities_mod
+    try:
+        d = entities_mod.describe(query, chain, limit)
+    except ValueError as e:
+        console.print(f"[red]{_t(str(e))}[/red]")
+        raise typer.Exit(2)
+    if d is None:
+        console.print(f"no entity matches {_t(query)}")
+        raise typer.Exit(1)
+    if as_json:
+        typer.echo(_json.dumps(d, indent=2, ensure_ascii=False))
+        return
+    if "candidates" in d:
+        console.print(f"{len(d['candidates']) + d['more']} entities match {_t(query)}:")
+        for c in d["candidates"]:
+            console.print(f"  {escape(c['id'])}  {escape(c['name'])}")
+        if d["more"]:
+            console.print(f"  and {d['more']} more")
+        return
+    # imported text: printed literally, the website as text
+    console.print(f"[bold]{escape(d['name'])}[/bold] ({escape(d['id'])})")
+    if d["same_as"]:
+        console.print(f"  same as GraphSense: {escape(', '.join(d['same_as']))}")
+    for label, key in (("categories", "categories"), ("jurisdictions", "jurisdiction"),
+                       ("aliases", "alias")):
+        if d[key]:
+            console.print(f"  {label}: {escape(', '.join(d[key]))}")
+    if d["website"]:
+        console.print(f"  website: {escape(d['website'])}")
+    console.print(f"  record: {escape(d['source'] or 'no source recorded')}"
+                  + (f", {escape(d['lastmod'])}" if d["lastmod"] else ""))
+    c = d["counts"]
+    console.print(f"\n  [bold]addresses known on this machine: {c['total']}[/bold]"
+                  + (f" on {escape(chain)}" if chain else ""))
+    if c["by_chain"]:
+        console.print("  by chain : " + escape(", ".join(f"{k} {v}" for k, v in c["by_chain"].items())))
+        console.print("  by source: " + escape(", ".join(f"{k} {v}" for k, v in c["by_source"].items())))
+    for a in d["addresses"]:
+        console.print(f"  {escape(a['publicKey'])}{'*' if a.get('case_lost') else ''}  "
+                      f"{escape(a['chain'])}  {escape(a['label'])}  [dim]{escape(a['source'])}"
+                      + (f", {escape(a['how'])}" if a["how"] else "") + "[/dim]")
+    if any(a.get("case_lost") for a in d["addresses"]):
+        console.print("  [dim]* stored lower-case by its dataset; the chain spells it with "
+                      "capitals — find the original spelling before using it[/dim]")
+    if d["capped"]:
+        console.print(f"  [yellow]showing {d['shown']} of {d['total']:,} addresses; "
+                      f"--limit up to {entities_mod.LIMIT_MAX}[/yellow]")
 
 
 @labels_app.command("unhide")
@@ -755,6 +852,7 @@ def update_labels(
                           f"[bold]{n}[/bold] addresses")
         except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile) as e:
             console.print(f"  [red]✗[/red] OKX signed addresses: {e}")
+    console.print(f"  {_t(labels.entities_summary())}")
     console.print(f"[green]Done.[/green] {labels.count()} curated and imported labels loaded"
                   + (f", plus {sum(s['count'] for s in bulk.sets().values())} exchange addresses"
                      if bulk.sets() else "") + ".")

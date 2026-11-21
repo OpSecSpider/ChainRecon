@@ -91,6 +91,7 @@ def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
         cp = r["counterparty"]
         r["cp_label"] = _labels.label_of(cp) or None if cp else None
         r["cp_type"] = _labels.type_of(cp) if cp else "unknown"
+        r["cp_entity"] = _labels.entity_of(cp) if cp else None
         r.setdefault("noise", None)
     return out
 
@@ -171,7 +172,7 @@ def groups(rows: List[Dict]) -> List[Dict]:
             g = agg[k] = {"counterparty": k[0], "direction": k[1], "count": 0, "total": 0.0,
                           "symbol": sym, "first": ts, "last": ts,
                           "cp_label": r.get("cp_label"), "cp_type": r.get("cp_type", "unknown"),
-                          "keys": []}
+                          "cp_entity": r.get("cp_entity"), "keys": []}
         g["count"] += 1
         g["total"] += r.get("value") or 0
         g["first"], g["last"] = min(g["first"], ts), max(g["last"], ts)

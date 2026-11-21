@@ -1569,7 +1569,7 @@ try:
     with c38:                                      # OKX's signed set, as import_okx stores it
         c38.executemany("INSERT INTO labels VALUES (?, 'eth', 'okx')", [(ALL38,), (SELF38,), (OKX38,)])
         c38.execute("INSERT INTO sets VALUES ('okx', 'OKX deposit address', 'exchange', 'deposit', "
-                    "'OKX fixture', 'self-published', '2026-09-08', '', 3, 0)")
+                    "'OKX fixture', 'self-published', '2026-09-08', '', 3, 0, 'okex')")
     c38.close()
     bulk31._reset()
     labels._KNOWN.clear()
@@ -2423,7 +2423,9 @@ try:
           "graphsense-tagpacks" in why46 and "eth-labels" in why46
           and "https://example.org/proof" in why46 and "licence : MIT" in why46
           and "service_data → strength 2/3, attribution" in why46
-          and "upstream date 2025-01-02" in why46 and "actor : fixture_ex" in why46, why46)
+          and "upstream date 2025-01-02" in why46
+          # the actor line became the entity line (add-entity-model 2.1)
+          and "entity : fixture_ex (fixture_ex), actor tag" in why46, why46)
     check("a dataset without an upstream says 'no upstream source cited'; strength 1 is weak",
           "no upstream source cited" in why46 and "strength 1/3, attribution, explorer-tag weak" in why46,
           why46)
@@ -7463,6 +7465,646 @@ check("From a case… lists /api/cases and opens /api/case-graph through openInv
 check("clicking a summary node or its arrow opens its panel; a double-click opens no explorer",
       "sm?inspectSummary(sm)" in html112 and "if(sm){ inspectSummary(sm); return; }" in html112
       and "if(!p.nodes.length||sumNode(p.nodes[0])) return;" in html112)
+
+# ---------------------------------------------------------------- entity model
+section("113. Entity tables, columns and an older database upgraded in place (add-entity-model 1.1)")
+import sqlite3 as sqlite113, pathlib as pathlib113
+from chainrecon.labels import bulk as bulk113
+dir113 = pathlib113.Path(tempfile.mkdtemp())
+real113 = (bulk113.DB_PATH, bulk113.HIDDEN_PATH)
+bulk113.DB_PATH, bulk113.HIDDEN_PATH = dir113 / "bulk_labels.sqlite", dir113 / "hidden_labels.json"
+bulk113._reset()
+E113 = "0x" + "13" * 20
+try:
+    old113 = sqlite113.connect(bulk113.DB_PATH)      # a database from before add-entity-model
+    old113.execute("CREATE TABLE imported (key TEXT NOT NULL, dataset TEXT NOT NULL, chain TEXT, "
+                   "name TEXT, type TEXT, category TEXT, upstream TEXT, licence TEXT, imported_at TEXT, "
+                   "lastmod TEXT, confidence TEXT, strength INTEGER, kind TEXT, actor TEXT, sanction TEXT, "
+                   "PRIMARY KEY (key, dataset)) WITHOUT ROWID")
+    old113.execute("CREATE TABLE sets (set_name TEXT PRIMARY KEY, name TEXT, type TEXT, role TEXT, "
+                   "source TEXT, source_kind TEXT, snapshot TEXT, url TEXT, count INTEGER, imported_at INTEGER)")
+    old113.execute("CREATE TABLE labels (key TEXT PRIMARY KEY, chain TEXT, set_name TEXT) WITHOUT ROWID")
+    old113.execute("CREATE TABLE datasets (dataset TEXT PRIMARY KEY, title TEXT, source TEXT, source_kind TEXT, "
+                   "url TEXT, licence TEXT, count INTEGER, imported_at TEXT)")
+    old113.execute("INSERT INTO imported VALUES (?, 'fixture113', 'eth', 'Old row', 'exchange', 'exchange', "
+                   "'', 'CC0', '2026-11-01', '', 'high', 2, 'attribution', 'kucoin', NULL)", (E113,))
+    old113.commit()
+    old113.close()
+    c113 = bulk113._db()
+    icols113 = [r[1] for r in c113.execute("PRAGMA table_info(imported)")]
+    scols113 = [r[1] for r in c113.execute("PRAGMA table_info(sets)")]
+    idx113 = {r[1] for r in c113.execute("PRAGMA index_list(imported)")}
+    check("an older database gains entity_name/entity_how, sets.entity, the actor index and both entity tables",
+          icols113[-2:] == ["entity_name", "entity_how"] and tuple(icols113) == bulk113.IMPORTED_COLS
+          and scols113[-1] == "entity" and "imported_actor" in idx113
+          and bulk113._has_table(c113, "entities") and bulk113._has_table(c113, "entity_aliases"),
+          f"{icols113} {scols113} {idx113}")
+    r113 = bulk113.imported_rows(E113)
+    check("its rows survive the upgrade with empty entity columns",
+          len(r113) == 1 and r113[0]["actor"] == "kucoin" and r113[0]["entity_name"] is None
+          and r113[0]["entity_how"] is None, str(r113))
+    ecols113 = tuple(r[1] for r in c113.execute("PRAGMA table_info(entities)"))
+    check("the entities table has the columns of ENTITY_COLS", ecols113 == bulk113.ENTITY_COLS, str(ecols113))
+    bulk113._reset()
+    again113 = bulk113._db()
+    check("opening an upgraded database again changes nothing",
+          [r[1] for r in again113.execute("PRAGMA table_info(imported)")] == icols113)
+    meta113 = {"dataset": "fixture113", "title": "fixture", "source": "fixture", "source_kind": "research",
+               "url": "", "licence": "CC0", "imported_at": "2026-11-21"}
+    n113 = bulk113.replace_dataset(meta113, [{"key": E113, "chain": "eth", "name": "New row", "type": "exchange",
+                                              "category": "exchange", "upstream": "", "licence": "CC0",
+                                              "imported_at": "2026-11-21", "lastmod": "", "confidence": "high",
+                                              "strength": 2, "kind": "attribution", "actor": "",
+                                              "entity_name": "KuCoin", "entity_how": ""}])
+    r113 = bulk113.imported_rows(E113)
+    check("a dataset replaced after the upgrade stores entity_name",
+          n113 == 1 and r113[0]["entity_name"] == "KuCoin" and r113[0]["name"] == "New row", str(r113))
+finally:
+    bulk113.DB_PATH, bulk113.HIDDEN_PATH = real113
+    bulk113._reset()
+
+section("114. Entities from the GraphSense ActorPack and curated records (add-entity-model 1.2)")
+import io as io114, zipfile as zip114, pathlib as pathlib114
+from chainrecon.labels import bulk as bulk114
+dir114 = pathlib114.Path(tempfile.mkdtemp())
+real114 = (bulk114.DB_PATH, bulk114.HIDDEN_PATH, labels.requests.get, labels.SOURCES)
+bulk114.DB_PATH, bulk114.HIDDEN_PATH = dir114 / "bulk_labels.sqlite", dir114 / "hidden_labels.json"
+bulk114._reset()
+TP114 = next(s for s in labels.SOURCES if s["dataset"] == "graphsense-tagpacks")
+A114 = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+PACK114 = f"""title: fixture
+creator: selftest
+source: https://example.org/por
+lastmod: 2026-01-02
+currency: BTC
+category: exchange
+confidence: service_data
+tags:
+- address: {A114}
+  label: fixture exchange
+  actor: okex
+"""
+ACTORS114 = """title: Graphsense Actors
+lastmod: '2026-10-14'
+actors:
+- id: okex
+  label: OKX
+  jurisdictions: [SC, BS]
+  categories: [organization, exchange]
+  uri: okx.com
+  aliases: [okx]
+  context:
+    uris: [www.okx.com, https://www.okex.com/en]
+    legal_name: Fixture OKX Ltd
+    images: [icons.example/okx.png]
+- id: huobi
+  label: Huobi
+  categories: [organization, exchange]
+  uri: huobi.com
+  aliases: [htx]
+- id: evil
+  label: "<b>[bold]Evil\\x1b[31m</b>"
+  categories: [exchange]
+  uri: "javascript:alert(1)"
+- {label: no id here}
+- id: cr:fake
+  label: Not allowed
+"""
+def zip114_of(actors):
+    buf = io114.BytesIO()
+    with zip114.ZipFile(buf, "w") as z:
+        z.writestr("graphsense-tagpacks-master/packs/fixture.yaml", PACK114)
+        if actors is not None:
+            z.writestr("graphsense-tagpacks-master/actors/graphsense.actorpack.yaml", actors)
+    return buf.getvalue()
+class Resp114:
+    def __init__(self, body): self.content = body
+    def raise_for_status(self): pass
+body114 = {"zip": zip114_of(ACTORS114)}
+labels.requests.get = lambda url, timeout=30: Resp114(body114["zip"])
+labels.SOURCES = [TP114]
+try:
+    if labels._yaml() is None:
+        check("PyYAML is installed for the ActorPack checks", False)
+    else:
+        res114 = labels.update()
+        okex114 = labels.entity("okex")
+        check("update-labels stores the ActorPack's actors with the TagPacks dataset and says how many",
+              res114[0][2] is None and "3 entities from the ActorPack" in res114[0][3]
+              and bulk114.entity_count() == 3, str(res114))
+        check("an entity keeps id, name, categories, jurisdictions, website host, aliases, date, source",
+              okex114 is not None and (okex114["name"], okex114["categories"], okex114["jurisdictions"],
+                                      okex114["website"], okex114["lastmod"], okex114["dataset"])
+              == ("OKX", ["organization", "exchange"], ["SC", "BS"], "okx.com", "2026-10-14",
+                  "graphsense-tagpacks")
+              and okex114["aliases"] == ["okx", "Fixture OKX Ltd", "okex.com"]
+              and "ActorPack" in okex114["source"], str(okex114))
+        check("images and other context are not kept", "icons" not in json.dumps(okex114))
+        check("an actor without an id and one using the curated cr: prefix are skipped",
+              labels.entity("cr:fake") is None and bulk114.stored_entity("cr:fake") is None)
+        ev114 = bulk114.stored_entity("evil")
+        check("actor text is stored without control codes; a non-web uri gives no website",
+              ev114 is not None and "\x1b" not in ev114["name"] and ev114["website"] == "", str(ev114))
+        check("an alias id finds its entity: okx → okex; a legal name and an old host match too",
+              labels.entity("okx")["id"] == "okex" and bulk114.entity_ids_for(bulk114.normalise("Fixture OKX Ltd")) == ["okex"]
+              and bulk114.entity_ids_for("okex.com") == ["okex"])
+        htx114 = labels.entity("huobi")
+        check("a curated record is the same as an older GraphSense id: huobi → HTX (cr:htx)",
+              htx114["id"] == "cr:htx" and htx114["name"] == "HTX" and htx114["same_as"] == ["huobi"]
+              and labels.entity("cr:htx")["name"] == "HTX" and labels.entity("htx")["id"] == "cr:htx"
+              and "GraphSense" in htx114["source"], str(htx114))
+        check("an unknown id has no record", labels.entity("nobody-here") is None)
+        check("the update-labels line counts GraphSense and curated entities",
+              labels.entities_summary() == f"entities: 3 from GraphSense, {len(labels.curated_entities())} curated",
+              labels.entities_summary())
+        body114["zip"] = zip114_of("actors: [unclosed")
+        res114 = labels.update()
+        check("an unreadable ActorPack keeps the stored entities and says so; tags are still imported",
+              "could not read the ActorPack; kept the stored entities" in res114[0][3]
+              and bulk114.entity_count() == 3 and res114[0][1] == 1, str(res114))
+        body114["zip"] = zip114_of(None)
+        res114 = labels.update()
+        check("an archive without an ActorPack keeps the stored entities",
+              "no ActorPack in the archive" in res114[0][3] and bulk114.entity_count() == 3)
+        body114["zip"] = zip114_of(ACTORS114.split("- id: huobi")[0])
+        labels.update()
+        check("the next readable ActorPack replaces the stored entities",
+              bulk114.entity_count() == 1 and bulk114.stored_entity("huobi") is None
+              and bulk114.entity_ids_for("htx") == [] and labels.entity("huobi")["id"] == "cr:htx")
+        yaml114 = labels._yaml
+        labels._yaml = lambda: None
+        bulk114.DB_PATH = dir114 / "empty.sqlite"
+        bulk114._reset()
+        check("without PyYAML the line names the [labels] extra; curated entities still answer",
+              "[labels]" in labels.entities_summary() and labels.entity("cr:htx")["name"] == "HTX",
+              labels.entities_summary())
+        labels._yaml = yaml114
+    curated114 = json.loads((Path(__file__).parent / "src/chainrecon/labels/entities.json").read_text(encoding="utf-8"))
+    check("every shipped curated entity has a cr: id, a name and a cited source",
+          all(k.startswith("cr:") and v.get("name") and len(v.get("source") or "") > 20
+              for k, v in curated114.items()))
+finally:
+    bulk114.DB_PATH, bulk114.HIDDEN_PATH, labels.requests.get, labels.SOURCES = real114
+    bulk114._reset()
+    labels._KNOWN.clear()
+
+section("115. An address's entity comes from the source of its shown label (add-entity-model 1.3)")
+import sqlite3 as sqlite115, pathlib as pathlib115
+from chainrecon.labels import bulk as bulk115
+dir115 = pathlib115.Path(tempfile.mkdtemp())
+real115 = (bulk115.DB_PATH, bulk115.HIDDEN_PATH)
+bulk115.DB_PATH, bulk115.HIDDEN_PATH = dir115 / "bulk_labels.sqlite", dir115 / "hidden_labels.json"
+bulk115._reset()
+bulk115._hidden_cache.clear()
+A115 = {n: "0x" + f"{i:02d}" * 20 for i, n in enumerate(
+    ("cur", "disp", "set", "tag", "wa", "heur", "hid", "miss", "alias", "noent", "same"), start=40)}
+try:
+    meta115 = lambda ds: {"dataset": ds, "title": ds, "source": ds, "source_kind": "research", "url": "",
+                          "licence": "CC0", "imported_at": "2026-11-21"}
+    row115 = lambda key, actor="", kind="attribution", how="", name="row": {
+        "key": key, "chain": "eth", "name": name, "type": "exchange", "category": "exchange", "upstream": "",
+        "licence": "CC0", "imported_at": "2026-11-21", "lastmod": "", "confidence": "high",
+        "strength": 2 if kind == "attribution" else 0, "kind": kind, "actor": actor, "entity_how": how}
+    bulk115.replace_dataset(meta115("graphsense-tagpacks"),
+                            [row115(A115["tag"], "gemini"), row115(A115["heur"], "gemini", "heuristic"),
+                             row115(A115["hid"], "gemini"), row115(A115["miss"], "796"),
+                             row115(A115["alias"], "geminiglobal"), row115(A115["same"], "huobi"),
+                             row115(A115["noent"])],
+                            entities=[{"id": "gemini", "name": "Gemini", "categories": ["exchange"],
+                                       "aliases": ["geminiglobal"], "website": "gemini.com"},
+                                      {"id": "okex", "name": "OKX", "website": "okx.com"},
+                                      {"id": "bitget", "name": "Bitget"}])
+    bulk115.replace_dataset(meta115("wallet-attribution"), [row115(A115["wa"], "bitget", how="name match")])
+    c115 = sqlite115.connect(bulk115.DB_PATH)
+    with c115:
+        c115.execute("INSERT INTO labels VALUES (?, 'eth', 'okx')", (A115["set"],))
+        c115.execute("INSERT INTO sets VALUES ('okx', 'OKX deposit address', 'exchange', 'deposit', 'OKX fixture', "
+                     "'self-published', '2026-09-08', '', 1, 0, 'okex')")
+    c115.close()
+    bulk115._reset()
+    bulk115.hide(A115["hid"], "graphsense-tagpacks", "fixture", today="2026-11-21")
+    labels._KNOWN.clear()
+    labels._load()
+    labels._KNOWN[A115["cur"]] = {"name": "Gemini 7", "type": "exchange", "source": "fixture",
+                                  "source_kind": "research", "entity": "gemini"}
+    labels._KNOWN[A115["disp"]] = {"name": "Gemini 8", "type": "exchange", "source": "fixture",
+                                   "source_kind": "research", "entity": "gemini", "disputed": "fixture"}
+    ent115 = lambda k: (labels.lookup(A115[k]) or {}).get("entity", "no label")
+    check("a curated entry's entity field → curated",
+          ent115("cur") == {"id": "gemini", "name": "Gemini", "how": "curated"}, str(ent115("cur")))
+    check("a disputed curated entry names no entity", ent115("disp") is None, str(ent115("disp")))
+    check("an exchange-published set's entity → set",
+          ent115("set") == {"id": "okex", "name": "OKX", "how": "set"}, str(ent115("set")))
+    check("a GraphSense tag's actor → actor tag",
+          ent115("tag") == {"id": "gemini", "name": "Gemini", "how": "actor tag"}, str(ent115("tag")))
+    check("a matched wallet-attribution name → name match",
+          ent115("wa") == {"id": "bitget", "name": "Bitget", "how": "name match"}, str(ent115("wa")))
+    check("an address known only to heuristic rows has no label and so no entity",
+          labels.lookup(A115["heur"]) is None)
+    check("a hidden row gives neither label nor entity", labels.lookup(A115["hid"]) is None)
+    check("an actor id with no record is kept and marked missing",
+          ent115("miss") == {"id": "796", "name": "796", "how": "actor tag", "missing": True}, str(ent115("miss")))
+    check("a GraphSense alias id resolves to its actor", ent115("alias")["id"] == "gemini", str(ent115("alias")))
+    check("a curated same_as gives the curated record: huobi → cr:htx",
+          ent115("same") == {"id": "cr:htx", "name": "HTX", "how": "actor tag"}, str(ent115("same")))
+    check("a row without an actor has a label but entity null",
+          labels.lookup(A115["noent"])["name"] == "row" and ent115("noent") is None)
+    check("knowing the entity does not change the label's type or risk",
+          labels.type_of(A115["tag"]) == "exchange" and labels.risk_score(A115["tag"]) == labels.RISK["exchange"])
+    check("the curated entry in memory is not changed by the lookup",
+          labels._KNOWN[A115["cur"]]["entity"] == "gemini")
+    old115 = dir115 / "old.sqlite"
+    bulk115.DB_PATH = old115
+    bulk115._reset()
+    o115 = sqlite115.connect(old115)
+    o115.execute("CREATE TABLE imported (key TEXT NOT NULL, dataset TEXT NOT NULL, chain TEXT, name TEXT, type TEXT, "
+                 "category TEXT, upstream TEXT, licence TEXT, imported_at TEXT, lastmod TEXT, confidence TEXT, "
+                 "strength INTEGER, kind TEXT, actor TEXT, sanction TEXT, PRIMARY KEY (key, dataset)) WITHOUT ROWID")
+    o115.execute("CREATE TABLE datasets (dataset TEXT PRIMARY KEY, title TEXT, source TEXT, source_kind TEXT, "
+                 "url TEXT, licence TEXT, count INTEGER, imported_at TEXT)")
+    o115.execute("CREATE TABLE labels (key TEXT PRIMARY KEY, chain TEXT, set_name TEXT) WITHOUT ROWID")
+    o115.execute("CREATE TABLE sets (set_name TEXT PRIMARY KEY, name TEXT, type TEXT, role TEXT, source TEXT, "
+                 "source_kind TEXT, snapshot TEXT, url TEXT, count INTEGER, imported_at INTEGER)")
+    o115.execute("INSERT INTO imported VALUES (?, 'x', 'eth', 'Old', 'exchange', 'exchange', '', '', '', '', "
+                 "'high', 2, 'attribution', '', NULL)", (A115["tag"],))
+    o115.commit()
+    o115.close()
+    check("a database from before this change answers entity null (task 1.1)",
+          labels.lookup(A115["tag"])["name"] == "Old" and ent115("tag") is None, str(labels.lookup(A115["tag"])))
+finally:
+    bulk115.DB_PATH, bulk115.HIDDEN_PATH = real115
+    bulk115._reset()
+    bulk115._hidden_cache.clear()
+    labels._KNOWN.clear()
+
+section("116. wallet-attribution entity names matched exactly to entity records (add-entity-model 1.4)")
+import pathlib as pathlib116
+from chainrecon.labels import bulk as bulk116
+dir116 = pathlib116.Path(tempfile.mkdtemp())
+real116 = (bulk116.DB_PATH, bulk116.HIDDEN_PATH, labels.LAST_MATCH)
+bulk116.DB_PATH, bulk116.HIDDEN_PATH = dir116 / "bulk_labels.sqlite", dir116 / "hidden_labels.json"
+bulk116._reset()
+E116 = {n: "0x" + f"{i:02d}" * 20 for i, n in enumerate(
+    ("bitget", "host", "ambig", "scam", "junk", "digits", "none", "curated", "accent"), start=60)}
+WA116 = "address,network,entity,label,category,source,source_url,confidence,last_updated\n" + "".join(
+    f"{E116[k]},ethereum,{ent},{lab},{cat},fixture-src,,high,2026-10-01\n" for k, ent, lab, cat in (
+        ("bitget", "bitget", "bitget hot wallet", "exchange"),
+        ("host", "www.Kraken.com", "kraken 3", "exchange"),
+        ("ambig", "Twin", "twin wallet", "service"),
+        ("scam", "Sextortion Spam", "sextortion", "scam"),
+        ("junk", "token-contract", "some token", "defi"),
+        ("digits", "1234", "numbered", "exchange"),
+        ("none", "Nobody Exchange", "nobody 1", "exchange"),
+        ("curated", "HTX", "htx 9", "exchange"),
+        ("accent", "Bitgét", "bitget 2", "exchange")))
+try:
+    src116 = next(s for s in labels.SOURCES if s["dataset"] == "wallet-attribution")
+    rows116, note116, _ = labels._wa_rows(WA116, src116, "2026-11-21")
+    byk116 = {r["key"]: r for r in rows116}
+    check("entity names are kept for service types only; campaigns, junk and digit-only values are dropped",
+          [byk116[E116[k]]["entity_name"] for k in ("bitget", "host", "ambig", "scam", "junk", "digits")]
+          == ["bitget", "www.Kraken.com", "Twin", "", "", ""], str([(k, byk116[E116[k]]["entity_name"]) for k in E116]))
+    bulk116.replace_dataset({"dataset": "graphsense-tagpacks", "title": "gs", "source": "gs", "source_kind": "research",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-21"}, [],
+                            entities=[{"id": "bitget", "name": "Bitget"},
+                                      {"id": "kraken", "name": "Kraken", "website": "kraken.com"},
+                                      {"id": "twin1", "name": "Twin"}, {"id": "twin2", "name": "TWIN"}])
+    bulk116.replace_dataset({"dataset": "wallet-attribution", "title": "wa", "source": "wa", "source_kind": "research",
+                             "url": "", "licence": "mixed", "imported_at": "2026-11-21"}, rows116)
+    m116 = labels.rematch_entity_names()
+    ent116 = lambda k: (labels.lookup(E116[k]) or {}).get("entity")
+    check("case and punctuation do not matter: bitget → Bitget (name match)",
+          ent116("bitget") == {"id": "bitget", "name": "Bitget", "how": "name match"}, str(ent116("bitget")))
+    check("accents do not matter: Bitgét → Bitget", (ent116("accent") or {}).get("id") == "bitget", str(ent116("accent")))
+    check("a website form matches the entity with that host: www.Kraken.com → Kraken",
+          (ent116("host") or {}).get("id") == "kraken", str(ent116("host")))
+    check("a name two entities share is not matched", ent116("ambig") is None, str(ent116("ambig")))
+    check("a curated entity matches by its name: HTX → cr:htx", (ent116("curated") or {}).get("id") == "cr:htx",
+          str(ent116("curated")))
+    check("a scam row's campaign gives no entity", ent116("scam") is None)
+    check("the match counts give rows matched, not matched and the top unmatched names",
+          m116[0] == 4 and m116[1] == 2 and dict(m116[2]) == {"Twin": 1, "Nobody Exchange": 1}, str(m116))
+    bulk116.replace_dataset({"dataset": "graphsense-tagpacks", "title": "gs", "source": "gs", "source_kind": "research",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-22"}, [],
+                            entities=[{"id": "kraken", "name": "Kraken", "website": "kraken.com"},
+                                      {"id": "twin1", "name": "Twin"}])
+    labels.rematch_entity_names()
+    check("re-matching after GraphSense is replaced follows the new records: Bitget gone, Twin now unique",
+          ent116("bitget") is None and (ent116("ambig") or {}).get("id") == "twin1", f"{ent116('bitget')} {ent116('ambig')}")
+    check("a name with a parenthesis matches part by part when the parts together lead to exactly one entity",
+          labels.match_entity_name("HTX (Huobi)") == "cr:htx" and labels.match_entity_name("Kraken (Twin)") is None
+          and labels.match_entity_name("Nobody (Kraken)") == "kraken")
+    check("a fuzzy near-miss is never matched", labels.match_entity_name("Kraaken") is None
+          and labels.match_entity_name("Kraken Exchange") == "kraken")
+    labels.LAST_MATCH = (3, 1, [("Nobody Exchange", 1)])
+    check("the update-labels line reports matched and unmatched names",
+          "wallet-attribution names: 3 matched, 1 not matched (top unmatched: Nobody Exchange 1)" in labels.entities_summary(),
+          labels.entities_summary())
+finally:
+    bulk116.DB_PATH, bulk116.HIDDEN_PATH, labels.LAST_MATCH = real116
+    bulk116._reset()
+    labels._KNOWN.clear()
+
+section("117. Curated labels and exchange lists name their entity (add-entity-model 1.5)")
+KJ117 = json.loads((Path(__file__).parent / "src/chainrecon/labels/known.json").read_text(encoding="utf-8"))
+ids117 = {v["entity"] for v in KJ117.values() if v.get("entity")}
+cur117 = labels.curated_entities()
+check("every curated (cr:) entity named in known.json is shipped in entities.json",
+      all(i in cur117 for i in ids117 if i.startswith("cr:")), str(sorted(ids117)))
+check("every other entity id in known.json is a plain GraphSense-style id (checked against the 2026-10-14 ActorPack by hand)",
+      all(re99.fullmatch(r"[a-z0-9_]+", i) for i in ids117 if not i.startswith("cr:")), str(sorted(ids117)))
+check("exchange labels name their entity; scam and sanctioned labels name none",
+      all(v.get("entity") for v in KJ117.values() if v.get("type") == "exchange")
+      and not any(v.get("entity") for v in KJ117.values() if v.get("type") in ("scam", "sanctioned")))
+check("MEXC, HTX, KuCoin, FTX and Wormhole are curated under their current names, same as the GraphSense id",
+      [(labels.entity(g)["id"], labels.entity(g)["name"]) for g in ("mxc", "huobi", "kucoin", "ftx", "portal")]
+      == [("cr:mexc", "MEXC"), ("cr:htx", "HTX"), ("cr:kucoin", "KuCoin"), ("cr:ftx", "FTX"), ("cr:wormhole", "Wormhole")])
+labels._KNOWN.clear()
+check("a curated Binance label resolves its entity as curated (record missing until update-labels)",
+      labels.lookup("0x28c6c06298d514db089934071355e5743bf21d60")["entity"]["id"] == "binance"
+      and labels.lookup("0x28c6c06298d514db089934071355e5743bf21d60")["entity"]["how"] == "curated")
+import importlib as importlib117
+rp117 = importlib117.import_module("refresh_por")
+txt117 = '{\n  "0x' + "17" * 20 + '": {"name": "HTX reserve wallet", "type": "exchange", "source": "github.com/huobiapi/Tool-Node.js-VerifyAddress x", "source_kind": "self-published", "entity": "cr:htx"}\n}\n'
+new117 = [{"key": "0x" + "71" * 20, "chain": None, "name": "HTX reserve wallet", "source": "github.com/huobiapi/Tool-Node.js-VerifyAddress y"}]
+out117 = json.loads(rp117.apply(txt117, "htx", new117, [], "2026-11-21", "2026-11-01"))
+check("refresh_por writes the family's entity on the labels it adds",
+      out117["0x" + "71" * 20].get("entity") == "cr:htx", str(out117))
+
+section("118. labels why shows the entity, each source's entity and disagreements (add-entity-model 2.1)")
+import pathlib as pathlib118
+from chainrecon.labels import bulk as bulk118
+from chainrecon import cli as cli118
+dir118 = pathlib118.Path(tempfile.mkdtemp())
+real118 = (bulk118.DB_PATH, bulk118.HIDDEN_PATH)
+bulk118.DB_PATH, bulk118.HIDDEN_PATH = dir118 / "bulk_labels.sqlite", dir118 / "hidden_labels.json"
+bulk118._reset()
+A118 = {n: "0x" + f"{i:02d}" * 20 for i, n in enumerate(("dis", "wa", "miss", "disp", "evil"), start=80)}
+try:
+    m118 = lambda ds: {"dataset": ds, "title": ds, "source": ds, "source_kind": "research", "url": "",
+                       "licence": "CC0", "imported_at": "2026-11-21"}
+    r118 = lambda key, actor="", name="row", ename="": {
+        "key": key, "chain": "eth", "name": name, "type": "exchange", "category": "exchange", "upstream": "",
+        "licence": "CC0", "imported_at": "2026-11-21", "lastmod": "", "confidence": "high", "strength": 2,
+        "kind": "attribution", "actor": actor, "entity_name": ename}
+    bulk118.replace_dataset(m118("graphsense-tagpacks"),
+                            [r118(A118["dis"], "fixc"), r118(A118["miss"], "nope"), r118(A118["evil"], "evil")],
+                            entities=[{"id": "fixb", "name": "Fix B", "categories": ["exchange"], "jurisdictions": ["MT"],
+                                       "website": "fixb.example", "source": "fixture pack", "lastmod": "2026-10-14"},
+                                      {"id": "fixc", "name": "Fix C"},
+                                      {"id": "evil", "name": "[bold red]<b>Evil</b>", "website": "evil.example"}])
+    bulk118.replace_dataset(m118("wallet-attribution"), [r118(A118["wa"], ename="Unmatched Co")])
+    labels._KNOWN.clear()
+    labels._load()
+    labels._KNOWN[A118["dis"]] = {"name": "Fix B 1", "type": "exchange", "source": "fixture",
+                                  "source_kind": "research", "entity": "fixb"}
+    labels._KNOWN[A118["disp"]] = {"name": "Fix B 2", "type": "exchange", "source": "fixture",
+                                   "source_kind": "research", "entity": "fixb", "disputed": "fixture"}
+    why118 = lambda k: " ".join(CliRunner().invoke(cli118.app, ["labels", "why", A118[k]]).output.split())
+    out118 = why118("dis")
+    check("the shown label's entity with id, how, categories, jurisdictions, website, record source and date",
+          "entity : Fix B (fixb), curated" in out118 and "categories: exchange" in out118
+          and "jurisdictions: MT" in out118 and "website: fixb.example" in out118
+          and "record: fixture pack, 2026-10-14" in out118, out118)
+    check("each source lists its own entity and the disagreement is named; the shown entity stays",
+          "entity : Fix C (fixc), actor tag" in out118
+          and "sources disagree on the entity: Fix B (fixb) per known.json; Fix C (fixc) per graphsense-tagpacks" in out118
+          and audit.evidence(A118["dis"])["entity"]["id"] == "fixb", out118)
+    out118 = why118("wa")
+    check("an unmatched wallet-attribution name is shown as named but not matched",
+          "named Unmatched Co by wallet-attribution; not matched to an entity record" in out118
+          and "none named by the label's source" in out118, out118)
+    out118 = why118("miss")
+    check("an id with no record says entity record not found", "nope (actor tag) — entity record not found" in out118, out118)
+    out118 = why118("disp")
+    check("a disputed label's entity is withheld", "entity : withheld while the label is disputed" in out118
+          and audit.evidence(A118["disp"])["entity"] is None, out118)
+    raw118 = CliRunner().invoke(cli118.app, ["labels", "why", A118["evil"]]).output
+    check("a hostile entity name is printed literally, not styled", "[bold red]<b>Evil</b>" in raw118, raw118)
+    ev118 = audit.provenance(A118["dis"])
+    check("evidence and provenance carry the entity record for reports and case files",
+          ev118["entity"]["id"] == "fixb" and ev118["entity"]["website"] == "fixb.example"
+          and ev118["shown_source"]["entity"]["id"] == "fixb", str(ev118.get("entity")))
+finally:
+    bulk118.DB_PATH, bulk118.HIDDEN_PATH = real118
+    bulk118._reset()
+    labels._KNOWN.clear()
+
+section("119. labels entity and GET /api/entity: record, counts, capped listing (add-entity-model 2.2)")
+import sqlite3 as sqlite119, pathlib as pathlib119
+from chainrecon.labels import bulk as bulk119, entities as ents119
+from chainrecon import cli as cli119, webapp as web119, chains as chains119
+dir119 = pathlib119.Path(tempfile.mkdtemp())
+real119 = (bulk119.DB_PATH, bulk119.HIDDEN_PATH)
+bulk119.DB_PATH, bulk119.HIDDEN_PATH = dir119 / "bulk_labels.sqlite", dir119 / "hidden_labels.json"
+bulk119._reset()
+bulk119._hidden_cache.clear()
+EV119 = ["0x" + f"{i:040x}" for i in range(1, 61)]          # 60 imported EVM addresses
+TR119 = "TFixtureTron119" + "y" * 19
+try:
+    m119 = lambda ds: {"dataset": ds, "title": ds, "source": ds, "source_kind": "research", "url": "",
+                       "licence": "CC0", "imported_at": "2026-11-21"}
+    r119 = lambda key, actor="fixb", kind="attribution", chain="eth": {
+        "key": key, "chain": chain, "name": f"FixB {key[-4:]}", "type": "exchange", "category": "exchange",
+        "upstream": "", "licence": "CC0", "imported_at": "2026-11-21", "lastmod": "", "confidence": "high",
+        "strength": 2 if kind == "attribution" else 0, "kind": kind, "actor": actor}
+    bulk119.replace_dataset(m119("graphsense-tagpacks"),
+                            [r119(k) for k in EV119] + [r119(TR119, chain="tron"),
+                                                         r119("0x" + "ee" * 20, kind="heuristic")],
+                            entities=[{"id": "fixb", "name": "Fix B", "categories": ["exchange"],
+                                       "jurisdictions": ["MT"], "website": "fixb.example",
+                                       "aliases": ["fixbee"], "source": "fixture pack", "lastmod": "2026-10-14"},
+                                      {"id": "twin1", "name": "Twin"}, {"id": "twin2", "name": "TWIN"},
+                                      {"id": "binance", "name": "Binance"}])
+    bulk119.replace_dataset(m119("wallet-attribution"), [r119(EV119[0]), r119(EV119[1])])  # same keys again
+    c119 = sqlite119.connect(bulk119.DB_PATH)
+    with c119:
+        c119.executemany("INSERT INTO labels VALUES (?, 'eth', 'fixset')", [("0x" + "a1" * 20,), ("0x" + "a2" * 20,)])
+        c119.execute("INSERT INTO sets VALUES ('fixset', 'FixB deposit', 'exchange', 'deposit', 'fixture set', "
+                     "'self-published', '2026-09-08', '', 2, 0, 'fixb')")
+    c119.close()
+    bulk119._reset()
+    bulk119.hide(EV119[59], "graphsense-tagpacks", "fixture", today="2026-11-21")
+    labels._KNOWN.clear()
+    labels._load()
+    for i in range(3):
+        labels._KNOWN["0x" + f"c{i}" * 20] = {"name": f"Fix B curated {i}", "type": "exchange", "source": "fixture",
+                                              "source_kind": "research", "entity": "fixb"}
+    d119 = ents119.describe("fixb", limit=50)
+    check("counts: 3 curated + 2 set + 61 imported (one hidden, one on tron), duplicates once, heuristic left out",
+          d119["counts"]["total"] == 65 and d119["counts"]["by_chain"] == {"eth": 64, "tron": 1}
+          and d119["counts"]["by_source"] == {"fixset": 2, "graphsense-tagpacks": 60, "known.json": 3,
+                                               "wallet-attribution": 2}, str(d119["counts"]))
+    check("the listing is capped at the limit, curated first, then the set, then imported; each address once",
+          d119["shown"] == 50 and d119["capped"] and d119["addresses"][0]["source"] == "known.json"
+          and d119["addresses"][3]["publicKey"] == "0x" + "a1" * 20 and d119["addresses"][3]["how"] == "set"
+          and len({a["publicKey"] for a in d119["addresses"]}) == 50
+          and "0x" + "ee" * 20 not in {a["publicKey"] for a in d119["addresses"]}, str(d119["addresses"][:5]))
+    check("JSON uses FollowTheMoney names", d119["schema"] == "Organization" and d119["jurisdiction"] == ["MT"]
+          and d119["alias"] == ["fixbee"] and d119["website"] == "fixb.example"
+          and set(d119["addresses"][0]) >= {"publicKey", "chain", "label", "source", "how"})
+    d119t = ents119.describe("fixb", chain="tron")
+    check("an imported base58 key stored lower-case is marked case_lost; EVM keys are not",
+          d119t["addresses"][0]["case_lost"] and not d119["addresses"][0]["case_lost"])
+    bn119 = ents119.describe("binance", chain="btc", limit=1000)
+    check("curated keys are listed as known.json spells them (base58 keeps its capitals)",
+          any(a["publicKey"] == "1DEuKerATHWRfyB14s6QCt4LPkfCTx4zaW" and not a["case_lost"] for a in bn119["addresses"]),
+          str(bn119["addresses"][:2]))
+    check("--chain filters counts and listing", d119t["total"] == 1 and d119t["addresses"][0]["publicKey"] == TR119.lower()
+          and not d119t["capped"], str(d119t["counts"]))
+    full119 = ents119.describe("fixb", limit=1000)
+    check("the hidden row's address is not listed", EV119[59] not in {a["publicKey"] for a in full119["addresses"]}
+          and full119["shown"] == 65 and not full119["capped"], f"{full119['shown']} {EV119[59] in {a['publicKey'] for a in full119['addresses']}}")
+    check("by name, alias and host", [ents119.describe(q, limit=1)["id"] for q in ("Fix B", "fixbee", "https://www.fixb.example/x")]
+          == ["fixb"] * 3)
+    run119 = lambda *a: CliRunner().invoke(cli119.app, list(a))
+    o119 = run119("labels", "entity", "fixb")
+    t119 = " ".join(o119.output.split())
+    check("the command prints the record, counts per chain and source, and the capped message",
+          o119.exit_code == 0 and "Fix B (fixb)" in t119 and "jurisdictions: MT" in t119
+          and "addresses known on this machine: 65" in t119 and "by chain : eth 64, tron 1" in t119
+          and "showing 50 of 65 addresses; --limit up to 1000" in t119, t119[-300:])
+    o119b = run119("labels", "entity", "fixb", "--limit", "5000")
+    check("--limit 5000 is refused naming the limit", o119b.exit_code == 2 and "--limit" in o119b.output and "1000" in o119b.output,
+          o119b.output)
+    o119c = run119("labels", "entity", "twin")
+    check("several candidates are listed without addresses", o119c.exit_code == 0
+          and "2 entities match twin" in o119c.output and "twin1" in o119c.output and "0x" not in o119c.output, o119c.output)
+    o119d = run119("labels", "entity", "nobody-at-all")
+    check("no match prints it and exits 1", o119d.exit_code == 1 and "no entity matches nobody-at-all" in o119d.output)
+    off119 = chains119.OFFLINE
+    o119e = run119("--offline", "labels", "entity", "fixb")
+    chains119.OFFLINE = off119
+    check("--offline gives the same output", o119e.exit_code == 0 and o119e.output == o119.output)
+    j119 = json.loads(run119("labels", "entity", "fixb", "--json", "--limit", "3").output)
+    check("--json prints the same object as the route", j119["shown"] == 3 and j119["total"] == 65 and j119["capped"],
+          str(j119)[:200])
+    wc119 = web119.create_app().test_client()
+    g119 = wc119.get("/api/entity?q=fixb&limit=10")
+    check("/api/entity returns the entity with at most limit addresses and capped",
+          g119.status_code == 200 and g119.get_json()["schema"] == "Organization"
+          and len(g119.get_json()["addresses"]) == 10 and g119.get_json()["capped"], str(g119.status_code))
+    check("/api/entity: candidates 200, unknown 404, bad limit or chain 400, cross-site 403",
+          wc119.get("/api/entity?q=twin").get_json().get("candidates") is not None
+          and wc119.get("/api/entity?q=nobody").status_code == 404
+          and wc119.get("/api/entity?q=fixb&limit=0").status_code == 400
+          and wc119.get("/api/entity?q=fixb&limit=x").status_code == 400
+          and wc119.get("/api/entity?q=fixb&chain=mars").status_code == 400
+          and wc119.get("/api/entity?q=fixb", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403)
+    check("a query with SQL in it is just text", wc119.get("/api/entity?q=x' OR '1'='1").status_code == 404)
+finally:
+    bulk119.DB_PATH, bulk119.HIDDEN_PATH = real119
+    bulk119._reset()
+    bulk119._hidden_cache.clear()
+    labels._KNOWN.clear()
+
+section("120. Contact lines name the entity; label text is the fallback (add-entity-model 2.3)")
+import pathlib as pathlib120, copy as copy120
+from chainrecon.labels import bulk as bulk120
+from chainrecon import evidence as ev120, report as report120
+dir120 = pathlib120.Path(tempfile.mkdtemp())
+real120 = (bulk120.DB_PATH, bulk120.HIDDEN_PATH)
+bulk120.DB_PATH, bulk120.HIDDEN_PATH = dir120 / "bulk_labels.sqlite", dir120 / "hidden_labels.json"
+bulk120._reset()
+H120, F120, M120, X120 = ("0x" + "91" * 20, "0x" + "92" * 20, "0x" + "93" * 20, "0x" + "94" * 20)
+try:
+    r120 = lambda key, name, actor: {"key": key, "chain": "eth", "name": name, "type": "exchange",
+                                     "category": "exchange", "upstream": "", "licence": "CC0",
+                                     "imported_at": "2026-11-21", "lastmod": "", "confidence": "high",
+                                     "strength": 2, "kind": "attribution", "actor": actor}
+    bulk120.replace_dataset({"dataset": "graphsense-tagpacks", "title": "gs", "source": "gs",
+                             "source_kind": "research", "url": "", "licence": "MIT", "imported_at": "2026-11-21"},
+                            [r120(H120, "Huobi 9 (hot wallet)", "huobi"), r120(F120, "Foo Exchange 3 (hot wallet)", ""),
+                             r120(M120, "Mystery 4 (hot wallet)", "nope"), r120(X120, "mexc 2", "mxc")],
+                            entities=[{"id": "mxc", "name": "MEXC Global"}])
+    labels._KNOWN.clear()
+    check("an old brand id gives the current name: huobi tag → HTX",
+          labels.company(labels.label_of(H120), H120) == "HTX", labels.company(labels.label_of(H120), H120))
+    check("without an entity the name comes from the label text, as before",
+          labels.company(labels.label_of(F120), F120) == "Foo Exchange"
+          and labels.company("Binance 14 (hot wallet)") == "Binance")
+    check("an entity id with no record falls back to the label text",
+          labels.company(labels.label_of(M120), M120) == "Mystery")
+    check("MEXC's law-enforcement portal is found by entity id", ev120.LE_PORTALS_BY_ENTITY.get(
+          labels.lookup(X120)["entity"]["id"]) == ev120.LE_PORTALS["MEXC"])
+    base120 = {"type": "exchange", "risk": 10, "value_reached": 1.0, "symbol": "ETH", "usd_reached": None,
+               "tx_count": 1, "kind": "attribution"}
+    data120 = copy120.deepcopy(data)
+    data120["key_findings"] = [dict(base120, address=H120, label="Huobi 9 (hot wallet)", memo="777"),
+                               dict(base120, address=F120, label="Foo Exchange 3 (hot wallet)")]
+    html120 = report120.render_html(data120, json.dumps(data120), "0" * 64, "x.json")
+    check("the HTML case file names HTX for the memo deposit and lists HTX and Foo Exchange",
+          "Deposit to HTX with memo" in html120 and "The funds reach Foo Exchange, HTX." in html120,
+          html120[html120.find("Deposit to"):html120.find("Deposit to") + 80])
+finally:
+    bulk120.DB_PATH, bulk120.HIDDEN_PATH = real120
+    bulk120._reset()
+    labels._KNOWN.clear()
+
+section("121. The entity in label JSON, graph nodes, counterparty groups and the side panel (add-entity-model 2.4)")
+import pathlib as pathlib121
+from chainrecon.labels import bulk as bulk121
+from chainrecon import webapp as web121, steptrace as st121, chains as chains121, prices as prices121, trace as trace121
+dir121 = pathlib121.Path(tempfile.mkdtemp())
+real121 = (bulk121.DB_PATH, bulk121.HIDDEN_PATH, chains121.balance, chains121.transfers, prices121.native_price,
+           chains121.exchange_deposits)
+bulk121.DB_PATH, bulk121.HIDDEN_PATH = dir121 / "bulk_labels.sqlite", dir121 / "hidden_labels.json"
+bulk121._reset()
+K121, ME121, EV121 = "0x" + "a7" * 20, "0x" + "a8" * 20, "0x" + "a9" * 20
+try:
+    bulk121.replace_dataset({"dataset": "graphsense-tagpacks", "title": "gs", "source": "gs", "source_kind": "research",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-21"},
+                            [{"key": K121, "chain": "eth", "name": "Fix K 1", "type": "exchange", "category": "exchange",
+                              "upstream": "", "licence": "MIT", "imported_at": "2026-11-21", "lastmod": "",
+                              "confidence": "high", "strength": 2, "kind": "attribution", "actor": "fixk"},
+                             {"key": EV121, "chain": "eth", "name": "Evil 1", "type": "exchange", "category": "exchange",
+                              "upstream": "", "licence": "MIT", "imported_at": "2026-11-21", "lastmod": "",
+                              "confidence": "high", "strength": 2, "kind": "attribution", "actor": "evil"}],
+                            entities=[{"id": "fixk", "name": "Fix K"}, {"id": "evil", "name": "<img src=x onerror=alert(1)>"}])
+    labels._KNOWN.clear()
+    wc121 = web121.create_app().test_client()
+    j121 = wc121.get(f"/api/label?address={K121}").get_json()
+    check("/api/label carries entity {id, name, how}",
+          j121["entity"] == {"id": "fixk", "name": "Fix K", "how": "actor tag"}, str(j121))
+    check("an unlabelled address has entity null", wc121.get(f"/api/label?address={ME121}").get_json()["entity"] is None)
+    rows121 = [{"hash": "0xh1", "from": ME121, "to": K121, "value": 2.0, "symbol": "ETH", "timestamp": 1700000000},
+               {"hash": "0xh2", "from": K121, "to": ME121, "value": 1.0, "symbol": "ETH", "timestamp": 1700000100}]
+    chains121.balance = lambda a, c: 1.5
+    chains121.transfers = lambda a, c, **k: list(rows121)
+    prices121.native_price = lambda c="eth": None
+    chains121.exchange_deposits = lambda *a, **k: []
+    p121 = wc121.get(f"/api/profile?address={K121}&chain=eth").get_json()
+    check("/api/profile carries the entity", p121.get("entity", {}).get("id") == "fixk", str(p121)[:300])
+    g121 = st121.listing(rows121, ME121, "eth", view="counterparty")
+    check("counterparty groups carry cp_entity {id, name}",
+          g121["groups"] and all(g["cp_entity"] == {"id": "fixk", "name": "Fix K"} for g in g121["groups"]),
+          str(g121.get("groups"))[:300])
+    check("rows carry cp_entity too", all(r["cp_entity"]["id"] == "fixk" for r in st121.annotate(rows121, ME121, "eth")))
+    nodes121 = {}
+    real_flows121 = chains121.flows
+    chains121.flows = lambda a, c, b, d="out", asset=None, rest=False: (
+        ([(K121, 2.0, 1)] if a == ME121 else [], {"count": 0, "value": 0, "tx": 0}) if rest
+        else ([(K121, 2.0, 1)] if a == ME121 else []))
+    try:
+        gr121 = trace121.build_graph(ME121, "eth", 1, 3)
+        nodes121 = {n["id"]: n for n in gr121["nodes"]}
+    finally:
+        chains121.flows = real_flows121
+    check("auto-trace graph nodes carry entity", nodes121.get(K121, {}).get("entity") == {"id": "fixk", "name": "Fix K"}
+          and nodes121.get(ME121, {}).get("entity") is None, str(nodes121)[:300])
+    from chainrecon import export as export121
+    gml121 = export121.to_graphml(gr121, "eth") + export121.to_gexf(gr121, "eth")
+    check("GraphML and GEXF exports carry no entity attribute", "entity" not in gml121 and "Fix K 1" in gml121)
+    html121 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+    check("the side panel shows the entity name as escaped text with its id as a tooltip",
+          "(p.entity?kv('entity',`<span title=\"${esc(p.entity.id)} · ${esc(p.entity.how)}\">${esc(p.entity.name)}</span>`):'')" in html121)
+    check("a hostile entity name reaches the page only as JSON text",
+          wc121.get(f"/api/label?address={EV121}").get_json()["entity"]["name"] == "<img src=x onerror=alert(1)>")
+finally:
+    (bulk121.DB_PATH, bulk121.HIDDEN_PATH, chains121.balance, chains121.transfers, prices121.native_price,
+     chains121.exchange_deposits) = real121
+    bulk121._reset()
+    labels._KNOWN.clear()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

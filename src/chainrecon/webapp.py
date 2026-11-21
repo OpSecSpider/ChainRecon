@@ -212,7 +212,23 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "label": hit["name"] if hit else None,
             "type": labels.type_of(addr),
             "risk": labels.risk_score(addr),
+            "entity": hit.get("entity") if hit else None,
         })
+
+    @app.route("/api/entity")
+    def api_entity():
+        """An entity and the addresses known locally for it (add-entity-model
+        decision 7): read-only, local data only, same JSON as `labels entity --json`."""
+        from chainrecon.labels import entities as entities_mod
+        try:
+            limit = int(request.args.get("limit", entities_mod.LIMIT_DEFAULT))
+            d = entities_mod.describe(request.args.get("q", ""), request.args.get("chain") or None,
+                                      limit)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        if d is None:
+            return jsonify({"error": "no entity matches"}), 404
+        return jsonify(d)
 
     @app.route("/api/profile")
     def api_profile():
@@ -241,6 +257,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "label": hit["name"] if hit else None,
             "type": labels.type_of(addr),
             "risk": labels.risk_score(addr),
+            "entity": hit.get("entity") if hit else None,
             "explorer": chains.explorer_url(addr, chain),
             "deposits": chains.exchange_deposits(addr, chain)[:5],
         })
@@ -316,6 +333,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
                 cp = i["counterparty"]
                 i["cp_label"] = (labels.label_of(cp) or None) if cp else None
                 i["cp_type"] = labels.type_of(cp) if cp else "unknown"
+                i["cp_entity"] = labels.entity_of(cp) if cp else None
         res.update({"address": addr, "chain": chain,
                     "symbol": asset["symbol"] if asset else chains.symbol(chain),
                     "view": picked["view"], "history_cut": cut, "note": None})

@@ -20,6 +20,9 @@ from chainrecon.labels import audit, labels
 # law-enforcement request portals, only where checked against the exchange's own site
 LE_PORTALS = {"KuCoin": "https://www.kucoin.com/legal/requests",
               "MEXC": "https://www.mexc.com/support/ticket/submit/law-enforcement-requests"}
+# the same portals by entity id, whatever name a record gives (add-entity-model decision 6)
+LE_PORTALS_BY_ENTITY = {"cr:kucoin": LE_PORTALS["KuCoin"], "kucoin": LE_PORTALS["KuCoin"],
+                        "cr:mexc": LE_PORTALS["MEXC"], "mxc": LE_PORTALS["MEXC"]}
 SOURCES = {"ton": "toncenter.com (transactions), tonapi.io (account names)",
            "tron": "TronGrid", "btc": "mempool.space", "sol": "Solana JSON-RPC"}
 
@@ -54,8 +57,11 @@ def build(address: str, chain: str) -> Dict:
             link = _link_hop(dest, d["from"], chain)
             if link:
                 hops.append(link)
-        company = labels.company(d["exchange"])
-        doc["deposits"].append({**d, "company": company, "portal": LE_PORTALS.get(company),
+        company = labels.company(d["exchange"], d.get("exchange_address"))
+        ent = (labels.lookup(d["exchange_address"]) or {}).get("entity") \
+            if d.get("exchange_address") else None
+        portal = LE_PORTALS_BY_ENTITY.get((ent or {}).get("id", "")) or LE_PORTALS.get(company)
+        doc["deposits"].append({**d, "company": company, "portal": portal, "entity": ent,
                                 "via": hops})
     # where every label the pack names comes from (task 3.3)
     shown = ([dest] if res.get("to_label") else []) + [d["exchange_address"] for d in doc["deposits"]]

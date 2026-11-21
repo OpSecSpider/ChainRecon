@@ -640,11 +640,54 @@ def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml,
     return list(rows.values()), "; ".join(parts)
 
 
+ACTORPACK_PATH = "actors/graphsense.actorpack.yaml"
+
+
+def _actor_entities(text: str, yaml) -> Optional[List[dict]]:
+    """The GraphSense ActorPack → entity dicts for bulk.replace_dataset, or None
+    when it cannot be read (add-entity-model decision 2). Kept: id, label,
+    categories, jurisdictions, uri, top-level aliases, context.uris and
+    context.legal_name; images, refs, handles and market ids are not."""
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    try:
+        pack = yaml.load(text, Loader=loader)
+        actors = pack.get("actors")
+        if not isinstance(actors, list):
+            return None
+    except (yaml.YAMLError, AttributeError):
+        return None
+
+    def strs(v) -> List[str]:
+        return [str(x) for x in v if isinstance(x, (str, int))] if isinstance(v, list) else []
+    lastmod = str(pack.get("lastmod") or "")
+    out, seen = [], set()
+    for a in actors:
+        if not isinstance(a, dict) or not isinstance(a.get("id"), (str, int)):
+            continue
+        aid = str(a["id"]).strip()
+        if not aid or aid in seen or aid.startswith("cr:"):
+            continue
+        seen.add(aid)
+        ctx = a.get("context") if isinstance(a.get("context"), dict) else {}
+        website = bulk.host(str(a.get("uri") or ""))
+        hosts = [h for h in (bulk.host(u) for u in strs(ctx.get("uris"))) if h and h != website]
+        legal = str(ctx.get("legal_name") or "").strip()
+        out.append({"id": aid, "name": str(a.get("label") or aid).strip() or aid,
+                    "categories": strs(a.get("categories")),
+                    "jurisdictions": strs(a.get("jurisdictions")),
+                    "website": website, "hosts": hosts,
+                    "aliases": strs(a.get("aliases")) + ([legal] if legal else []),
+                    "lastmod": lastmod, "source": f"GraphSense ActorPack ({ACTORPACK_PATH})"})
+    return out
+
+
 def _fetch_tagpacks(src: dict, today: str, timeout: int, etherscan: bool = False) -> tuple:
-    """GraphSense's TagPack repository as one zip → (rows, note, error).
+    """GraphSense's TagPack repository as one zip → (rows, note, error, None, entities).
 
     The archive is one consistent snapshot of every pack. Without PyYAML nothing
-    is downloaded and the previous copy stays.
+    is downloaded and the previous copy stays. The ActorPack in the same archive
+    gives the entities (add-entity-model decision 2); when it is missing or
+    unreadable `entities` is None and the stored entities stay.
     """
     yaml = _yaml()
     if yaml is None:
@@ -657,10 +700,22 @@ def _fetch_tagpacks(src: dict, today: str, timeout: int, etherscan: bool = False
             packs = {n.split("/packs/", 1)[1]: z.read(n).decode("utf-8")
                      for n in z.namelist()
                      if "/packs/" in n and n.endswith((".yaml", ".yml"))}
+            actor_files = [n for n in z.namelist() if n.endswith("/" + ACTORPACK_PATH)]
+            actor_text = z.read(actor_files[0]).decode("utf-8", "replace") if actor_files else None
     except (requests.RequestException, zipfile.BadZipFile, UnicodeDecodeError, OSError) as e:
         return [], "", f"{e}"
     rows, note = _tagpack_rows(packs, src, today, yaml, etherscan)
-    return rows, f"{len(packs)} packs" + (f"; {note}" if note else ""), None
+    entities = _actor_entities(actor_text, yaml) if actor_text is not None else None
+    if actor_text is None:
+        enote = "no ActorPack in the archive; kept the stored entities"
+    elif entities is None:
+        enote = "could not read the ActorPack; kept the stored entities"
+    elif not entities:
+        entities, enote = None, "the ActorPack lists no actors; kept the stored entities"
+    else:
+        enote = f"{len(entities)} entities from the ActorPack"
+    note = f"{len(packs)} packs" + (f"; {note}" if note else "") + f"; {enote}"
+    return rows, note, None, None, entities
 
 
 def _ethlabels_rows(text: str, src: dict, today: str) -> tuple:
@@ -771,6 +826,20 @@ def _wa_freezes(r: dict, parts: List[str], today: str, facts: Dict[tuple, dict],
     return bad
 
 
+# wallet-attribution `entity` values that name no organisation (add-entity-model decision 4)
+WA_ENTITY_JUNK = {"genesis-address", "token-contract", "contract-deployer", "take-action"}
+# types whose wallet-attribution `entity` names an organisation; for scam, hack and
+# ransomware rows it names a campaign or family
+ENTITY_TYPES = {"exchange", "mixer", "bridge", "service"}
+
+
+def _wa_entity_name(value, typ: str) -> str:
+    name = str(value or "").strip()
+    if typ not in ENTITY_TYPES or name.lower() in WA_ENTITY_JUNK or not re.search(r"[^\W\d_]", name):
+        return ""
+    return name
+
+
 def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple:
     """wallet-attribution's CSV (address,network,entity,label,category,source,
     source_url,confidence,last_updated) → (rows, note, freezes).
@@ -838,7 +907,8 @@ def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple
                "category": category, "upstream": upstream, "licence": src["licence"],
                "imported_at": today, "lastmod": (r.get("last_updated") or "").strip(),
                "confidence": confidence, "strength": strength,
-               "kind": "attribution" if strength > 0 else "heuristic", "actor": ""}
+               "kind": "attribution" if strength > 0 else "heuristic", "actor": "",
+               "entity_name": _wa_entity_name(r.get("entity"), typ)}
         if _is_sanction(category):
             claims.setdefault(row["key"], _sanction_claim(name, row["lastmod"], upstream, category))
         rank = (_is_sanction(category), -RISK.get(typ, 0), -strength,
@@ -1003,8 +1073,9 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
     migrate()
     today = dt.date.today().isoformat()
     results = []
+    rematch = False
     for src in SOURCES:
-        note, facts = "", None
+        note, facts, ents = "", None, None
         if src.get("etherscan_derived") and not etherscan_derived:
             try:
                 gone = bulk.drop_dataset(src["dataset"])
@@ -1017,9 +1088,11 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
         if src["format"] in FETCHERS:
             extra = {"etherscan": etherscan_derived} if src["format"] in ETHERSCAN_MIXED else {}
             got = FETCHERS[src["format"]](src, today, timeout, **extra)
-            # a fetcher may return a 4th item: the dataset's stablecoin freeze facts
+            # a fetcher may return a 4th item: the dataset's stablecoin freeze facts,
+            # and a 5th: its entities (add-entity-model decision 2)
             fresh, note, err = got[:3]
             facts = got[3] if len(got) > 3 else None
+            ents = got[4] if len(got) > 4 else None
             if err:
                 results.append((src["name"], 0, f"{err}; {_kept(src)}", ""))
                 continue
@@ -1044,13 +1117,147 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
         # the list replaces its previous copy: an address taken off it (a false
         # positive corrected) loses the label here too
         try:
-            n = bulk.replace_dataset(_dataset_meta(src, today), fresh, facts)
+            n = bulk.replace_dataset(_dataset_meta(src, today), fresh, facts, ents)
         except sqlite3.Error as e:
             results.append((src["name"], 0, f"could not store the list: {e}; {_kept(src)}", note))
             continue
         results.append((src["name"], n, None,
                         f"licence: {src['licence']}" + (f"; {note}" if note else "")))
+        if src["dataset"] in ("graphsense-tagpacks", WA_DATASET):
+            rematch = True
+    global LAST_MATCH
+    LAST_MATCH = None
+    if rematch:
+        try:
+            LAST_MATCH = rematch_entity_names()
+        except sqlite3.Error:
+            pass
     return results
+
+
+# ---------------------------------------------------------------- entities
+# add-entity-model: GraphSense actors stored by update-labels, plus curated
+# records shipped in entities.json (ids `cr:…`), which may be the same as a
+# GraphSense actor under an older id (`same_as`).
+_ENTITIES: Dict[str, dict] = {}
+
+
+def curated_entities() -> Dict[str, dict]:
+    """The shipped entity records, id → record; loaded once."""
+    if not _ENTITIES:
+        try:
+            data = json.loads((_HERE / "entities.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        for k, v in data.items():
+            if isinstance(v, dict) and str(k).startswith("cr:"):
+                _ENTITIES[k] = {"id": k, "name": str(v.get("name") or k),
+                                "categories": [str(x) for x in v.get("categories") or []],
+                                "jurisdictions": [str(x) for x in v.get("jurisdictions") or []],
+                                "website": str(v.get("website") or ""), "aliases": [],
+                                "same_as": [str(x) for x in v.get("same_as") or []],
+                                "source": str(v.get("source") or ""),
+                                "lastmod": str(v.get("added") or ""), "dataset": "curated"}
+    return _ENTITIES
+
+
+def _curated_for(entity_id: str) -> Optional[dict]:
+    cur = curated_entities()
+    if entity_id in cur:
+        return cur[entity_id]
+    return next((e for e in cur.values() if entity_id in e["same_as"]), None)
+
+
+def entity(entity_id: str) -> Optional[dict]:
+    """The entity record for an id: a curated record (also when the id is one of
+    its `same_as` GraphSense ids), else the stored GraphSense actor, found by id
+    or by one of its alias ids. None when no record exists."""
+    entity_id = (entity_id or "").strip()
+    if not entity_id:
+        return None
+    hit = _curated_for(entity_id)
+    if hit:
+        return dict(hit)
+    rec = bulk.stored_entity(entity_id)
+    if rec is None:
+        ids = bulk.entity_ids_for(bulk.normalise(entity_id))
+        if len(ids) == 1:
+            hit = _curated_for(ids[0])
+            if hit:
+                return dict(hit)
+            rec = bulk.stored_entity(ids[0])
+    if rec is None:
+        return None
+    rec["same_as"] = []
+    return rec
+
+
+def _curated_forms() -> Dict[str, set]:
+    """Normalised forms each curated entity is matched by (decision 4)."""
+    out = {}
+    for e in curated_entities().values():
+        forms = {bulk.normalise(e["id"].split(":", 1)[1]), bulk.normalise(e["name"])}
+        forms |= {bulk.normalise(x) for x in e["same_as"]}
+        if e["website"]:
+            forms |= {bulk.host(e["website"]) or e["website"], bulk.normalise(e["website"])}
+        out[e["id"]] = {f for f in forms if f}
+    return out
+
+
+def match_entity_name(name: str) -> Optional[str]:
+    """The one entity a free-text name names (decision 4): equal, after
+    normalisation, to an entity's name, id, alias or website host; a host-like
+    name also by its host. A name with a parenthesis ("OKX (OKEx)") is also
+    matched part by part: the text outside and each part inside. None when no
+    entity or several do."""
+    parts = [name] + ([re.sub(r"\(.*?\)", " ", name)] + re.findall(r"\((.*?)\)", name)
+                      if "(" in name else [])
+    forms = set()
+    for p in parts:
+        forms.add(bulk.normalise(p))
+        h = bulk.host(p) if "." in p else ""
+        if h:
+            forms |= {h, bulk.normalise(h)}
+    forms.discard("")
+    ids = set()
+    for f in forms:
+        ids.update(bulk.entity_ids_for(f))
+    ids.update(k for k, fs in _curated_forms().items() if fs & forms)
+    found = {rec["id"] for rec in (entity(i) for i in ids) if rec}
+    return found.pop() if len(found) == 1 else None
+
+
+# what the last `update()` matched: (matched rows, unmatched rows, top unmatched names)
+LAST_MATCH: Optional[tuple] = None
+WA_DATASET = "wallet-attribution"
+
+
+def rematch_entity_names() -> tuple:
+    """Match every stored wallet-attribution entity name again (decision 4) and
+    record the result on the rows. Returns (matched rows, unmatched rows,
+    [(name, rows)] of the most common unmatched names)."""
+    counts = bulk.entity_names(WA_DATASET)
+    found = {n: match_entity_name(n) for n in counts}
+    bulk.set_entity_matches(WA_DATASET, found)
+    matched = sum(counts[n] for n, i in found.items() if i)
+    missed = sorted(((n, counts[n]) for n, i in found.items() if not i), key=lambda kv: (-kv[1], kv[0]))
+    return matched, sum(n for _, n in missed), missed[:5]
+
+
+def entities_summary() -> str:
+    """The `update-labels` line about entities and wallet-attribution names."""
+    n_cur = len(curated_entities())
+    if _yaml() is None and not bulk.entity_count():
+        text = (f"entities: GraphSense actors not read (install the [labels] extra: "
+                f"pip install -e \".[labels]\"); {n_cur} curated")
+    else:
+        text = f"entities: {bulk.entity_count()} from GraphSense, {n_cur} curated"
+    if LAST_MATCH is not None and (LAST_MATCH[0] or LAST_MATCH[1]):
+        matched, missed, top = LAST_MATCH
+        text += f"; wallet-attribution names: {matched} matched, {missed} not matched"
+        if top:
+            text += " (top unmatched: " + ", ".join(f"{n} {c}" for n, c in top) + ")"
+    return text
 
 
 def count() -> int:
@@ -1145,11 +1352,33 @@ def attribution(address: str) -> Optional[dict]:
         address = addresses.ton_friendly(address) or address
     hit = _KNOWN.get(address.lower())
     if hit:
-        return as_disputed(hit)
+        out = dict(as_disputed(hit))
+        # a disputed claim names no entity until it is reviewed (add-entity-model decision 3)
+        out["entity"] = None if out.get("disputed") else entity_ref(hit.get("entity"), "curated")
+        return out
     imported = bulk.lookup_imported(address)
+    if imported:
+        imported["entity"] = entity_ref(imported.get("actor"), imported.get("entity_how"))
     if imported and bulk.tier(imported) < bulk.OTHER_TIER:
         return imported
-    return bulk.lookup(address) or imported
+    found = bulk.lookup(address)
+    if found:
+        found["entity"] = entity_ref(found.get("set_entity"), "set")
+        return found
+    return imported
+
+
+def entity_ref(entity_id, how) -> Optional[dict]:
+    """{id, name, how} for an id named by a label's source (add-entity-model
+    decision 3), or None. A curated `same_as` or a GraphSense alias id gives the
+    record's own id; an id with no record keeps itself as the name, `missing`."""
+    entity_id = str(entity_id or "").strip()
+    if not entity_id or not how:
+        return None
+    rec = entity(entity_id)
+    if rec is None:
+        return {"id": entity_id, "name": entity_id, "how": how, "missing": True}
+    return {"id": rec["id"], "name": rec["name"], "how": how}
 
 
 def lookup(address: str) -> Optional[dict]:
@@ -1158,12 +1387,16 @@ def lookup(address: str) -> Optional[dict]:
     _load()
     if len(address) == 48 or ":" in address:          # TON, in whatever spelling
         address = addresses.ton_friendly(address) or address
-    found = attribution(address) or _match_partial(address)
+    found = attribution(address)
+    if found:
+        return found
+    found = _match_partial(address)
     if not found and (len(address) == 48 or ":" in address):
         found = tonapi.lookup(address)              # cached explorer tag, no network here
     elif not found and len(address) == 34 and address.startswith("T"):
         found = tronscan.lookup(address)
-    return found
+    # partial matches and explorer tags name no entity (add-entity-model decision 3)
+    return dict(found, entity=None) if found else found
 
 
 def enrich(addrs, chain: str) -> None:
@@ -1185,13 +1418,28 @@ def is_deposit(address: str) -> bool:
     return bool(hit and hit.get("role") == "deposit")
 
 
-def company(label: str) -> str:
-    """'Binance 14 (hot wallet)' -> 'Binance' — victims need the company, not our label."""
+def company(label: str, address: Optional[str] = None) -> str:
+    """The company to contact about an address: its entity's name when the shown
+    label's source names one with a record (add-entity-model decision 6), else
+    the name read from the label text — 'Binance 14 (hot wallet)' -> 'Binance'.
+    Victims need the company, not our label."""
+    if address:
+        hit = lookup(address)
+        ent = (hit or {}).get("entity")
+        if ent and not ent.get("missing") and ent.get("name"):
+            return ent["name"]
     name = re.sub(r"\(.*?\)", "", label)          # drop parentheticals
     name = name.split(" deposit")[0].split(":")[0]
     name = re.split(r"\s+(?:reserve|hot|cold)\s+wallet\b", name)[0]   # 'OKX reserve wallet'
     name = re.sub(r"\s+\d+\s*$", "", name.strip())  # drop trailing wallet numbers
     return name.strip() or label
+
+
+def entity_of(address: str) -> Optional[dict]:
+    """{id, name} of the entity named by an address's shown label, or None
+    (add-entity-model decision 8: graph nodes and counterparty groups)."""
+    ent = (lookup(address) or {}).get("entity") if address else None
+    return {"id": ent["id"], "name": ent["name"]} if ent else None
 
 
 def label_of(address: str) -> str:

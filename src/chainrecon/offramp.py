@@ -53,7 +53,8 @@ def _one(address: str, chain: str, threshold: float, asset: Optional[dict]) -> O
     # a lead about this address, never a label for it (heuristics.py)
     return heuristics.mark({
         "exchange": labels.label_of(best),
-        "company": labels.company(labels.label_of(best)),
+        "company": labels.company(labels.label_of(best), best),
+        "entity": (labels.lookup(best) or {}).get("entity"),
         "exchange_address": best,
         "forwarded": forwarded,
         "out_total": out_total,
