@@ -13,7 +13,7 @@
 ## 3. Checks and docs
 
 - [x] 3.1 `openspec/docs/architecture.md` (Reference cases: paged freeze, the Bybit window; drop the note that the live CLI can show less), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs match the tool. Done 2026-11-20: Reference cases describe the paged freeze and replay stubs, the Bybit window and the per-list cap of 5 pages; the 'live CLI can show less' note is gone; the EVM history paragraph says rows and records are filed under the lowercase address; ЛОКАЛЬНІ-ЗМІНИ.md has a new section (incl. the checksum fix).
-- [ ] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate widen-bybit-case-window --strict`; HANDOFF.md. Verify: both pass.
+- [x] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate widen-bybit-case-window --strict`; HANDOFF.md. Verify: both pass. Done 2026-11-20: selftest 870 passed, 0 failed; change and `--specs` validate --strict pass; HANDOFF.md written.
 
 ## Workflow follow-up
 
