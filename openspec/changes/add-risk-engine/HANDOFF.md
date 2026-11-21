@@ -4,7 +4,7 @@ Branch `feat/risk-engine` off main 32a47d7. One commit per task (find them by me
 
 ## State
 
-- `PYTHONPATH=src .venv/bin/python3 selftest.py`: see 3.3 below (main baseline 1081; new sections 130–137).
+- `PYTHONPATH=src .venv/bin/python3 selftest.py` (no API keys in the environment): 1162 passed, 0 failed (main baseline 1081; new sections 130–137; sections 31, 39, 52 and 124 updated on purpose for the new label line and the FBI score).
 - `openspec validate add-risk-engine --strict`: valid.
 - New spec `risk-scoring`; modified `address-labels` (Risk by label type, hidden labels), `sanctions-lists` (FBI wallets risk 100 via dprk), `entities` (curated high-risk-exchange flag).
 - Owner's decisions: approved the proposal's defaults (hidden official rows keep counting, Israel NBCTF → terrorism, high-risk-exchange 70); asked to flag MEXC after FinCEN's 9714 order (Treasury sb0685, 2026-11-06).
