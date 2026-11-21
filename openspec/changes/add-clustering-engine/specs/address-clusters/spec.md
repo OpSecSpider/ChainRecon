@@ -45,19 +45,22 @@ Every cluster SHALL carry `kind: heuristic`, method `common-input`, the method's
 - **THEN** its confidence is `medium` with the reason that CoinJoins are not detected on Litecoin
 
 ### Requirement: Clusters are stored and grown incrementally
-Clusters SHALL be stored in `~/.chainrecon/transfers.sqlite` with method, parameters, seed, creation and update times, stop reason and confidence, and per member its distance, linking transaction and the time its history was read. A later run on any member SHALL continue from the unread members within that run's caps and SHALL NOT re-read a member already read unless `--fresh` is given. When growth reaches a member of another stored cluster of the same chain and method, the two SHALL be merged into one and the output SHALL say so. An interrupted run SHALL keep every member stored before the interruption. The output SHALL state the date of the oldest history read.
+Clusters SHALL be stored in `~/.chainrecon/transfers.sqlite` with method, parameters, seed, times, stop reason and confidence, and per member its distance, linking transaction and read time. A later run on any member SHALL continue from the unread members within its caps and SHALL NOT re-read a read member unless `--fresh` is given. An interrupted run SHALL keep every member stored before the interruption. The output SHALL state the date of the oldest history read.
 
 #### Scenario: Second run grows
 - **WHEN** a cluster stopped after 25 reads and `cluster` runs again on the seed
 - **THEN** it reads up to 25 more unread members, none of the first 25, and updates the stored cluster
 
-#### Scenario: Merge
-- **WHEN** clusters of S1 and S2 are stored separately and growth from S1 adds a member of S2's cluster
-- **THEN** one cluster remains containing both, and the output says it merged a stored cluster with S2's seed and size
-
 #### Scenario: Rate limit during growth
 - **WHEN** the explorer answers 429 after retries while reading the 7th member
 - **THEN** the six members read so far stay stored, the cluster is incomplete and the output says to run again later
+
+### Requirement: Clusters that meet are merged
+When growth reaches a member of another stored cluster of the same chain and method, the two clusters SHALL be merged into one, and the output SHALL say so with the other cluster's seed and size. The merged cluster SHALL be complete only if both were.
+
+#### Scenario: Merge
+- **WHEN** clusters of S1 and S2 are stored separately and growth from S1 adds a member of S2's cluster
+- **THEN** one cluster remains containing both, and the output says it merged a stored cluster with S2's seed and size
 
 ### Requirement: Offline and fresh modes
 Under `--offline` `cluster` SHALL show only the stored cluster and SHALL NOT make any network request; with no stored cluster it SHALL say "offline: no stored cluster for this address". Under `--fresh` it SHALL re-read member histories, closest first, within the run's caps, bypassing the HTTP cache.
