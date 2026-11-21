@@ -323,6 +323,9 @@ chainrecon report 0xADDRESS --depth 3
 # Refresh label lists (OFAC sanctions, …)
 chainrecon update-labels
 
+# Who is behind a label: an entity and the addresses this machine knows for it
+chainrecon labels entity binance --limit 20
+
 # …and add OKX's ~300k signed deposit addresses (downloads ~80 MB once)
 chainrecon update-labels --okx
 
@@ -693,6 +696,22 @@ source that knows it, the shown one first, each with its dataset, the upstream
 it cites (or "no upstream source cited"), licence, import and upstream dates,
 confidence, strength and kind. Weak (strength 1) sources are marked, and
 heuristic rows are listed as "heuristic — not a label".
+
+**Entities.** A label says *what* an address is; its entity says *who* runs it.
+`update-labels` stores GraphSense's actors (from the ActorPack in the TagPacks
+archive it already downloads) and ChainRecon ships a few curated records under
+current names (HTX for GraphSense's `huobi`, MEXC for `mxc`). An address's entity
+comes only from the source of the label shown — a curated entry, an exchange's own
+list, a GraphSense tag's actor, or a wallet-attribution name that matches exactly
+one entity — and `labels why` says which, lists the entity every other source
+names, and warns when they disagree. Knowing the entity never labels an address
+or adds risk. Contact lines ("…which holds its KYC", evidence packs, case files)
+use the entity's name. `chainrecon labels entity QUERY [--chain C] [--limit 50]
+[--json]` finds an entity by id, name or website and counts the addresses known
+for it on this machine per chain and source (at most 1000 listed); the web UI's
+side panel shows the entity under the label, and `GET /api/entity` returns the
+same JSON (FollowTheMoney property names: `name`, `alias`, `jurisdiction`,
+`website`).
 
 With the phishing list in place, `check` also names any payment the wallet
 made to a listed address. A fake site or a signed token approval takes money

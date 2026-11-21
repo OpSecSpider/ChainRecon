@@ -122,6 +122,23 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   blacklists", JSON `freeze_facts` and `label_evidence[…].freezes`) and
   `investigate`. Neither the live freeze nor a stored fact adds risk (`assess`
   "frozen by issuer" has weight 0); a hidden dataset's facts are not shown.
+- **Entities** (`add-entity-model`, phase-4 item 4.5). Address → service → entity:
+  the service is the shown label's type and category, the entity is a record
+  (FollowTheMoney `Organization`). Records come from the GraphSense ActorPack inside
+  the TagPacks archive `update-labels` already downloads (`entities` and
+  `entity_aliases` in `bulk_labels.sqlite`, replaced with the `graphsense-tagpacks`
+  dataset, kept when the pack cannot be read) and from the shipped
+  `labels/entities.json` (ids `cr:…`, `same_as` older GraphSense ids: `cr:htx` =
+  `huobi`, `cr:mexc` = `mxc`). `labels.attribution()` adds `entity: {id, name, how}`
+  from the shown label's own source: a `known.json` entry's `entity` (`curated`), an
+  exchange set's `sets.entity` (`set`), an imported row's `actor` (`actor tag`), or a
+  wallet-attribution `entity_name` matched exactly to one record (`name match`,
+  `labels.match_entity_name`, redone after every import of either dataset). Disputed,
+  heuristic and hidden rows give none; an entity never adds a label or risk.
+  `labels.company(label, address)` names the entity in contact lines;
+  `labels/entities.py` serves `labels entity QUERY` and `GET /api/entity` (local data
+  only; addresses counted in SQL, at most `--limit` 1–1000 listed). No host, key or
+  dependency is added.
 
 - **CoinJoin on Bitcoin.** `coinjoin.detect(tx)` applies the published Dumplings
   rules (Whirlpool, Wasabi 1.x, Wasabi 2.x: confidence `high`; generic
@@ -198,7 +215,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
 | `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from) |
-| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`) |
+| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`) |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
 | `tonapi_names.json`, `tronscan_tags.json` | `labels/tonapi.py`, `labels/tronscan.py` | explorer tags, cached for 7 days |
