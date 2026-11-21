@@ -1073,8 +1073,21 @@ def chains():
 def serve(
     host: str = typer.Option("127.0.0.1", "--host", help="Host to bind"),
     port: int = typer.Option(8000, "--port", "-p", help="Port to serve on"),
+    graph_nodes: int = typer.Option(300, "--graph-nodes",
+                                    help="Step graph: most addresses drawn, a summary node counts as one (50-1000)"),
+    graph_transfers: int = typer.Option(3000, "--graph-transfers",
+                                        help="Step graph: most transfers held, summarised ones included (100-10000)"),
+    graph_fanout: int = typer.Option(20, "--graph-fanout",
+                                     help="Step graph: counterparties drawn per step and direction before "
+                                          "the rest collapse into a summary node (5-100)"),
 ):
     """Launch the local web UI (interactive graph) in your browser."""
+    from chainrecon import steptrace
+    try:
+        limits = steptrace.limits(graph_nodes, graph_transfers, graph_fanout)
+    except ValueError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(2)
     try:
         from chainrecon import webapp
     except ImportError:
@@ -1089,7 +1102,7 @@ def serve(
         console.print("[yellow]![/yellow] Running from an installed copy, not your source tree — "
                       "edits to src/ will NOT appear.\n"
                       "  Fix with: [bold]pip uninstall -y chainrecon && pip install -e \".[web]\"[/bold]")
-    webapp.serve(host=host, port=port)
+    webapp.serve(host=host, port=port, limits=limits)
 
 
 # ---- watch: monitor addresses and alert on movement / cash-out ----
@@ -1290,7 +1303,38 @@ def case_show(name: str = CASE_ARG):
     else:
         console.print("[dim]No addresses yet.[/dim]")
     for n in c.get("notes", []):
-        console.print(f"  [dim]{render._ts(str(n['at']))}[/dim]  {n['text']}")
+        console.print(f"  [dim]{render._ts(str(n['at']))}[/dim]  {_t(n['text'])}")
+    gs = case_mod.graphs(c)
+    if gs:
+        t = render.Table(title="Step graphs", header_style="bold")
+        for col in ("#", "Title", "Chain", "Seed", "Addresses", "Transfers", "Added"):
+            t.add_column(col)
+        for g in gs:
+            t.add_row(str(g["n"]), _t(g.get("title") or ""), _t(str(g.get("chain") or "")),
+                      _t(str(g.get("seed") or "")), str(g.get("addresses")), str(g.get("transfers")),
+                      render._ts(str(g["added"])) if g.get("added") else "")
+        console.print(t)
+
+
+@case_app.command("add-graph")
+def case_add_graph(name: str = CASE_ARG,
+                   file: str = typer.Argument(..., help="An investigation file saved from the web UI"),
+                   title: str = typer.Option("", "--title", "-t", help="What this graph shows")):
+    """Keep a step graph saved from the web UI with the case (checked first)."""
+    from chainrecon import case as case_mod
+    g = _case_call(case_mod.add_graph, name, file, title)
+    console.print(f"[green]✓ Graph {g['n']} added[/green]  {_t(g['chain'])} · {_t(g['seed'])} · "
+                  f"{g['addresses']} addresses · {g['transfers']} transfers")
+
+
+@case_app.command("drop-graph")
+def case_drop_graph(name: str = CASE_ARG, n: int = typer.Argument(..., help="Graph number, as `case show` lists it")):
+    """Remove a step graph from the case (the other numbers stay)."""
+    from chainrecon import case as case_mod
+    if _case_call(case_mod.drop_graph, name, n):
+        console.print(f"[green]✓ Graph {n} removed[/green]")
+    else:
+        console.print("[dim]The case has no graph with that number.[/dim]")
 
 
 @case_app.command("refresh")

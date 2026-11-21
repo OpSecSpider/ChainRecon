@@ -200,6 +200,20 @@ whole). Add a note to any address, then **Save investigation** to download
 fetching anything (a file that is malformed or over the limits is refused). The page
 warns before you close it with unsaved steps or notes.
 
+**Summary nodes.** When one step adds more than 20 new counterparties in one
+direction, the 20 largest are drawn and the rest become one dashed node,
+"+N addresses". Click it to see them, tick some and **Expand chosen** (or **Expand
+all**); **Undo** takes an expansion back like any step. The auto trace follows the
+largest three counterparties of each address; the ones it left out appear as
+"+N more recipients" (or senders), and **Load them** lists them so you can add the
+ones that matter. For a large case, raise the limits when you start the server:
+
+```bash
+chainrecon serve --graph-nodes 600 --graph-transfers 8000 --graph-fanout 30
+```
+
+(ranges 50–1000 addresses, 100–10000 transfers, 5–100 per summary).
+
 This exists so non-technical victims can use the tool at all: a form and a
 picture, instead of command-line flags.
 
@@ -359,7 +373,13 @@ chainrecon case add ronin 0x098b…2f96 --chain eth --role suspect --note "explo
 chainrecon case note ronin "asked Binance for KYC on the first-gas withdrawal"
 chainrecon case refresh ronin        # what moved since the last refresh
 chainrecon case show ronin           # addresses, current labels, last snapshot, the log
+chainrecon case add-graph ronin chainrecon-steps_eth_0x098b.json --title "first hops"
+chainrecon case drop-graph ronin 1   # graph numbers stay with their graphs
 ```
+
+`case add-graph` keeps a step graph saved from the web UI with the case (checked
+first, at most 20 per case); in the web UI, **From a case…** opens it again. The web
+server only reads cases, it never writes them.
 
 A case is one JSON file in `~/.chainrecon/cases/`. Every `case` command also
 takes a path to a `.json` file, so handing a case to a colleague is sending the

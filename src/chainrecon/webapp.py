@@ -96,10 +96,13 @@ def _hostname(netloc: str) -> str:
     return (urlsplit("//" + (netloc or "")).hostname or "").lower()
 
 
-def create_app(allowed_hosts=None) -> Flask:
+def create_app(allowed_hosts=None, limits=None) -> Flask:
     """`allowed_hosts`: host names the page may be reached under. `serve` passes the
     loopback names when it binds to loopback, so a site that points its own domain
-    at 127.0.0.1 (DNS rebinding) is refused; None accepts any Host."""
+    at 127.0.0.1 (DNS rebinding) is refused; None accepts any Host.
+    `limits`: the step-graph caps from `steptrace.limits` (defaults when None)."""
+    from chainrecon import steptrace as _st
+    graph_limits = dict(limits or _st.LIMITS)
     app = Flask(__name__, static_folder=None)
 
     @app.before_request
@@ -142,6 +145,52 @@ def create_app(allowed_hosts=None) -> Flask:
     @app.route("/vis-network.min.js")
     def vis_network_js():
         return send_from_directory(_WEB_DIR, "vis-network.min.js", mimetype="text/javascript")
+
+    @app.route("/api/limits")
+    def api_limits():
+        # the step-graph caps this server was started with (add-graph-summaries decision 4)
+        return jsonify({**graph_limits, "max": {k: hi for k, (_, hi) in _st.LIMIT_RANGES.items()}})
+
+    # Step graphs kept in case files (add-graph-summaries decision 6). Read-only: the
+    # server writes nothing; `chainrecon case add-graph` puts a graph in a case.
+    @app.route("/api/cases")
+    def api_cases():
+        from chainrecon import case as case_mod
+        out = []
+        for c in case_mod.all_cases():
+            try:
+                loaded = case_mod.load(c["path"])
+            except case_mod.CaseError:
+                continue
+            out.append({"name": c["name"], "updated": c.get("updated"), "graphs": case_mod.graphs(loaded)})
+        return jsonify(out)
+
+    @app.route("/api/case-graph")
+    def api_case_graph():
+        import re
+        from chainrecon import case as case_mod
+        name = request.args.get("case", "")
+        # a plain case name only: case.path_for also takes paths, which a web request must never name
+        if not re.fullmatch(r"[\w-][\w.-]{0,63}", name, flags=re.ASCII) or ".." in name \
+                or name.lower().endswith(".json"):
+            return jsonify({"error": "case must be a case name: letters, digits, '.', '-' or '_' (up to 64)"}), 400
+        n, bad = _int_arg("n", None, 1, None)
+        if bad or n is None:
+            return jsonify({"error": bad or "n is required"}), 400
+        p = case_mod.CASES_DIR / f"{name}.json"
+        if not p.is_file():
+            return jsonify({"error": f"no case named {name}"}), 404
+        try:
+            g = case_mod.graph(case_mod.load(str(p)), n)
+        except case_mod.CaseError as e:
+            return jsonify({"error": str(e)}), 400
+        if g is None:
+            return jsonify({"error": f"case {name} has no graph {n}"}), 404
+        try:                               # a case file can be edited by hand: check it again
+            checked = _st.check_investigation(g)
+        except _st.InvestigationError as e:
+            return jsonify({"error": f"graph {n} of case {name} refused: {e}"}), 400
+        return jsonify(checked["file"])
 
     @app.route("/api/assets")
     def api_assets():
@@ -514,6 +563,6 @@ def where() -> dict:
     }
 
 
-def serve(host: str = "127.0.0.1", port: int = 8000, debug: bool = False) -> None:
+def serve(host: str = "127.0.0.1", port: int = 8000, debug: bool = False, limits=None) -> None:
     allowed = LOOPBACK_HOSTS if host.strip("[]").lower() in LOOPBACK_HOSTS else None
-    create_app(allowed).run(host=host, port=port, debug=debug)
+    create_app(allowed, limits).run(host=host, port=port, debug=debug)

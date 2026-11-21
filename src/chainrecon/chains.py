@@ -821,11 +821,13 @@ def _oldest(address: str, chain: str, limit: int, fresh: bool) -> List[Dict]:
 
 
 def flows(address: str, chain: str, top: int, direction: str = "out",
-          limit: int = 1000, asset: Optional[dict] = None):
+          limit: int = 1000, asset: Optional[dict] = None, rest: bool = False):
     """Aggregated value per counterparty: [(other, total, tx_count)].
 
     direction='out' — where this address SENT funds (follow the money forward).
     direction='in'  — where its funds CAME FROM (trace the source backward).
+    rest=True returns (top list, others): others = {count, value, tx} over the ranked
+    counterparties after the first `top` — what --branching leaves out (spec step-trace).
     """
     me = norm_addr(address, chain)
     near, far = ("from", "to") if direction == "out" else ("to", "from")
@@ -842,7 +844,12 @@ def flows(address: str, chain: str, top: int, direction: str = "out",
     # equal totals are ordered by address: the order rows were read in differs between a
     # live read and the store, and --branching must pick the same ones (spec reference-cases)
     ranked = sorted(agg.items(), key=lambda kv: (-kv[1][0], kv[0]))
-    return [(a, v, c) for a, (v, c) in ranked][:top]
+    head = [(a, v, c) for a, (v, c) in ranked][:top]
+    if not rest:
+        return head
+    tail = ranked[len(head):]
+    others = {"count": len(tail), "value": sum(v for _, (v, _) in tail), "tx": sum(c for _, (_, c) in tail)}
+    return head, others
 
 
 def exchange_deposits(address: str, chain: str, limit: int = 1000,
