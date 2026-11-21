@@ -15,7 +15,7 @@
 
 - [x] 3.1 Live check (network, owner's machine): cluster of one known Bitcoin address of a reference case (`dmm-2024`) and of a small personal-wallet-like address; reads, requests, time, size, confidence, stop reason; a second run grows; `--offline` shows it. Verify: numbers in HANDOFF.md.
 - [x] 3.2 Docs: `openspec/docs/architecture.md` (cluster module, tables, caps under Resource limits), `README.md` (`cluster`: transitive, caps, confidence, what a cluster claims, PayJoin caveat), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name the caps, the stop reasons and that a cluster is never a label.
-- [ ] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-clustering-engine --strict`; HANDOFF.md. Verify: both pass.
+- [x] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-clustering-engine --strict`; HANDOFF.md. Verify: both pass.
 
 ## Workflow follow-up
 
