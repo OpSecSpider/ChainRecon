@@ -5,7 +5,7 @@ description = "OSINT toolkit for crypto investigations: trace stolen funds acros
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "bobslayerX" }]
+authors = [{ name = "OpSecSpider" }]
 requires-python = ">=3.10"
 keywords = ["osint", "blockchain", "forensics", "cryptocurrency", "bitcoin", "ethereum", "tron", "solana", "ton", "investigation"]
 classifiers = [
@@ -36,7 +36,8 @@ pdf = ["fpdf2>=2.7"]
 labels = ["pyyaml>=6.0"]
 
 [project.urls]
-"Based on" = "https://github.com/bobslayerX/crypttrace"
+Homepage = "https://github.com/OpSecSpider/ChainRecon"
+Issues = "https://github.com/OpSecSpider/ChainRecon/issues"
 
 [project.scripts]
 chainrecon = "chainrecon.cli:app"
