@@ -44,7 +44,7 @@ Alternative considered: a fixed hop limit (`--hops`). Rejected: hops say nothing
 | Member histories read per run | 25 (doge 5) | 500 | `--max-reads` |
 | Transactions per member history | 500 (doge 200) | unchanged | — |
 | Probable-service size | 2,000 | fixed | — |
-| Web `/api/cluster` | defaults | cannot raise | — |
+| Web `/api/cluster?grow=1` | 5 reads, 500 addresses | cannot raise | — |
 
 Doge's default is 5 because BlockCypher's free tier is ~100 requests an hour and one history takes up to 4. Reaching a cap stops growth and sets `stop_reason`:
 
@@ -123,7 +123,7 @@ Cluster of bc1q… — heuristic: common-input — confidence high
 
 `store clusters` (not `cluster list`, which would be read as an address): one line per stored cluster — chain, seed, size, confidence, complete or reason, updated.
 
-Web: `GET /api/cluster?chain=&address=&grow=0|1&offset=` — `grow=0` returns the stored cluster or `{"cluster": null}`; `grow=1` grows with the default caps (one run) and returns the result; `members` paged 200 by `offset`; 400 for a non-UTXO chain or invalid address. The side panel Overview of a btc/ltc/doge node shows "Cluster: 412 addresses (heuristic: common-input, high) — incomplete: …" when stored, otherwise a *Find cluster* button; *Grow* when incomplete and readable. Listing the members in the panel and adding them to the graph is 4.7.
+Web: `GET /api/cluster?chain=&address=&grow=0|1&offset=` — `grow=0` returns the stored cluster or `{"cluster": null}`; `grow=1` grows one run with at most 5 member histories read and the default address cap (live check 2026-11-21: a busy member's 500-transaction history took ~77 s from mempool.space, so 25 reads would hold a request for half an hour) and returns the result; `members` paged 200 by `offset`; 400 for a non-UTXO chain or invalid address. The side panel Overview of a btc/ltc/doge node shows "Cluster: 412 addresses (heuristic: common-input, high) — incomplete: …" when stored, otherwise a *Find cluster* button; *Grow* when incomplete and readable. Listing the members in the panel and adding them to the graph is 4.7.
 
 ### 8. Never a label, never risk
 

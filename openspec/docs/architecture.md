@@ -22,6 +22,8 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
 
   heuristics.py — marks inferred links (never labels)
   coinjoin.py — recognises Bitcoin CoinJoin rounds (heuristic: coinjoin)
+  cluster.py — transitive common-input clusters on UTXO chains, stored in
+               transfers.sqlite and grown across runs (heuristic: common-input)
   deadend.py — recognises Lightning channels and Monero swap locks on Bitcoin
                (heuristics: lightning-channel, xmr-atomic-swap)
   untrusted.py  — per-format escaping of text ChainRecon did not write
@@ -277,7 +279,8 @@ public APIs; it is not a full-chain indexer and keeps no node. Every command mus
 finish in bounded time and memory whatever address it is given: an exchange hot
 wallet or a CoinJoin coordinator can touch millions of addresses. Existing commands
 already work this way: `trace` has `--depth` and `--branching`, history reads take
-`--limit` (1000 by default), `gascluster.cluster` has `max_checks`, and fetched
+`--limit` (1000 by default), `gascluster.cluster` has `max_checks`, `cluster.grow`
+has `max_addresses` and `max_reads` (below), and fetched
 transfers are kept in `transfers.sqlite` (current for 24 h, `store.DEFAULT_MAX_AGE`).
 
 **EVM native history pages** (`add-evm-history-paging`). Etherscan returns an
@@ -407,6 +410,26 @@ a whole contract's history states in its proposal and design:
   that returns an endless supply of addresses or events).
 
 Phase-4 items this applies to most:
+
+**Address clusters** (`add-clustering-engine`, phase-4 item 4.6). `cluster.grow`
+reads member histories breadth-first (closest first, then most links) through
+`bitcoin.co_inputs`, which keeps the explorer depth (`bitcoin.CLUSTER_DEPTH`: 500
+transactions, Dogecoin 200). Caps: `--max-addresses` 500 (max 10,000), `--max-reads`
+25 a run (Dogecoin 5; max 500); `/api/cluster?grow=1` reads at most 5 and cannot
+raise them (`webapp.WEB_CLUSTER_READS`; a busy member's history took ~77 s from
+mempool.space on 2026-11-21). A member labelled exchange, service, mixer, DEX or
+bridge is kept but not read, and past `cluster.PROBABLE_SERVICE` (2,000) members
+growth stops. Every stop is a reason in `clusters.stop_reason` and the output; the
+cluster is `complete` only with nothing unread, cut or not expanded. Tables in
+`transfers.sqlite`: `clusters` (method, seed, params, times, confidence, stop
+reason, CoinJoins skipped, wide links) and `cluster_members` (one row per address
+per chain and method: cluster, distance, linking tx, links, read time, cut, not
+expanded). Each read is written at once, so an interrupted run keeps it; the next
+run continues from `read_at IS NULL`; clusters that meet are merged
+(`store.cluster_absorb`, distances along the path through the join). `--offline`
+loads only; `--fresh` re-reads closest first. Largest structure in memory: the member
+map (≤ 10,000) plus one history (≤ 500 transactions). Nothing from a cluster reaches
+the label database, `risk_score` or `assess`.
 
 - **4.6 Clustering.** Cluster growth is bounded by addresses and by fetches per
   run (an exchange cluster is never expanded in full); a cluster that hit the cap is

@@ -301,7 +301,7 @@ chainrecon poisoning TADDRESS --chain tron
 # Is this an exchange deposit address (i.e. the cash-out point)?
 chainrecon offramp 0xADDRESS
 
-# Bitcoin only: find other wallets owned by the same person
+# Bitcoin, Litecoin, Dogecoin: the wallets owned by the same person (stored; run again to grow)
 chainrecon cluster bc1qADDRESS
 
 # Who fed this wallet? In a mass theft, that's the victim list → CSV
@@ -548,9 +548,45 @@ with an `nfts` column in the CSV. Failed (aborted) NFT transfers are not counted
 
 Bitcoin's UTXO model (Litecoin's and Dogecoin's too) enables the strongest clustering heuristic in blockchain
 forensics: if several addresses sign the inputs of one transaction, one party
-almost certainly controls all of them. `cluster` surfaces those co-signers,
-turning a single address into a set of wallets belonging to the same owner. A
-strong lead, not proof.
+almost certainly controls all of them. The relation is transitive, so `cluster`
+follows it: it reads the address's history, adds every co-signer, reads theirs,
+and so on, closest members first.
+
+```bash
+chainrecon cluster bc1qADDRESS                       # grow the cluster (25 histories a run)
+chainrecon cluster bc1qADDRESS --max-reads 100 --max-addresses 2000
+chainrecon cluster bc1qADDRESS --json                # every member with distance, via tx, label
+chainrecon --offline cluster bc1qADDRESS             # the stored cluster only, no network
+chainrecon store clusters                            # stored clusters
+```
+
+- **Bounded.** At most `--max-addresses` members (default 500, up to 10,000) and
+  `--max-reads` member histories a run (default 25, Dogecoin 5, up to 500); each
+  history is the newest 500 transactions (Dogecoin 200). A busy member's history
+  takes about a minute from mempool.space, so a run can take a while; Ctrl-C keeps
+  what was read.
+- **Stored and grown.** Clusters are kept in `~/.chainrecon/transfers.sqlite`; the
+  next run on any member continues from the members not read yet. Two stored
+  clusters that meet are merged. `--fresh` re-reads members closest first; the
+  report says how old the oldest read is.
+- **Never complete by accident.** A run that stops says why: "stopped after 25
+  histories read — 312 members not read yet", "stopped at 500 addresses", "reaches
+  Binance (exchange) — not expanded" (a member labelled exchange, service, mixer,
+  DEX or bridge is kept but not read: co-spending with an exchange wallet makes the
+  address the exchange's), "over 2,000 addresses — probably a service's wallet",
+  or a member's history longer than what was read.
+- **Confidence.** `high` on Bitcoin when every link came from a transaction with
+  fewer than 20 input addresses; `medium` when a link came from a wider transaction
+  that is not a recognised CoinJoin, and always on Litecoin and Dogecoin (CoinJoins
+  are not detected there). Recognised CoinJoin rounds link nothing.
+- **A lead, not proof.** One wrong link — a PayJoin (indistinguishable on chain),
+  an unrecognised CoinJoin, a shared custodial wallet — joins two owners, and the
+  closure spreads it; every member shows the transaction that linked it so a
+  surprising one can be checked. A cluster never gives any address a label or risk
+  points. Members' own labels and risk categories are listed as leads.
+- **Web.** The side panel of a Bitcoin, Litecoin or Dogecoin address shows the
+  stored cluster (size, confidence, complete or why not) or *Find cluster*; each
+  click reads at most 5 member histories (`GET /api/cluster`).
 
 ### EVM clustering (gas funding)
 

@@ -88,7 +88,7 @@ The terminal report SHALL show the summary (method, confidence and reason, size,
 - **THEN** `store clusters` lists nothing and `cluster --offline` on its seed says there is no stored cluster
 
 ### Requirement: Web cluster route
-`GET /api/cluster?chain=&address=&grow=0|1&offset=` SHALL return the stored cluster (`grow=0`, or `{"cluster": null}` when none) or grow it once with the default caps (`grow=1`); members SHALL be paged 200 at a time; a non-UTXO chain or invalid address SHALL give HTTP 400. The route SHALL NOT accept caps above the defaults. The side panel Overview of a Bitcoin, Litecoin or Dogecoin address SHALL show the stored cluster's size, confidence and completeness, or a button that requests it.
+`GET /api/cluster?chain=&address=&grow=0|1&offset=` SHALL return the stored cluster (`grow=0`, or `{"cluster": null}` when none) or grow it once reading at most 5 member histories with the default address cap (`grow=1`); members SHALL be paged 200 at a time; a non-UTXO chain or invalid address SHALL give HTTP 400. The route SHALL NOT accept caps above the defaults.
 
 #### Scenario: Page of members
 - **WHEN** a stored cluster has 450 members and the page requests `offset=400`
@@ -97,6 +97,13 @@ The terminal report SHALL show the summary (method, confidence and reason, size,
 #### Scenario: EVM address
 - **WHEN** `/api/cluster?chain=eth&address=0x…` is requested
 - **THEN** the response is HTTP 400
+
+### Requirement: Cluster card in the side panel
+The side panel Overview of a Bitcoin, Litecoin or Dogecoin address SHALL show the stored cluster's size, confidence and completeness with the stop reason, or a button that requests it; it SHALL offer to grow only when one more request can add members, and never offline.
+
+#### Scenario: Offline stored cluster
+- **WHEN** the page runs under `--offline` and the address has a stored incomplete cluster
+- **THEN** the card shows it with "incomplete:" and its reason, and no grow button
 
 ### Requirement: A cluster is never a label or risk
 A cluster SHALL NOT write to the label database, SHALL NOT give any member a label, type or risk points, and SHALL NOT change any member's shown label, risk score or assessment.

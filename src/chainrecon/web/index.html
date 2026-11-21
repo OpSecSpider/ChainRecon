@@ -949,7 +949,7 @@ const UTXO=['btc','ltc','doge'];
 function clusterHtml(r){
   const k=r&&r.cluster, title='Cluster (heuristic: common-input)';
   if(r&&r.error) return card(title,`<div class="err">${esc(r.error)}</div>`);
-  if(!k) return card(title,`<div class="muted">${r&&r.note?esc(r.note):'No stored cluster. Finding it reads up to 25 member histories (Dogecoin 5).'}</div>`+
+  if(!k) return card(title,`<div class="muted">${r&&r.note?esc(r.note):'No stored cluster. Each click reads up to 5 member histories (a busy one takes about a minute).'}</div>`+
     (r&&r.note?'':`<a class="btnlink" href="#" id="clusterGo">Find cluster</a>`));
   const state=k.complete?'<span style="color:var(--green)">complete</span>'
     :`<span style="color:#ffc857">incomplete: ${esc(k.stop_reason||'not every member was read')}</span>`;

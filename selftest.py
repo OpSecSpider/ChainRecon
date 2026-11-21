@@ -9556,8 +9556,8 @@ try:
     none142 = client142.get(f"/api/cluster?chain=btc&address={SEED142}").get_json()
     check("grow=0 with nothing stored: cluster null, nothing read", none142 == {"cluster": None, "note": None})
     g142 = client142.get(f"/api/cluster?chain=btc&address={SEED142}&grow=1").get_json()["cluster"]
-    check("grow=1 grows once with the default caps and pages 200 members",
-          g142["size"] == 450 and len(g142["members"]) == 200 and g142["offset"] == 0
+    check("grow=1 grows once (5 reads, default address cap) and pages 200 members",
+          g142["size"] == 450 and g142["reads"] == 5 and len(g142["members"]) == 200 and g142["offset"] == 0
           and g142["kind"] == "heuristic" and g142["method"] == "common-input" and not g142["complete"]
           and "max-reads" in g142["stop_codes"], str({k: g142[k] for k in ("size", "stop_codes")}))
     p142 = client142.get(f"/api/cluster?chain=btc&address={SEED142}&offset=400").get_json()["cluster"]
@@ -9568,7 +9568,7 @@ try:
         r142 = client142.get("/api/cluster?" + q142)
         check(f"HTTP 400 for {why}", r142.status_code == 400, str(r142.status_code))
     r142 = client142.get(f"/api/cluster?chain=btc&address={SEED142}&grow=1&max_reads=500&max_addresses=10000")
-    check("a request cannot raise the caps", r142.get_json()["cluster"]["reads"] <= 25)
+    check("a request reads at most 5 histories and cannot raise the caps", r142.get_json()["cluster"]["reads"] == 5)
     check("below the address cap with unread members the page may grow it",
           r142.get_json()["cluster"]["can_grow"] is True)
     chains.OFFLINE = True

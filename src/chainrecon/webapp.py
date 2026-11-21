@@ -75,6 +75,7 @@ def history_pages_arg():
 
 PER_PAGE = (1, 200)       # rows or groups per page of /api/transfers
 CLUSTER_PAGE = 200        # members per page of /api/cluster
+WEB_CLUSTER_READS = 5     # member histories per /api/cluster?grow=1: a busy member takes about a minute
 
 
 def _int_arg(name: str, default: int, lo: int, hi):
@@ -370,7 +371,8 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         if bad or bad_off:
             return jsonify({"error": bad or bad_off}), 400
         try:
-            res = cluster_mod.grow(addr, chain) if grow == "1" else cluster_mod.stored(addr, chain)
+            res = cluster_mod.grow(addr, chain, max_reads=min(WEB_CLUSTER_READS, cluster_mod.DEFAULT_MAX_READS[chain])) \
+                if grow == "1" else cluster_mod.stored(addr, chain)
         except (cluster_mod.ClusterError, *_KNOWN_ERRORS) as e:
             return jsonify({"error": str(e)}), 400
         if res is None:
