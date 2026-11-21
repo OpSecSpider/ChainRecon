@@ -1,0 +1,18 @@
+OpenSanctions (https://www.opensanctions.org), data licensed under Creative Commons
+Attribution-NonCommercial 4.0 International (CC BY-NC 4.0,
+https://creativecommons.org/licenses/by-nc/4.0/). Commercial use of the data needs a
+licence from OpenSanctions Datenbanken GmbH (https://www.opensanctions.org/licensing/).
+
+ChainRecon ships none of this data. `chainrecon update-labels --opensanctions`
+downloads, on the user's machine and only when asked, the `entities.ftm.json`
+exports of six OpenSanctions source datasets (us_ofac_sdn, gb_fcdo_sanctions,
+fr_tresor_gels_avoir, jp_mof_sanctions, il_mod_crypto, us_fbi_lazarus_crypto)
+from data.opensanctions.org and keeps their crypto wallets and the listed holders
+(name, aliases, countries, topics, sanctions) in ~/.chainrecon/bulk_labels.sqlite.
+Every label taken from it cites "OpenSanctions (CC BY-NC 4.0)" and the publisher
+of the source list in `labels why`, case files and evidence packs.
+
+The underlying lists are published by the US Office of Foreign Assets Control,
+the UK Foreign, Commonwealth & Development Office, the French Direction Générale
+du Trésor, the Japanese Ministry of Finance, the Israeli National Bureau for
+Counter Terror Financing and the US Federal Bureau of Investigation.

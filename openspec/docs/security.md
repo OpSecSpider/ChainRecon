@@ -78,7 +78,9 @@ Any web page in the user's browser can send requests to 127.0.0.1. So:
 Every address the user investigates is sent to the chain's API and, for prices
 and labels, to CoinGecko, tonapi and Tronscan. `update-labels` sends no address:
 it only downloads from raw.githubusercontent.com, github.com / codeload.github.com,
-zenodo.org and, with `--okx`, www.okx.com / static.okx.com. This is inherent and documented,
+zenodo.org, with `--okx`, www.okx.com / static.okx.com and, with `--opensanctions`,
+data.opensanctions.org (public dataset files over https; no address, key or user data
+is sent, and an artifact URL pointing elsewhere is refused). This is inherent and documented,
 but a change must not add a host that receives addresses without saying so in
 its design.
 
