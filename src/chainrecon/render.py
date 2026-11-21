@@ -224,7 +224,8 @@ def cluster_report(res: dict, show: int = 50):
     parts.append(head)
     parts.append(Text(f"  {untrusted.plain(res['confidence_reason'])}", style="dim"))
     as_of = f" · as of {_day(res['as_of'])}" if res.get("as_of") else ""
-    parts.append(Text(f"  {res['size']:,} addresses · {res['read']:,} of {res['size']:,} histories read"
+    parts.append(Text(f"  {res['size']:,} address{'es' if res['size'] != 1 else ''} · "
+                      f"{res['read']:,} of {res['size']:,} histor{'ies' if res['size'] != 1 else 'y'} read"
                       f" ({res.get('reads', 0)} this run){as_of}"))
     for m in res.get("merged_from") or []:
         parts.append(Text(f"  merged with a stored cluster of {m['size']:,} addresses (seed "

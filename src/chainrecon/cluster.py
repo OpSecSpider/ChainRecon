@@ -221,9 +221,10 @@ def _status(k: dict, caps: dict, stopped: set, error: str) -> dict:
         codes.append("max-reads")
         texts.append(f"stopped after {caps['max_reads']} histories read — {len(unread)} members not read yet; "
                      "run again to grow")
-    elif unread and not codes:
+    elif unread:
         codes.append("unread")
-        texts.append(f"{len(unread)} members not read yet; run again to grow")
+        texts.append(f"{len(unread)} member{'s' if len(unread) != 1 else ''} not read yet"
+                     + ("" if "max-addresses" in codes else "; run again to grow"))
     for m in services[:3]:
         texts.append(f"reaches {m['not_expanded']} — not expanded")
     if services:

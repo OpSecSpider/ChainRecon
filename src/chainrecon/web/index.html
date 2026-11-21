@@ -876,6 +876,8 @@ async function inspect(addr){
       api(`/api/offramp?address=${q(addr)}&chain=${c}`).catch(()=>({offramp:null})),
       api(`/api/freeze?address=${q(addr)}&chain=${c}`).catch(()=>({freeze:[]}))
     ]);
+    const cl = UTXO.includes(c)
+      ? await api(`/api/cluster?address=${q(addr)}&chain=${c}`).catch(e=>({error:e.message})) : null;
     // A label is a claim about who controls an address — show what backs it.
     let ev={known:false};
     try{ ev=await api(`/api/evidence?address=${q(addr)}`); }catch{}
@@ -934,8 +936,43 @@ async function inspect(addr){
         f.hops.map(x=>kv('◀ funded by',
           `<span class="mono">${esc(short(x.funder))}</span> · ${x.value.toFixed(3)} ${x.terminal?pill(x.funder_type,x.funder_label||x.funder_type):''}`)).join(''));
     }
-    if(seq===inspectSeq) $('#sideOverview').innerHTML=h;
+    if(cl) h+=`<div id="clusterCard">${clusterHtml(cl)}</div>`;
+    if(seq!==inspectSeq) return;
+    $('#sideOverview').innerHTML=h;
+    if(cl) bindCluster(addr,c,seq);
   }catch(e){ if(seq===inspectSeq) $('#sideOverview').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
+}
+
+// ---------- clusters (spec address-clusters) ----------
+const UTXO=['btc','ltc','doge'];
+// The Overview's cluster card as HTML. Pure: r the /api/cluster answer ({cluster}, or {error}).
+function clusterHtml(r){
+  const k=r&&r.cluster, title='Cluster (heuristic: common-input)';
+  if(r&&r.error) return card(title,`<div class="err">${esc(r.error)}</div>`);
+  if(!k) return card(title,`<div class="muted">${r&&r.note?esc(r.note):'No stored cluster. Finding it reads up to 25 member histories (Dogecoin 5).'}</div>`+
+    (r&&r.note?'':`<a class="btnlink" href="#" id="clusterGo">Find cluster</a>`));
+  const state=k.complete?'<span style="color:var(--green)">complete</span>'
+    :`<span style="color:#ffc857">incomplete: ${esc(k.stop_reason||'not every member was read')}</span>`;
+  return card(title,
+    kv('addresses',`${Number(k.size).toLocaleString()} · ${Number(k.read).toLocaleString()} read`)+
+    kv('confidence',`${esc(k.confidence)} <span class="muted">— ${esc(k.confidence_reason)}</span>`)+
+    kv('state',state)+
+    (k.labelled?kv('labelled members',String(k.labelled)):'')+
+    ((k.merged_from||[]).length?kv('merged',k.merged_from.map(m=>`${esc(short(m.seed))} (${Number(m.size)})`).join(', ')):'')+
+    (k.as_of?kv('as of',fmtTs(k.as_of)):'')+
+    `<div class="muted">${esc(k.description)}. A lead, not an attribution: no address gets a label or risk from it.</div>`+
+    (k.can_grow?`<a class="btnlink" href="#" id="clusterGo">Grow cluster</a>`
+      :!k.complete&&!k.offline&&k.unread?`<div class="muted">At the web's ${Number(k.size).toLocaleString()}-address cap: grow it further with <span class="mono">chainrecon cluster --max-addresses N</span>.</div>`:''));
+}
+function bindCluster(addr,c,seq){
+  const go=$('#clusterGo'); if(!go) return;
+  go.onclick=async e=>{
+    e.preventDefault();
+    $('#clusterCard').innerHTML=card('Cluster (heuristic: common-input)','<div class="muted"><span class="spin"></span>Reading member histories…</div>');
+    const r=await api(`/api/cluster?address=${q(addr)}&chain=${c}&grow=1`).catch(err=>({error:err.message}));
+    if(seq!==inspectSeq) return;
+    $('#clusterCard').innerHTML=clusterHtml(r); bindCluster(addr,c,seq);
+  };
 }
 
 // ---------- summary nodes (add-graph-summaries decisions 2, 3) ----------

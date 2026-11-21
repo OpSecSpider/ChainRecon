@@ -9540,6 +9540,76 @@ finally:
     labels._KNOWN.clear()
     store.clear()
 
+# ---------------------------------------------------------------- clusters: web
+section("142. /api/cluster and the Overview cluster card (add-clustering-engine 2.2)")
+from chainrecon import webapp as webapp142
+saved142 = (bitcoin.co_inputs, chains.OFFLINE)
+SEED142 = "bc1q" + "s" * 38
+try:
+    store.clear()
+    labels._KNOWN.clear()
+    labels._load()
+    G140.clear()
+    G140[SEED142] = [link140(f"m{i}", [f"M142_{i}"]) for i in range(449)]
+    bitcoin.co_inputs = co140
+    client142 = webapp142.create_app().test_client()
+    none142 = client142.get(f"/api/cluster?chain=btc&address={SEED142}").get_json()
+    check("grow=0 with nothing stored: cluster null, nothing read", none142 == {"cluster": None, "note": None})
+    g142 = client142.get(f"/api/cluster?chain=btc&address={SEED142}&grow=1").get_json()["cluster"]
+    check("grow=1 grows once with the default caps and pages 200 members",
+          g142["size"] == 450 and len(g142["members"]) == 200 and g142["offset"] == 0
+          and g142["kind"] == "heuristic" and g142["method"] == "common-input" and not g142["complete"]
+          and "max-reads" in g142["stop_codes"], str({k: g142[k] for k in ("size", "stop_codes")}))
+    p142 = client142.get(f"/api/cluster?chain=btc&address={SEED142}&offset=400").get_json()["cluster"]
+    check("offset=400 gives the last 50 of 450", len(p142["members"]) == 50 and p142["size"] == 450)
+    for q142, why in ((f"chain=eth&address=0x{'1' * 40}", "EVM"), ("chain=btc&address=nope", "invalid address"),
+                      (f"chain=btc&address={SEED142}&grow=2", "grow=2"),
+                      (f"chain=btc&address={SEED142}&offset=-1", "negative offset")):
+        r142 = client142.get("/api/cluster?" + q142)
+        check(f"HTTP 400 for {why}", r142.status_code == 400, str(r142.status_code))
+    r142 = client142.get(f"/api/cluster?chain=btc&address={SEED142}&grow=1&max_reads=500&max_addresses=10000")
+    check("a request cannot raise the caps", r142.get_json()["cluster"]["reads"] <= 25)
+    check("below the address cap with unread members the page may grow it",
+          r142.get_json()["cluster"]["can_grow"] is True)
+    chains.OFFLINE = True
+    off142 = client142.get(f"/api/cluster?chain=btc&address=bc1q{'z' * 38}&grow=1").get_json()
+    check("offline with nothing stored: null with the offline note",
+          off142 == {"cluster": None, "note": "offline: no stored cluster for this address"})
+    st142 = client142.get(f"/api/cluster?chain=btc&address={SEED142}").get_json()["cluster"]
+    check("offline a stored cluster is marked offline and offers no growth",
+          st142["offline"] and st142["can_grow"] is False)
+    chains.OFFLINE = False
+finally:
+    bitcoin.co_inputs, chains.OFFLINE = saved142
+    store.clear()
+
+html142 = (pathlib137.Path(webapp142.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+html100 = html142
+check("the Overview asks /api/cluster only for Bitcoin, Litecoin and Dogecoin, and drops a late answer",
+      "UTXO.includes(c)" in html142 and "const UTXO=['btc','ltc','doge'];" in html142
+      and "if(seq!==inspectSeq) return;\n    $('#clusterCard').innerHTML=clusterHtml(r)" in html142)
+defs142 = "\n".join(js_decl100(n) for n in ("esc", "short", "fmtTs", "card", "kv", "clusterHtml"))
+EVIL142 = "<img src=x onerror=alert(1)>"
+if node100 and "function clusterHtml(" in defs142:
+    k142 = {"size": 3, "read": 1, "confidence": EVIL142, "confidence_reason": EVIL142, "complete": False,
+            "stop_reason": "reaches " + EVIL142 + " (exchange) — not expanded", "labelled": 1, "unread": 1,
+            "can_grow": True,
+            "offline": False, "merged_from": [{"seed": EVIL142, "size": 2}], "as_of": 1750000000,
+            "description": "addresses that co-sign inputs"}
+    script142 = (defs142 + "\nprocess.stdout.write(JSON.stringify([clusterHtml({cluster:" + json100.dumps(k142) + "}),"
+                 " clusterHtml({cluster:null,note:null}), clusterHtml({error:" + json100.dumps(EVIL142) + "})]));")
+    out142 = sp100.run([node100, "-"], input=script142, capture_output=True, text=True, timeout=30)
+    full142, empty142, err142 = json100.loads(out142.stdout) if out142.returncode == 0 else ["", "", ""]
+    check("the cluster card shows hostile text escaped, never as markup",
+          full142 and "<img" not in full142 + err142 and "&lt;img src=x onerror=alert(1)&gt;" in full142
+          and "&lt;img" in err142, out142.stderr[:300] or full142[:300])
+    check("an incomplete cluster card says why and offers Grow; nothing stored offers Find cluster",
+          "incomplete: reaches" in full142 and 'id="clusterGo">Grow cluster' in full142
+          and 'id="clusterGo">Find cluster' in empty142 and "no address gets a label or risk" in full142)
+else:
+    check("the cluster card escapes its text (node not found: source check only)",
+          "esc(k.stop_reason" in defs142 and "esc(r.error)" in defs142)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
