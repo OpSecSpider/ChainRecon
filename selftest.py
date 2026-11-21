@@ -8443,7 +8443,8 @@ def garantex125(source, key, program):
             "holders": {"NK-g": {"id": "NK-g", "schema": "Organization" if source != "gb_fcdo_sanctions"
                                  else "Company", "name": "Garantex" if source != "gb_fcdo_sanctions"
                                  else "GARANTEX EUROPE OU", "aliases": [], "jurisdictions": ["ee"],
-                                 "website": "", "topics": ["sanction"], "lastmod": "2026-11-01",
+                                 "website": "https://garantex.org/" if source == "us_ofac_sdn" else "",
+                                 "topics": ["sanction"], "lastmod": "2026-11-01",
                                  "sanctions": [{"authority": source, "program": program, "startDate": "",
                                                 "sourceUrl": ""}]}}, "skipped": {}}
 
@@ -8474,6 +8475,10 @@ try:
     check("the more specific schema and the other list's spelling (as an alias) are kept",
           g125["schema"] == "Company" and "GARANTEX EUROPE OU" in g125["aliases"]
           and g125["name"] == "Garantex", str(g125))
+    check("sanctions read in list order and the website is the record's website, not an alias",
+          [s["list"] for s in g125["sanctions"]] == ["OFAC SDN", "UK FCDO", "France DG Trésor"]
+          and g125["website"] == "https://garantex.org/" and not any("://" in a for a in g125["aliases"])
+          and [r["id"] for r in entities125.find("garantex.org")] == ["os:NK-g"], str(g125))
     d125 = entities125.describe("garantex europe ou")
     check("labels entity finds the holder by another list's spelling and lists its three addresses",
           d125 and d125.get("id") == "os:NK-g" and d125["total"] == 3, str(d125)[:300])

@@ -16,7 +16,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 Live check once (not in selftest): run `update-labels --opensanctions` on the owner's machine, record per-source counts and skips, the OFAC comparison, and that Garantex/Grinex addresses resolve; adjust the currency map if anything unexpected is skipped. Verify: numbers written to HANDOFF.md.
+- [x] 3.1 Live check once (not in selftest): run `update-labels --opensanctions` on the owner's machine, record per-source counts and skips, the OFAC comparison, and that Garantex/Grinex addresses resolve; adjust the currency map if anything unexpected is skipped. Verify: numbers written to HANDOFF.md.
 - [ ] 3.2 `openspec/docs/architecture.md` (host, tables, flag), `openspec/docs/security.md` (new host, what is sent), `README.md` (`--opensanctions`, licence, non-commercial note), `licenses-third-party/` OpenSanctions notice, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name the flag, host, licence and that nothing is sent but GETs for public files.
 - [ ] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-opensanctions --strict`; HANDOFF.md. Verify: both pass.
 

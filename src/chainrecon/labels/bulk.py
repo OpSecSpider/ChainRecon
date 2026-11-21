@@ -310,9 +310,10 @@ def _rebuild_holders(c: sqlite3.Connection, imported_at: str) -> None:
               "(SELECT id FROM entities WHERE dataset = ?)", (OS_ENTITY_DATASET,))
     c.execute("DELETE FROM entities WHERE dataset = ?", (OS_ENTITY_DATASET,))
     merged: Dict[str, dict] = {}
-    for row in c.execute(f"SELECT {', '.join(HOLDER_COLS)} FROM sanction_holders "
-                         "ORDER BY id, dataset").fetchall():
-        h = dict(zip(HOLDER_COLS, row))
+    found = [dict(zip(HOLDER_COLS, row)) for row in c.execute(
+        f"SELECT {', '.join(HOLDER_COLS)} FROM sanction_holders").fetchall()]
+    # lists in their naming order, so a holder's sanctions read OFAC, UK, France…
+    for h in sorted(found, key=lambda h: (h["id"], LIST_ORDER.get(h["dataset"], 9), h["dataset"])):
         m = merged.setdefault(h["id"], {"name": h["name"], "schema": h["schema"], "aliases": [],
                                         "jurisdictions": [], "topics": [], "sanctions": [],
                                         "lists": [], "lastmod": ""})
@@ -330,13 +331,16 @@ def _rebuild_holders(c: sqlite3.Connection, imported_at: str) -> None:
         m["lastmod"] = max(m["lastmod"], h["lastmod"] or "")
     for hid, m in merged.items():
         eid = f"os:{hid}"
-        aliases = [a for a in dict.fromkeys(m["aliases"]) if a and a != m["name"]]
-        hosts = [host(a) for a in aliases if "://" in a]
+        # websites travel with the aliases in sanction_holders: the first is the
+        # record's website, every one is matched by its host
+        urls = [a for a in dict.fromkeys(m["aliases"]) if re.match(r"^https?://", a, re.I)]
+        aliases = [a for a in dict.fromkeys(m["aliases"]) if a and a != m["name"] and a not in urls]
+        hosts = [host(a) for a in urls]
         sanctions = [dict(s) for s in {json.dumps(s, sort_keys=True): s
                                        for s in m["sanctions"]}.values()]
         c.execute(f"INSERT OR REPLACE INTO entities VALUES ({','.join('?' * len(ENTITY_COLS))})",
                   (eid, m["name"], "[]", json.dumps(list(dict.fromkeys(m["jurisdictions"]))),
-                   "", json.dumps(aliases, ensure_ascii=False),
+                   urls[0] if urls else "", json.dumps(aliases, ensure_ascii=False),
                    "OpenSanctions (CC BY-NC 4.0): " + ", ".join(m["lists"]), OS_ENTITY_DATASET,
                    m["lastmod"], imported_at, m["schema"],
                    json.dumps(list(dict.fromkeys(m["topics"]))),
