@@ -25,7 +25,7 @@ Who stands behind a labelled address: entity records from the GraphSense ActorPa
 - **THEN** the address's entity is shown as HTX with id `cr:htx`, and `labels entity huobi` prints the same record
 
 ### Requirement: An address's entity comes from its label's source
-An address's entity SHALL come from the source whose label is shown — a curated entry's `entity`, an exchange-published set's entity, an imported row's GraphSense actor, a wallet-attribution name matching exactly one entity, or a sanctions list's holder — with how it was resolved (`curated`, `set`, `actor tag`, `name match`, `sanctions list`). Disputed curated entries, heuristic rows and hidden rows SHALL give none. An entity SHALL NOT give an address a label or a risk.
+An address's entity SHALL come from the source whose label is shown — a curated entry's `entity`, an exchange-published set's entity, an imported row's GraphSense actor, a wallet-attribution name matching exactly one entity, or a sanctions list's holder — with how it was resolved (`curated`, `set`, `actor tag`, `name match`, `sanctions list`). Disputed curated entries, heuristic rows and hidden rows SHALL give none.
 
 #### Scenario: Entity from a GraphSense tag
 - **WHEN** the shown label of an address comes from a GraphSense tag with `actor: kucoin`
@@ -39,9 +39,16 @@ An address's entity SHALL come from the source whose label is shown — a curate
 - **WHEN** the shown label is a curated entry marked disputed
 - **THEN** `entity` is `null` and `labels why` says the entity is withheld while the label is disputed
 
+### Requirement: An entity gives no label or type
+An entity SHALL NOT give an address a label or a type. The only risk an entity SHALL give is the `high-risk-exchange` category of a curated record that carries a risk flag and a source (spec risk-scoring).
+
 #### Scenario: Unlabelled address of a known entity
 - **WHEN** an address has no label but its counterparty belongs to an entity
 - **THEN** the address itself gets no label, no type and no risk from that entity
+
+#### Scenario: Entity flagged as a high-risk exchange
+- **WHEN** an address's shown label names curated `cr:garantex`, which carries `"risk": "high-risk-exchange"` and a `risk_source`
+- **THEN** the address keeps its label and type and gains only the `high-risk-exchange` category
 
 ### Requirement: A sanctioned address's entity is its listed holder
 For an address an official OpenSanctions list has, the entity SHALL be the holder of the wallet that list names, with id `os:` followed by the OpenSanctions id.
