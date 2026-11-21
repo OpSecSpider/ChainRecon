@@ -4,9 +4,10 @@
 returns. Everything is read from the shipped JSON (known.json, entities.json) and
 `bulk_labels.sqlite`; nothing is fetched, so `--offline` changes nothing.
 
-The JSON uses FollowTheMoney's `Organization` property names (`name`, `alias`,
-`jurisdiction`, `website`) and lists addresses as `CryptoWallet`-like objects
-(`publicKey`), so OpenSanctions entities (4.3) can sit next to them.
+The JSON uses FollowTheMoney property names (`name`, `alias`, `jurisdiction`,
+`website`) with the record's FtM `schema` (`Organization`, or `Person`/`Company`
+for an OpenSanctions holder) and its `sanctions`, and lists addresses as
+`CryptoWallet`-like objects (`publicKey`).
 """
 import json
 import re
@@ -164,6 +165,9 @@ def _counts(ids: List[str], known: List[tuple], want: Optional[str]) -> dict:
                 if any(e["dataset"] in (ds, bulk.ALL_DATASETS) for e in entries):
                     by_source[ds] = by_source.get(ds, 1) - 1
                     by_chain[chain or "?"] = by_chain.get(chain or "?", 1) - 1
+        # the temp-table writes opened a transaction on the shared connection; end
+        # it, or its read lock keeps the next import in this process from writing
+        c.commit()
     by_chain = {k: v for k, v in sorted(by_chain.items()) if v > 0}
     by_source = {k: v for k, v in sorted(by_source.items()) if v > 0}
     return {"by_chain": by_chain, "by_source": by_source, "total": sum(by_chain.values())}
@@ -210,11 +214,18 @@ def describe(query: str, chain: Optional[str] = None, limit: int = LIMIT_DEFAULT
                 break
             if key not in seen and not bulk.hidden_entry(key, ds):
                 add(key, chain_of)
-    return {"schema": "Organization", "id": rec["id"], "name": rec["name"],
+    # FtM schema of the record: Organization for GraphSense and curated records,
+    # the stored schema (Person, Company…) for a sanctions-list holder (add-opensanctions)
+    return {"schema": rec.get("schema") or "Organization", "id": rec["id"], "name": rec["name"],
             "alias": list(rec.get("aliases") or []),
             "jurisdiction": list(rec.get("jurisdictions") or []),
             "website": rec.get("website") or "", "categories": list(rec.get("categories") or []),
             "same_as": list(rec.get("same_as") or []), "source": rec.get("source") or "",
+            "topics": list(rec.get("topics") or []),
+            # a source URL is given only when it is http(s) (add-opensanctions)
+            "sanctions": [dict(s, sourceUrl=s.get("sourceUrl") if re.match(
+                r"^https?://", s.get("sourceUrl") or "", re.I) else "")
+                for s in rec.get("sanctions") or []],
             "lastmod": rec.get("lastmod") or "", "dataset": rec.get("dataset") or "",
             "counts": counts, "addresses": listed, "shown": len(listed),
             "total": counts["total"], "capped": counts["total"] > len(listed)}

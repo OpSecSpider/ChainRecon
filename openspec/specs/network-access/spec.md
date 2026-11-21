@@ -7,11 +7,11 @@ ChainRecon reads public blockchain data from third-party APIs. Which hosts it co
 ## Requirements
 
 ### Requirement: Known hosts only
-ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md` ("Chains and their sources"): the chain APIs, api.coingecko.com, the explorer-tag services and the freeze-check RPC during analysis, and raw.githubusercontent.com, okx.com and api.telegram.org only on the commands that need them. A host set in `CHAINRECON_SOLANA_RPC` or `CHAINRECON_ETH_RPC` SHALL replace the default for that purpose.
+ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md` ("Chains and their sources"): the chain APIs, api.coingecko.com, the explorer-tag services and the freeze-check RPC during analysis, and raw.githubusercontent.com, okx.com, data.opensanctions.org and api.telegram.org only on the commands that need them. A host set in `CHAINRECON_SOLANA_RPC` or `CHAINRECON_ETH_RPC` SHALL replace the default for that purpose.
 
 #### Scenario: Label lists only on request
 - **WHEN** the user runs any command other than `update-labels`
-- **THEN** raw.githubusercontent.com and okx.com are not contacted
+- **THEN** raw.githubusercontent.com, okx.com and data.opensanctions.org are not contacted
 
 #### Scenario: Tracing a Bitcoin address
 - **WHEN** the user runs `chainrecon trace bc1q… --chain btc`
@@ -20,6 +20,13 @@ ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md
 #### Scenario: Own Solana endpoint
 - **WHEN** `CHAINRECON_SOLANA_RPC` is set
 - **THEN** Solana requests go to that URL instead of api.mainnet-beta.solana.com
+
+### Requirement: OpenSanctions only with its flag
+data.opensanctions.org SHALL be contacted only by `update-labels --opensanctions`, and only with GET requests for public dataset files on that host; no address, key or user data SHALL be sent to it.
+
+#### Scenario: OpenSanctions only with its flag
+- **WHEN** the user runs `chainrecon update-labels` without `--opensanctions`
+- **THEN** data.opensanctions.org is not contacted
 
 ### Requirement: API keys go only to their own service
 Each API key SHALL be sent only to the service that issued it: `ETHERSCAN_API_KEY` to api.etherscan.io, `TRONGRID_API_KEY` to api.trongrid.io, `TONCENTER_API_KEY` to toncenter.com, `TONAPI_KEY` to tonapi.io, `TRONSCAN_API_KEY` to apilist.tronscanapi.com, and the Telegram bot token to api.telegram.org. Keys SHALL NOT appear in cache keys or in case files written by `chainrecon case`.

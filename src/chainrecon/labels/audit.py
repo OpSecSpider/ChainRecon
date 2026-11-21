@@ -13,6 +13,7 @@ hidden: the honest position is to show which claims are evidenced and which are
 inherited.
 """
 import json
+import re
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -108,10 +109,12 @@ def evidence(address: str) -> Dict:
     disagree = entities_disagree(sources)
     if not meta:
         return {"address": address, "known": False, "sanctions": sanctions,
+                "sanctioned_by": [], "sanctioned_as": "", "sanctions_line": "",
                 "freezes": freezes, "sources": sources, "entity": None,
                 "entity_withheld": False, "entities_disagree": disagree}
     # a disputed curated label: shown as disputed, type unknown (decision 14)
     meta = labels.as_disputed(meta)
+    shown_label = labels.with_sanctions(address, meta) or {}
     strength = meta.get("strength")
     return {
         "address": address, "known": True,
@@ -130,6 +133,10 @@ def evidence(address: str) -> Dict:
         "entity_withheld": bool(meta.get("disputed") is not None and raw_meta
                                 and raw_meta.get("entity")),
         "entities_disagree": disagree,
+        # add-opensanctions decision 6: every current list and the listed party
+        "sanctioned_by": shown_label.get("sanctioned_by") or [],
+        "sanctioned_as": shown_label.get("sanctioned_as") or "",
+        "sanctions_line": labels.sanctions_line(shown_label),
     }
 
 
@@ -195,6 +202,7 @@ def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List
                     "entity": labels.entity_ref(known.get("entity"), "curated"),
                     "entity_name": "", "shown": shown is known})
     shown_ds = (shown or {}).get("dataset") if shown is not known else None
+    stored = bulk.datasets()
     for r in bulk.imported_rows(address):
         out.append({"dataset": r["dataset"], "name": r["name"] or "", "type": r["type"] or "",
                     "category": r["category"] or "", "upstream": r["upstream"] or "",
@@ -206,6 +214,9 @@ def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List
                     "entity": labels.entity_ref(r["actor"], (r.get("entity_how") or "actor tag")
                                                 if r["actor"] else ""),
                     "entity_name": r.get("entity_name") or "",
+                    # add-opensanctions 2.2: an official list's claim and its version
+                    "sanction": official_claim(r),
+                    "version": (stored.get(r["dataset"]) or {}).get("version") or "",
                     "shown": (r["dataset"] == shown_ds and r["kind"] != "heuristic"
                               and not r["hidden"])})
     held = bulk.lookup(address, include_hidden=True)
@@ -222,6 +233,25 @@ def _sources(address: str, known: Optional[dict], shown: Optional[dict]) -> List
                     "entity": labels.entity_ref(held.get("set_entity"), "set"),
                     "entity_name": "",
                     "shown": held.get("dataset") == shown_ds and not held.get("hidden")})
+    return out
+
+
+def official_claim(row: dict) -> Optional[dict]:
+    """An official list's sanction claim on a row: {list, authority, program,
+    startDate, sourceUrl}, the URL kept only when it is http(s); None for rows of
+    other datasets (their claims are sanctions notes, design.md decision 12)."""
+    from chainrecon.labels import bulk
+    if bulk.tier(row) != 0 or not row.get("sanction"):
+        return None
+    try:
+        got = json.loads(row["sanction"])
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(got, dict):
+        return None
+    out = {k: str(got.get(k) or "") for k in ("list", "authority", "program", "startDate", "sourceUrl")}
+    if not re.match(r"^https?://", out["sourceUrl"], re.I):
+        out["sourceUrl"] = ""
     return out
 
 
@@ -280,7 +310,9 @@ def describe(e: Dict) -> str:
         parts.append(f"upstream {s['upstream']}" if s["upstream"] else NO_UPSTREAM)
         parts.append(f"licence {s['licence']}" if s["licence"] else "licence not recorded")
         dates = f"imported {s['imported_at'] or '—'}"
-        if s["lastmod"]:
+        if s.get("version"):
+            dates += f", OpenSanctions version {s['version']}"
+        elif s["lastmod"]:
             dates += f", upstream date {s['lastmod']}"
         parts.append(dates)
         if s["confidence"]:
@@ -307,4 +339,15 @@ def describe(e: Dict) -> str:
     hidden = [r["dataset"] for r in srcs if r.get("hidden")]
     if hidden:
         parts.append("hidden on this machine: " + ", ".join(dict.fromkeys(hidden)))
+    if e.get("sanctions_line"):
+        parts.append(e["sanctions_line"])
+    parts += opensanctions_citations(srcs)
     return "; ".join(parts)
+
+
+def opensanctions_citations(sources: List[dict]) -> List[str]:
+    """'OpenSanctions (CC BY-NC 4.0), source: <publisher>' once per publisher whose
+    list gives a non-hidden row (add-opensanctions: the licence asks for attribution)."""
+    pubs = [r["upstream"] for r in sources
+            if r["dataset"].startswith("os-") and r["kind"] != "heuristic" and not r.get("hidden")]
+    return [f"OpenSanctions (CC BY-NC 4.0), source: {p}" for p in dict.fromkeys(pubs) if p]

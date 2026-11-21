@@ -332,6 +332,10 @@ chainrecon update-labels --okx
 # …and labels copied from Etherscan's label clouds (off by default, see below)
 chainrecon update-labels --etherscan-derived
 
+# …and sanctioned wallets from OpenSanctions (UK, France, Japan, Israel, FBI, OFAC;
+# CC BY-NC 4.0: non-commercial use only, see below)
+chainrecon update-labels --opensanctions
+
 # Launch the web UI / list chains
 chainrecon serve
 chainrecon chains
@@ -712,6 +716,27 @@ for it on this machine per chain and source (at most 1000 listed); the web UI's
 side panel shows the entity under the label, and `GET /api/entity` returns the
 same JSON (FollowTheMoney property names: `name`, `alias`, `jurisdiction`,
 `website`).
+
+**Sanctions lists from OpenSanctions (`--opensanctions`, off by default).** The
+default OFAC list (0xB10C's extract) names no one and covers only the US. With
+`chainrecon update-labels --opensanctions` ChainRecon also downloads, from
+data.opensanctions.org, the crypto wallets of the US OFAC SDN list, the UK FCDO
+list, the French asset-freeze list, the Japanese MoF list, Israel's NBCTF seizure
+and forfeiture orders and the FBI's Lazarus Group wallets (about 1,750 addresses on
+traced chains in November 2026), each with the person or organisation listed.
+A sanctioned address then shows every list that has it and who was listed
+("Sanctioned: OFAC SDN, UK FCDO — Garantex"), `labels why` shows each list's
+programme, order number and entry, and `labels entity garantex` lists the holder's
+sanctions and addresses. The FBI list is an attribution of a theft, not a sanction:
+those wallets are typed scam/hack. Wallets with only an exchange account id, on
+chains ChainRecon does not trace, or whose orders have ended are skipped and
+counted. A source is downloaded again only when OpenSanctions publishes a new
+version. Of each listed person only the name, aliases, countries and sanctions are
+kept — no birth dates, identity numbers or addresses. **Licence:** OpenSanctions
+data is CC BY-NC 4.0 — free for non-commercial use; commercial use needs a licence
+from OpenSanctions. Every label from it cites "OpenSanctions (CC BY-NC 4.0)" and the
+list's publisher. No address you investigate is sent to OpenSanctions; lookups stay
+local.
 
 With the phishing list in place, `check` also names any payment the wallet
 made to a listed address. A fake site or a signed token approval takes money

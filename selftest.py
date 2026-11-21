@@ -8106,6 +8106,624 @@ finally:
     bulk121._reset()
     labels._KNOWN.clear()
 
+# ---------------------------------------------------------------- OpenSanctions
+section("122. Source versions, entity schema/topics/sanctions and holders upgraded in place (add-opensanctions 1.1)")
+import sqlite3 as sqlite122, pathlib as pathlib122
+from chainrecon.labels import bulk as bulk122, entities as entities122
+dir122 = pathlib122.Path(tempfile.mkdtemp())
+real122 = (bulk122.DB_PATH, bulk122.HIDDEN_PATH)
+bulk122.DB_PATH, bulk122.HIDDEN_PATH = dir122 / "bulk_labels.sqlite", dir122 / "hidden_labels.json"
+bulk122._reset()
+E122 = "0x" + "22" * 20
+try:
+    old122 = sqlite122.connect(bulk122.DB_PATH)      # a database from add-entity-model
+    old122.execute("CREATE TABLE datasets (dataset TEXT PRIMARY KEY, title TEXT, source TEXT, source_kind TEXT, "
+                   "url TEXT, licence TEXT, count INTEGER, imported_at TEXT)")
+    old122.execute("CREATE TABLE entities (id TEXT PRIMARY KEY, name TEXT, categories TEXT, jurisdictions TEXT, "
+                   "website TEXT, aliases TEXT, source TEXT, dataset TEXT, lastmod TEXT, imported_at TEXT) WITHOUT ROWID")
+    old122.execute("INSERT INTO datasets VALUES ('fixture122', 'fixture', 'fixture', 'research', '', 'CC0', 1, "
+                   "'2026-11-20')")
+    old122.execute("INSERT INTO entities VALUES ('kraken122', 'Kraken122', '[\"exchange\"]', '[\"us\"]', "
+                   "'https://kraken.com', '[]', 'GraphSense', 'graphsense-tagpacks', '2026-10-14', '2026-11-20')")
+    old122.commit()
+    old122.close()
+    c122 = bulk122._db()
+    ecols122 = tuple(r[1] for r in c122.execute("PRAGMA table_info(entities)"))
+    dcols122 = tuple(r[1] for r in c122.execute("PRAGMA table_info(datasets)"))
+    hcols122 = tuple(r[1] for r in c122.execute("PRAGMA table_info(sanction_holders)"))
+    check("an older database gains entities.schema/topics/sanctions, datasets.version and sanction_holders",
+          ecols122 == bulk122.ENTITY_COLS and dcols122 == bulk122.DATASET_COLS
+          and hcols122 == bulk122.HOLDER_COLS, f"{ecols122} {dcols122} {hcols122}")
+    s122 = bulk122.stored_entity("kraken122")
+    check("an entity stored before the upgrade reads as an Organization with no topics or sanctions",
+          s122 and s122["schema"] == "Organization" and s122["topics"] == [] and s122["sanctions"] == [],
+          str(s122))
+    check("a dataset stored before the upgrade has an empty version",
+          bulk122.datasets()["fixture122"]["version"] is None)
+    bulk122.replace_dataset({"dataset": "graphsense-tagpacks", "title": "GraphSense", "source": "GraphSense",
+                             "source_kind": "research", "url": "", "licence": "MIT",
+                             "imported_at": "2026-11-21", "version": "v122"},
+                            [{"key": E122, "chain": "eth", "name": "Kraken 1", "type": "exchange",
+                              "category": "exchange", "upstream": "", "licence": "MIT",
+                              "imported_at": "2026-11-21", "lastmod": "", "confidence": "service_data",
+                              "strength": 2, "kind": "attribution", "actor": "kraken122"}],
+                            entities=[{"id": "kraken122", "name": "Kraken122", "categories": ["exchange"],
+                                       "jurisdictions": ["us"], "website": "https://kraken.com",
+                                       "source": "GraphSense", "lastmod": "2026-10-14"}])
+    check("a dataset stored after the upgrade keeps its version",
+          bulk122.datasets()["graphsense-tagpacks"]["version"] == "v122")
+    j122 = entities122.describe("kraken122")
+    check("labels entity --json keeps its shape and adds schema Organization, topics [] and sanctions []",
+          j122 and j122["schema"] == "Organization" and j122["sanctions"] == [] and j122["topics"] == []
+          and j122["total"] == 1 and j122["addresses"][0]["publicKey"] == E122, str(j122))
+    check("stored sanctions are read back as strings with the five keys only",
+          bulk122._sanction_list('[{"authority": "OFAC", "program": 7, "extra": "x"}, "junk"]')
+          == [{"authority": "OFAC", "program": "7", "list": "", "startDate": "", "sourceUrl": ""}]
+          and bulk122._sanction_list("not json") == [])
+    check("curated entities are Organizations with no sanctions",
+          all(e["schema"] == "Organization" and e["sanctions"] == [] for e in labels.curated_entities().values()))
+finally:
+    bulk122.DB_PATH, bulk122.HIDDEN_PATH = real122
+    bulk122._reset()
+
+section("123. OpenSanctions sources: version check, streamed download, two-pass parse, skips (add-opensanctions 1.2)")
+import json as json123, pathlib as pathlib123, requests as requests123
+from chainrecon.labels import bulk as bulk123, opensanctions as os123
+from chainrecon import config as config123
+dir123 = pathlib123.Path(tempfile.mkdtemp())
+real123 = (bulk123.DB_PATH, bulk123.HIDDEN_PATH, os123.requests.get)
+bulk123.DB_PATH, bulk123.HIDDEN_PATH = dir123 / "bulk_labels.sqlite", dir123 / "hidden_labels.json"
+bulk123._reset()
+BTC123, TRON123, ETH123 = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "0x" + "23" * 20
+
+
+def ftm123(*ents):
+    return "\n".join(json123.dumps(e) for e in ents) + "\n"
+
+
+def wallet123(i, key=None, cur=None, holder="NK-h1", **props):
+    p = {"holder": [holder]} if holder else {}
+    if key:
+        p["publicKey"] = [key]
+    if cur:
+        p["currency"] = [cur]
+    p.update(props)
+    return {"id": f"w{i}", "schema": "CryptoWallet", "properties": p}
+
+
+HOLDER123 = {"id": "NK-h1", "schema": "Organization", "caption": "Garantex",
+             "properties": {"name": ["Garantex"], "alias": ["Garantex Europe OU"], "country": ["ru"],
+                            "topics": ["sanction"], "birthDate": ["1970-01-01"]}}
+SANCTION123 = {"id": "s1", "schema": "Sanction",
+               "properties": {"entity": ["NK-h1"], "authority": ["Office of Foreign Assets Control"],
+                              "program": ["CYBER2"], "startDate": ["2022-04-05"],
+                              "sourceUrl": ["https://ofac.treasury.gov/x"]}}
+GOOD123 = ftm123(wallet123(1, BTC123, "XBT"), wallet123(2, TRON123, "USDT"), wallet123(3, ETH123, "ETH"),
+                 wallet123(4, "48abc", "XMR"), wallet123(5, None, None, accountId=["12345"]),
+                 wallet123(6, "not-an-address", "ETH"), HOLDER123, SANCTION123,
+                 {"id": "NK-other", "schema": "Person", "properties": {"name": ["Somebody else"]}})
+FILES123 = {}           # source → (version, ftm text, artifact url override)
+SEEN123 = []
+
+
+class Resp123:
+    def __init__(self, url, body=b"", data=None, status=200):
+        self.url, self.status_code, self._body, self._data = url, status, body, data
+        self.headers = {"Content-Length": str(len(body))} if body else {}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests123.HTTPError(f"{self.status_code} for {self.url}")
+
+    def json(self):
+        return self._data
+
+    def iter_content(self, chunk_size=1):
+        for i in range(0, len(self._body), 7):
+            yield self._body[i:i + 7]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def get123(url, timeout=None, stream=False, **kw):
+    SEEN123.append(url)
+    if url == os123.CATALOG_URL:
+        return Resp123(url, data={"datasets": [
+            {"name": "us_ofac_sdn", "type": "source", "tags": ["sector.crypto"]},
+            {"name": "ransomwhere", "type": "source", "tags": ["sector.crypto"]},
+            {"name": "xx_new_crypto", "type": "source", "tags": ["sector.crypto"]},
+            {"name": "eu_fsf", "type": "source", "tags": ["list.sanction"]}]})
+    for src, (ver, text, art) in FILES123.items():
+        if url == f"{os123.BASE}/datasets/latest/{src}/index.json":
+            if text is None:
+                raise requests123.ConnectionError("no route to host")
+            return Resp123(f"{os123.BASE}/artifacts/{src}/{ver}/index.json", data={
+                "version": ver, "title": f"Title {src}", "publisher": {"name": f"Publisher {src}"},
+                "resources": [{"name": "entities.ftm.json",
+                               "url": art or f"{os123.BASE}/artifacts/{src}/{ver}/entities.ftm.json"}]})
+        if url.endswith(f"/artifacts/{src}/{ver}/entities.ftm.json"):
+            return Resp123(url, body=text.encode())
+    raise requests123.ConnectionError(f"unexpected url {url}")
+
+
+os123.requests.get = get123
+try:
+    FILES123["us_ofac_sdn"] = ("v1", GOOD123, None)
+    title123, n123, err123, note123 = os123.import_source("us_ofac_sdn", today="2026-11-20")
+    rows123 = {r["key"]: r for k in (BTC123, TRON123, ETH123) for r in bulk123.imported_rows(k)}
+    check("first import stores the usable wallets as dataset os-us_ofac_sdn",
+          err123 is None and n123 == 3 and title123 == "OpenSanctions us_ofac_sdn"
+          and {r["dataset"] for r in rows123.values()} == {"os-us_ofac_sdn"}, f"{n123} {err123}")
+    check("USDT with a T… address is stored on tron, XBT on btc",
+          rows123[TRON123.lower()]["chain"] == "tron" and rows123[BTC123.lower()]["chain"] == "btc")
+    check("account ids, Monero and invalid addresses are skipped and counted",
+          "1 exchange account ids without an address" in note123
+          and "1 on chains ChainRecon does not trace (XMR 1)" in note123
+          and "1 that are not valid addresses" in note123 and "version v1" in note123, note123)
+    ds123 = bulk123.datasets()["os-us_ofac_sdn"]
+    check("the dataset records version, licence and source kind",
+          ds123["version"] == "v1" and ds123["licence"] == "CC BY-NC 4.0"
+          and ds123["source_kind"] == "official-list" and ds123["count"] == 3, str(ds123))
+    check("the temporary download is removed", not list(config123.DATA_DIR.glob("opensanctions-*.tmp")))
+    SEEN123.clear()
+    _, n123b, err123b, note123b = os123.import_source("us_ofac_sdn", today="2026-11-21")
+    check("an unchanged version is not downloaded again and its rows stay",
+          n123b is None and err123b is None and note123b.startswith("unchanged since v1")
+          and not any(u.endswith("entities.ftm.json") for u in SEEN123)
+          and len(bulk123.imported_rows(BTC123)) == 1, f"{note123b} {SEEN123}")
+    FILES123["us_ofac_sdn"] = ("v2", GOOD123[:-40], None)          # cut inside the last line
+    _, n123c, err123c, _ = os123.import_source("us_ofac_sdn", today="2026-11-21")
+    check("a truncated file keeps the previous copy",
+          n123c == 0 and "could not read the file" in err123c
+          and "kept the previous copy (3 addresses" in err123c
+          and bulk123.datasets()["os-us_ofac_sdn"]["version"] == "v1", str(err123c))
+    FILES123["us_ofac_sdn"] = ("v3", GOOD123, None)
+    _, n123d, err123d, _ = os123.import_source("us_ofac_sdn", today="2026-11-21", limit=100)
+    check("a file over the cap keeps the previous copy",
+          n123d == 0 and "cap" in err123d and "kept the previous copy" in err123d, str(err123d))
+    FILES123["us_ofac_sdn"] = ("v4", GOOD123, "https://evil.example/entities.ftm.json")
+    _, n123e, err123e, _ = os123.import_source("us_ofac_sdn", today="2026-11-21")
+    check("an artifact URL outside data.opensanctions.org is refused",
+          n123e == 0 and "outside data.opensanctions.org" in err123e
+          and not any("evil.example" in u for u in SEEN123), str(err123e))
+    FILES123.clear()
+    expired123 = ftm123(wallet123(1, BTC123, "BTC", holder=None),
+                        wallet123(2, ETH123, "ETH", holder=None),
+                        {"id": "o1", "schema": "Sanction", "properties": {
+                            "entity": ["w1"], "authority": ["NBCTF"], "authorityId": ["FO 1/23"],
+                            "provisions": ["FO (Forfeiture)"], "endDate": ["2026-07-31"]}},
+                        {"id": "o2", "schema": "Sanction", "properties": {
+                            "entity": ["w2"], "authority": ["NBCTF"], "authorityId": ["FO 2/26"],
+                            "provisions": ["FO (Forfeiture)"], "endDate": ["2027-01-01"],
+                            "sourceUrl": ["javascript:alert(1)", "https://matal.example/fo-226/"]}})
+    FILES123["il_mod_crypto"] = ("v1", expired123, None)
+    FILES123["gb_fcdo_sanctions"] = ("v1", None, None)               # unreachable
+    FILES123["us_fbi_lazarus_crypto"] = ("v1", GOOD123, None)
+    res123 = {r[0]: r for r in os123.update(timeout=5)}
+    check("one unreachable source does not stop the others",
+          res123["OpenSanctions gb_fcdo_sanctions"][1] == 0
+          and "no route to host" in res123["OpenSanctions gb_fcdo_sanctions"][2]
+          and "no previous copy to keep" in res123["OpenSanctions gb_fcdo_sanctions"][2]
+          and res123["OpenSanctions us_fbi_lazarus_crypto"][1] == 3, str(res123))
+    il123 = bulk123.imported_rows(ETH123)
+    il123 = [r for r in il123 if r["dataset"] == "os-il_mod_crypto"]
+    check("an order that ended before today is skipped; a current one is kept with its order number",
+          res123["OpenSanctions il_mod_crypto"][1] == 1
+          and "1 whose orders ended before today" in res123["OpenSanctions il_mod_crypto"][3]
+          and il123 and json123.loads(il123[0]["sanction"])["program"] == "FO 2/26: FO (Forfeiture)",
+          str(res123["OpenSanctions il_mod_crypto"]))
+    check("only an http(s) source URL is kept",
+          json123.loads(il123[0]["sanction"])["sourceUrl"] == "https://matal.example/fo-226/")
+    check("a new sector.crypto source in the catalog is named as not imported; ransomwhere is not",
+          "xx_new_crypto" in res123["OpenSanctions catalog"][3]
+          and "ransomwhere" not in res123["OpenSanctions catalog"][3])
+    check("every request went to data.opensanctions.org over https",
+          all(u.startswith("https://data.opensanctions.org/") for u in SEEN123), str(SEEN123))
+finally:
+    bulk123.DB_PATH, bulk123.HIDDEN_PATH, os123.requests.get = real123
+    bulk123._reset()
+
+section("124. OpenSanctions rows: types, holders, lookup order among official lists (add-opensanctions 1.3)")
+import json as json124, pathlib as pathlib124
+from chainrecon.labels import bulk as bulk124, opensanctions as os124
+dir124 = pathlib124.Path(tempfile.mkdtemp())
+real124 = (bulk124.DB_PATH, bulk124.HIDDEN_PATH)
+bulk124.DB_PATH, bulk124.HIDDEN_PATH = dir124 / "bulk_labels.sqlite", dir124 / "hidden_labels.json"
+bulk124._reset()
+labels._KNOWN.clear()
+FBI124, BOTH124, GONE124, TAG124 = ("0x" + "a1" * 20, "0x" + "a2" * 20, "0x" + "a3" * 20, "0x" + "a4" * 20)
+
+
+def parsed124(*wallets, holders=None):
+    return {"wallets": [{"id": f"w{i}", "key": k, "chain": "eth", "holders": [h] if h else [],
+                         "topics": [], "source_url": "", "sanctions": []}
+                        for i, (k, h) in enumerate(wallets)],
+            "holders": holders or {}, "skipped": {}}
+
+
+LAZ124 = {"NK-laz": {"id": "NK-laz", "schema": "Organization", "name": "Lazarus Group", "aliases": ["APT38"],
+                     "jurisdictions": ["kp"], "website": "", "topics": ["crime.cyber"], "lastmod": "2024-07-26",
+                     "sanctions": [{"authority": "Office of Foreign Assets Control", "program": "DPRK3",
+                                    "startDate": "2019-09-13", "sourceUrl": "https://ofac.treasury.gov/x"}]}}
+
+
+def store124(source, parsed, publisher):
+    rows, holders = os124.rows_for(source, parsed, publisher, "2026-11-21", "v1")
+    return bulk124.replace_dataset({"dataset": os124.dataset_name(source), "title": source, "source": source,
+                                    "source_kind": "official-list", "url": "", "licence": os124.LICENCE,
+                                    "imported_at": "2026-11-21", "version": "v1"}, rows, holders=holders)
+
+
+try:
+    store124("us_fbi_lazarus_crypto", parsed124((FBI124, "NK-laz"), (BOTH124, "NK-laz"), holders=LAZ124),
+             "Federal Bureau of Investigation")
+    store124("us_ofac_sdn", parsed124((BOTH124, "NK-laz"), (GONE124, "NK-laz"), holders=LAZ124),
+             "Office of Foreign Assets Control")
+    f124 = labels.lookup(FBI124)
+    check("an address only on the FBI list is scam/hack, risk 85, named after its holder, not sanctioned",
+          f124["type"] == "scam" and f124["category"] == "hack" and labels.risk_score(FBI124) == 85
+          and f124["name"] == "Lazarus Group — Federal Bureau of Investigation attribution"
+          and not f124.get("sanctioned_as"), str(f124))
+    check("its entity is the holder, resolved from the sanctions list",
+          f124["entity"] == {"id": "os:NK-laz", "name": "Lazarus Group", "how": "sanctions list"},
+          str(f124["entity"]))
+    b124 = labels.lookup(BOTH124)
+    check("an address on the FBI and OFAC lists is sanctioned (the sanctions row wins)",
+          b124["type"] == "sanctioned" and b124["dataset"] == "os-us_ofac_sdn"
+          and b124["name"] == "OFAC SDN (sanctioned): Lazarus Group"
+          and b124["sanctioned_as"] == "Lazarus Group" and "entity name from" not in b124["source"], str(b124))
+    claim124 = json124.loads(bulk124.imported_rows(BOTH124)[0]["sanction"]
+                             if bulk124.imported_rows(BOTH124)[0]["dataset"] == "os-us_ofac_sdn"
+                             else bulk124.imported_rows(BOTH124)[1]["sanction"])
+    check("the OFAC row carries list, authority, programme, start date and URL from the holder's sanctions",
+          claim124 == {"list": "OFAC SDN", "authority": "Office of Foreign Assets Control", "program": "DPRK3",
+                       "startDate": "2019-09-13", "sourceUrl": "https://ofac.treasury.gov/x"}, str(claim124))
+    store124("us_ofac_sdn", parsed124((BOTH124, "NK-laz"), holders=LAZ124), "Office of Foreign Assets Control")
+    check("a wallet taken off the list loses its row on the next import",
+          labels.lookup(GONE124) is None and bulk124.imported_rows(GONE124) == [])
+    bulk124.replace_dataset({"dataset": "ofac-0xb10c", "title": "OFAC", "source": "0xB10C",
+                             "source_kind": "official-list", "url": "", "licence": "MIT",
+                             "imported_at": "2026-11-21"},
+                            [{"key": BOTH124, "chain": "eth", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "sanctioned", "upstream": "OFAC", "licence": "MIT",
+                              "imported_at": "2026-11-21", "lastmod": "", "confidence": "authority_data",
+                              "strength": 3, "kind": "attribution", "actor": ""}])
+    check("with 0xB10C's copy too, the row naming the holder is shown",
+          labels.lookup(BOTH124)["dataset"] == "os-us_ofac_sdn")
+    bulk124.replace_dataset({"dataset": "graphsense-tagpacks", "title": "GraphSense", "source": "GraphSense",
+                             "source_kind": "research", "url": "", "licence": "MIT", "imported_at": "2026-11-21"},
+                            [{"key": TAG124, "chain": "eth", "name": "Some mixer", "type": "unknown",
+                              "category": "sanction", "upstream": "", "licence": "MIT", "imported_at": "2026-11-21",
+                              "lastmod": "", "confidence": "authority_data", "strength": 3, "kind": "attribution",
+                              "actor": "", "sanction": json124.dumps({"name": "Some mixer", "list": "OFAC"})}])
+    check("a sanctions tag from another dataset still does not make an address sanctioned",
+          labels.lookup(TAG124)["type"] == "unknown" and bulk124.sanctions_notes(TAG124))
+finally:
+    bulk124.DB_PATH, bulk124.HIDDEN_PATH = real124
+    bulk124._reset()
+    labels._KNOWN.clear()
+
+section("125. Sanctions-list holders as os: entities: kept properties only, merged across lists (add-opensanctions 1.4)")
+import json as json125, pathlib as pathlib125, sqlite3
+from chainrecon.labels import bulk as bulk125, opensanctions as os125, entities as entities125
+dir125 = pathlib125.Path(tempfile.mkdtemp())
+real125 = (bulk125.DB_PATH, bulk125.HIDDEN_PATH)
+bulk125.DB_PATH, bulk125.HIDDEN_PATH = dir125 / "bulk_labels.sqlite", dir125 / "hidden_labels.json"
+bulk125._reset()
+labels._KNOWN.clear()
+P125, G125 = "0x" + "b1" * 20, ["0x" + "b2" * 20, "0x" + "b3" * 20, "0x" + "b4" * 20]
+person125 = {"id": "NK-p", "schema": "Person", "caption": "Ivan Example",
+             "properties": {"name": ["Ivan Example"], "alias": ["I. Example"], "nationality": ["ru"],
+                            "birthDate": ["1980-02-03"], "passportNumber": ["P1234567"],
+                            "idNumber": ["ID-99"], "taxNumber": ["TAX-1"], "address": ["Lenina 1, Moscow"],
+                            "topics": ["sanction"]}}
+file125 = dir125 / "person.ftm.json"
+file125.write_text("\n".join(json125.dumps(e) for e in (
+    {"id": "w1", "schema": "CryptoWallet", "properties": {"publicKey": [P125], "currency": ["ETH"],
+                                                           "holder": ["NK-p"]}},
+    person125,
+    {"id": "s1", "schema": "Sanction", "properties": {"entity": ["NK-p"], "authority": ["FCDO"],
+                                                       "program": ["Russia"], "startDate": ["2024-05-01"]}})) + "\n")
+
+
+def store125(source, parsed, publisher="Pub"):
+    rows, holders = os125.rows_for(source, parsed, publisher, "2026-11-21", "v1")
+    return bulk125.replace_dataset({"dataset": os125.dataset_name(source), "title": source, "source": source,
+                                    "source_kind": "official-list", "url": "", "licence": os125.LICENCE,
+                                    "imported_at": "2026-11-21", "version": "v1"}, rows, holders=holders)
+
+
+def garantex125(source, key, program):
+    return {"wallets": [{"id": "w", "key": key, "chain": "eth", "holders": ["NK-g"], "topics": [],
+                         "source_url": "", "sanctions": []}],
+            "holders": {"NK-g": {"id": "NK-g", "schema": "Organization" if source != "gb_fcdo_sanctions"
+                                 else "Company", "name": "Garantex" if source != "gb_fcdo_sanctions"
+                                 else "GARANTEX EUROPE OU", "aliases": [], "jurisdictions": ["ee"],
+                                 "website": "https://garantex.org/" if source == "us_ofac_sdn" else "",
+                                 "topics": ["sanction"], "lastmod": "2026-11-01",
+                                 "sanctions": [{"authority": source, "program": program, "startDate": "",
+                                                "sourceUrl": ""}]}}, "skipped": {}}
+
+
+try:
+    store125("jp_mof_sanctions", os125.parse(file125, "2026-11-21"))
+    raw125 = sqlite3.connect(bulk125.DB_PATH)
+    dump125 = " ".join(str(v) for tbl in ("entities", "sanction_holders", "imported")
+                       for row in raw125.execute(f"SELECT * FROM {tbl}").fetchall() for v in row)
+    raw125.close()
+    check("a Person holder's birth date, passport, id, tax number and address are not stored anywhere",
+          not any(x in dump125 for x in ("1980-02-03", "P1234567", "ID-99", "TAX-1", "Lenina")), dump125[:300])
+    j125 = entities125.describe("os:NK-p")
+    check("labels entity --json shows schema Person, name, aliases, countries and the sanction",
+          j125 and j125["schema"] == "Person" and j125["name"] == "Ivan Example"
+          and j125["alias"] == ["I. Example"] and j125["jurisdiction"] == ["ru"]
+          and j125["sanctions"] == [{"authority": "FCDO", "program": "Russia", "list": "Japan MoF",
+                                     "startDate": "2024-05-01", "sourceUrl": ""}]
+          and j125["total"] == 1 and "birthDate" not in json125.dumps(j125), str(j125))
+    for src125, key125, prog125 in zip(("us_ofac_sdn", "gb_fcdo_sanctions", "fr_tresor_gels_avoir"), G125,
+                                       ("CYBER2", "Cyber", "UE 2025/389")):
+        store125(src125, garantex125(src125, key125, prog125))
+    g125 = labels.entity("os:NK-g")
+    check("one holder named by three lists is one record with three sanctions",
+          g125 and len(g125["sanctions"]) == 3
+          and {s["list"] for s in g125["sanctions"]} == {"OFAC SDN", "UK FCDO", "France DG Trésor"}
+          and bulk125.entity_count() == 2, f"{bulk125.entity_count()} {g125}")
+    check("the more specific schema and the other list's spelling (as an alias) are kept",
+          g125["schema"] == "Company" and "GARANTEX EUROPE OU" in g125["aliases"]
+          and g125["name"] == "Garantex", str(g125))
+    check("sanctions read in list order and the website is the record's website, not an alias",
+          [s["list"] for s in g125["sanctions"]] == ["OFAC SDN", "UK FCDO", "France DG Trésor"]
+          and g125["website"] == "https://garantex.org/" and not any("://" in a for a in g125["aliases"])
+          and [r["id"] for r in entities125.find("garantex.org")] == ["os:NK-g"], str(g125))
+    d125 = entities125.describe("garantex europe ou")
+    check("labels entity finds the holder by another list's spelling and lists its three addresses",
+          d125 and d125.get("id") == "os:NK-g" and d125["total"] == 3, str(d125)[:300])
+    bulk125.drop_dataset("os-gb_fcdo_sanctions")
+    g125b = labels.entity("os:NK-g")
+    check("dropping one list removes only its sanctions from the holder; other lists' holders stay",
+          g125b and {s["list"] for s in g125b["sanctions"]} == {"OFAC SDN", "France DG Trésor"}
+          and labels.entity("os:NK-p") is not None, str(g125b))
+finally:
+    bulk125.DB_PATH, bulk125.HIDDEN_PATH = real125
+    bulk125._reset()
+    labels._KNOWN.clear()
+
+section("126. update-labels --opensanctions: licence, per-source lines, OFAC copies compared (add-opensanctions 1.5)")
+import pathlib as pathlib126
+from chainrecon.labels import bulk as bulk126, opensanctions as os126
+import chainrecon.cli as cli126
+dir126 = pathlib126.Path(tempfile.mkdtemp())
+real126 = (bulk126.DB_PATH, bulk126.HIDDEN_PATH, os126.requests.get)
+bulk126.DB_PATH, bulk126.HIDDEN_PATH = dir126 / "bulk_labels.sqlite", dir126 / "hidden_labels.json"
+bulk126._reset()
+labels._KNOWN.clear()
+ONLYB126 = "0x" + "c1" * 20
+try:
+    os126.requests.get = get123          # the stub of section 123: records every URL asked for
+    FILES123.clear()
+    FILES123["us_ofac_sdn"] = ("v1", GOOD123, None)
+    SEEN123.clear()
+    plain126 = " ".join(CliRunner().invoke(cli126.app, ["update-labels"]).output.split())
+    check("without --opensanctions nothing goes to data.opensanctions.org",
+          not any("opensanctions" in u for u in SEEN123) and "OpenSanctions" not in plain126
+          and "CC BY-NC" not in plain126, f"{SEEN123[:5]} {plain126[:300]}")
+    run126 = " ".join(CliRunner().invoke(cli126.app, ["update-labels", "--opensanctions"]).output.split())
+    check("the licence is printed before the sources",
+          "CC BY-NC 4.0: free for non-commercial use; commercial use needs a licence from OpenSanctions"
+          in run126 and run126.index("CC BY-NC 4.0") < run126.index("OpenSanctions us_ofac_sdn"), run126[:600])
+    check("each source gets a line: stored count with version and skips, or the error",
+          "OpenSanctions us_ofac_sdn: 3 addresses" in run126 and "version v1" in run126
+          and "XMR 1" in run126 and "OpenSanctions gb_fcdo_sanctions:" in run126
+          and "no previous copy to keep" in run126, run126)
+    check("a new crypto source in the catalog is named", "not imported: xx_new_crypto" in run126)
+    check("the entities line counts the sanctions-list holders",
+          "1 sanctions-list holders from OpenSanctions" in run126, run126[-500:])
+    bulk126.replace_dataset({"dataset": "ofac-0xb10c", "title": "OFAC", "source": "0xB10C",
+                             "source_kind": "official-list", "url": "", "licence": "MIT",
+                             "imported_at": "2026-11-21"},
+                            [{"key": k, "chain": c, "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "sanctioned", "upstream": "OFAC", "licence": "MIT",
+                              "imported_at": "2026-11-21", "lastmod": "", "confidence": "authority_data",
+                              "strength": 3, "kind": "attribution", "actor": ""}
+                             for k, c in ((BTC123, "btc"), (ONLYB126, "eth"))])
+    check("the two OFAC copies are compared by count",
+          os126.compare_ofac() == (2, 1) and os126.compare_line().startswith(
+              "OFAC copies: 2 only in OpenSanctions, 1 only in 0xB10C"), os126.compare_line())
+    check("an address in either copy is sanctioned",
+          all(labels.type_of(a) == "sanctioned" for a in (BTC123, TRON123, ETH123, ONLYB126)))
+    again126 = " ".join(CliRunner().invoke(cli126.app, ["update-labels", "--opensanctions"]).output.split())
+    check("a second run says unchanged and prints the comparison",
+          "unchanged since v1 (3 addresses)" in again126 and "OFAC copies: 2 only in OpenSanctions" in again126,
+          again126)
+finally:
+    bulk126.DB_PATH, bulk126.HIDDEN_PATH, os126.requests.get = real126
+    bulk126._reset()
+    labels._KNOWN.clear()
+
+section("127. Every list that sanctions an address is named: sanctioned_by, sanctioned_as, text line (add-opensanctions 2.1)")
+import pathlib as pathlib127
+from chainrecon.labels import bulk as bulk127, opensanctions as os127, audit as audit127
+from chainrecon import webapp as webapp127
+import chainrecon.cli as cli127
+dir127 = pathlib127.Path(tempfile.mkdtemp())
+real127 = (bulk127.DB_PATH, bulk127.HIDDEN_PATH)
+bulk127.DB_PATH, bulk127.HIDDEN_PATH = dir127 / "bulk_labels.sqlite", dir127 / "hidden_labels.json"
+bulk127._reset()
+labels._KNOWN.clear()
+G127, B127, N127 = "0x" + "d1" * 20, "0x" + "d2" * 20, "0x" + "d3" * 20
+
+
+def store127(source, key, program):
+    parsed = {"wallets": [{"id": "w", "key": key, "chain": "eth", "holders": ["NK-g"], "topics": [],
+                           "source_url": "", "sanctions": []}],
+              "holders": {"NK-g": {"id": "NK-g", "schema": "Organization", "name": "Garantex", "aliases": [],
+                                   "jurisdictions": ["ru"], "website": "", "topics": ["sanction"], "lastmod": "",
+                                   "sanctions": [{"authority": f"Authority {source}", "program": program,
+                                                  "startDate": "", "sourceUrl": ""}]}}, "skipped": {}}
+    rows, holders = os127.rows_for(source, parsed, f"Publisher {source}", "2026-11-21", "v1")
+    bulk127.replace_dataset({"dataset": os127.dataset_name(source), "title": source, "source": source,
+                             "source_kind": "official-list", "url": "", "licence": os127.LICENCE,
+                             "imported_at": "2026-11-21", "version": "v1"}, rows, holders=holders)
+
+
+try:
+    for s127, p127 in (("us_ofac_sdn", "CYBER2"), ("gb_fcdo_sanctions", "Cyber"),
+                       ("fr_tresor_gels_avoir", "UE 2025/389")):
+        store127(s127, G127, p127)
+    bulk127.replace_dataset({"dataset": "ofac-0xb10c", "title": "OFAC", "source": "0xB10C",
+                             "source_kind": "official-list", "url": "", "licence": "MIT",
+                             "imported_at": "2026-11-21"},
+                            [{"key": k, "chain": "eth", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "sanctioned", "upstream": "OFAC", "licence": "MIT",
+                              "imported_at": "2026-11-21", "lastmod": "", "confidence": "authority_data",
+                              "strength": 3, "kind": "attribution", "actor": ""} for k in (G127, B127)])
+    wc127 = webapp127.create_app().test_client()
+    j127 = wc127.get(f"/api/label?address={G127}").get_json()
+    check("Garantex on three lists: /api/label gives type sanctioned, three lists and the holder",
+          j127["type"] == "sanctioned" and [s["list"] for s in j127["sanctioned_by"]]
+          == ["OFAC SDN", "UK FCDO", "France DG Trésor"] and j127["sanctioned_as"] == "Garantex", str(j127))
+    check("the two OFAC copies are one entry naming both datasets, with the programme; OFAC is the shown label",
+          j127["sanctioned_by"][0] == {"list": "OFAC SDN", "authority": "Office of Foreign Assets Control",
+                                       "program": "CYBER2", "dataset": "ofac-0xb10c, os-us_ofac_sdn"}
+          and j127["label"] == "OFAC SDN (sanctioned): Garantex", str(j127))
+    out127 = " ".join(CliRunner().invoke(cli127.app, ["label", G127]).output.split())
+    check("the text output lists the three lists and the holder on one line",
+          "Sanctioned: OFAC SDN, UK FCDO, France DG Trésor — Garantex" in out127, out127)
+    why127 = " ".join(CliRunner().invoke(cli127.app, ["labels", "why", G127]).output.split())
+    check("labels why prints the same line", "Sanctioned: OFAC SDN, UK FCDO, France DG Trésor — Garantex" in why127,
+          why127[:400])
+    b127 = labels.lookup(B127)
+    check("an address only in 0xB10C's copy: one OFAC entry, no holder",
+          b127["type"] == "sanctioned" and b127["sanctioned_by"] == [
+              {"list": "OFAC SDN", "authority": "Office of Foreign Assets Control", "program": "",
+               "dataset": "ofac-0xb10c"}] and b127["sanctioned_as"] == "", str(b127))
+    n127 = wc127.get(f"/api/label?address={N127}").get_json()
+    check("an address that is not sanctioned gives [] and an empty sanctioned_as",
+          n127["sanctioned_by"] == [] and n127["sanctioned_as"] == "")
+    p127 = audit127.provenance(G127)
+    check("label provenance (case files, evidence packs) carries sanctioned_by and sanctioned_as",
+          len(p127["sanctioned_by"]) == 3 and p127["sanctioned_as"] == "Garantex")
+    check("trace graph nodes carry the lists", len(labels.sanctioned_by_of(G127)) == 3
+          and labels.sanctioned_by_of(N127) == [])
+    bulk127.hide(G127, "os-gb_fcdo_sanctions", "fixture", today="2026-11-21")
+    check("a list hidden on this machine is left out",
+          [s["list"] for s in labels.lookup(G127)["sanctioned_by"]] == ["OFAC SDN", "France DG Trésor"])
+finally:
+    bulk127.DB_PATH, bulk127.HIDDEN_PATH = real127
+    bulk127._reset()
+    labels._KNOWN.clear()
+
+section("128. labels why and labels entity show each list's claim, version and licence; URLs only if http(s) (add-opensanctions 2.2)")
+import json as json128, pathlib as pathlib128
+from chainrecon.labels import bulk as bulk128, opensanctions as os128, entities as entities128
+from chainrecon import webapp as webapp128
+import chainrecon.cli as cli128
+dir128 = pathlib128.Path(tempfile.mkdtemp())
+real128 = (bulk128.DB_PATH, bulk128.HIDDEN_PATH)
+bulk128.DB_PATH, bulk128.HIDDEN_PATH = dir128 / "bulk_labels.sqlite", dir128 / "hidden_labels.json"
+bulk128._reset()
+labels._KNOWN.clear()
+A128 = "0x" + "e1" * 20
+EVIL128 = "<script>alert(1)</script>"
+try:
+    parsed128 = {"wallets": [{"id": "w", "key": A128, "chain": "eth", "holders": ["NK-x"], "topics": [],
+                              "source_url": "", "sanctions": []}],
+                 "holders": {"NK-x": {"id": "NK-x", "schema": "Person", "name": "Evil Person",
+                                      "aliases": [EVIL128], "jurisdictions": ["ru"], "website": "",
+                                      "topics": ["sanction"], "lastmod": "",
+                                      "sanctions": [{"authority": "Foreign, Commonwealth & Development Office",
+                                                     "program": "Russia", "startDate": "2024-05-01",
+                                                     "sourceUrl": "javascript:alert(1)"}]}},
+                 "skipped": {}}
+    rows128, holders128 = os128.rows_for("gb_fcdo_sanctions", parsed128,
+                                         "Foreign, Commonwealth & Development Office", "2026-11-21", "20261121-x")
+    bulk128.replace_dataset({"dataset": "os-gb_fcdo_sanctions", "title": "OpenSanctions — UK", "source": "os",
+                             "source_kind": "official-list", "url": "", "licence": os128.LICENCE,
+                             "imported_at": "2026-11-21", "version": "20261121-x"}, rows128, holders=holders128)
+    why128 = " ".join(CliRunner().invoke(cli128.app, ["labels", "why", A128]).output.split())
+    check("labels why shows the list, authority, programme and start date of the row",
+          "listed by : UK FCDO — Foreign, Commonwealth & Development Office; programme Russia; since 2024-05-01"
+          in why128, why128)
+    check("labels why shows the OpenSanctions version and the CC BY-NC 4.0 licence with the publisher",
+          "OpenSanctions version 20261121-x" in why128
+          and "licence : CC BY-NC 4.0 (OpenSanctions)" in why128
+          and "upstream : Foreign, Commonwealth & Development Office" in why128, why128)
+    check("a javascript: URL is not shown", "javascript" not in why128 and "list entry" not in why128, why128)
+    j128 = entities128.describe("os:NK-x")
+    check("labels entity --json: schema Person, the hostile alias as plain text, no javascript: URL",
+          j128["schema"] == "Person" and EVIL128 in j128["alias"]
+          and j128["sanctions"][0]["sourceUrl"] == "" and j128["sanctions"][0]["program"] == "Russia", str(j128))
+    api128 = webapp128.create_app().test_client().get("/api/entity?q=os:NK-x")
+    check("GET /api/entity returns the holder as JSON text with its sanctions",
+          api128.status_code == 200 and api128.get_json()["alias"] == [EVIL128]
+          and api128.get_json()["schema"] == "Person", api128.get_data(as_text=True)[:300])
+    ent128 = " ".join(CliRunner().invoke(cli128.app, ["labels", "entity", "os:NK-x"]).output.split())
+    off128 = " ".join(CliRunner().invoke(cli128.app, ["--offline", "labels", "entity", "os:NK-x"]).output.split())
+    check("labels entity prints the schema and the sanction; --offline prints the same",
+          "Evil Person (os:NK-x) — Person" in ent128 and "sanction: UK FCDO; Foreign, Commonwealth" in ent128
+          and EVIL128 in ent128 and ent128 == off128, f"{ent128} || {off128}")
+finally:
+    bulk128.DB_PATH, bulk128.HIDDEN_PATH = real128
+    bulk128._reset()
+    labels._KNOWN.clear()
+
+section("129. OpenSanctions cited in reports and evidence packs; the side panel lists the sanctioning lists (add-opensanctions 2.3)")
+import pathlib as pathlib129, re
+from chainrecon.labels import bulk as bulk129, opensanctions as os129, audit as audit129
+from chainrecon import report as report129, webapp as webapp129
+dir129 = pathlib129.Path(tempfile.mkdtemp())
+real129 = (bulk129.DB_PATH, bulk129.HIDDEN_PATH)
+bulk129.DB_PATH, bulk129.HIDDEN_PATH = dir129 / "bulk_labels.sqlite", dir129 / "hidden_labels.json"
+bulk129._reset()
+labels._KNOWN.clear()
+A129 = "0x" + "f1" * 20
+EVIL129 = "Evil <img src=x onerror=alert(1)> | =HYPERLINK(1)"
+try:
+    for src129, pub129 in (("us_ofac_sdn", "Office of Foreign Assets Control"),
+                           ("jp_mof_sanctions", "Ministry of Finance")):
+        parsed129 = {"wallets": [{"id": "w", "key": A129, "chain": "eth", "holders": ["NK-e"], "topics": [],
+                                  "source_url": "", "sanctions": []}],
+                     "holders": {"NK-e": {"id": "NK-e", "schema": "Organization", "name": EVIL129, "aliases": [],
+                                          "jurisdictions": [], "website": "", "topics": [], "lastmod": "",
+                                          "sanctions": []}}, "skipped": {}}
+        rows129, holders129 = os129.rows_for(src129, parsed129, pub129, "2026-11-21", "v1")
+        bulk129.replace_dataset({"dataset": os129.dataset_name(src129), "title": src129, "source": src129,
+                                 "source_kind": "official-list", "url": "", "licence": os129.LICENCE,
+                                 "imported_at": "2026-11-21", "version": "v1"}, rows129, holders=holders129)
+    p129 = audit129.provenance(A129)
+    check("the provenance note cites OpenSanctions once per publisher",
+          "OpenSanctions (CC BY-NC 4.0), source: Office of Foreign Assets Control" in p129["note"]
+          and "OpenSanctions (CC BY-NC 4.0), source: Ministry of Finance" in p129["note"]
+          and p129["note"].count("source: Office of Foreign Assets Control") == 1
+          and "OpenSanctions version v1" in p129["note"], p129["note"])
+    check("the provenance note carries the sanctions line",
+          f"Sanctioned: OFAC SDN, Japan MoF — {EVIL129}" in p129["note"], p129["note"])
+    md129 = "".join(report129._md_provenance({"label_evidence": {A129: p129}, "subject": A129, "chain": "eth"}))
+    check("the Markdown case file cites OpenSanctions and escapes the holder's name",
+          "OpenSanctions (CC BY\\-NC 4.0)" in md129 or "OpenSanctions (CC BY-NC 4.0)" in md129)
+    check("the Markdown case file cannot open raw HTML or a new cell from the holder's name",
+          not re.search(r"(?<!\\)<img", md129) and "\\<img" in md129 and "\\| =HYPERLINK" in md129, md129[-400:])
+    bulk129.hide(A129, "os-jp_mof_sanctions", "fixture", today="2026-11-21")
+    check("a hidden list is no longer cited",
+          "source: Ministry of Finance" not in audit129.provenance(A129)["note"]
+          and "source: Office of Foreign Assets Control" in audit129.provenance(A129)["note"],
+          audit129.provenance(A129)["note"])
+    prof129 = webapp129.create_app().test_client().get(f"/api/label?address={A129}").get_json()
+    check("the page receives the lists and the holder as JSON text",
+          prof129["sanctioned_by"][0]["list"] == "OFAC SDN" and prof129["sanctioned_as"] == EVIL129)
+    html129 = (pathlib129.Path(webapp129.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+    check("the side panel shows the lists and the holder through esc()",
+          "kv('sanctioned by',(p.sanctioned_by||[]).map(s=>`<span title=\"${esc(s.authority)}" in html129
+          and "${esc(s.list)}</span>`).join(', ')+(p.sanctioned_as?` — ${esc(p.sanctioned_as)}`:'')" in html129)
+finally:
+    bulk129.DB_PATH, bulk129.HIDDEN_PATH = real129
+    bulk129._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

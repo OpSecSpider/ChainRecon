@@ -1157,7 +1157,8 @@ def curated_entities() -> Dict[str, dict]:
                                 "website": str(v.get("website") or ""), "aliases": [],
                                 "same_as": [str(x) for x in v.get("same_as") or []],
                                 "source": str(v.get("source") or ""),
-                                "lastmod": str(v.get("added") or ""), "dataset": "curated"}
+                                "lastmod": str(v.get("added") or ""), "dataset": "curated",
+                                "schema": "Organization", "topics": [], "sanctions": []}
     return _ENTITIES
 
 
@@ -1251,7 +1252,10 @@ def entities_summary() -> str:
         text = (f"entities: GraphSense actors not read (install the [labels] extra: "
                 f"pip install -e \".[labels]\"); {n_cur} curated")
     else:
-        text = f"entities: {bulk.entity_count()} from GraphSense, {n_cur} curated"
+        n_os = bulk.entity_count(bulk.OS_ENTITY_DATASET)
+        text = (f"entities: {bulk.entity_count() - n_os} from GraphSense, "
+                + (f"{n_os} sanctions-list holders from OpenSanctions, " if n_os else "")
+                + f"{n_cur} curated")
     if LAST_MATCH is not None and (LAST_MATCH[0] or LAST_MATCH[1]):
         matched, missed, top = LAST_MATCH
         text += f"; wallet-attribution names: {matched} matched, {missed} not matched"
@@ -1381,6 +1385,31 @@ def entity_ref(entity_id, how) -> Optional[dict]:
     return {"id": rec["id"], "name": rec["name"], "how": how}
 
 
+def with_sanctions(address: str, hit: Optional[dict]) -> Optional[dict]:
+    """The label with `sanctioned_by` (every current official list that has the
+    address) and `sanctioned_as` (the listed party), or [] and "" when the label
+    is not `sanctioned` (add-opensanctions decision 6)."""
+    if not hit:
+        return hit
+    if hit.get("type") == "sanctioned":
+        by = bulk.sanctioned_by(address)
+        as_ = bulk.sanctioned_holder(address) or hit.get("sanctioned_as") or ""
+    else:
+        by, as_ = [], ""
+    return dict(hit, sanctioned_by=by, sanctioned_as=as_)
+
+
+def sanctions_line(hit: Optional[dict]) -> str:
+    """'Sanctioned: OFAC SDN, UK FCDO — Garantex', or '' (plain text; the caller escapes)."""
+    if not hit or hit.get("type") != "sanctioned":
+        return ""
+    lists = ", ".join(s["list"] for s in hit.get("sanctioned_by") or [])
+    if not lists and not hit.get("sanctioned_as"):
+        return ""
+    return "Sanctioned: " + (lists or "listed") + (f" — {hit['sanctioned_as']}"
+                                                   if hit.get("sanctioned_as") else "")
+
+
 def lookup(address: str) -> Optional[dict]:
     """The one label shown for an address: an exact attribution, else a partial
     (truncated) match from partial.json, else a cached explorer tag."""
@@ -1389,14 +1418,14 @@ def lookup(address: str) -> Optional[dict]:
         address = addresses.ton_friendly(address) or address
     found = attribution(address)
     if found:
-        return found
+        return with_sanctions(address, found)
     found = _match_partial(address)
     if not found and (len(address) == 48 or ":" in address):
         found = tonapi.lookup(address)              # cached explorer tag, no network here
     elif not found and len(address) == 34 and address.startswith("T"):
         found = tronscan.lookup(address)
     # partial matches and explorer tags name no entity (add-entity-model decision 3)
-    return dict(found, entity=None) if found else found
+    return with_sanctions(address, dict(found, entity=None)) if found else found
 
 
 def enrich(addrs, chain: str) -> None:
@@ -1433,6 +1462,11 @@ def company(label: str, address: Optional[str] = None) -> str:
     name = re.split(r"\s+(?:reserve|hot|cold)\s+wallet\b", name)[0]   # 'OKX reserve wallet'
     name = re.sub(r"\s+\d+\s*$", "", name.strip())  # drop trailing wallet numbers
     return name.strip() or label
+
+
+def sanctioned_by_of(address: str) -> List[dict]:
+    """The lists that sanction an address's shown label; [] when it is not sanctioned."""
+    return (lookup(address) or {}).get("sanctioned_by") or [] if address else []
 
 
 def entity_of(address: str) -> Optional[dict]:

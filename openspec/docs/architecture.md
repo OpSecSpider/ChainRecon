@@ -139,6 +139,24 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   `labels/entities.py` serves `labels entity QUERY` and `GET /api/entity` (local data
   only; addresses counted in SQL, at most `--limit` 1–1000 listed). No host, key or
   dependency is added.
+- **Sanctions lists from OpenSanctions** (`add-opensanctions`, phase-4 item 4.3).
+  `labels/opensanctions.py`, run by `update-labels --opensanctions` only. Six source
+  datasets (`us_ofac_sdn`, `gb_fcdo_sanctions`, `fr_tresor_gels_avoir`,
+  `jp_mof_sanctions`, `il_mod_crypto`, `us_fbi_lazarus_crypto`) become datasets
+  `os-<source>`; each source's `version` (`datasets.version`) is checked first and its
+  `entities.ftm.json` downloaded only when it changed, streamed to
+  `~/.chainrecon/opensanctions-<source>.tmp` (200 MB cap, deleted after) and read in
+  two passes (wallets, then their holders and `Sanction` entities). Wallets without
+  an address, on untraced chains, with only expired orders, or invalid are counted
+  and skipped. The five government lists give `sanctioned`, the FBI list
+  `scam`/`hack`; all are `official-list`, strength 3. Each list's view of a holder is
+  kept in `sanction_holders`; the `entities` rows `os:<OpenSanctions id>` (dataset
+  `opensanctions`, with FtM `schema`, `topics`, `sanctions`) are rebuilt from it, so
+  Garantex on three lists is one record. Only name, aliases, countries, website,
+  topics and sanctions are kept. `bulk.sanctioned_by()` names every current list for
+  the label object (`sanctioned_by`, `sanctioned_as`); `bulk.LIST_ORDER` orders the
+  lists and breaks ties for the shown row. Licence CC BY-NC 4.0, cited per publisher
+  in the provenance note.
 
 - **CoinJoin on Bitcoin.** `coinjoin.detect(tx)` applies the published Dumplings
   rules (Whirlpool, Wasabi 1.x, Wasabi 2.x: confidence `high`; generic
@@ -205,7 +223,10 @@ or `CHAINRECON_ETH_RPC` (stablecoin freeze checks), api.telegram.org
 `update-labels` only downloads; it sends no address. It contacts
 raw.githubusercontent.com (ScamSniffer, OFAC/0xB10C, eth-labels, wallet-attribution),
 github.com and its redirect codeload.github.com (GraphSense TagPacks zip),
-zenodo.org (Ransomwhere), and www.okx.com / static.okx.com (`--okx` only).
+zenodo.org (Ransomwhere), www.okx.com / static.okx.com (`--okx` only) and
+data.opensanctions.org (`--opensanctions` only: the catalog, six `index.json` files
+and, when a source's version changed, its `entities.ftm.json`; plain GETs, an artifact
+URL on another host is refused).
 
 ## Local data
 
@@ -215,7 +236,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
 | `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from) |
-| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`) |
+| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only) |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
 | `tonapi_names.json`, `tronscan_tags.json` | `labels/tonapi.py`, `labels/tronscan.py` | explorer tags, cached for 7 days |

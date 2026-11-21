@@ -509,6 +509,8 @@ def label(
     if hit:
         console.print(f"{labels.icon(address)} [bold]{_t(hit['name'])}[/bold] "
                       f"— type: {_t(hit['type'])}, risk: {labels.risk_score(address)}/100")
+        if labels.sanctions_line(hit):
+            console.print(f"  [red]{_t(labels.sanctions_line(hit))}[/red]")
         if hit.get("disputed") is not None:
             console.print(f"  [yellow]{_t(labels.describe_dispute(hit['disputed']))}[/yellow] — "
                           f"recorded as {_t(hit['claimed_type'])}; not used for risk until reviewed")
@@ -611,9 +613,18 @@ def labels_why(
             console.print(f"      upstream  : {escape(r['upstream']) if r['upstream'] else audit_mod.NO_UPSTREAM}")
             console.print(f"      licence   : {escape(r['licence']) if r['licence'] else 'not recorded'}")
             dates = f"imported {r['imported_at'] or '—'}"
-            if r["lastmod"]:
+            if r.get("version"):
+                dates += f", OpenSanctions version {r['version']}"
+            elif r["lastmod"]:
                 dates += f", upstream date {r['lastmod']}"
             console.print(f"      dates     : {escape(dates)}")
+            s = r.get("sanction")
+            if s:
+                what = "; ".join(x for x in (s["authority"], f"programme {s['program']}" if s["program"] else "",
+                                             f"since {s['startDate']}" if s["startDate"] else "") if x)
+                console.print(f"      listed by : {escape(s['list'])}" + (f" — {escape(what)}" if what else ""))
+                if s["sourceUrl"]:
+                    console.print(f"      list entry: {escape(s['sourceUrl'])}")
             weak = "  [yellow]weak[/yellow]" if r["strength"] == 1 and r["kind"] != "heuristic" else ""
             console.print(f"      confidence: {escape(r['confidence'] or '—')} → strength "
                           f"{r['strength']}/3, {r['kind']}"
@@ -668,6 +679,8 @@ def labels_why(
         sources()
         raise typer.Exit()
     console.print(f"  claim   : [bold]{_t(e['name'])}[/bold] ({_t(e['type'])})")
+    if e.get("sanctions_line"):
+        console.print(f"  [red]{_t(e['sanctions_line'])}[/red]")
     if e.get("disputed") is not None:
         console.print(f"  [yellow]dispute : {_t(labels.describe_dispute(e['disputed']))}[/yellow]")
         console.print(f"            recorded as {_t(e['claimed_type'])}; shown as disputed, "
@@ -740,7 +753,8 @@ def labels_entity(
             console.print(f"  and {d['more']} more")
         return
     # imported text: printed literally, the website as text
-    console.print(f"[bold]{escape(d['name'])}[/bold] ({escape(d['id'])})")
+    console.print(f"[bold]{escape(d['name'])}[/bold] ({escape(d['id'])})"
+                  + (f" — {escape(d['schema'])}" if d.get("schema") not in (None, "Organization") else ""))
     if d["same_as"]:
         console.print(f"  same as GraphSense: {escape(', '.join(d['same_as']))}")
     for label, key in (("categories", "categories"), ("jurisdictions", "jurisdiction"),
@@ -751,6 +765,12 @@ def labels_entity(
         console.print(f"  website: {escape(d['website'])}")
     console.print(f"  record: {escape(d['source'] or 'no source recorded')}"
                   + (f", {escape(d['lastmod'])}" if d["lastmod"] else ""))
+    for s in d.get("sanctions") or []:
+        # add-opensanctions: each list that names the holder, its URL as text (http/https only)
+        url = s["sourceUrl"] if s["sourceUrl"].lower().startswith(("http://", "https://")) else ""
+        console.print("  sanction: " + escape("; ".join(x for x in (
+            s["list"], s["authority"], f"programme {s['program']}" if s["program"] else "",
+            f"since {s['startDate']}" if s["startDate"] else "", url) if x)))
     c = d["counts"]
     console.print(f"\n  [bold]addresses known on this machine: {c['total']}[/bold]"
                   + (f" on {escape(chain)}" if chain else ""))
@@ -827,6 +847,11 @@ def update_labels(
         help="Also import labels copied from Etherscan-family label clouds (eth-labels, "
              "GraphSense etherscan-* packs, wallet-attribution etherscan-labels rows). "
              "Etherscan's terms forbid reproducing its name tags; off by default"),
+    opensanctions_: bool = typer.Option(
+        False, "--opensanctions",
+        help="Also import crypto wallets from OpenSanctions (US OFAC, UK, France, Japan, "
+             "Israel NBCTF, FBI Lazarus) from data.opensanctions.org, with the listed holders. "
+             "CC BY-NC 4.0: non-commercial use only; off by default"),
 ):
     """Download the latest label lists (OFAC sanctions, etc.) into the local DB."""
     from chainrecon.labels import bulk
@@ -844,6 +869,21 @@ def update_labels(
             console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] addresses")
         if note:
             console.print(f"    [dim]{_t(note)}[/dim]")
+    if opensanctions_:
+        from chainrecon.labels import opensanctions
+        console.print(f"  [yellow]{_t(opensanctions.LICENCE_NOTE)}[/yellow]")
+        for name, cnt, err, note in opensanctions.update():
+            if err:
+                console.print(f"  [red]✗[/red] {_t(name)}: {_t(err)}")
+            elif cnt is None:
+                console.print(f"  [dim]–[/dim] {_t(name)}")
+            else:
+                console.print(f"  [green]✓[/green] {_t(name)}: [bold]{cnt}[/bold] addresses")
+            if note:
+                console.print(f"    [dim]{_t(note)}[/dim]")
+        line = opensanctions.compare_line()
+        if line:
+            console.print(f"  {_t(line)}")
     if okx or okx_file:
         try:
             n, snap = bulk.import_okx(str(okx_file) if okx_file else None,

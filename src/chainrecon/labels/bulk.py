@@ -78,7 +78,7 @@ def _create(c: sqlite3.Connection) -> None:
               "PRIMARY KEY (key, dataset)) WITHOUT ROWID")
     c.execute("CREATE TABLE IF NOT EXISTS datasets (dataset TEXT PRIMARY KEY, title TEXT, "
               "source TEXT, source_kind TEXT, url TEXT, licence TEXT, count INTEGER, "
-              "imported_at TEXT)")
+              "imported_at TEXT, version TEXT)")
     _upgrade(c)
 
 
@@ -87,9 +87,17 @@ def _create(c: sqlite3.Connection) -> None:
 # and website hosts used for exact matching (decision 4)
 _ENTITIES_SQL = ("CREATE TABLE IF NOT EXISTS entities (id TEXT PRIMARY KEY, name TEXT, "
                  "categories TEXT, jurisdictions TEXT, website TEXT, aliases TEXT, source TEXT, "
-                 "dataset TEXT, lastmod TEXT, imported_at TEXT) WITHOUT ROWID")
+                 "dataset TEXT, lastmod TEXT, imported_at TEXT, schema TEXT, topics TEXT, "
+                 "sanctions TEXT) WITHOUT ROWID")
 _ALIASES_SQL = ("CREATE TABLE IF NOT EXISTS entity_aliases (alias TEXT NOT NULL, id TEXT NOT NULL, "
                 "PRIMARY KEY (alias, id)) WITHOUT ROWID")
+# add-opensanctions (design decision 7): the holder of a sanctioned wallet as one
+# source dataset names it; the `entities` row (`os:<id>`, dataset `opensanctions`)
+# is rebuilt from every source that names the holder
+_HOLDERS_SQL = ("CREATE TABLE IF NOT EXISTS sanction_holders (id TEXT NOT NULL, dataset TEXT NOT NULL, "
+                "schema TEXT, name TEXT, aliases TEXT, jurisdictions TEXT, topics TEXT, sanctions TEXT, "
+                "lastmod TEXT, PRIMARY KEY (id, dataset)) WITHOUT ROWID")
+OS_ENTITY_DATASET = "opensanctions"
 _ACTOR_INDEX_SQL = "CREATE INDEX IF NOT EXISTS imported_actor ON imported (actor)"
 
 _FREEZES_SQL = ("CREATE TABLE IF NOT EXISTS freezes (key TEXT NOT NULL, chain TEXT NOT NULL, "
@@ -122,6 +130,16 @@ def _upgrade(c: sqlite3.Connection) -> None:
             c.execute("ALTER TABLE sets ADD COLUMN entity TEXT")
         c.execute(_ENTITIES_SQL)
         c.execute(_ALIASES_SQL)
+        # add-opensanctions (decisions 2, 7): a source's version, an entity's FtM
+        # schema, topics and sanctions, the holders each sanctions list names
+        ecols = {r[1] for r in c.execute("PRAGMA table_info(entities)")}
+        for col in ("schema", "topics", "sanctions"):
+            if col not in ecols:
+                c.execute(f"ALTER TABLE entities ADD COLUMN {col} TEXT")
+        if _has_table(c, "datasets") and "version" not in {
+                r[1] for r in c.execute("PRAGMA table_info(datasets)")}:
+            c.execute("ALTER TABLE datasets ADD COLUMN version TEXT")
+        c.execute(_HOLDERS_SQL)
 
 
 # columns of an imported row, in table order
@@ -130,11 +148,14 @@ IMPORTED_COLS = ("key", "dataset", "chain", "name", "type", "category", "upstrea
                  "sanction", "entity_name", "entity_how")
 # columns of a stored entity, in table order (add-entity-model decision 2)
 ENTITY_COLS = ("id", "name", "categories", "jurisdictions", "website", "aliases", "source",
-               "dataset", "lastmod", "imported_at")
+               "dataset", "lastmod", "imported_at", "schema", "topics", "sanctions")
+# columns of a stored sanctions-list holder, in table order (add-opensanctions decision 7)
+HOLDER_COLS = ("id", "dataset", "schema", "name", "aliases", "jurisdictions", "topics", "sanctions",
+               "lastmod")
 # columns of a stored stablecoin freeze, in table order
 FREEZE_COLS = ("key", "chain", "issuer", "token", "dataset", "as_of", "imported_at", "upstream")
 DATASET_COLS = ("dataset", "title", "source", "source_kind", "url", "licence", "count",
-                "imported_at")
+                "imported_at", "version")
 
 
 def _reset() -> None:
@@ -187,7 +208,8 @@ def _entity_aliases(e: dict) -> set:
 
 def replace_dataset(meta: dict, rows: Iterable[dict],
                     freezes: Optional[Iterable[dict]] = None,
-                    entities: Optional[Iterable[dict]] = None) -> int:
+                    entities: Optional[Iterable[dict]] = None,
+                    holders: Optional[Iterable[dict]] = None) -> int:
     """Store one dataset's rows, replacing its previous copy in one transaction.
 
     `meta` holds the DATASET_COLS (count is filled in); each row the IMPORTED_COLS
@@ -195,7 +217,10 @@ def replace_dataset(meta: dict, rows: Iterable[dict],
     dataset's stored stablecoin freezes in the same transaction; None leaves them
     as they are. `entities` (id, name, categories, jurisdictions, website, aliases,
     hosts, lastmod, source) replace the dataset's stored entities the same way
-    (add-entity-model decision 2). A failure leaves the previous copy in place.
+    (add-entity-model decision 2). `holders` (id, schema, name, aliases,
+    jurisdictions, website, topics, sanctions, lastmod) replace the holders this
+    sanctions list names, and the `os:` entities are rebuilt from every list's
+    holders (add-opensanctions decision 7). A failure leaves the previous copy in place.
     Returns the number of addresses stored.
     """
     name = meta["dataset"]
@@ -238,9 +263,17 @@ def replace_dataset(meta: dict, rows: Iterable[dict],
                                json.dumps(list(e.get("jurisdictions") or [])),
                                e.get("website") or "", json.dumps(shown),
                                e.get("source") or "", name, e.get("lastmod") or "",
-                               meta.get("imported_at", "")))
+                               meta.get("imported_at", ""), e.get("schema") or "Organization",
+                               json.dumps(list(e.get("topics") or [])),
+                               json.dumps(list(e.get("sanctions") or []))))
                     c.executemany("INSERT OR IGNORE INTO entity_aliases VALUES (?, ?)",
                                   [(a, e["id"]) for a in _entity_aliases(e)])
+            if holders is not None:
+                c.execute("DELETE FROM sanction_holders WHERE dataset = ?", (name,))
+                c.executemany(f"INSERT OR REPLACE INTO sanction_holders VALUES "
+                              f"({','.join('?' * len(HOLDER_COLS))})",
+                              [_holder_row(h, name) for h in holders])
+                _rebuild_holders(c, meta.get("imported_at", ""))
             c.execute(f"INSERT OR REPLACE INTO datasets VALUES "
                       f"({','.join('?' * len(DATASET_COLS))})",
                       tuple(len(fresh) if col == "count" else meta.get(col, "")
@@ -249,6 +282,72 @@ def replace_dataset(meta: dict, rows: Iterable[dict],
         c.close()
     _reset()
     return len(fresh)
+
+
+def _holder_row(h: dict, dataset: str) -> tuple:
+    """A sanctions-list holder as stored: only the kept properties (decision 7)."""
+    def texts(v):
+        return [_clean(str(x)) for x in (v or []) if str(x).strip()]
+    sanctions = [{k: _clean(str(s.get(k) or "")) for k in SANCTION_KEYS}
+                 for s in h.get("sanctions") or [] if isinstance(s, dict)]
+    aliases = texts(h.get("aliases"))
+    if h.get("website"):
+        aliases.append(_clean(str(h["website"])))
+    return (str(h["id"]), dataset, _clean(str(h.get("schema") or "LegalEntity")),
+            _clean(str(h.get("name") or h["id"])), json.dumps(aliases, ensure_ascii=False),
+            json.dumps(texts(h.get("jurisdictions"))), json.dumps(texts(h.get("topics"))),
+            json.dumps(sanctions, ensure_ascii=False), _clean(str(h.get("lastmod") or "")))
+
+
+# a more specific FtM schema wins when two lists file one holder differently
+_SCHEMA_RANK = {"Person": 0, "Company": 1, "Organization": 2, "PublicBody": 3, "LegalEntity": 4}
+
+
+def _rebuild_holders(c: sqlite3.Connection, imported_at: str) -> None:
+    """Rebuild the `os:` entities from every list's holders: one record per
+    OpenSanctions id, its aliases, countries, topics and sanctions merged."""
+    c.execute("DELETE FROM entity_aliases WHERE id IN "
+              "(SELECT id FROM entities WHERE dataset = ?)", (OS_ENTITY_DATASET,))
+    c.execute("DELETE FROM entities WHERE dataset = ?", (OS_ENTITY_DATASET,))
+    merged: Dict[str, dict] = {}
+    found = [dict(zip(HOLDER_COLS, row)) for row in c.execute(
+        f"SELECT {', '.join(HOLDER_COLS)} FROM sanction_holders").fetchall()]
+    # lists in their naming order, so a holder's sanctions read OFAC, UK, France…
+    for h in sorted(found, key=lambda h: (h["id"], LIST_ORDER.get(h["dataset"], 9), h["dataset"])):
+        m = merged.setdefault(h["id"], {"name": h["name"], "schema": h["schema"], "aliases": [],
+                                        "jurisdictions": [], "topics": [], "sanctions": [],
+                                        "lists": [], "lastmod": ""})
+        if _SCHEMA_RANK.get(h["schema"], 9) < _SCHEMA_RANK.get(m["schema"], 9):
+            m["schema"] = h["schema"]
+        for col in ("aliases", "jurisdictions", "topics"):
+            try:
+                m[col] += [str(x) for x in json.loads(h[col] or "[]")]
+            except (TypeError, ValueError):
+                pass
+        if h["name"] != m["name"]:
+            m["aliases"].append(h["name"])
+        m["sanctions"] += _sanction_list(h["sanctions"])
+        m["lists"].append(h["dataset"])
+        m["lastmod"] = max(m["lastmod"], h["lastmod"] or "")
+    for hid, m in merged.items():
+        eid = f"os:{hid}"
+        # websites travel with the aliases in sanction_holders: the first is the
+        # record's website, every one is matched by its host
+        urls = [a for a in dict.fromkeys(m["aliases"]) if re.match(r"^https?://", a, re.I)]
+        aliases = [a for a in dict.fromkeys(m["aliases"]) if a and a != m["name"] and a not in urls]
+        hosts = [host(a) for a in urls]
+        sanctions = [dict(s) for s in {json.dumps(s, sort_keys=True): s
+                                       for s in m["sanctions"]}.values()]
+        c.execute(f"INSERT OR REPLACE INTO entities VALUES ({','.join('?' * len(ENTITY_COLS))})",
+                  (eid, m["name"], "[]", json.dumps(list(dict.fromkeys(m["jurisdictions"]))),
+                   urls[0] if urls else "", json.dumps(aliases, ensure_ascii=False),
+                   "OpenSanctions (CC BY-NC 4.0): " + ", ".join(m["lists"]), OS_ENTITY_DATASET,
+                   m["lastmod"], imported_at, m["schema"],
+                   json.dumps(list(dict.fromkeys(m["topics"]))),
+                   json.dumps(sanctions, ensure_ascii=False)))
+        e = {"id": hid, "name": m["name"], "aliases": aliases, "hosts": [h for h in hosts if h]}
+        c.executemany("INSERT OR IGNORE INTO entity_aliases VALUES (?, ?)",
+                      [(a, eid) for a in _entity_aliases(e) | {normalise(eid)}])
 
 
 def drop_dataset(name: str) -> int:
@@ -265,6 +364,9 @@ def drop_dataset(name: str) -> int:
                 c.execute("DELETE FROM freezes WHERE dataset = ?", (name,))
             if _has_table(c, "datasets"):
                 c.execute("DELETE FROM datasets WHERE dataset = ?", (name,))
+            if _has_table(c, "sanction_holders") and c.execute(
+                    "DELETE FROM sanction_holders WHERE dataset = ?", (name,)).rowcount:
+                _rebuild_holders(c, time.strftime("%Y-%m-%d"))
     finally:
         c.close()
     _reset()
@@ -281,12 +383,28 @@ def stored_entity(entity_id: str) -> Optional[dict]:
     if not r:
         return None
     e = dict(zip(ENTITY_COLS, r))
-    for col in ("categories", "jurisdictions", "aliases"):
+    for col in ("categories", "jurisdictions", "aliases", "topics"):
         try:
             e[col] = [str(x) for x in json.loads(e[col] or "[]")]
         except (TypeError, ValueError):
             e[col] = []
+    e["schema"] = e.get("schema") or "Organization"
+    e["sanctions"] = _sanction_list(e.get("sanctions"))
     return e
+
+
+SANCTION_KEYS = ("authority", "program", "list", "startDate", "sourceUrl")
+
+
+def _sanction_list(raw) -> List[dict]:
+    """Stored sanctions (JSON) as a list of {authority, program, list, startDate,
+    sourceUrl} with string values; [] when there are none or they cannot be read."""
+    try:
+        data = json.loads(raw or "[]") if isinstance(raw, str) else (raw or [])
+    except (TypeError, ValueError):
+        return []
+    return [{k: str(s.get(k) or "") for k in SANCTION_KEYS}
+            for s in (data if isinstance(data, list) else []) if isinstance(s, dict)]
 
 
 def entity_ids_for(form: str) -> List[str]:
@@ -320,11 +438,13 @@ def set_entity_matches(dataset: str, found: Dict[str, Optional[str]]) -> None:
                       [(i or "", "name match" if i else "", dataset, n) for n, i in found.items()])
 
 
-def entity_count() -> int:
-    """Stored entity records."""
+def entity_count(dataset: Optional[str] = None) -> int:
+    """Stored entity records (of one dataset, when given)."""
     c = _db()
     if c is None or not _has_table(c, "entities"):
         return 0
+    if dataset:
+        return c.execute("SELECT COUNT(*) FROM entities WHERE dataset = ?", (dataset,)).fetchone()[0]
     return c.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
 
 
@@ -465,6 +585,13 @@ TIERS = {"official-list": 0, "self-published": 1}
 OTHER_TIER = 2
 
 
+# official lists in the order they are named (add-opensanctions decision 6):
+# OFAC (either copy) first, then the UK, France, Japan, Israel, the FBI
+LIST_ORDER = {"ofac-0xb10c": 0, "os-us_ofac_sdn": 0, "os-gb_fcdo_sanctions": 1,
+              "os-fr_tresor_gels_avoir": 2, "os-jp_mof_sanctions": 3, "os-il_mod_crypto": 4,
+              "os-us_fbi_lazarus_crypto": 5}
+
+
 def tier(row: dict) -> int:
     """Where a label's source sits in the lookup order; lower wins."""
     return TIERS.get(row.get("source_kind") or "", OTHER_TIER)
@@ -473,9 +600,15 @@ def tier(row: dict) -> int:
 def lookup_imported(address: str) -> Optional[dict]:
     """The label shown for an address from the imported lists: an official list
     first, then a self-published set, then the strongest other attribution (ties
-    by dataset name). Heuristic rows and rows the user hid are never chosen."""
+    by dataset name). Among official lists a sanctions row wins over another
+    official attribution (the FBI's), and one naming the listed holder over one
+    that does not (add-opensanctions decision 5). Heuristic rows and rows the
+    user hid are never chosen."""
     rows = [r for r in imported_rows(address) if r["kind"] != "heuristic" and not r["hidden"]]
-    row = min(rows, key=lambda r: (tier(r), -(r["strength"] or 0), r["dataset"]), default=None)
+    row = min(rows, key=lambda r: (tier(r), tier(r) == 0 and r["type"] != "sanctioned",
+                                   tier(r) == 0 and not r["actor"],
+                                   -(r["strength"] or 0), LIST_ORDER.get(r["dataset"], 9),
+                                   r["dataset"]), default=None)
     if row is None:
         return None
     name, entity = row["name"], None
@@ -483,9 +616,12 @@ def lookup_imported(address: str) -> Optional[dict]:
     # GraphSense or by matching a wallet-attribution name (entity_how)
     how = (row.get("entity_how") or "actor tag") if row["actor"] else ""
     if tier(row) == 0 and row["type"] == "sanctioned":
-        # the official list gives the flag; another dataset's sanctions tag
-        # (GraphSense `aidecisions_ofac`) may give the sanctioned entity's name
-        entity = next((c for c in sanction_claims(rows) if c["name"]), None)
+        # the official list gives the flag and, from OpenSanctions, the listed
+        # holder; otherwise another dataset's sanctions tag (GraphSense
+        # `aidecisions_ofac`) may give the sanctioned entity's name
+        holder = stored_entity(row["actor"]) if (row["actor"] or "").startswith("os:") else None
+        entity = ({"name": holder["name"], "dataset": row["dataset"]} if holder else
+                  next((c for c in sanction_claims(rows) if c["name"]), None))
         if entity:
             name = f"{name}: {entity['name']}"
     source = row["source"] or row["title"] or row["dataset"]
@@ -493,7 +629,7 @@ def lookup_imported(address: str) -> Optional[dict]:
         source += f"; upstream: {row['upstream']}"
     if row["imported_at"]:
         source += f", downloaded {row['imported_at']}"
-    if entity:
+    if entity and entity["dataset"] != row["dataset"]:
         source += f"; entity name from {entity['dataset']}"
     return {"name": name, "type": row["type"], "source": source,
             "source_kind": row["source_kind"] or "", "added": row["imported_at"],
@@ -502,6 +638,47 @@ def lookup_imported(address: str) -> Optional[dict]:
             "strength": row["strength"], "kind": row["kind"], "category": row["category"],
             "actor": row["actor"] or "", "entity_how": how,
             "sanctioned_as": entity["name"] if entity else ""}
+
+
+# the 0xB10C copy names no programme: what its entry in `sanctioned_by` says
+_B10C = {"list": "OFAC SDN", "authority": "Office of Foreign Assets Control"}
+
+
+def sanctioned_by(address: str) -> List[dict]:
+    """Every current official list that sanctions the address (add-opensanctions
+    decision 6): [{list, authority, program, dataset}], one entry per list, the
+    two OFAC copies merged (dataset names both). Hidden rows are left out."""
+    out: Dict[str, dict] = {}
+    for r in sorted(imported_rows(address), key=lambda r: (LIST_ORDER.get(r["dataset"], 9), r["dataset"])):
+        if tier(r) != 0 or r["type"] != "sanctioned" or r["hidden"] or r["kind"] == "heuristic":
+            continue
+        claim: dict = {}
+        if r["dataset"] == "ofac-0xb10c":
+            claim = dict(_B10C)
+        elif r.get("sanction"):
+            try:
+                got = json.loads(r["sanction"])
+                claim = got if isinstance(got, dict) else {}
+            except (TypeError, ValueError):
+                claim = {}
+        name = str(claim.get("list") or r["title"] or r["dataset"])
+        e = out.setdefault(name, {"list": name, "authority": "", "program": "", "datasets": []})
+        e["authority"] = e["authority"] or str(claim.get("authority") or "")
+        e["program"] = e["program"] or str(claim.get("program") or "")
+        e["datasets"].append(r["dataset"])
+    return [{"list": e["list"], "authority": e["authority"], "program": e["program"],
+             "dataset": ", ".join(e["datasets"])} for e in out.values()]
+
+
+def sanctioned_holder(address: str) -> str:
+    """The listed holder's name an OpenSanctions row gives for the address, or ''."""
+    for r in imported_rows(address):
+        if tier(r) == 0 and r["type"] == "sanctioned" and not r["hidden"] \
+                and (r["actor"] or "").startswith("os:"):
+            rec = stored_entity(r["actor"])
+            if rec:
+                return rec["name"]
+    return ""
 
 
 def sanction_claims(rows: List[dict]) -> List[dict]:
