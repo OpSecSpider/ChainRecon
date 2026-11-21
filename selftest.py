@@ -7053,6 +7053,43 @@ try:
 finally:
     ch107.transfers, prices107.native_price = saved107
 
+section("108. Step-graph caps set at server start: serve options and /api/limits (add-graph-summaries 1.2)")
+from chainrecon import webapp as web108, steptrace as st108, cli as cli108
+c108 = web108.create_app().test_client()
+j108 = c108.get("/api/limits").get_json()
+check("/api/limits gives the defaults 300 / 3000 / 20 and the maxima 1000 / 10000",
+      (j108["nodes"], j108["transfers"], j108["fanout"]) == (300, 3000, 20)
+      and j108["max"]["nodes"] == 1000 and j108["max"]["transfers"] == 10000, str(j108))
+j108b = web108.create_app(limits=st108.limits(600, 5000, 30)).test_client().get("/api/limits").get_json()
+check("a server started with raised caps reports them",
+      (j108b["nodes"], j108b["transfers"], j108b["fanout"]) == (600, 5000, 30), str(j108b))
+r108 = c108.get("/api/limits", headers={"Sec-Fetch-Site": "cross-site"})
+check("/api/limits from another site is 403", r108.status_code == 403, str(r108.status_code))
+bad108 = []
+for kw108 in ({"nodes": 49}, {"nodes": 1001}, {"transfers": 99}, {"transfers": 10001},
+              {"fanout": 4}, {"fanout": 101}, {"nodes": True}, {"nodes": 300.5}):
+    try:
+        st108.limits(**kw108)
+    except ValueError as e:
+        bad108.append(str(e))
+check("steptrace.limits refuses every value outside its range, naming the option",
+      len(bad108) == 8 and "--graph-nodes must be a whole number from 50 to 1000" in bad108[0]
+      and "--graph-fanout" in bad108[4], str(bad108))
+served108 = []
+saved108 = web108.serve
+try:
+    web108.serve = lambda **kw: served108.append(kw)
+    out108 = CliRunner().invoke(cli108.app, ["serve", "--graph-nodes", "5000"])
+    check("serve --graph-nodes 5000 fails naming 50 to 1000 and starts no server",
+          out108.exit_code == 2 and "from 50 to 1000" in out108.output and not served108,
+          f"{out108.exit_code} {out108.output[-200:]}")
+    ok108 = CliRunner().invoke(cli108.app, ["serve", "--graph-nodes", "450", "--graph-fanout", "10"])
+    check("serve passes the chosen caps to the web app",
+          ok108.exit_code == 0 and served108 and served108[0]["limits"] == {"nodes": 450, "transfers": 3000, "fanout": 10},
+          f"{ok108.exit_code} {served108}")
+finally:
+    web108.serve = saved108
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

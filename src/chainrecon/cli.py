@@ -1073,8 +1073,21 @@ def chains():
 def serve(
     host: str = typer.Option("127.0.0.1", "--host", help="Host to bind"),
     port: int = typer.Option(8000, "--port", "-p", help="Port to serve on"),
+    graph_nodes: int = typer.Option(300, "--graph-nodes",
+                                    help="Step graph: most addresses drawn, a summary node counts as one (50-1000)"),
+    graph_transfers: int = typer.Option(3000, "--graph-transfers",
+                                        help="Step graph: most transfers held, summarised ones included (100-10000)"),
+    graph_fanout: int = typer.Option(20, "--graph-fanout",
+                                     help="Step graph: counterparties drawn per step and direction before "
+                                          "the rest collapse into a summary node (5-100)"),
 ):
     """Launch the local web UI (interactive graph) in your browser."""
+    from chainrecon import steptrace
+    try:
+        limits = steptrace.limits(graph_nodes, graph_transfers, graph_fanout)
+    except ValueError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(2)
     try:
         from chainrecon import webapp
     except ImportError:
@@ -1089,7 +1102,7 @@ def serve(
         console.print("[yellow]![/yellow] Running from an installed copy, not your source tree — "
                       "edits to src/ will NOT appear.\n"
                       "  Fix with: [bold]pip uninstall -y chainrecon && pip install -e \".[web]\"[/bold]")
-    webapp.serve(host=host, port=port)
+    webapp.serve(host=host, port=port, limits=limits)
 
 
 # ---- watch: monitor addresses and alert on movement / cash-out ----

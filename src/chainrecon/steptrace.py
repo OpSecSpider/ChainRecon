@@ -16,6 +16,28 @@ from typing import Dict, Iterable, List, Optional
 from chainrecon import chains, poisoning, spam
 from chainrecon.labels import labels as _labels
 
+# Step-graph caps (add-graph-summaries decision 4): drawn addresses (a summary node
+# counts as one), transfers in the journal, counterparties drawn per step, direction
+# and symbol before the rest collapse into a summary. Set by `chainrecon serve`.
+LIMITS = {"nodes": 300, "transfers": 3000, "fanout": 20}
+LIMIT_RANGES = {"nodes": (50, 1000), "transfers": (100, 10000), "fanout": (5, 100)}
+LIMIT_OPTIONS = {"nodes": "--graph-nodes", "transfers": "--graph-transfers", "fanout": "--graph-fanout"}
+
+
+def limits(nodes: Optional[int] = None, transfers: Optional[int] = None,
+           fanout: Optional[int] = None) -> Dict[str, int]:
+    """The caps with the given values in place of the defaults; ValueError naming
+    the option and its range when a value is outside it."""
+    out = dict(LIMITS)
+    for k, v in (("nodes", nodes), ("transfers", transfers), ("fanout", fanout)):
+        if v is None:
+            continue
+        lo, hi = LIMIT_RANGES[k]
+        if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+            raise ValueError(f"{LIMIT_OPTIONS[k]} must be a whole number from {lo} to {hi}")
+        out[k] = v
+    return out
+
 
 def _contract(row: Dict) -> str:
     # as the store files token rows: by contract, lower case ("" for the native asset)

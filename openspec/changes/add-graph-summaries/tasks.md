@@ -3,7 +3,7 @@
 ## 1. Server
 
 - [x] 1.1 `chains.flows(rest=True)` returns `(top, others)`; `trace.build_graph` puts `others` on followed nodes; `build`/`build_tree`/exports unchanged (decision 3). Verify: selftest with stubbed rows — 43 counterparties, branching 3 → `others.count` 40 and totals; reference cases replay unchanged.
-- [ ] 1.2 `serve --graph-nodes/--graph-transfers/--graph-fanout` with ranges, `create_app(limits=…)`, `GET /api/limits` (decision 4). Verify: selftest — defaults, raised values, out-of-range CLI error, 403 cross-site.
+- [x] 1.2 `serve --graph-nodes/--graph-transfers/--graph-fanout` with ranges, `create_app(limits=…)`, `GET /api/limits` (decision 4). Verify: selftest — defaults, raised values, out-of-range CLI error, 403 cross-site.
 - [ ] 1.3 `steptrace.check_investigation` for formats 1 and 2 (decision 5). Verify: selftest — good files of both formats, wrong format, unknown chain, bad seed, 20000 transfers, 1001 addresses, long note, note for an address not on the graph.
 - [ ] 1.4 `case.add_graph`/`drop_graph`, CLI `case add-graph`/`drop-graph`, graphs in `case show` (decision 6). Verify: selftest — add, numbers after drop, 21st refused, 10 MB refused, bad file leaves the case unchanged, hostile title escaped in `show`.
 - [ ] 1.5 `GET /api/cases`, `GET /api/case-graph` (decision 6). Verify: selftest — listing, 400 for path-like names and bad `n`, 404 unknown, 400 for an edited oversize graph, 403 cross-site, works offline.
