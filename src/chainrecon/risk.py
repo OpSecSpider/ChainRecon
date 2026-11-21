@@ -176,3 +176,41 @@ def categories(address: str, hit: Optional[dict], entity_rec: Optional[dict] = N
         return []
     shown = [] if not hit or hit.get("disputed") else entity_entries(entity_rec)
     return ordered(official_entries(bulk.imported_rows(address)) + shown_entries(hit) + shown)
+
+
+# ---------------------------------------------------------------- sanctions screening
+
+# lists older than this are reported as stale (design decision 5); 0xB10C updates
+# daily, OpenSanctions sources daily to weekly
+STALE_DAYS = 30
+
+
+def _is_sanctions_dataset(name: str) -> bool:
+    return name == "ofac-0xb10c" or (name.startswith("os-") and name != FBI_DATASET)
+
+
+def screening(today: Optional[str] = None) -> dict:
+    """Whether sanctions lists are loaded and how old they are:
+    {screened, stale, newest, lists: [{dataset, imported_at}]}."""
+    import datetime as dt
+    from chainrecon.labels import bulk
+    lists = sorted(({"dataset": n, "imported_at": str(m.get("imported_at") or "")[:10]}
+                    for n, m in bulk.datasets().items() if _is_sanctions_dataset(n)),
+                   key=lambda x: x["dataset"])
+    newest = max((x["imported_at"] for x in lists), default="")
+    stale = False
+    if newest:
+        try:
+            now = dt.date.fromisoformat(today) if today else dt.date.today()
+            stale = (now - dt.date.fromisoformat(newest)).days > STALE_DAYS
+        except ValueError:
+            stale = True            # an unreadable date is not a fresh list
+    return {"screened": bool(lists), "stale": stale, "newest": newest, "lists": lists}
+
+
+def screening_line(s: dict) -> str:
+    """'sanctions lists from 2026-11-20', '… — stale, run update-labels', or 'not screened'."""
+    if not s.get("screened"):
+        return "sanctions lists not loaded — not screened"
+    line = f"sanctions lists from {s['newest'] or 'an unknown date'}"
+    return line + (" — stale, run update-labels" if s.get("stale") else "")

@@ -8941,6 +8941,44 @@ finally:
     bulk133._reset()
     labels._KNOWN.clear()
 
+section("134. Sanctions screening status: not loaded, fresh, stale (add-risk-engine 1.5)")
+import pathlib as pathlib134
+from chainrecon import risk as risk134
+from chainrecon.labels import bulk as bulk134
+dir134 = pathlib134.Path(tempfile.mkdtemp())
+real134 = (bulk134.DB_PATH, bulk134.HIDDEN_PATH)
+bulk134.DB_PATH, bulk134.HIDDEN_PATH = dir134 / "bulk_labels.sqlite", dir134 / "hidden_labels.json"
+bulk134._reset()
+
+
+def meta134(name, date):
+    return {"dataset": name, "title": name, "source": name, "source_kind": "official-list", "url": "",
+            "licence": "", "imported_at": date}
+
+
+try:
+    s134 = risk134.screening(today="2026-11-21")
+    check("with no database nothing is screened",
+          s134 == {"screened": False, "stale": False, "newest": "", "lists": []}
+          and risk134.screening_line(s134) == "sanctions lists not loaded — not screened")
+    bulk134.replace_dataset(meta134("os-us_fbi_lazarus_crypto", "2026-11-20"), [])
+    bulk134.replace_dataset(meta134("scamsniffer", "2026-11-20"), [])
+    check("the FBI list and community lists are not sanctions screening",
+          not risk134.screening(today="2026-11-21")["screened"])
+    bulk134.replace_dataset(meta134("ofac-0xb10c", "2026-10-01"), [])
+    bulk134.replace_dataset(meta134("os-gb_fcdo_sanctions", "2026-11-20"), [])
+    s134 = risk134.screening(today="2026-11-21")
+    check("fresh lists: screened, newest date, both lists named",
+          s134["screened"] and not s134["stale"] and s134["newest"] == "2026-11-20"
+          and [x["dataset"] for x in s134["lists"]] == ["ofac-0xb10c", "os-gb_fcdo_sanctions"]
+          and risk134.screening_line(s134) == "sanctions lists from 2026-11-20")
+    s134 = risk134.screening(today="2027-01-04")
+    check("45 days after the newest import the lists are stale",
+          s134["stale"] and risk134.screening_line(s134) == "sanctions lists from 2026-11-20 — stale, run update-labels")
+finally:
+    bulk134.DB_PATH, bulk134.HIDDEN_PATH = real134
+    bulk134._reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
