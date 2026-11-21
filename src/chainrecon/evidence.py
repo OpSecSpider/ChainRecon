@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from chainrecon import __version__, chains, drain, untrusted
+from chainrecon import __version__, chains, drain, risk, untrusted
 from chainrecon.labels import audit, labels
 
 # law-enforcement request portals, only where checked against the exchange's own site
@@ -66,6 +66,7 @@ def build(address: str, chain: str) -> Dict:
     # where every label the pack names comes from (task 3.3)
     shown = ([dest] if res.get("to_label") else []) + [d["exchange_address"] for d in doc["deposits"]]
     doc["label_evidence"] = {a: audit.provenance(a) for a in dict.fromkeys(shown)}
+    doc["screening"] = risk.screening()
     return doc
 
 

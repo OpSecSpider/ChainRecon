@@ -121,7 +121,8 @@ def _record_finding(findings, ctx, to, val, cnt, memos=()):
          "symbol": ctx.symbol, "usd_reached": prices.usd(val, ctx.price),
          "tx_count": cnt, "kind": "attribution",
          "entity": hit.get("entity"), "sanctioned_by": hit.get("sanctioned_by") or [],
-         "sanctioned_as": hit.get("sanctioned_as") or ""}
+         "sanctioned_as": hit.get("sanctioned_as") or "",
+         "risk_categories": hit.get("risk_categories") or []}
     if memos:
         f["memo"] = ", ".join(memos)
     findings.append(f)
@@ -257,6 +258,7 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
                 "label": labels.label_of(addr),
                 "entity": labels.entity_of(addr),
                 "sanctioned_by": labels.sanctioned_by_of(addr),
+                "risk_categories": labels.risk_categories(addr),
                 "root": is_root,
                 "terminal": False,
                 # hop distance from the investigated address — the renderer uses

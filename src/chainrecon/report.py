@@ -25,6 +25,7 @@ from rich.console import Console
 
 from chainrecon import __version__, chains, deadend, heuristics, prices, untrusted
 from chainrecon import freeze as freeze_mod
+from chainrecon import risk as risk_mod
 from chainrecon import trace as trace_mod
 from chainrecon.labels import audit, labels
 
@@ -226,6 +227,8 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
             "label_weak": bool(subject_ev.get("weak")),
             "type": labels.type_of(address),
             "risk_score": labels.risk_score(address),
+            "risk_categories": labels.risk_categories(address),
+            "screening": risk_mod.screening(),
         },
         "assessment": assessment,
         "freeze": live,

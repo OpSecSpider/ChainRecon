@@ -9066,6 +9066,60 @@ finally:
     bulk135._reset()
     labels._KNOWN.clear()
 
+section("136. risk_categories and screening in label JSON, graph nodes and trace findings (add-risk-engine 2.2)")
+import json as json136, pathlib as pathlib136
+from chainrecon import webapp as webapp136, trace as trace136, prices as prices136
+from chainrecon.labels import bulk as bulk136, audit as audit136
+dir136 = pathlib136.Path(tempfile.mkdtemp())
+real136 = (bulk136.DB_PATH, bulk136.HIDDEN_PATH, chains.flows, prices136.native_price)
+bulk136.DB_PATH, bulk136.HIDDEN_PATH = dir136 / "bulk_labels.sqlite", dir136 / "hidden_labels.json"
+bulk136._reset()
+labels._KNOWN.clear()
+DP136, UNK136, ROOT136 = "0x" + "e1" * 20, "0x" + "e2" * 20, "0x" + "e3" * 20
+try:
+    client136 = webapp136.create_app().test_client()
+    u136 = client136.get(f"/api/label?address={UNK136}").get_json()
+    check("an unknown address with no lists: risk 0, no categories, not screened",
+          u136["risk"] == 0 and u136["risk_categories"] == [] and u136["screening"]["screened"] is False, str(u136))
+    bulk136.replace_dataset({"dataset": "os-us_ofac_sdn", "title": "OFAC", "source": "OFAC",
+                             "source_kind": "official-list", "url": "", "licence": "", "imported_at": "2026-11-20"},
+                            [{"key": DP136, "chain": "eth", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "", "upstream": "", "licence": "", "imported_at": "2026-11-20",
+                              "lastmod": "", "confidence": "", "strength": 3, "kind": "attribution", "actor": "",
+                              "sanction": json136.dumps({"list": "OFAC SDN", "program": "DPRK3"})}])
+    d136 = client136.get(f"/api/label?address={DP136}").get_json()
+    check("a DPRK wallet: risk 100, sanctions and dprk with basis, weight, dataset and hidden",
+          d136["risk"] == 100 and d136["risk_categories"] == [
+              {"category": "sanctions", "weight": 100, "dataset": "os-us_ofac_sdn", "basis": "OFAC SDN · DPRK3",
+               "hidden": False},
+              {"category": "dprk", "weight": 100, "dataset": "os-us_ofac_sdn", "basis": "OFAC SDN · DPRK3",
+               "hidden": False}], str(d136.get("risk_categories")))
+    check("with a list stored the screening names it",
+          d136["screening"]["screened"] and d136["screening"]["lists"] == [{"dataset": "os-us_ofac_sdn",
+                                                                            "imported_at": "2026-11-20"}])
+    u136 = client136.get(f"/api/label?address={UNK136}").get_json()
+    check("an unknown address with lists: risk 0, screened", u136["risk"] == 0 and u136["screening"]["screened"])
+    check("evidence provenance carries the categories",
+          [c["category"] for c in audit136.provenance(DP136)["risk_categories"]] == ["sanctions", "dprk"])
+    found136 = []
+    trace136._record_finding(found136, trace136._Ctx("eth", 3, None, "ETH", None), DP136, 1.0, 1)
+    check("a trace finding carries risk_categories",
+          [c["category"] for c in found136[0]["risk_categories"]] == ["sanctions", "dprk"], str(found136))
+    def flows136(a, chain, top, direction="out", limit=1000, asset=None, rest=False):
+        head = [(DP136, 1.0, 1)] if a == ROOT136 else []
+        return (head, {"count": 0, "value": 0.0, "tx": 0}) if rest else head
+    chains.flows = flows136
+    prices136.native_price = lambda chain: None
+    g136 = trace136.build_graph(ROOT136, "eth", 1, 3)
+    n136 = {n["id"]: n for n in g136["nodes"]}
+    check("graph nodes carry risk_categories",
+          [c["category"] for c in n136[DP136]["risk_categories"]] == ["sanctions", "dprk"]
+          and n136[ROOT136]["risk_categories"] == [], str(n136.get(DP136)))
+finally:
+    bulk136.DB_PATH, bulk136.HIDDEN_PATH, chains.flows, prices136.native_price = real136
+    bulk136._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

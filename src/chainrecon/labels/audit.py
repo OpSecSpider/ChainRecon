@@ -303,6 +303,7 @@ def provenance(address: str) -> Dict:
                      match="partial" if hit.get("partial") else "explorer-tag")
     shown = next((r for r in e.get("sources") or [] if r["shown"]), None)
     e["shown_source"] = shown
+    e["risk_categories"] = labels.risk_categories(address)
     e["weak"] = bool(e["known"] and is_weak(e.get("strength")))
     e["note"] = describe(e) if e["known"] else ""
     return e
