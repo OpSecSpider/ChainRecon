@@ -882,6 +882,7 @@ async function inspect(addr){
     h+=card('Address',
       kv('address',`<span class="mono">${esc(short(addr))}</span>`)+
       (p.label?kv('label',pill(p.type,p.label)):kv('type',pill(p.type)))+
+      (p.entity?kv('entity',`<span title="${esc(p.entity.id)} · ${esc(p.entity.how)}">${esc(p.entity.name)}</span>`):'')+
       kv('risk',`${p.risk||0}/100`)+
       basis+
       `<a class="btnlink" href="${safeUrl(addrUrl(addr))}" target="_blank" rel="noopener">Open on explorer ↗</a>`);

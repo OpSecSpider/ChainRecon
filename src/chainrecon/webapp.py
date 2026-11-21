@@ -212,6 +212,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "label": hit["name"] if hit else None,
             "type": labels.type_of(addr),
             "risk": labels.risk_score(addr),
+            "entity": hit.get("entity") if hit else None,
         })
 
     @app.route("/api/entity")
@@ -256,6 +257,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "label": hit["name"] if hit else None,
             "type": labels.type_of(addr),
             "risk": labels.risk_score(addr),
+            "entity": hit.get("entity") if hit else None,
             "explorer": chains.explorer_url(addr, chain),
             "deposits": chains.exchange_deposits(addr, chain)[:5],
         })
@@ -331,6 +333,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
                 cp = i["counterparty"]
                 i["cp_label"] = (labels.label_of(cp) or None) if cp else None
                 i["cp_type"] = labels.type_of(cp) if cp else "unknown"
+                i["cp_entity"] = labels.entity_of(cp) if cp else None
         res.update({"address": addr, "chain": chain,
                     "symbol": asset["symbol"] if asset else chains.symbol(chain),
                     "view": picked["view"], "history_cut": cut, "note": None})

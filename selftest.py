@@ -8034,6 +8034,71 @@ finally:
     bulk120._reset()
     labels._KNOWN.clear()
 
+section("121. The entity in label JSON, graph nodes, counterparty groups and the side panel (add-entity-model 2.4)")
+import pathlib as pathlib121
+from chainrecon.labels import bulk as bulk121
+from chainrecon import webapp as web121, steptrace as st121, chains as chains121, prices as prices121, trace as trace121
+dir121 = pathlib121.Path(tempfile.mkdtemp())
+real121 = (bulk121.DB_PATH, bulk121.HIDDEN_PATH, chains121.balance, chains121.transfers, prices121.native_price,
+           chains121.exchange_deposits)
+bulk121.DB_PATH, bulk121.HIDDEN_PATH = dir121 / "bulk_labels.sqlite", dir121 / "hidden_labels.json"
+bulk121._reset()
+K121, ME121, EV121 = "0x" + "a7" * 20, "0x" + "a8" * 20, "0x" + "a9" * 20
+try:
+    bulk121.replace_dataset({"dataset": "graphsense-tagpacks", "title": "gs", "source": "gs", "source_kind": "research",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-21"},
+                            [{"key": K121, "chain": "eth", "name": "Fix K 1", "type": "exchange", "category": "exchange",
+                              "upstream": "", "licence": "MIT", "imported_at": "2026-11-21", "lastmod": "",
+                              "confidence": "high", "strength": 2, "kind": "attribution", "actor": "fixk"},
+                             {"key": EV121, "chain": "eth", "name": "Evil 1", "type": "exchange", "category": "exchange",
+                              "upstream": "", "licence": "MIT", "imported_at": "2026-11-21", "lastmod": "",
+                              "confidence": "high", "strength": 2, "kind": "attribution", "actor": "evil"}],
+                            entities=[{"id": "fixk", "name": "Fix K"}, {"id": "evil", "name": "<img src=x onerror=alert(1)>"}])
+    labels._KNOWN.clear()
+    wc121 = web121.create_app().test_client()
+    j121 = wc121.get(f"/api/label?address={K121}").get_json()
+    check("/api/label carries entity {id, name, how}",
+          j121["entity"] == {"id": "fixk", "name": "Fix K", "how": "actor tag"}, str(j121))
+    check("an unlabelled address has entity null", wc121.get(f"/api/label?address={ME121}").get_json()["entity"] is None)
+    rows121 = [{"hash": "0xh1", "from": ME121, "to": K121, "value": 2.0, "symbol": "ETH", "timestamp": 1700000000},
+               {"hash": "0xh2", "from": K121, "to": ME121, "value": 1.0, "symbol": "ETH", "timestamp": 1700000100}]
+    chains121.balance = lambda a, c: 1.5
+    chains121.transfers = lambda a, c, **k: list(rows121)
+    prices121.native_price = lambda c="eth": None
+    chains121.exchange_deposits = lambda *a, **k: []
+    p121 = wc121.get(f"/api/profile?address={K121}&chain=eth").get_json()
+    check("/api/profile carries the entity", p121.get("entity", {}).get("id") == "fixk", str(p121)[:300])
+    g121 = st121.listing(rows121, ME121, "eth", view="counterparty")
+    check("counterparty groups carry cp_entity {id, name}",
+          g121["groups"] and all(g["cp_entity"] == {"id": "fixk", "name": "Fix K"} for g in g121["groups"]),
+          str(g121.get("groups"))[:300])
+    check("rows carry cp_entity too", all(r["cp_entity"]["id"] == "fixk" for r in st121.annotate(rows121, ME121, "eth")))
+    nodes121 = {}
+    real_flows121 = chains121.flows
+    chains121.flows = lambda a, c, b, d="out", asset=None, rest=False: (
+        ([(K121, 2.0, 1)] if a == ME121 else [], {"count": 0, "value": 0, "tx": 0}) if rest
+        else ([(K121, 2.0, 1)] if a == ME121 else []))
+    try:
+        gr121 = trace121.build_graph(ME121, "eth", 1, 3)
+        nodes121 = {n["id"]: n for n in gr121["nodes"]}
+    finally:
+        chains121.flows = real_flows121
+    check("auto-trace graph nodes carry entity", nodes121.get(K121, {}).get("entity") == {"id": "fixk", "name": "Fix K"}
+          and nodes121.get(ME121, {}).get("entity") is None, str(nodes121)[:300])
+    from chainrecon import export as export121
+    gml121 = export121.to_graphml(gr121, "eth") + export121.to_gexf(gr121, "eth")
+    check("GraphML and GEXF exports carry no entity attribute", "entity" not in gml121 and "Fix K 1" in gml121)
+    html121 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+    check("the side panel shows the entity name as escaped text with its id as a tooltip",
+          "(p.entity?kv('entity',`<span title=\"${esc(p.entity.id)} · ${esc(p.entity.how)}\">${esc(p.entity.name)}</span>`):'')" in html121)
+    check("a hostile entity name reaches the page only as JSON text",
+          wc121.get(f"/api/label?address={EV121}").get_json()["entity"]["name"] == "<img src=x onerror=alert(1)>")
+finally:
+    (bulk121.DB_PATH, bulk121.HIDDEN_PATH, chains121.balance, chains121.transfers, prices121.native_price,
+     chains121.exchange_deposits) = real121
+    bulk121._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

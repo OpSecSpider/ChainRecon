@@ -1435,6 +1435,13 @@ def company(label: str, address: Optional[str] = None) -> str:
     return name.strip() or label
 
 
+def entity_of(address: str) -> Optional[dict]:
+    """{id, name} of the entity named by an address's shown label, or None
+    (add-entity-model decision 8: graph nodes and counterparty groups)."""
+    ent = (lookup(address) or {}).get("entity") if address else None
+    return {"id": ent["id"], "name": ent["name"]} if ent else None
+
+
 def label_of(address: str) -> str:
     hit = lookup(address)
     return hit["name"] if hit else ""

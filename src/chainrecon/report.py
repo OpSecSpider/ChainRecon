@@ -93,7 +93,7 @@ def _counterparties(me: str, rows: List[dict], top: int = 15) -> List[dict]:
         rec[2] += 1
     ranked = sorted(agg.items(), key=lambda kv: kv[1][0] + kv[1][1], reverse=True)[:top]
     return [{"address": a, "in": round(i, 6), "out": round(o, 6), "txs": n,
-             "label": labels.label_of(a), "type": labels.type_of(a)}
+             "label": labels.label_of(a), "type": labels.type_of(a), "entity": labels.entity_of(a)}
             for a, (i, o, n) in ranked]
 
 
@@ -219,6 +219,7 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
             "first_seen": _ts(rows[-1]["timestamp"]) if rows else None,
             "last_seen": _ts(rows[0]["timestamp"]) if rows else None,
             "label": hit["name"] if hit else None,
+            "entity": hit.get("entity") if hit else None,
             "label_source": subject_ev.get("note") or None,
             "label_weak": bool(subject_ev.get("weak")),
             "type": labels.type_of(address),

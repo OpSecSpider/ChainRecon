@@ -254,6 +254,7 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
                 "short": addr[:10] + "…" + addr[-6:],
                 "type": labels.type_of(addr),
                 "label": labels.label_of(addr),
+                "entity": labels.entity_of(addr),
                 "root": is_root,
                 "terminal": False,
                 # hop distance from the investigated address — the renderer uses
