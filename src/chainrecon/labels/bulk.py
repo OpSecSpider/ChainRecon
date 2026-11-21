@@ -298,6 +298,28 @@ def entity_ids_for(form: str) -> List[str]:
                                     "ORDER BY id", (form,))]
 
 
+def entity_names(dataset: str) -> Dict[str, int]:
+    """A dataset's stored entity names (not empty) → number of rows."""
+    c = _db()
+    if c is None or not _has_table(c, "imported"):
+        return {}
+    return dict(c.execute("SELECT entity_name, COUNT(*) FROM imported WHERE dataset = ? "
+                          "AND entity_name IS NOT NULL AND entity_name <> '' "
+                          "GROUP BY entity_name", (dataset,)).fetchall())
+
+
+def set_entity_matches(dataset: str, found: Dict[str, Optional[str]]) -> None:
+    """Record name matches on a dataset's rows: the matched id as the row's actor
+    with entity_how 'name match', or no actor when the name matched nothing."""
+    c = _db()
+    if c is None or not found:
+        return
+    with c:
+        c.executemany("UPDATE imported SET actor = ?, entity_how = ? "
+                      "WHERE dataset = ? AND entity_name = ?",
+                      [(i or "", "name match" if i else "", dataset, n) for n, i in found.items()])
+
+
 def entity_count() -> int:
     """Stored entity records."""
     c = _db()

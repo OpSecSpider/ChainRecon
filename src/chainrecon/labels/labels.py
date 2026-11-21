@@ -826,6 +826,20 @@ def _wa_freezes(r: dict, parts: List[str], today: str, facts: Dict[tuple, dict],
     return bad
 
 
+# wallet-attribution `entity` values that name no organisation (add-entity-model decision 4)
+WA_ENTITY_JUNK = {"genesis-address", "token-contract", "contract-deployer", "take-action"}
+# types whose wallet-attribution `entity` names an organisation; for scam, hack and
+# ransomware rows it names a campaign or family
+ENTITY_TYPES = {"exchange", "mixer", "bridge", "service"}
+
+
+def _wa_entity_name(value, typ: str) -> str:
+    name = str(value or "").strip()
+    if typ not in ENTITY_TYPES or name.lower() in WA_ENTITY_JUNK or not re.search(r"[^\W\d_]", name):
+        return ""
+    return name
+
+
 def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple:
     """wallet-attribution's CSV (address,network,entity,label,category,source,
     source_url,confidence,last_updated) → (rows, note, freezes).
@@ -893,7 +907,8 @@ def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple
                "category": category, "upstream": upstream, "licence": src["licence"],
                "imported_at": today, "lastmod": (r.get("last_updated") or "").strip(),
                "confidence": confidence, "strength": strength,
-               "kind": "attribution" if strength > 0 else "heuristic", "actor": ""}
+               "kind": "attribution" if strength > 0 else "heuristic", "actor": "",
+               "entity_name": _wa_entity_name(r.get("entity"), typ)}
         if _is_sanction(category):
             claims.setdefault(row["key"], _sanction_claim(name, row["lastmod"], upstream, category))
         rank = (_is_sanction(category), -RISK.get(typ, 0), -strength,
@@ -1058,6 +1073,7 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
     migrate()
     today = dt.date.today().isoformat()
     results = []
+    rematch = False
     for src in SOURCES:
         note, facts, ents = "", None, None
         if src.get("etherscan_derived") and not etherscan_derived:
@@ -1107,6 +1123,15 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
             continue
         results.append((src["name"], n, None,
                         f"licence: {src['licence']}" + (f"; {note}" if note else "")))
+        if src["dataset"] in ("graphsense-tagpacks", WA_DATASET):
+            rematch = True
+    global LAST_MATCH
+    LAST_MATCH = None
+    if rematch:
+        try:
+            LAST_MATCH = rematch_entity_names()
+        except sqlite3.Error:
+            pass
     return results
 
 
@@ -1167,13 +1192,72 @@ def entity(entity_id: str) -> Optional[dict]:
     return rec
 
 
+def _curated_forms() -> Dict[str, set]:
+    """Normalised forms each curated entity is matched by (decision 4)."""
+    out = {}
+    for e in curated_entities().values():
+        forms = {bulk.normalise(e["id"].split(":", 1)[1]), bulk.normalise(e["name"])}
+        forms |= {bulk.normalise(x) for x in e["same_as"]}
+        if e["website"]:
+            forms |= {bulk.host(e["website"]) or e["website"], bulk.normalise(e["website"])}
+        out[e["id"]] = {f for f in forms if f}
+    return out
+
+
+def match_entity_name(name: str) -> Optional[str]:
+    """The one entity a free-text name names (decision 4): equal, after
+    normalisation, to an entity's name, id, alias or website host; a host-like
+    name also by its host. A name with a parenthesis ("OKX (OKEx)") is also
+    matched part by part: the text outside and each part inside. None when no
+    entity or several do."""
+    parts = [name] + ([re.sub(r"\(.*?\)", " ", name)] + re.findall(r"\((.*?)\)", name)
+                      if "(" in name else [])
+    forms = set()
+    for p in parts:
+        forms.add(bulk.normalise(p))
+        h = bulk.host(p) if "." in p else ""
+        if h:
+            forms |= {h, bulk.normalise(h)}
+    forms.discard("")
+    ids = set()
+    for f in forms:
+        ids.update(bulk.entity_ids_for(f))
+    ids.update(k for k, fs in _curated_forms().items() if fs & forms)
+    found = {rec["id"] for rec in (entity(i) for i in ids) if rec}
+    return found.pop() if len(found) == 1 else None
+
+
+# what the last `update()` matched: (matched rows, unmatched rows, top unmatched names)
+LAST_MATCH: Optional[tuple] = None
+WA_DATASET = "wallet-attribution"
+
+
+def rematch_entity_names() -> tuple:
+    """Match every stored wallet-attribution entity name again (decision 4) and
+    record the result on the rows. Returns (matched rows, unmatched rows,
+    [(name, rows)] of the most common unmatched names)."""
+    counts = bulk.entity_names(WA_DATASET)
+    found = {n: match_entity_name(n) for n in counts}
+    bulk.set_entity_matches(WA_DATASET, found)
+    matched = sum(counts[n] for n, i in found.items() if i)
+    missed = sorted(((n, counts[n]) for n, i in found.items() if not i), key=lambda kv: (-kv[1], kv[0]))
+    return matched, sum(n for _, n in missed), missed[:5]
+
+
 def entities_summary() -> str:
-    """The `update-labels` line about entities."""
+    """The `update-labels` line about entities and wallet-attribution names."""
     n_cur = len(curated_entities())
     if _yaml() is None and not bulk.entity_count():
-        return (f"entities: GraphSense actors not read (install the [labels] extra: "
+        text = (f"entities: GraphSense actors not read (install the [labels] extra: "
                 f"pip install -e \".[labels]\"); {n_cur} curated")
-    return f"entities: {bulk.entity_count()} from GraphSense, {n_cur} curated"
+    else:
+        text = f"entities: {bulk.entity_count()} from GraphSense, {n_cur} curated"
+    if LAST_MATCH is not None and (LAST_MATCH[0] or LAST_MATCH[1]):
+        matched, missed, top = LAST_MATCH
+        text += f"; wallet-attribution names: {matched} matched, {missed} not matched"
+        if top:
+            text += " (top unmatched: " + ", ".join(f"{n} {c}" for n, c in top) + ")"
+    return text
 
 
 def count() -> int:

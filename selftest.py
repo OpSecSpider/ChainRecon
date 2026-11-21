@@ -7735,6 +7735,74 @@ finally:
     bulk115._hidden_cache.clear()
     labels._KNOWN.clear()
 
+section("116. wallet-attribution entity names matched exactly to entity records (add-entity-model 1.4)")
+import pathlib as pathlib116
+from chainrecon.labels import bulk as bulk116
+dir116 = pathlib116.Path(tempfile.mkdtemp())
+real116 = (bulk116.DB_PATH, bulk116.HIDDEN_PATH, labels.LAST_MATCH)
+bulk116.DB_PATH, bulk116.HIDDEN_PATH = dir116 / "bulk_labels.sqlite", dir116 / "hidden_labels.json"
+bulk116._reset()
+E116 = {n: "0x" + f"{i:02d}" * 20 for i, n in enumerate(
+    ("bitget", "host", "ambig", "scam", "junk", "digits", "none", "curated", "accent"), start=60)}
+WA116 = "address,network,entity,label,category,source,source_url,confidence,last_updated\n" + "".join(
+    f"{E116[k]},ethereum,{ent},{lab},{cat},fixture-src,,high,2026-10-01\n" for k, ent, lab, cat in (
+        ("bitget", "bitget", "bitget hot wallet", "exchange"),
+        ("host", "www.Kraken.com", "kraken 3", "exchange"),
+        ("ambig", "Twin", "twin wallet", "service"),
+        ("scam", "Sextortion Spam", "sextortion", "scam"),
+        ("junk", "token-contract", "some token", "defi"),
+        ("digits", "1234", "numbered", "exchange"),
+        ("none", "Nobody Exchange", "nobody 1", "exchange"),
+        ("curated", "HTX", "htx 9", "exchange"),
+        ("accent", "Bitgét", "bitget 2", "exchange")))
+try:
+    src116 = next(s for s in labels.SOURCES if s["dataset"] == "wallet-attribution")
+    rows116, note116, _ = labels._wa_rows(WA116, src116, "2026-11-21")
+    byk116 = {r["key"]: r for r in rows116}
+    check("entity names are kept for service types only; campaigns, junk and digit-only values are dropped",
+          [byk116[E116[k]]["entity_name"] for k in ("bitget", "host", "ambig", "scam", "junk", "digits")]
+          == ["bitget", "www.Kraken.com", "Twin", "", "", ""], str([(k, byk116[E116[k]]["entity_name"]) for k in E116]))
+    bulk116.replace_dataset({"dataset": "graphsense-tagpacks", "title": "gs", "source": "gs", "source_kind": "research",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-21"}, [],
+                            entities=[{"id": "bitget", "name": "Bitget"},
+                                      {"id": "kraken", "name": "Kraken", "website": "kraken.com"},
+                                      {"id": "twin1", "name": "Twin"}, {"id": "twin2", "name": "TWIN"}])
+    bulk116.replace_dataset({"dataset": "wallet-attribution", "title": "wa", "source": "wa", "source_kind": "research",
+                             "url": "", "licence": "mixed", "imported_at": "2026-11-21"}, rows116)
+    m116 = labels.rematch_entity_names()
+    ent116 = lambda k: (labels.lookup(E116[k]) or {}).get("entity")
+    check("case and punctuation do not matter: bitget → Bitget (name match)",
+          ent116("bitget") == {"id": "bitget", "name": "Bitget", "how": "name match"}, str(ent116("bitget")))
+    check("accents do not matter: Bitgét → Bitget", (ent116("accent") or {}).get("id") == "bitget", str(ent116("accent")))
+    check("a website form matches the entity with that host: www.Kraken.com → Kraken",
+          (ent116("host") or {}).get("id") == "kraken", str(ent116("host")))
+    check("a name two entities share is not matched", ent116("ambig") is None, str(ent116("ambig")))
+    check("a curated entity matches by its name: HTX → cr:htx", (ent116("curated") or {}).get("id") == "cr:htx",
+          str(ent116("curated")))
+    check("a scam row's campaign gives no entity", ent116("scam") is None)
+    check("the match counts give rows matched, not matched and the top unmatched names",
+          m116[0] == 4 and m116[1] == 2 and dict(m116[2]) == {"Twin": 1, "Nobody Exchange": 1}, str(m116))
+    bulk116.replace_dataset({"dataset": "graphsense-tagpacks", "title": "gs", "source": "gs", "source_kind": "research",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-22"}, [],
+                            entities=[{"id": "kraken", "name": "Kraken", "website": "kraken.com"},
+                                      {"id": "twin1", "name": "Twin"}])
+    labels.rematch_entity_names()
+    check("re-matching after GraphSense is replaced follows the new records: Bitget gone, Twin now unique",
+          ent116("bitget") is None and (ent116("ambig") or {}).get("id") == "twin1", f"{ent116('bitget')} {ent116('ambig')}")
+    check("a name with a parenthesis matches part by part when the parts together lead to exactly one entity",
+          labels.match_entity_name("HTX (Huobi)") == "cr:htx" and labels.match_entity_name("Kraken (Twin)") is None
+          and labels.match_entity_name("Nobody (Kraken)") == "kraken")
+    check("a fuzzy near-miss is never matched", labels.match_entity_name("Kraaken") is None
+          and labels.match_entity_name("Kraken Exchange") == "kraken")
+    labels.LAST_MATCH = (3, 1, [("Nobody Exchange", 1)])
+    check("the update-labels line reports matched and unmatched names",
+          "wallet-attribution names: 3 matched, 1 not matched (top unmatched: Nobody Exchange 1)" in labels.entities_summary(),
+          labels.entities_summary())
+finally:
+    bulk116.DB_PATH, bulk116.HIDDEN_PATH, labels.LAST_MATCH = real116
+    bulk116._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
