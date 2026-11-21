@@ -16,8 +16,8 @@
 - **THEN** the previously stored entities stay, the report says it could not read the ActorPack, and the tags are still imported
 
 #### Scenario: Curated entity with an old GraphSense id
-- **WHEN** a tag says `actor: okex` and the curated `cr:okx` is the same as `okex`
-- **THEN** the address's entity is shown as OKX with id `cr:okx`, and `labels entity okex` prints the same record
+- **WHEN** a tag says `actor: huobi` and the curated `cr:htx` is the same as `huobi`
+- **THEN** the address's entity is shown as HTX with id `cr:htx`, and `labels entity huobi` prints the same record
 
 ### Requirement: An address's entity comes from its label's source
 The entity of an address SHALL be taken from the source whose label is shown: a curated entry's `entity`, the entity of an exchange-published set, an imported row's GraphSense actor, or a wallet-attribution entity name matched to exactly one entity. Each SHALL be reported with how it was resolved (`curated`, `set`, `actor tag`, `name match`). A disputed curated entry, a heuristic row and a hidden row SHALL give no entity. Knowing an entity SHALL NOT give an address a label or a risk.

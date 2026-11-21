@@ -1569,7 +1569,7 @@ try:
     with c38:                                      # OKX's signed set, as import_okx stores it
         c38.executemany("INSERT INTO labels VALUES (?, 'eth', 'okx')", [(ALL38,), (SELF38,), (OKX38,)])
         c38.execute("INSERT INTO sets VALUES ('okx', 'OKX deposit address', 'exchange', 'deposit', "
-                    "'OKX fixture', 'self-published', '2026-09-08', '', 3, 0, 'cr:okx')")
+                    "'OKX fixture', 'self-published', '2026-09-08', '', 3, 0, 'okex')")
     c38.close()
     bulk31._reset()
     labels._KNOWN.clear()
@@ -7520,6 +7520,131 @@ try:
 finally:
     bulk113.DB_PATH, bulk113.HIDDEN_PATH = real113
     bulk113._reset()
+
+section("114. Entities from the GraphSense ActorPack and curated records (add-entity-model 1.2)")
+import io as io114, zipfile as zip114, pathlib as pathlib114
+from chainrecon.labels import bulk as bulk114
+dir114 = pathlib114.Path(tempfile.mkdtemp())
+real114 = (bulk114.DB_PATH, bulk114.HIDDEN_PATH, labels.requests.get, labels.SOURCES)
+bulk114.DB_PATH, bulk114.HIDDEN_PATH = dir114 / "bulk_labels.sqlite", dir114 / "hidden_labels.json"
+bulk114._reset()
+TP114 = next(s for s in labels.SOURCES if s["dataset"] == "graphsense-tagpacks")
+A114 = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+PACK114 = f"""title: fixture
+creator: selftest
+source: https://example.org/por
+lastmod: 2026-01-02
+currency: BTC
+category: exchange
+confidence: service_data
+tags:
+- address: {A114}
+  label: fixture exchange
+  actor: okex
+"""
+ACTORS114 = """title: Graphsense Actors
+lastmod: '2026-10-14'
+actors:
+- id: okex
+  label: OKX
+  jurisdictions: [SC, BS]
+  categories: [organization, exchange]
+  uri: okx.com
+  aliases: [okx]
+  context:
+    uris: [www.okx.com, https://www.okex.com/en]
+    legal_name: Fixture OKX Ltd
+    images: [icons.example/okx.png]
+- id: huobi
+  label: Huobi
+  categories: [organization, exchange]
+  uri: huobi.com
+  aliases: [htx]
+- id: evil
+  label: "<b>[bold]Evil\\x1b[31m</b>"
+  categories: [exchange]
+  uri: "javascript:alert(1)"
+- {label: no id here}
+- id: cr:fake
+  label: Not allowed
+"""
+def zip114_of(actors):
+    buf = io114.BytesIO()
+    with zip114.ZipFile(buf, "w") as z:
+        z.writestr("graphsense-tagpacks-master/packs/fixture.yaml", PACK114)
+        if actors is not None:
+            z.writestr("graphsense-tagpacks-master/actors/graphsense.actorpack.yaml", actors)
+    return buf.getvalue()
+class Resp114:
+    def __init__(self, body): self.content = body
+    def raise_for_status(self): pass
+body114 = {"zip": zip114_of(ACTORS114)}
+labels.requests.get = lambda url, timeout=30: Resp114(body114["zip"])
+labels.SOURCES = [TP114]
+try:
+    if labels._yaml() is None:
+        check("PyYAML is installed for the ActorPack checks", False)
+    else:
+        res114 = labels.update()
+        okex114 = labels.entity("okex")
+        check("update-labels stores the ActorPack's actors with the TagPacks dataset and says how many",
+              res114[0][2] is None and "3 entities from the ActorPack" in res114[0][3]
+              and bulk114.entity_count() == 3, str(res114))
+        check("an entity keeps id, name, categories, jurisdictions, website host, aliases, date, source",
+              okex114 is not None and (okex114["name"], okex114["categories"], okex114["jurisdictions"],
+                                      okex114["website"], okex114["lastmod"], okex114["dataset"])
+              == ("OKX", ["organization", "exchange"], ["SC", "BS"], "okx.com", "2026-10-14",
+                  "graphsense-tagpacks")
+              and okex114["aliases"] == ["okx", "Fixture OKX Ltd", "okex.com"]
+              and "ActorPack" in okex114["source"], str(okex114))
+        check("images and other context are not kept", "icons" not in json.dumps(okex114))
+        check("an actor without an id and one using the curated cr: prefix are skipped",
+              labels.entity("cr:fake") is None and bulk114.stored_entity("cr:fake") is None)
+        ev114 = bulk114.stored_entity("evil")
+        check("actor text is stored without control codes; a non-web uri gives no website",
+              ev114 is not None and "\x1b" not in ev114["name"] and ev114["website"] == "", str(ev114))
+        check("an alias id finds its entity: okx → okex; a legal name and an old host match too",
+              labels.entity("okx")["id"] == "okex" and bulk114.entity_ids_for(bulk114.normalise("Fixture OKX Ltd")) == ["okex"]
+              and bulk114.entity_ids_for("okex.com") == ["okex"])
+        htx114 = labels.entity("huobi")
+        check("a curated record is the same as an older GraphSense id: huobi → HTX (cr:htx)",
+              htx114["id"] == "cr:htx" and htx114["name"] == "HTX" and htx114["same_as"] == ["huobi"]
+              and labels.entity("cr:htx")["name"] == "HTX" and labels.entity("htx")["id"] == "cr:htx"
+              and "GraphSense" in htx114["source"], str(htx114))
+        check("an unknown id has no record", labels.entity("nobody-here") is None)
+        check("the update-labels line counts GraphSense and curated entities",
+              labels.entities_summary() == f"entities: 3 from GraphSense, {len(labels.curated_entities())} curated",
+              labels.entities_summary())
+        body114["zip"] = zip114_of("actors: [unclosed")
+        res114 = labels.update()
+        check("an unreadable ActorPack keeps the stored entities and says so; tags are still imported",
+              "could not read the ActorPack; kept the stored entities" in res114[0][3]
+              and bulk114.entity_count() == 3 and res114[0][1] == 1, str(res114))
+        body114["zip"] = zip114_of(None)
+        res114 = labels.update()
+        check("an archive without an ActorPack keeps the stored entities",
+              "no ActorPack in the archive" in res114[0][3] and bulk114.entity_count() == 3)
+        body114["zip"] = zip114_of(ACTORS114.split("- id: huobi")[0])
+        labels.update()
+        check("the next readable ActorPack replaces the stored entities",
+              bulk114.entity_count() == 1 and bulk114.stored_entity("huobi") is None
+              and bulk114.entity_ids_for("htx") == [] and labels.entity("huobi")["id"] == "cr:htx")
+        yaml114 = labels._yaml
+        labels._yaml = lambda: None
+        bulk114.DB_PATH = dir114 / "empty.sqlite"
+        bulk114._reset()
+        check("without PyYAML the line names the [labels] extra; curated entities still answer",
+              "[labels]" in labels.entities_summary() and labels.entity("cr:htx")["name"] == "HTX",
+              labels.entities_summary())
+        labels._yaml = yaml114
+    curated114 = json.loads((Path(__file__).parent / "src/chainrecon/labels/entities.json").read_text(encoding="utf-8"))
+    check("every shipped curated entity has a cr: id, a name and a cited source",
+          all(k.startswith("cr:") and v.get("name") and len(v.get("source") or "") > 20
+              for k, v in curated114.items()))
+finally:
+    bulk114.DB_PATH, bulk114.HIDDEN_PATH, labels.requests.get, labels.SOURCES = real114
+    bulk114._reset()
+    labels._KNOWN.clear()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

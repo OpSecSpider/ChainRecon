@@ -6,7 +6,7 @@ After add-open-attribution-sources and its follow-ups (spec `address-labels`):
 
 - `labels.attribution(address)` returns the one label shown: `known.json` → official lists → self-published sets (imported, then OKX's signed addresses) → other imported attribution by strength. Heuristic and locally hidden rows are never chosen; a disputed curated entry is shown marked, typed `unknown`.
 - `bulk_labels.sqlite` holds `labels`/`sets` (exchange-published sets), `imported` (one row per address and dataset, with provenance and an `actor` column that only the GraphSense importer fills), `datasets`, `freezes`.
-- The GraphSense fetcher downloads `graphsense-tagpacks/archive/refs/heads/master.zip` and reads `packs/**/*.yaml` with the safe loader. The zip also holds `actors/graphsense.actorpack.yaml` (1.5 MB, 3,829 actors on 2026-11-20, `lastmod` 2026-10-14), not read today. An actor: `id`, `label`, `categories` (organization, exchange, defi_dex, service, mining_service, mixing_service, gambling…), `jurisdictions` (ISO codes), `uri`, `context` (`uris`, `coingecko_ids`, `defilama_ids`, `refs`, `images`, `twitter_handle`). Ids keep old names (`okex`, `huobi`); some exchanges are missing (`mexc`, `htx`, `grinex`, `tornadocash`). 488 of the 489 actor ids used by tags exist in the pack.
+- The GraphSense fetcher downloads `graphsense-tagpacks/archive/refs/heads/master.zip` and reads `packs/**/*.yaml` with the safe loader. The zip also holds `actors/graphsense.actorpack.yaml` (1.5 MB, 3,829 actors on 2026-11-20, `lastmod` 2026-10-14), not read today. An actor: `id`, `label`, `categories` (organization, exchange, defi_dex, service, mining_service, mixing_service, gambling…), `jurisdictions` (ISO codes), `uri`, `aliases` (other ids for the same actor: `okex` → `okx`, `huobi` → `htx`, `binance` → `binanceus`; 369 actors), `context` (`uris`, `legal_name` on 67, `coingecko_ids`, `defilama_ids`, `refs`, `images`, `twitter_handle`, `description`…). Ids keep old names but labels are mostly current (`okex` is labelled "OKX", `huobi` still "Huobi"); MEXC is `mxc` "MEXC Global". Checked 2026-11-21. 488 of the 489 actor ids used by tags exist in the pack.
 - wallet-attribution rows carry `entity` (free text, 4,450 distinct values: `BitMEX`, `bitget`, `Sextortion Spam`, `genesis-address`, `token-contract`…); `_wa_rows` drops it.
 - `labels.company(label)` derives a company name from label text by regex; used by `trace.py`, `offramp.py`, `investigate.py`, `evidence.py`, `report.py`.
 - FollowTheMoney (checked 2026-11-20, `followthemoney/schema/CryptoWallet.yaml`): `CryptoWallet` has `publicKey`, `currency`, `holder` (range `LegalEntity`, reverse `cryptoWallets`) and a misspelt `mangingExchange`; `Ownership` links `owner` → `asset`; `Organization` has `name`, `alias`, `jurisdiction`, `website`.
@@ -41,8 +41,8 @@ Table `entities` in `bulk_labels.sqlite`:
 
 and `entity_aliases (alias TEXT, id TEXT, PRIMARY KEY (alias, id)) WITHOUT ROWID` with the normalised name, id and every website host (`uri` and `context.uris`), for matching (decision 4).
 
-- **GraphSense**: ids as in the pack (`binance`), `dataset = graphsense-tagpacks`, `source` = the ActorPack's path in the repo, replaced in the same transaction as the dataset's tags. Only `id`, `label`, `categories`, `jurisdictions`, `uri`, `context.uris` are kept; `images`, `refs`, `twitter_handle` and the CoinGecko/DefiLlama ids are not (not needed, and each is more untrusted text to escape).
-- **Curated** `src/chainrecon/labels/entities.json`: `{"cr:mexc": {"name", "categories", "jurisdictions", "website", "source", "added", "same_as": [GraphSense ids]}}`, loaded with `known.json`, never stored in SQLite. `same_as` records that a curated entity is the GraphSense one under another id (`cr:htx` same as `huobi`, `cr:okx` same as `okex`): lookups by either id return the curated record with the GraphSense ids listed, and addresses tagged with the GraphSense id count for it. A curated entity is added only with a cited source (the exchange's own site or a regulator register), the way `known.json` entries are.
+- **GraphSense**: ids as in the pack (`binance`), `dataset = graphsense-tagpacks`, `source` = the ActorPack's path in the repo, replaced in the same transaction as the dataset's tags. Only `id`, `label`, `categories`, `jurisdictions`, `uri`, top-level `aliases`, `context.uris` and `context.legal_name` are kept (aliases, legal name and other hosts go into `aliases` and `entity_aliases`); an id starting `cr:` is skipped; `images`, `refs`, `twitter_handle` and the CoinGecko/DefiLlama ids are not (not needed, and each is more untrusted text to escape).
+- **Curated** `src/chainrecon/labels/entities.json`: `{"cr:htx": {"name", "categories", "jurisdictions", "website", "source", "added", "same_as": [GraphSense ids]}}`, loaded with `known.json`, never stored in SQLite. `same_as` records that a curated entity is the GraphSense one under another id (`cr:htx` same as `huobi`): lookups by either id, or by a GraphSense alias id of it, return the curated record with the GraphSense ids listed, and addresses tagged with the GraphSense id count for it. A curated entity is added only with a cited source (the exchange's own site, a regulator register, or the GraphSense record itself when it already says the new name), the way `known.json` entries are. Shipped at first: `cr:htx` only. A tag's actor id that is a GraphSense alias id (`binanceus`) resolves to the actor that lists it, when exactly one does.
 - Without PyYAML the TagPacks are not read today; the ActorPack is not read either, and the report line says "entities: not read (install the [labels] extra)". Curated entities still work.
 
 Largest structure in memory: the parsed ActorPack during `update-labels` (1.5 MB of YAML → about 10 MB of Python objects), freed after storing. Lookups read one row.
@@ -54,7 +54,7 @@ Largest structure in memory: the parsed ActorPack during `update-labels` (1.5 MB
 | Shown label from | Entity | `how` |
 |---|---|---|
 | `known.json` entry with `entity` | that id | `curated` |
-| exchange-published set (`sets` row, OKX) | the set's `entity` (new column, filled by the set's importer: `okx` set → `cr:okx`) | `set` |
+| exchange-published set (`sets` row, OKX) | the set's `entity` (new column, filled by the set's importer: `okx` set → `okex`) | `set` |
 | imported row with `actor` (GraphSense) | the actor | `actor tag` |
 | imported wallet-attribution row whose `entity_name` matched (decision 4) | the matched id | `name match` |
 | anything else | none | — |
@@ -83,13 +83,13 @@ Alternative: fuzzy matching. Rejected: a wrong entity on an exchange address nam
 
 ### 6. Company names in contact lines
 
-`labels.company(label)` becomes `labels.company(label, address=None)`: when `address` is given and its entity is resolved, the entity's name; otherwise today's regex over the label. Callers pass the address they have. Output text stays the same shape ("…which holds its KYC"), only the name changes where an entity is resolved: the record's `name` as stored, so a tag with `actor: okex` gives "OKX" through the curated `cr:okx` (`same_as: okex`), and "OKEx" if no curated record exists.
+`labels.company(label)` becomes `labels.company(label, address=None)`: when `address` is given and its entity is resolved, the entity's name; otherwise today's regex over the label. Callers pass the address they have. Output text stays the same shape ("…which holds its KYC"), only the name changes where an entity is resolved: the record's `name` as stored, so a tag with `actor: huobi` gives "HTX" through the curated `cr:htx` (`same_as: huobi`), and `actor: okex` gives GraphSense's "OKX". Callers that key a table by company name (`evidence.LE_PORTALS`) also accept the entity id, so "MEXC Global" (`mxc`) still finds MEXC's portal.
 
 ### 7. `labels entity` and `/api/entity`
 
 `chainrecon labels entity QUERY [--chain C] [--limit 50] [--json]`:
 
-- QUERY is an id (`binance`, `cr:mexc`) or a name/host matched by decision 4's normalisation. One entity → its record; several → "N entities match QUERY:" and their ids and names (at most 20, "and K more"), exit 0, no addresses; none → "no entity matches QUERY", exit 1.
+- QUERY is an id (`binance`, `cr:htx`) or a name/host matched by decision 4's normalisation. One entity → its record; several → "N entities match QUERY:" and their ids and names (at most 20, "and K more"), exit 0, no addresses; none → "no entity matches QUERY", exit 1.
 - The record: name, id, `same_as`, categories, jurisdictions, website (text), source, lastmod.
 - Addresses known locally: `known.json` entries with that entity, `sets` rows of sets with that entity, `imported` rows (not hidden, not heuristic) whose `actor` is the entity or one of its `same_as` ids. Counted per chain and per source with SQL `COUNT` (an index on `imported(actor)`); then the first `--limit` (1–1000, default 50; out of range → CLI error) ordered by source priority, chain, address, each with its label and source. Capped: "showing 50 of 12,345 addresses; --limit up to 1000". `--chain` filters both. An address appears once (its shown label decides which row).
 - `--json`: `{"schema": "Organization", "id", "name", "alias", "jurisdiction", "website", "categories", "same_as", "source", "lastmod", "counts": {"by_chain", "by_source", "total"}, "addresses": [{"publicKey", "chain", "label", "source", "how"}], "shown", "capped"}`.
@@ -110,7 +110,7 @@ All lookups read `bulk_labels.sqlite` and the shipped JSON; `--offline` changes 
 
 ## Risks / Trade-offs
 
-- [GraphSense ids are old brand names (`okex`, `huobi`)] → curated entities with `same_as` give the current name; the GraphSense id stays visible.
+- [GraphSense ids and some names are old brands (`okex`, `huobi`)] → curated entities with `same_as` give the current name; the GraphSense id stays visible.
 - [A wallet-attribution name matches the wrong entity] → exact matches only, no fuzzy; ambiguity → no match; `labels why` shows the name and how it matched.
 - [An entity record is wrong or stale] → its source and `lastmod` are shown; hiding a label row (`labels hide`) also hides its entity; disputing a curated entry removes its entity until reviewed.
 - [ActorPack format changes] → unreadable pack: entities kept from the previous import, the report says "could not read the ActorPack", tags still imported.

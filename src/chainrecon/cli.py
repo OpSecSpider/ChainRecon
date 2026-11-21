@@ -755,6 +755,7 @@ def update_labels(
                           f"[bold]{n}[/bold] addresses")
         except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile) as e:
             console.print(f"  [red]✗[/red] OKX signed addresses: {e}")
+    console.print(f"  {_t(labels.entities_summary())}")
     console.print(f"[green]Done.[/green] {labels.count()} curated and imported labels loaded"
                   + (f", plus {sum(s['count'] for s in bulk.sets().values())} exchange addresses"
                      if bulk.sets() else "") + ".")

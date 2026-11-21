@@ -29,6 +29,7 @@ import json
 import re
 import sqlite3
 import time
+import unicodedata
 import zipfile
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
@@ -153,15 +154,49 @@ def _clean(v):
     return untrusted.plain(v) if isinstance(v, str) else v
 
 
+def normalise(name: str) -> str:
+    """A name or id as entity matching compares it (add-entity-model decision 4):
+    lower case, accents dropped, only letters and digits, a trailing 'exchange',
+    'com' or 'io' dropped ('Binance.com' and 'binance' are the same)."""
+    t = unicodedata.normalize("NFKD", untrusted.plain(name)).encode("ascii", "ignore").decode()
+    t = re.sub(r"[^a-z0-9]", "", t.lower())
+    stripped = re.sub(r"(?:exchange|com|io)$", "", t)
+    return stripped or t
+
+
+def host(uri: str) -> str:
+    """A website's host: 'https://www.Binance.com/en' → 'binance.com'; '' if none."""
+    t = untrusted.plain(uri).strip().lower()
+    t = re.sub(r"^[a-z][a-z0-9+.-]*://", "", t).split("/", 1)[0].split("?", 1)[0]
+    t = t.rsplit("@", 1)[-1].split(":", 1)[0]
+    t = t[4:] if t.startswith("www.") else t
+    return t if re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", t) else ""
+
+
+def _entity_aliases(e: dict) -> set:
+    """The normalised forms an entity is matched by: id, name, aliases, hosts."""
+    forms = {normalise(e["id"]), normalise(e.get("name") or "")}
+    for a in e.get("aliases") or []:
+        forms.add(normalise(a))
+    for h in [e.get("website") or ""] + list(e.get("hosts") or []):
+        if h:
+            forms.add(h)
+            forms.add(normalise(h))
+    return {f for f in forms if f}
+
+
 def replace_dataset(meta: dict, rows: Iterable[dict],
-                    freezes: Optional[Iterable[dict]] = None) -> int:
+                    freezes: Optional[Iterable[dict]] = None,
+                    entities: Optional[Iterable[dict]] = None) -> int:
     """Store one dataset's rows, replacing its previous copy in one transaction.
 
     `meta` holds the DATASET_COLS (count is filled in); each row the IMPORTED_COLS
     except `dataset`. `freezes` (FREEZE_COLS except `dataset`) replace the
     dataset's stored stablecoin freezes in the same transaction; None leaves them
-    as they are. A failure leaves the previous copy in place. Returns the number
-    of addresses stored.
+    as they are. `entities` (id, name, categories, jurisdictions, website, aliases,
+    hosts, lastmod, source) replace the dataset's stored entities the same way
+    (add-entity-model decision 2). A failure leaves the previous copy in place.
+    Returns the number of addresses stored.
     """
     name = meta["dataset"]
     fresh: Dict[str, tuple] = {}
@@ -186,6 +221,26 @@ def replace_dataset(meta: dict, rows: Iterable[dict],
                               [tuple(f["key"].strip().lower() if col == "key"
                                      else name if col == "dataset" else _clean(f.get(col))
                                      for col in FREEZE_COLS) for f in freezes])
+            if entities is not None:
+                c.execute("DELETE FROM entity_aliases WHERE id IN "
+                          "(SELECT id FROM entities WHERE dataset = ?)", (name,))
+                c.execute("DELETE FROM entities WHERE dataset = ?", (name,))
+                for e in entities:
+                    e = {k: _clean(v) if isinstance(v, str) else
+                         [_clean(x) for x in v] if isinstance(v, list) else v
+                         for k, v in e.items()}
+                    shown = list(dict.fromkeys(list(e.get("aliases") or [])
+                                               + list(e.get("hosts") or [])))
+                    c.execute(f"INSERT OR REPLACE INTO entities VALUES "
+                              f"({','.join('?' * len(ENTITY_COLS))})",
+                              (e["id"], e.get("name") or e["id"],
+                               json.dumps(list(e.get("categories") or [])),
+                               json.dumps(list(e.get("jurisdictions") or [])),
+                               e.get("website") or "", json.dumps(shown),
+                               e.get("source") or "", name, e.get("lastmod") or "",
+                               meta.get("imported_at", "")))
+                    c.executemany("INSERT OR IGNORE INTO entity_aliases VALUES (?, ?)",
+                                  [(a, e["id"]) for a in _entity_aliases(e)])
             c.execute(f"INSERT OR REPLACE INTO datasets VALUES "
                       f"({','.join('?' * len(DATASET_COLS))})",
                       tuple(len(fresh) if col == "count" else meta.get(col, "")
@@ -214,6 +269,41 @@ def drop_dataset(name: str) -> int:
         c.close()
     _reset()
     return gone
+
+
+def stored_entity(entity_id: str) -> Optional[dict]:
+    """One stored entity record (ENTITY_COLS, lists decoded), or None."""
+    c = _db()
+    if c is None or not _has_table(c, "entities"):
+        return None
+    r = c.execute(f"SELECT {', '.join(ENTITY_COLS)} FROM entities WHERE id = ?",
+                  (entity_id,)).fetchone()
+    if not r:
+        return None
+    e = dict(zip(ENTITY_COLS, r))
+    for col in ("categories", "jurisdictions", "aliases"):
+        try:
+            e[col] = [str(x) for x in json.loads(e[col] or "[]")]
+        except (TypeError, ValueError):
+            e[col] = []
+    return e
+
+
+def entity_ids_for(form: str) -> List[str]:
+    """Ids of stored entities matched by a normalised name or a host."""
+    c = _db()
+    if c is None or not _has_table(c, "entity_aliases") or not form:
+        return []
+    return [r[0] for r in c.execute("SELECT DISTINCT id FROM entity_aliases WHERE alias = ? "
+                                    "ORDER BY id", (form,))]
+
+
+def entity_count() -> int:
+    """Stored entity records."""
+    c = _db()
+    if c is None or not _has_table(c, "entities"):
+        return 0
+    return c.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
 
 
 def datasets() -> Dict[str, dict]:
@@ -567,7 +657,7 @@ def import_okx(source: Optional[str] = None,
                     f"one of the ~{len(rows) // 1000}k addresses OKX signed ('I am an OKX "
                     f"address') in its proof-of-reserves snapshot {snapshot} ({url}); most are "
                     "customer deposit addresses. Signature not verified by ChainRecon.",
-                    "self-published", snapshot, url, len(rows), int(time.time()), "cr:okx"))
+                    "self-published", snapshot, url, len(rows), int(time.time()), "okex"))
         finally:
             c.close()
     finally:

@@ -1,0 +1,11 @@
+{
+  "cr:htx": {
+    "name": "HTX",
+    "categories": ["organization", "exchange"],
+    "jurisdictions": ["SC"],
+    "website": "htx.com",
+    "same_as": ["huobi"],
+    "source": "GraphSense ActorPack record `huobi` (lastmod 2026-10-14): describes the exchange as \"HTX (previously Huobi)\" and lists alias `htx`; the exchange's site is htx.com. Curated so the name shown is the current one.",
+    "added": "2026-11-21"
+  }
+}
