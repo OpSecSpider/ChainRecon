@@ -6508,7 +6508,7 @@ check("the auto trace is kept whole as step 0 of the journal",
       "steps:[{auto:true,address:seed,graph:g}]" in run99)
 graph99 = js_fn99("journalGraph")
 check("the drawn graph is recomputed from the seed and the steps: arrows per (from, to, symbol), levels from the seed",
-      "${r.from}|${r.to}|${r.symbol}" in graph99 and "new Map([[J.seed,0]])" in graph99
+      "${from}|${to}|${r.symbol}" in graph99 and "new Map([[J.seed,0]])" in graph99
       and "link(a.from,a.to,1); link(a.to,a.from,-1)" in graph99, graph99[:120])
 check("an auto-trace arrow is not counted twice by rows added on top of it", "if(a.auto) continue;" in graph99)
 undo99, add99 = js_fn99("undoStep"), js_fn99("addStep")
@@ -6601,7 +6601,7 @@ check("listed rows carry from / to in the spelling of the key, so the page draws
       rows101[0]["from"] == "0xabc" and rows101[0]["to"] == "0xdef" and rows101[0]["key"].startswith("0xh:0xabc:0xdef:"),
       str(rows101))
 
-defs101 = "\n".join(js_decl100(n) for n in ("short", "STEP_ROW", "journalGraph", "MAX_NODES", "capRefusal", "addStep"))
+defs101 = "\n".join(js_decl100(n) for n in ("short", "STEP_ROW", "LIMITS", "LIMITS_MAX", "drawnSet", "autoSummaries", "withAutoSummaries", "txCount", "journalGraph", "capRefusal", "addStep"))
 node101 = shutil100.which("node")
 if node101 and "function capRefusal(" in defs101 and "function addStep(" in defs101:
     script101 = defs101 + r"""
@@ -6609,7 +6609,7 @@ let journal=null, redraws=0; function redraw(){ redraws++; }
 const row=(i,from,to)=>({key:'k'+i,hash:'h'+i,from,to,value:1,symbol:'ETH',timestamp:i,counterparty:to,cp_type:'unknown',cp_label:null});
 const out={};
 // 295 addresses: the seed and 294 receivers of earlier steps
-journal={seed:'s',chain:'eth',asset:'eth',steps:[{address:'s',keys:[],edges:[]}]};
+journal={seed:'s',chain:'eth',asset:'eth',fanout:1000,steps:[{address:'s',keys:[],edges:[]}]};   // no summaries here
 for(let i=0;i<294;i++){ const r=row(i,'s','a'+i); journal.steps[0].keys.push(r.key); journal.steps[0].edges.push(r); }
 const ten=[...Array(10)].map((_,i)=>row(1000+i,'s','n'+i));
 out.refused=addStep('s',ten); out.stepsAfterRefusal=journal.steps.length; out.redrawsAfterRefusal=redraws;
@@ -6653,14 +6653,14 @@ process.stdout.write(JSON.stringify(out));
           and "noise left out" not in none101, ch101[-600:])
 else:
     check("caps and ticks are in the page (node not found: source check only)",
-          "MAX_NODES=300, MAX_TX=3000" in html99 and "capRefusal(journalGraph(journal)" in js_fn99("addStep"))
+          "LIMITS={nodes:300,transfers:3000,fanout:20}" in html99 and "capRefusal(journal,step)" in js_fn99("addStep"))
 
 add101, all101, rows101s = js_fn99("addPicked"), js_fn99("addAll"), js_fn99("listingRows")
 check("ticked groups are checked against the caps on their keys before their rows are read",
       0 < add101.find("capRefusal(") < add101.find("listingRows(") and "if(pre){" in add101)
 check("Add all reads every page of one direction, ignores the filters, and stops reading once past the cap",
       "listingRows(s,{direction,counterparty:''})" in all101 and "out.length>limit" in rows101s
-      and "limit=MAX_TX+onGraph().size" in rows101s and "ADD_PER_PAGE" in rows101s)
+      and "limit=LIMITS.transfers+onGraph().size" in rows101s and "ADD_PER_PAGE" in rows101s)
 check("a recorded step empties the ticks and redraws the listing; Undo redraws it too",
       "picks={rows:new Map(),groups:new Map()}" in js_fn99("finishAdd") and "openTransfers()" in js_fn99("undoStep"))
 
@@ -6670,7 +6670,7 @@ check("a recorded step empties the ticks and redraws the listing; Undo redraws i
 section("102. Step tracing: one arrow per (from, to, symbol), its transactions in the panel (add-step-trace-ui 2.4)")
 defs102 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "fmtUsd", "pill", "card", "kv", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
-    "shortCp", "STEP_ROW", "journalGraph", "arrowCount", "arrowLabel", "arrowHtml"))
+    "shortCp", "STEP_ROW", "LIMITS", "LIMITS_MAX", "drawnSet", "autoSummaries", "withAutoSummaries", "txCount", "journalGraph", "arrowCount", "arrowLabel", "arrowHtml"))
 node102 = shutil100.which("node")
 if node102 and "function arrowHtml(" in defs102 and "function journalGraph(" in defs102:
     script102 = defs102 + "\nconst EVIL=" + json100.dumps(EVIL100) + r""";
@@ -6728,7 +6728,7 @@ check("a node click drops an arrow listing still on its way",
 # ---------------------------------------------------------------- add-step-trace-ui 2.5
 section("103. Step tracing: notes, Save investigation / Open, unload warning (add-step-trace-ui 2.5)")
 defs103 = "\n".join(js_decl100(n) for n in (
-    "esc", "safeUrl", "short", "card", "kv", "STEP_ROW", "journalGraph", "MAX_NODES", "EXPLORER", "NON_EVM",
+    "esc", "safeUrl", "card", "kv", "short", "STEP_ROW", "LIMITS", "LIMITS_MAX", "drawnSet", "autoSummaries", "withAutoSummaries", "txCount", "journalGraph", "EXPLORER", "NON_EVM",
     "NOTE_MAX", "INV_FORMAT", "CHAINS", "NODE_FIELDS", "ARROW_FIELDS", "ROW_FIELDS", "isObj", "own", "fieldOk",
     "shaped", "capsText", "investigationFile", "readInvestigation", "openedHtml"))
 node103 = shutil100.which("node")
@@ -6756,9 +6756,11 @@ const many=JSON.parse(text); many.steps[1].edges=Array.from({length:5000},(_,i)=
 many.steps[1].keys=many.steps[1].edges.map(r=>r.key); refuse('caps',JSON.stringify(many));
 const wide=JSON.parse(JSON.stringify(investigationFile(A))); wide.steps[0].graph.nodes=Array.from({length:301},(_,i)=>({id:'n'+i}));
 refuse('nodes',JSON.stringify(wide));
+const huge=JSON.parse(text); huge.steps[1].edges=Array.from({length:10001},(_,i)=>row(100+i,'TB','TX'+i,'USDT',1));
+huge.steps[1].keys=huge.steps[1].edges.map(r=>r.key); refuse('max',JSON.stringify(huge));
 const t=f=>{ const x=JSON.parse(text); f(x); return JSON.stringify(x); };
 refuse('chain',t(x=>x.chain='dogechain'));
-refuse('format',t(x=>x.chainrecon_steps=2));
+refuse('format',t(x=>x.chainrecon_steps=3));
 refuse('long',t(x=>x.notes.TA='x'.repeat(2001)));
 refuse('value',t(x=>x.steps[0].edges[0].value='2'));
 refuse('dup',t(x=>{x.steps[1].edges[0].key='k1'; x.steps[1].keys=['k1'];}));
@@ -6774,16 +6776,19 @@ process.stdout.write(JSON.stringify(out));
     r103 = json100.loads(o103.stdout) if o103.returncode == 0 else {}
     check("a saved file opens to the same graph and notes; a note for an undone address is not saved",
           r103.get("same") is True and r103.get("notes") == "TA,TB" and r103.get("dirty") is False
-          and r103.get("head") == [1, "tron", "usdt", "TA", True], o103.stderr[:300] or str(r103)[:300])
+          and r103.get("head") == [2, "tron", "usdt", "TA", True], o103.stderr[:300] or str(r103)[:300])
     check("an auto trace opens as step 0 with only the known fields of its nodes and arrows",
           r103.get("autoKept") is True, str(r103)[:300])
-    check("a file with 5000 transfers or 301 addresses is refused whole: it exceeds the graph caps",
-          "exceeds the graph caps" in r103.get("caps", "") and "exceeds the graph caps" in r103.get("nodes", ""),
+    check("a file with 5000 transfers or 302 addresses is refused whole under the default caps, naming the option to raise",
+          "start the server with --graph-transfers 5002 or more" in r103.get("caps", "")
+          and "start the server with --graph-nodes 302 or more" in r103.get("nodes", ""),
           str((r103.get("caps"), r103.get("nodes"))))
+    check("a file past the maximum caps (10001 transfers) exceeds the graph caps",
+          r103.get("max") == "the file exceeds the graph caps (at most 1000 addresses and 10000 transfers)", str(r103.get("max")))
     bad103 = {k: r103.get(k, "") for k in ("chain", "format", "long", "value", "dup", "keys", "offgraph", "proto", "json", "autolater")}
     check("a tampered file is refused with its reason: unknown chain, format, long note, text for a number, "
           "a transfer twice, keys out of step, a note off the graph, __proto__, broken JSON, a late auto step",
-          bad103["chain"] == "unknown chain" and "format 1" in bad103["format"] and "longer than 2000" in bad103["long"]
+          bad103["chain"] == "unknown chain" and "format 1 or 2" in bad103["format"] and "longer than 2000" in bad103["long"]
           and bad103["value"] == "a transfer has a bad value" and bad103["dup"] == "a transfer is listed twice"
           and "keys do not match" in bad103["keys"] and "not on the graph" in bad103["offgraph"]
           and "not on the graph" in bad103["proto"] and bad103["json"] == "not a JSON file"
@@ -7289,6 +7294,175 @@ try:
           and not list(case110.CASES_DIR.glob("*.tmp")), "")
 finally:
     case110.CASES_DIR, ch111.OFFLINE = saved111
+
+section("112. Summary nodes, expansion, auto-trace summaries, caps and file format 2 in the page (add-graph-summaries 2.1-2.5)")
+G112 = ("short", "STEP_ROW", "LIMITS", "LIMITS_MAX", "drawnSet", "autoSummaries", "withAutoSummaries", "txCount", "journalGraph")
+defs112 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "card", "kv", "pill", "fmtVal", "shortCp") + G112 + (
+    "capRefusal", "addStep", "expandStep", "EXPLORER", "NON_EVM", "NOTE_MAX", "INV_FORMAT", "CHAINS", "NODE_FIELDS",
+    "ARROW_FIELDS", "ROW_FIELDS", "isObj", "own", "fieldOk", "shaped", "capsText", "investigationFile", "readInvestigation",
+    "SUM_LIST_MAX", "summaryHtml", "autoSummaryHtml", "caseGraphsHtml"))
+# the files of section 109, good and bad, for both checks
+files112 = {"f1": F1_109, "f2": F2_109, "f3": F3_109, "f4": F4_109, "f5": F5_109}
+def mut112(base, fn):
+    x = copy109.deepcopy(base); fn(x); return x
+files112.update({
+    "format3": mut112(F1_109, lambda x: x.update(chainrecon_steps=3)),
+    "chain": mut112(F1_109, lambda x: x.update(chain="xrp")),
+    "seed": mut112(F1_109, lambda x: x.update(seed="")),
+    "fanout4": mut112(F2_109, lambda x: x.update(fanout=4)),
+    "value": mut112(F1_109, lambda x: x["steps"][0]["edges"][0].update(value="1")),
+    "keys": mut112(F1_109, lambda x: x["steps"][0]["keys"].__setitem__(0, "x")),
+    "twice": mut112(F1_109, lambda x: x["steps"].append(copy109.deepcopy(x["steps"][0]))),
+    "note": mut112(F1_109, lambda x: x.update(notes={CP109[0]: "x" * 2001})),
+    "offgraph": mut112(F1_109, lambda x: x.update(notes={CP109[99]: "summarised, not drawn"})),
+    "expand1": mut112(F1_109, lambda x: x.update(steps=[{"expand": "summary:0", "addresses": [CP109[1]]}])),
+    "big": mut112(F2_109, lambda x: x.update(steps=[step109(SEED109, big109)])),
+    "auto": {"chainrecon_steps": 2, "chain": "eth", "asset": "native", "seed": SEED109, "fanout": 20, "notes": {},
+             "steps": [{"auto": True, "address": SEED109, "graph": {"symbol": "ETH", "direction": "out", "history_cut": [],
+                        "nodes": [{"id": SEED109, "root": True, "level": 0, "others": {"count": 40, "value": 12.5, "tx": 41}},
+                                  {"id": CP109[0], "level": 1}],
+                        "edges": [{"from": SEED109, "to": CP109[0], "value": 9, "tx": 4}]}},
+                       step109(SEED109, [row109(700, SEED109, CP109[0], 1.0), row109(701, SEED109, CP109[1], 2.0)])]},
+})
+py112 = {}
+for k, f in files112.items():
+    try:
+        r = st109.check_investigation(copy109.deepcopy(f))
+        py112[k] = [r["addresses"], r["transfers"]]
+    except st109.InvestigationError as e:
+        py112[k] = "refused: " + str(e)
+node112 = shutil100.which("node")
+if node112 and "function drawnSet(" in defs112 and "function expandStep(" in defs112:
+    script112 = defs112 + "\nconst EVIL=" + json100.dumps(EVIL100) + ", FILES=" + json100.dumps(files112) + r""";
+let journal=null, redraws=0; function redraw(){ redraws++; }
+const out={};
+// the same files through the page's check, under the maximum caps (as the Python check)
+Object.assign(LIMITS,{nodes:1000,transfers:10000});
+out.parity={};
+for(const [k,f] of Object.entries(FILES)){
+  try{ const J=readInvestigation(JSON.stringify(f)).journal, g=journalGraph(J); out.parity[k]=[g.nodes.length,txCount(g)]; }
+  catch(e){ out.parity[k]='refused: '+e.message; }
+}
+Object.assign(LIMITS,{nodes:300,transfers:3000,fanout:20});
+const SEED=FILES.f2.seed, rows=FILES.f2.steps[0].edges;
+// a step of 120 recipients: 20 drawn, one summary of 100
+journal={seed:SEED,chain:'eth',asset:'native',fanout:20,steps:[],notes:{},dirty:false};
+out.add=addStep(SEED,rows);
+let g=journalGraph(journal), sums=g.nodes.filter(n=>n.sum);
+out.step={nodes:g.nodes.length, sums:sums.map(n=>[n.id,n.short,n.summary.members.length,n.tx]), tx:txCount(g),
+  arrowToSum:g.edges.filter(e=>e.to===sums[0].id).map(e=>[e.tx,e.summary,e.rows.length]),
+  biggest:sums[0].summary.members[0].address, drawn20:g.nodes.some(n=>n.id===rows[19].to), drawn21:g.nodes.some(n=>n.id===rows[20].to)};
+// expand two
+const sid=sums[0].id, two=[rows[50].to,rows[99].to];
+out.expand=expandStep(sid,two);
+g=journalGraph(journal);
+out.afterExpand={short:g.nodes.find(n=>n.id===sid).short, drawn:two.every(a=>g.nodes.some(n=>n.id===a&&!n.sum)), steps:journal.steps.length};
+journal.steps.pop(); g=journalGraph(journal);
+out.undoExpand=g.nodes.find(n=>n.id===sid).short;
+journal.steps.pop(); g=journalGraph(journal);
+out.undoStep=g.nodes.length;
+// an already drawn counterparty is never summarised
+journal.steps.push({address:SEED,keys:['pre'],edges:[{key:'pre',hash:'h',from:SEED,to:rows[110].to,value:0.5,symbol:'ETH',timestamp:1,counterparty:rows[110].to,cp_type:'unknown',cp_label:null}]});
+addStep(SEED,rows); g=journalGraph(journal);
+out.preDrawn=g.nodes.some(n=>n.id===rows[110].to&&!n.sum)&&!g.nodes.find(n=>n.sum).summary.members.some(m=>m.address===rows[110].to);
+// summaries keep a step within the cap: 270 addresses, then 200 new counterparties of one address
+const many=(n,from,base,v)=>Array.from({length:n},(_,i)=>({key:`${from}-${base+i}`,hash:'h',from,to:`0x${base+i}`,value:v,symbol:'ETH',timestamp:i,counterparty:`0x${base+i}`,cp_type:'unknown',cp_label:null}));
+journal={seed:'0xs',chain:'eth',asset:'native',fanout:20,steps:[],notes:{},dirty:false};
+for(let i=0;i<14;i++) addStep('0xs',many(19,'0xs',1000+i*19,1));   // steps of at most 20: nothing summarised
+addStep('0xs',many(3,'0xs',2000,1));
+out.at270=journalGraph(journal).nodes.length;
+out.wide=addStep('0xs',many(200,'0xs',5000,0.1));
+out.after=journalGraph(journal).nodes.length;
+// expansion past the cap is refused whole
+const s2=journalGraph(journal).nodes.find(n=>n.sum);
+out.expandRefused=expandStep(s2.id,s2.summary.members.map(m=>m.address).slice(0,20));
+out.stepsAfterRefusal=journal.steps.length;
+// auto trace: others drawn as a summary node, its arrow not counted
+const A={symbol:'ETH',direction:'out',history_cut:[],nodes:[{id:'0xa',short:'0xa',root:true,level:0,others:{count:40,value:12.5,tx:41,usd:null}},{id:'0xb',short:'0xb',level:1}],
+  edges:[{from:'0xa',to:'0xb',value:9,tx:4}]};
+const w=withAutoSummaries(A), an=w.nodes.find(n=>n.sum);
+out.auto={short:an&&an.short, level:an&&an.level, tx:txCount(w), arrow:w.edges.filter(e=>e.summary).map(e=>[e.from===('0xa'),e.left])};
+const inA=withAutoSummaries({...A,direction:'in'});
+out.autoIn=inA.nodes.find(n=>n.sum).short+' '+(inA.edges.find(e=>e.summary).to==='0xa');
+const JA={seed:'0xa',chain:'eth',asset:'native',fanout:20,steps:[{auto:true,address:'0xa',graph:A}],notes:{}};
+out.autoInJournal=journalGraph(JA).nodes.filter(n=>n.sum).length;
+out.untouched=JSON.stringify(withAutoSummaries({...A,nodes:[A.nodes[1]]}))===JSON.stringify({...A,nodes:[A.nodes[1]]});
+// panels: hostile labels as text
+const sn={...sums[0]}; sn.summary={...sn.summary,symbol:EVIL,members:[{address:EVIL,value:1,tx:1,cp_label:EVIL,cp_type:EVIL}]};
+out.sumHtml=summaryHtml(sn,[]);
+out.autoHtml=autoSummaryHtml({auto:{address:EVIL,direction:'out',count:3,value:1,tx:3,symbol:EVIL}});
+out.casesHtml=caseGraphsHtml([{name:EVIL,graphs:[{n:1,title:EVIL,chain:'eth',seed:EVIL,addresses:2,transfers:3}]},{name:'empty',graphs:[]}]);
+out.noCases=caseGraphsHtml([]);
+// format 2 round trip with an expansion; format 1 drawn with the server's fan-out
+journal={seed:SEED,chain:'eth',asset:'native',fanout:20,steps:[],notes:Object.create(null),dirty:true};
+addStep(SEED,rows); expandStep(sid,two); journal.notes[rows[50].to]='expanded one';
+const file=investigationFile(journal), back=readInvestigation(JSON.stringify(file)).journal;
+out.round=[file.chainrecon_steps,file.fanout,file.steps[1].expand===sid,JSON.stringify(journalGraph(back))===JSON.stringify(journalGraph(journal)),Object.keys(back.notes).length];
+LIMITS.fanout=50;
+const f1=readInvestigation(JSON.stringify({...file,chainrecon_steps:1,fanout:undefined,steps:[file.steps[0]],notes:{}})).journal;
+out.f1fanout=[f1.fanout, journalGraph(f1).nodes.find(n=>n.sum).summary.members.length];
+process.stdout.write(JSON.stringify(out));
+"""
+    o112 = sp100.run([node112, "-"], input=script112, capture_output=True, text=True, timeout=60)
+    r112 = json100.loads(o112.stdout) if o112.returncode == 0 else {}
+    err112 = o112.stderr[:400] or str(r112)[:400]
+    par112 = r112.get("parity", {})
+    same112 = {k: (py112[k], par112.get(k)) for k in py112
+               if (isinstance(py112[k], str)) != (isinstance(par112.get(k), str))
+               or (not isinstance(py112[k], str) and py112[k] != par112.get(k))}
+    check("the page and steptrace.check_investigation accept and refuse the same files and count them alike",
+          par112 and not same112, str(same112)[:600] or err112)
+    check("the reasons agree where both refuse",
+          all(par112.get(k) == py112[k] for k in ("format3", "chain", "fanout4", "note", "offgraph", "big", "twice")), 
+          str({k: (py112[k], par112.get(k)) for k in ("format3", "chain", "fanout4", "note", "offgraph", "big", "twice")})[:600])
+    st112 = r112.get("step", {})
+    check("120 recipients with fan-out 20: 20 drawn and one '+100 addresses' node with one arrow of 100 transfers",
+          r112.get("add") == {"added": 120, "refused": None} and st112.get("nodes") == 22
+          and st112.get("sums", [[None]])[0][1:] == ["+100 addresses", 100, 100] and st112.get("tx") == 120
+          and st112.get("arrowToSum") == [[100, True, 100]] and st112.get("drawn20") is True and st112.get("drawn21") is False,
+          str(st112)[:400] or err112)
+    check("Expand chosen draws two addresses as one step and the summary reads +98; Undo takes each step back",
+          r112.get("expand") == {"added": 2, "refused": None} and r112.get("afterExpand") == {"short": "+98 addresses", "drawn": True, "steps": 2}
+          and r112.get("undoExpand") == "+100 addresses" and r112.get("undoStep") == 1, str(r112)[:400])
+    check("a counterparty drawn by an earlier step is drawn as itself, not summarised", r112.get("preDrawn") is True, "")
+    check("270 addresses and a step of 200 new counterparties: added with 20 and one summary (291 drawn)",
+          r112.get("at270") == 270 and r112.get("wide") == {"added": 200, "refused": None} and r112.get("after") == 291,
+          str((r112.get("at270"), r112.get("wide"), r112.get("after"))))
+    check("an expansion past the address cap is refused whole, naming the cap",
+          r112.get("expandRefused") == {"added": 0, "refused": "the graph holds at most 300 addresses (291 now); nothing added"}
+          and r112.get("stepsAfterRefusal") == 16, str(r112.get("expandRefused")))
+    au112 = r112.get("auto", {})
+    check("an auto trace's others is drawn as '+40 more recipients' one hop on, its arrow marked left and not counted",
+          au112.get("short") == "+40 more recipients" and au112.get("level") == 1 and au112.get("tx") == 4
+          and au112.get("arrow") == [[True, True]] and r112.get("autoIn") == "+40 more senders true"
+          and r112.get("autoInJournal") == 1 and r112.get("untouched") is True, str(au112) + str(r112.get("autoIn")))
+    h112 = r112.get("sumHtml", "") + r112.get("autoHtml", "") + r112.get("casesHtml", "")
+    check("summary, left-out and case-graph panels show hostile text as text",
+          h112 and "<img" not in h112 and h112.count("&lt;img src=x onerror=alert(1)&gt;") >= 5
+          and "Expand chosen" in h112 and 'id="sumLoad"' in h112 and "cgopen" in h112
+          and "case add-graph" in r112.get("noCases", ""), h112[:400] or err112)
+    check("a saved file is format 2 with its fan-out and expand step, and opens to the same graph and notes",
+          r112.get("round") == [2, 20, True, True, 1], str(r112.get("round")))
+    check("a format-1 file is drawn with the server's fan-out", r112.get("f1fanout") == [50, 70], str(r112.get("f1fanout")))
+else:
+    check("summary nodes are in the page (node not found: source check only)", "function drawnSet(" in html99)
+html112 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+def fn112(name):
+    m = re99.search(r"\n(?:async )?function " + name + r"\(.*?(?=\n(?:async function |function |const |let |\$\(|//))", html112, re99.S)
+    return m.group(0) if m else ""
+lim112, left112, cases112 = fn112("loadLimits"), fn112("loadLeftOut"), fn112("listCaseGraphs")
+check("the page reads its caps from /api/limits once on load and says so when it falls back",
+      "api('/api/limits')" in lim112 and "could not be read" in lim112 and "\nloadLimits();" in html112)
+check("Load them makes one /api/transfers request (counterparty view, that direction) and lists groups not on the graph",
+      left112.count("api(") == 1 and "view:'counterparty'" in left112 and "direction:a.direction" in left112
+      and "!on.has(g.counterparty)" in left112 and "bindTransfers()" in left112)
+check("From a case… lists /api/cases and opens /api/case-graph through openInvestigation",
+      "api('/api/cases')" in cases112 and "/api/case-graph?case=" in cases112 and "openInvestigation(" in cases112
+      and 'id="fromCase"' in html112 and "$('#fromCase').onclick=listCaseGraphs" in html112)
+check("clicking a summary node or its arrow opens its panel; a double-click opens no explorer",
+      "sm?inspectSummary(sm)" in html112 and "if(sm){ inspectSummary(sm); return; }" in html112
+      and "if(!p.nodes.length||sumNode(p.nodes[0])) return;" in html112)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

@@ -420,7 +420,8 @@ def check_investigation(f, limits: Optional[Dict] = None, chain_names=None) -> D
     d = drawn(f["seed"], steps, fanout)
     auto = steps[0]["graph"] if steps and steps[0].get("auto") else None
     n_nodes = len(d["addresses"]) + len(d["summaries"]) + (
-        sum(1 for n in auto["nodes"] if (n.get("others") or {}).get("count")) if auto else 0)
+        sum(1 for n in auto["nodes"] if _num((n.get("others") or {}).get("count"))
+            and n["others"]["count"] > 0) if auto else 0)
     # as the page counts: an auto-trace arrow's tx, plus added rows not on such an arrow
     # (a row added on an auto arrow is listed with it, its total already counted)
     on_auto = {(e["from"], e["to"], auto["symbol"]) for e in auto["edges"]} if auto else set()

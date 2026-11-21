@@ -10,11 +10,11 @@
 
 ## 2. Page
 
-- [ ] 2.1 Caps from `/api/limits` with fallback; `capRefusal` counts drawn addresses through `journalGraph` (decisions 1, 4). Verify: selftest runs the page functions under node; by hand with `--graph-nodes 50`.
-- [ ] 2.2 Summary nodes in `journalGraph` (ranking, ids, arrow, a summarised address leaving when drawn) (decision 1). Verify: selftest under node — 120 counterparties, fan-out 20 → 20 + 1 summary; already-drawn counterparty not summarised; undo; by hand offline on a stored address with many counterparties.
-- [ ] 2.3 Summary panel, *Expand chosen/all* as steps, cap check (decision 2). Verify: selftest under node — expansion step and undo; panel escapes a hostile label; by hand.
-- [ ] 2.4 Auto-trace summary nodes and *Load them* (decision 3). Verify: by hand offline on a reference-case seed (one request, groups not on the graph, add continues step 0).
-- [ ] 2.5 Saved file format 2 (fan-out, expand steps), opening 1 and 2, max-cap and server-cap messages; *Open* → *From a case…* (decisions 5, 6). Verify: selftest feeds the same good and bad files to the page's and Python's checks; by hand save/open and open from a case with no other request.
+- [x] 2.1 Caps from `/api/limits` with fallback; `capRefusal` counts drawn addresses through `journalGraph` (decisions 1, 4). Verify: selftest runs the page functions under node; by hand with `--graph-nodes 50`.
+- [x] 2.2 Summary nodes in `journalGraph` (ranking, ids, arrow, a summarised address leaving when drawn) (decision 1). Verify: selftest under node — 120 counterparties, fan-out 20 → 20 + 1 summary; already-drawn counterparty not summarised; undo; by hand offline on a stored address with many counterparties.
+- [x] 2.3 Summary panel, *Expand chosen/all* as steps, cap check (decision 2). Verify: selftest under node — expansion step and undo; panel escapes a hostile label; by hand.
+- [x] 2.4 Auto-trace summary nodes and *Load them* (decision 3). Verify: by hand offline on a reference-case seed (one request, groups not on the graph, add continues step 0).
+- [x] 2.5 Saved file format 2 (fan-out, expand steps), opening 1 and 2, max-cap and server-cap messages; *Open* → *From a case…* (decisions 5, 6). Verify: selftest feeds the same good and bad files to the page's and Python's checks; by hand save/open and open from a case with no other request.
 
 ## 3. Checks and docs
 
