@@ -80,6 +80,124 @@ def burst(timestamps: List[int], fraction: float = 0.8) -> Optional[tuple]:
     return analysis.tightest_window(timestamps, fraction)
 
 
+# ---------------------------------------------------------------- exposure
+
+# what the address's own risk categories weigh in the assessment (add-risk-engine)
+OWN_CATEGORY_WEIGHT = {"sanctions": 60, "dprk": 60, "terrorism": 60, "mixer": 45, "ransomware": 55,
+                       "hack": 55, "darknet": 55, "scam": 55, "high-risk-exchange": 30}
+# checked on every counterparty, both directions, any amount (spec risk-scoring)
+NEVER_CUT = {"sanctions": "sanctioned", "dprk": "DPRK-attributed", "terrorism": "terrorism-listed"}
+NEVER_CUT_IMPLIES = {"sanctions": "funds moved with entities on an official sanctions list",
+                     "dprk": "funds moved with wallets attributed to North Korean state actors",
+                     "terrorism": "funds moved with wallets listed for terrorism financing"}
+
+
+def counterparties(me: str, rows: List[dict]) -> Dict[str, Dict[str, list]]:
+    """{'out': {address: [value, txs]}, 'in': {…}} over every row read — the rules of
+    `chains.flows` (no CoinJoin or other marked rows, value above zero), no dust floor."""
+    agg: Dict[str, Dict[str, list]] = {"out": {}, "in": {}}
+    for r in rows:
+        if r.get("kind") or (r.get("value") or 0) <= 0:
+            continue
+        if r.get("from") == me and r.get("to") and r.get("to") != me:
+            rec = agg["out"].setdefault(r["to"], [0.0, 0])
+        elif r.get("to") == me and r.get("from") and r.get("from") != me:
+            rec = agg["in"].setdefault(r["from"], [0.0, 0])
+        else:
+            continue
+        rec[0] += r["value"]
+        rec[1] += 1
+    return agg
+
+
+def _ranked(side: Dict[str, list]) -> List[tuple]:
+    return sorted(side.items(), key=lambda kv: (-kv[1][0], kv[0]))
+
+
+def exposure_signals(me: str, rows: List[dict], branching: int) -> List[Signal]:
+    """Exposure signals (add-risk-engine decision 6): sanctions, DPRK and terrorism
+    from every counterparty in either direction; other categories, exchanges and
+    bridges from the top `branching` counterparties by value per direction."""
+    agg = counterparties(me, rows)
+    out: List[Signal] = []
+    hits: Dict[tuple, list] = {}
+    cats: Dict[str, List[dict]] = {}
+    for direction in ("out", "in"):
+        for other, (val, cnt) in _ranked(agg[direction]):
+            if other not in cats:
+                cats[other] = labels.risk_categories(other)
+            for c in cats[other]:
+                if c["category"] in NEVER_CUT:
+                    hits.setdefault((c["category"], direction), []).append(
+                        {"address": other, "value": round(val, 8), "txs": cnt, "basis": c["basis"],
+                         "label": labels.label_of(other), "hidden": c["hidden"]})
+    for cat, what in NEVER_CUT.items():
+        for direction in ("out", "in"):
+            found = hits.get((cat, direction))
+            if not found:
+                continue
+            total = sum(h["value"] for h in found)
+            verb = "sent to" if direction == "out" else "received from"
+            first = found[0]
+            out.append(Signal(
+                name=f"{verb} {what}",
+                observed=(f"{total:.8f} {verb} {len(found)} {what} wallet(s), e.g. {first['address']} "
+                          f"({first['basis']})"),
+                implication=NEVER_CUT_IMPLIES[cat],
+                confidence="high", weight=50,
+                evidence={"counterparties": found[:10], "count": len(found), "amount": total}))
+    top = {d: _ranked(agg[d])[:max(branching, 0)] for d in ("out", "in")}
+
+    def total_with(direction, wanted=None, typ=None):
+        s, first = 0.0, None
+        for other, (val, _cnt) in top[direction]:
+            ok = (typ and labels.type_of(other) == typ) or (
+                wanted and any(c["category"] in wanted for c in cats.get(other) or labels.risk_categories(other)))
+            if ok:
+                s += val
+                first = first or other
+        return s, first
+
+    amt, who = total_with("out", typ="mixer")
+    if who:
+        out.append(Signal(name="mixer exposure", observed=f"{amt:.8f} sent into {labels.label_of(who) or who}",
+                          implication="the on-chain trail is deliberately broken from that point",
+                          confidence="high", weight=40,
+                          evidence={"amount": amt, "service": labels.label_of(who) or who}))
+    amt, who = total_with("in", wanted={"hack", "ransomware"})
+    if who:
+        out.append(Signal(name="received hack or ransomware proceeds",
+                          observed=f"{amt:.8f} received from {labels.label_of(who) or who}",
+                          implication="the address takes in stolen funds or ransom payments",
+                          confidence="high", weight=40, evidence={"amount": amt, "from": who}))
+    amt, who = total_with("out", wanted={"scam", "hack", "darknet"})
+    if who:
+        out.append(Signal(name="sent to scam, hack or darknet",
+                          observed=f"{amt:.8f} sent to {labels.label_of(who) or who}",
+                          implication="funds reached a wallet a source names for fraud, a hack or a darknet market",
+                          confidence="medium", weight=25, evidence={"amount": amt, "to": who}))
+    amt, who = total_with("out", wanted={"high-risk-exchange"})
+    if who:
+        out.append(Signal(name="sent to high-risk exchange",
+                          observed=f"{amt:.8f} sent to {labels.label_of(who) or who}",
+                          implication="an exchange named in a sanctions or money-laundering action",
+                          confidence="high", weight=30, evidence={"amount": amt, "exchange": who}))
+    amt, who = total_with("out", typ="exchange")
+    if who:
+        out.append(Signal(name="exchange contact", observed=f"{amt:.8f} sent to {labels.label_of(who) or who}",
+                          implication="reaches a custodial service that holds the recipient's identity — "
+                                      "the point where a legal request can work",
+                          confidence="high", weight=5,
+                          evidence={"amount": amt, "exchange": labels.label_of(who) or who}))
+    amt, who = total_with("out", typ="bridge")
+    if who:
+        out.append(Signal(name="cross-chain movement", observed=f"{amt:.8f} sent into {labels.label_of(who) or who}",
+                          implication="funds left this chain; the trail continues elsewhere",
+                          confidence="medium", weight=15,
+                          evidence={"amount": amt, "bridge": labels.label_of(who) or who}))
+    return out
+
+
 # ---------------------------------------------------------------- assessment
 
 def assess(address: str, chain: str = "eth", asset: Optional[dict] = None,
@@ -93,12 +211,15 @@ def assess(address: str, chain: str = "eth", asset: Optional[dict] = None,
 
     # --- what the address itself is -----------------------------------
     hit = labels.lookup(address)
+    own_cats = labels.risk_categories(address, hit) if hit else labels.risk_categories(address)
     sourced = bool(hit and hit.get("source"))
     if hit:
         kind = hit.get("type", "unknown")
         conf = "high" if sourced else "medium"
-        weight = {"sanctioned": 60, "mixer": 45, "scam": 55,
-                  "bridge": 10, "exchange": 5}.get(kind, 0)
+        # the type's weight, raised by the address's own risk categories (add-risk-engine)
+        weight = max([{"sanctioned": 60, "mixer": 45, "scam": 55,
+                       "bridge": 10, "exchange": 5}.get(kind, 0)]
+                     + [OWN_CATEGORY_WEIGHT.get(c["category"], 0) for c in own_cats])
         signals.append(Signal(
             name="known entity",
             observed=f"address is labelled '{hit['name']}'",
@@ -113,6 +234,14 @@ def assess(address: str, chain: str = "eth", asset: Optional[dict] = None,
         if not sourced:
             caveats.append("the label on this address carries no recorded source, "
                            "so it is inherited rather than evidenced")
+    elif own_cats:
+        # no label shown (every row hidden), but an official list still has it: fail closed
+        signals.append(Signal(
+            name="known entity",
+            observed="an official list has this address (its label is hidden on this machine)",
+            implication="listed: " + ", ".join(f"{c['category']} ({c['basis']})" for c in own_cats),
+            confidence="high", weight=max(OWN_CATEGORY_WEIGHT.get(c["category"], 0) for c in own_cats),
+            evidence={"risk_categories": own_cats}))
 
     # --- flows --------------------------------------------------------
     try:
@@ -165,49 +294,8 @@ def assess(address: str, chain: str = "eth", asset: Optional[dict] = None,
             confidence="medium", weight=10,
             evidence={"repeats": rep[:3]}))
 
-    # --- where the money goes -----------------------------------------
-    try:
-        onward = chains.flows(address, chain, branching, "out", asset=asset)
-    except chains.ChainError:
-        onward = []
-
-    exposure = {"mixer": 0.0, "sanctioned": 0.0, "exchange": 0.0, "bridge": 0.0}
-    named: Dict[str, str] = {}
-    for other, val, _cnt in onward:
-        t = labels.type_of(other)
-        if t in exposure:
-            exposure[t] += val
-            named.setdefault(t, labels.label_of(other) or other)
-
-    if exposure["sanctioned"] > 0:
-        signals.append(Signal(
-            name="sanctions exposure",
-            observed=f"{exposure['sanctioned']:.8f} sent to sanctioned wallets ({named['sanctioned']})",
-            implication="funds moved to entities on an official sanctions list",
-            confidence="high", weight=50,
-            evidence={"amount": exposure["sanctioned"], "entity": named["sanctioned"]}))
-    if exposure["mixer"] > 0:
-        signals.append(Signal(
-            name="mixer exposure",
-            observed=f"{exposure['mixer']:.8f} sent into {named['mixer']}",
-            implication="the on-chain trail is deliberately broken from that point",
-            confidence="high", weight=40,
-            evidence={"amount": exposure["mixer"], "service": named["mixer"]}))
-    if exposure["exchange"] > 0:
-        signals.append(Signal(
-            name="exchange contact",
-            observed=f"{exposure['exchange']:.8f} sent to {named['exchange']}",
-            implication="reaches a custodial service that holds the recipient's identity — "
-                        "the point where a legal request can work",
-            confidence="high", weight=5,
-            evidence={"amount": exposure["exchange"], "exchange": named["exchange"]}))
-    if exposure["bridge"] > 0:
-        signals.append(Signal(
-            name="cross-chain movement",
-            observed=f"{exposure['bridge']:.8f} sent into {named['bridge']}",
-            implication="funds left this chain; the trail continues elsewhere",
-            confidence="medium", weight=15,
-            evidence={"amount": exposure["bridge"], "bridge": named["bridge"]}))
+    # --- where the money goes and where it came from -------------------
+    signals += exposure_signals(me, rows, branching)
 
     # --- address poisoning ----------------------------------------------
     try:
@@ -298,6 +386,7 @@ def assess(address: str, chain: str = "eth", asset: Optional[dict] = None,
         "risk": risk, "confidence": confidence,
         "assessment": _statement(signals, risk, confidence, hit),
         "signals": [asdict(s) for s in signals],
+        "risk_categories": own_cats,
         "caveats": caveats,
         "verification": {"status": v["status"], "headline": verify_mod.headline(v)},
         "totals": {"received": received, "sent": sent,
@@ -318,9 +407,19 @@ def _statement(signals: List[Signal], risk: int, confidence: str, hit) -> str:
     if "automated collection" in names or "burst of activity" in names:
         parts.append("The pattern of incoming funds indicates an automated sweep rather "
                      "than owners moving their own money.")
-    if "sanctions exposure" in names:
-        parts.append("Funds moved on to sanctioned wallets, which puts this in "
-                     "law-enforcement territory.")
+    if names & {"sent to sanctioned", "received from sanctioned"}:
+        parts.append("Funds moved to or came from wallets on an official sanctions list, "
+                     "which puts this in law-enforcement territory.")
+    if names & {"sent to DPRK-attributed", "received from DPRK-attributed"}:
+        parts.append("Funds moved to or came from wallets attributed to North Korean state actors.")
+    if names & {"sent to terrorism-listed", "received from terrorism-listed"}:
+        parts.append("Funds moved to or came from wallets listed for terrorism financing.")
+    if "received hack or ransomware proceeds" in names:
+        parts.append("It received funds from wallets named for a hack or for ransomware.")
+    if "sent to scam, hack or darknet" in names:
+        parts.append("It sent funds to wallets named for fraud, a hack or a darknet market.")
+    if "sent to high-risk exchange" in names:
+        parts.append("Some value reached an exchange named in a sanctions or money-laundering action.")
     if "mixer exposure" in names:
         parts.append("Part of the value entered a mixer, where on-chain tracing ends.")
     if "exchange contact" in names:

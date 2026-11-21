@@ -8979,6 +8979,93 @@ finally:
     bulk134.DB_PATH, bulk134.HIDDEN_PATH = real134
     bulk134._reset()
 
+section("135. Exposure: sanctioned, DPRK and terrorism counterparties are never cut (add-risk-engine 2.1)")
+import json as json135, pathlib as pathlib135, time as time135, requests as requests135
+from chainrecon import assess as assess135, verify as verify135
+from chainrecon.labels import bulk as bulk135
+dir135 = pathlib135.Path(tempfile.mkdtemp())
+real135 = (bulk135.DB_PATH, bulk135.HIDDEN_PATH, chains.transfers, verify135.reconcile, assess135.freeze.check,
+           assess135.poisoning.baited_payments, assess135.poisoning.lookalikes, assess135.poisoning.campaign,
+           requests135.get, chains.OFFLINE)
+bulk135.DB_PATH, bulk135.HIDDEN_PATH = dir135 / "bulk_labels.sqlite", dir135 / "hidden_labels.json"
+bulk135._reset()
+labels._KNOWN.clear()
+ME135 = "bc1q" + "m" * 38
+SENDERS135 = ["bc1q" + f"{i:038d}" for i in range(45)]
+SANC135, DPRK135, OUTS135, HACK135 = SENDERS135[39], "bc1q" + "d" * 38, "bc1q" + "s" * 38, "bc1q" + "h" * 38
+rows135 = [{"from": a, "to": ME135, "value": round(1.0 - i * 0.02, 4), "timestamp": 1000 + i, "hash": f"in{i}",
+            "symbol": "BTC"} for i, a in enumerate(SENDERS135)]
+rows135[39]["value"] = 0.0001
+rows135 += [{"from": ME135, "to": OUTS135, "value": 0.00002, "timestamp": 5000, "hash": "o1", "symbol": "BTC"},
+            {"from": ME135, "to": DPRK135, "value": 0.5, "timestamp": 5001, "hash": "o2", "symbol": "BTC"},
+            {"from": HACK135, "to": ME135, "value": 3.0, "timestamp": 5002, "hash": "i9", "symbol": "BTC"},
+            {"from": ME135, "to": SANC135, "value": 0.3, "timestamp": 5003, "hash": "o3", "symbol": "BTC",
+             "kind": "coinjoin"}]
+
+
+def store135(dataset, kind, rows):
+    bulk135.replace_dataset({"dataset": dataset, "title": dataset, "source": dataset, "source_kind": kind,
+                             "url": "", "licence": "", "imported_at": "2026-11-21"},
+                            [{"key": k, "chain": "btc", "name": "row", "type": t, "category": c, "upstream": "",
+                              "licence": "", "imported_at": "2026-11-21", "lastmod": "", "confidence": "",
+                              "strength": 3, "kind": "attribution", "actor": "",
+                              "sanction": json135.dumps(sc) if sc else ""} for k, t, c, sc in rows])
+
+
+try:
+    store135("ofac-0xb10c", "official-list", [(SANC135, "sanctioned", "", None), (OUTS135, "sanctioned", "", None)])
+    store135("os-us_ofac_sdn", "official-list",
+             [(DPRK135, "sanctioned", "", {"list": "OFAC SDN", "program": "DPRK3"})])
+    store135("wallet-attribution", "aggregator", [(HACK135, "scam", "hack", None)])
+    chains.transfers = lambda address, chain="btc", limit=1000, asset=None, **kw: list(rows135)
+    verify135.reconcile = lambda *a, **k: {"status": "verified"}
+    assess135.freeze.check = lambda *a, **k: []
+    assess135.poisoning.baited_payments = lambda *a, **k: []
+    assess135.poisoning.lookalikes = lambda *a, **k: []
+    assess135.poisoning.campaign = lambda *a, **k: None
+
+    def no_network(*a, **k):
+        raise AssertionError("network used")
+    requests135.get = no_network
+    a135 = assess135.assess(ME135, "btc")
+    sig135 = {s["name"]: s for s in a135["signals"]}
+    rec135 = sig135.get("received from sanctioned")
+    check("the 40th sender, 0.0001 BTC from an OFAC wallet, is reported with weight 50",
+          rec135 is not None and rec135["weight"] == 50
+          and rec135["evidence"]["counterparties"][0]["address"] == SANC135
+          and rec135["evidence"]["counterparties"][0]["value"] == 0.0001
+          and rec135["evidence"]["counterparties"][0]["basis"] == "OFAC SDN", str(sig135.keys()))
+    check("a dust payment to a sanctioned wallet is reported; the CoinJoin row is not counted",
+          {c["address"] for c in sig135["sent to sanctioned"]["evidence"]["counterparties"]} == {OUTS135, DPRK135}
+          and abs(sig135["sent to sanctioned"]["evidence"]["amount"] - 0.50002) < 1e-9,
+          str(sig135["sent to sanctioned"]["evidence"]))
+    check("an OFAC DPRK3 recipient gives 'sent to DPRK-attributed' as well as 'sent to sanctioned'",
+          "sent to DPRK-attributed" in sig135 and DPRK135 in [c["address"] for c in
+                                                              sig135["sent to sanctioned"]["evidence"]["counterparties"]])
+    check("hack proceeds received from a top sender are reported",
+          sig135.get("received hack or ransomware proceeds", {}).get("weight") == 40)
+    check("the old fixed buckets are gone", "sanctions exposure" not in sig135)
+    check("the statement says it in words",
+          "official sanctions list" in a135["assessment"] and "North Korean" in a135["assessment"])
+    chains.OFFLINE = True
+    off135 = assess135.assess(ME135, "btc")
+    check("--offline reports the same signals and makes no request",
+          [s["name"] for s in off135["signals"]] == [s["name"] for s in a135["signals"]])
+    chains.OFFLINE = real135[9]
+    many135 = [{"from": "bc1q" + f"{i:038x}", "to": ME135, "value": 0.001 + i * 1e-6, "timestamp": i,
+                "hash": f"m{i}", "symbol": "BTC"} for i in range(1000)]
+    chains.transfers = lambda address, chain="btc", limit=1000, asset=None, **kw: list(many135)
+    t135 = time135.perf_counter()
+    assess135.assess(ME135, "btc")
+    took135 = time135.perf_counter() - t135
+    check("1,000 counterparties assess in under 0.5 s", took135 < 0.5, f"{took135:.3f} s")
+finally:
+    (bulk135.DB_PATH, bulk135.HIDDEN_PATH, chains.transfers, verify135.reconcile, assess135.freeze.check,
+     assess135.poisoning.baited_payments, assess135.poisoning.lookalikes, assess135.poisoning.campaign,
+     requests135.get, chains.OFFLINE) = real135
+    bulk135._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
