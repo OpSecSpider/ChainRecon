@@ -26,7 +26,9 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
                (heuristics: lightning-channel, xmr-atomic-swap)
   untrusted.py  — per-format escaping of text ChainRecon did not write
   steptrace.py  — transfer keys, direction, counterparty groups and panel-only
-                  noise for GET /api/transfers (step-by-step tracing in the page)
+                  noise for GET /api/transfers (step-by-step tracing in the page);
+                  step-graph caps (LIMITS) and the Python check of a saved
+                  investigation file (check_investigation, drawn)
 ```
 
 - **Analysis modules talk to `chains.py`, not to fetchers.** A new chain is added
@@ -49,9 +51,24 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
   in the page as a journal of steps (seed + chosen rows, an auto trace as step 0) and is
   redrawn from it, so *Undo* is exact; the server keeps no step state.
   *Save investigation* downloads `chainrecon-steps_<chain>_<seed[:12]>.json`
-  (`{"chainrecon_steps": 1, chain, asset, seed, saved, steps, notes}`); *Open* reads it in
-  the browser with no request, checks its shape and caps and refuses it whole otherwise,
-  and draws its text through `esc`/`safeUrl` like chain data.
+  (`{"chainrecon_steps": 2, chain, asset, seed, fanout, saved, steps, notes}`; a step is
+  `{address, keys, edges}`, `{expand, addresses}` or the auto trace `{auto, address,
+  graph}`; format-1 files without `fanout` and expand steps still open); *Open* reads it
+  in the browser with no request, checks its shape and caps and refuses it whole
+  otherwise, and draws its text through `esc`/`safeUrl` like chain data.
+- **Summary nodes and case graphs** (`add-graph-summaries`, phase-4 item 4.7). The page
+  decides summaries each time it draws the journal (`journalGraph`/`drawnSet`;
+  `steptrace.drawn` is the same rule in Python): per step, direction and symbol, the
+  `fanout` largest new counterparties are drawn and the rest are one summary node,
+  expanded on click by an `{expand, addresses}` step. `/api/trace` puts `others`
+  (`count`, `value`, `tx`, `usd`) on each followed node from the ranking `chains.flows`
+  already made (`rest=True`); the page draws it as "+N more recipients" and *Load them*
+  is one `/api/transfers` counterparty request. The terminal tree, exports and reference
+  cases do not read `others`. `GET /api/limits` gives the caps `serve` was started with.
+  `chainrecon case add-graph NAME FILE` checks a saved file with
+  `steptrace.check_investigation` and keeps it in the case under `graphs`;
+  `GET /api/cases` and `GET /api/case-graph?case=NAME&n=N` serve them read-only (plain
+  case names only, the stored graph checked again before it is sent).
 - **Output modules render data and do not fetch:** `render.py` (terminal),
   `report.py` (HTML/Markdown/JSON case file), `evidence.py` (HTML/Markdown/JSON/PDF
   evidence pack), `export.py` (GEXF/GraphML/CSV graph), `analysis.export_csv`
@@ -186,7 +203,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
 | `tonapi_names.json`, `tronscan_tags.json` | `labels/tonapi.py`, `labels/tronscan.py` | explorer tags, cached for 7 days |
 | `watchlist.json` | `watch.py` | watched addresses and their last seen transfer |
-| `cases/*.json` | `case.py` | investigation cases (`chainrecon_case` format marker) |
+| `cases/*.json` | `case.py` | investigation cases (`chainrecon_case` format marker; optional `graphs`: step graphs added by `case add-graph`, at most 20, each at most 10 MB) |
 
 Reports go to `~/chainrecon-reports/` unless `--out` says otherwise.
 
@@ -284,11 +301,22 @@ up transactions, dust and calls; TRC-20 recomputes dust from the rows, as ERC-20
 a cut increment leaves a gap and the record becomes the increment's, cut. Records
 without `newest_ts` are read once from the top; `--fresh` reads from the top.
 
-**Step graphs** (`add-step-trace-ui`). A step-by-step graph holds at most 300
-addresses and 3000 transfers; an addition (ticked rows or groups, *Add all outgoing /
-incoming*) that would pass either is refused whole before any change ("the graph holds
-at most 300 addresses (N now); nothing added"). A saved file over the caps, or with a
-note over 2000 characters, is refused whole on *Open*. Per click the server holds one
+**Step graphs** (`add-step-trace-ui`, `add-graph-summaries`). A step-by-step graph
+draws at most `--graph-nodes` addresses (default 300, 50–1000; a summary node counts as
+one) and holds at most `--graph-transfers` transfers (default 3000, 100–10000, summarised
+ones included); per step, direction and symbol at most `--graph-fanout` new
+counterparties (default 20, 5–100) are drawn one by one, the rest collapse into one
+summary node that the user expands on demand (no request). `chainrecon serve` refuses a
+value outside its range before starting; the page reads the caps from `/api/limits`
+(300 / 3000 / 20 if it cannot, said in the status line). An addition or expansion
+(ticked rows or groups, *Add all outgoing / incoming*, *Expand chosen / all*) that would
+pass a cap is refused whole before any change ("the graph holds at most 300 addresses
+(N now); nothing added"). A saved file over the maximum caps (1000 / 10000), or with a
+note over 2000 characters, is refused whole on *Open*; one within the maxima but over the
+server's caps is refused with the option to raise ("start the server with
+--graph-nodes 450 or more"). An auto trace's left-out counterparties are three numbers
+per node from the read the trace already made; *Load them* is one request of at most
+200 groups. Largest structure in the page: the journal, at most 10 000 rows. Per click the server holds one
 address's rows for one asset (at most `--history-pages` × 1000 on EVM, as `trace`);
 `/api/transfers` returns at most 200 rows or groups a page, and the page reads a group's
 or a direction's rows 200 a request. Exchange, mixer and bridge nodes and nodes with

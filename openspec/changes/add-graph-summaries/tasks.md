@@ -18,7 +18,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 `openspec/docs/architecture.md` (Layers: routes and case graphs; Resource limits: 4.7 caps), `README.md` (web UI summaries, `serve` options, `case add-graph`), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name the options, ranges, routes and file format 2.
+- [x] 3.1 `openspec/docs/architecture.md` (Layers: routes and case graphs; Resource limits: 4.7 caps), `README.md` (web UI summaries, `serve` options, `case add-graph`), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name the options, ranges, routes and file format 2.
 - [ ] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed) and `openspec validate add-graph-summaries --strict`; HANDOFF.md. Verify: both pass.
 
 ## Workflow follow-up
