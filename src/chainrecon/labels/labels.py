@@ -1268,11 +1268,33 @@ def attribution(address: str) -> Optional[dict]:
         address = addresses.ton_friendly(address) or address
     hit = _KNOWN.get(address.lower())
     if hit:
-        return as_disputed(hit)
+        out = dict(as_disputed(hit))
+        # a disputed claim names no entity until it is reviewed (add-entity-model decision 3)
+        out["entity"] = None if out.get("disputed") else entity_ref(hit.get("entity"), "curated")
+        return out
     imported = bulk.lookup_imported(address)
+    if imported:
+        imported["entity"] = entity_ref(imported.get("actor"), imported.get("entity_how"))
     if imported and bulk.tier(imported) < bulk.OTHER_TIER:
         return imported
-    return bulk.lookup(address) or imported
+    found = bulk.lookup(address)
+    if found:
+        found["entity"] = entity_ref(found.get("set_entity"), "set")
+        return found
+    return imported
+
+
+def entity_ref(entity_id, how) -> Optional[dict]:
+    """{id, name, how} for an id named by a label's source (add-entity-model
+    decision 3), or None. A curated `same_as` or a GraphSense alias id gives the
+    record's own id; an id with no record keeps itself as the name, `missing`."""
+    entity_id = str(entity_id or "").strip()
+    if not entity_id or not how:
+        return None
+    rec = entity(entity_id)
+    if rec is None:
+        return {"id": entity_id, "name": entity_id, "how": how, "missing": True}
+    return {"id": rec["id"], "name": rec["name"], "how": how}
 
 
 def lookup(address: str) -> Optional[dict]:
@@ -1281,12 +1303,16 @@ def lookup(address: str) -> Optional[dict]:
     _load()
     if len(address) == 48 or ":" in address:          # TON, in whatever spelling
         address = addresses.ton_friendly(address) or address
-    found = attribution(address) or _match_partial(address)
+    found = attribution(address)
+    if found:
+        return found
+    found = _match_partial(address)
     if not found and (len(address) == 48 or ":" in address):
         found = tonapi.lookup(address)              # cached explorer tag, no network here
     elif not found and len(address) == 34 and address.startswith("T"):
         found = tronscan.lookup(address)
-    return found
+    # partial matches and explorer tags name no entity (add-entity-model decision 3)
+    return dict(found, entity=None) if found else found
 
 
 def enrich(addrs, chain: str) -> None:

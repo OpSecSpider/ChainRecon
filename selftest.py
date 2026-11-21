@@ -7646,6 +7646,95 @@ finally:
     bulk114._reset()
     labels._KNOWN.clear()
 
+section("115. An address's entity comes from the source of its shown label (add-entity-model 1.3)")
+import sqlite3 as sqlite115, pathlib as pathlib115
+from chainrecon.labels import bulk as bulk115
+dir115 = pathlib115.Path(tempfile.mkdtemp())
+real115 = (bulk115.DB_PATH, bulk115.HIDDEN_PATH)
+bulk115.DB_PATH, bulk115.HIDDEN_PATH = dir115 / "bulk_labels.sqlite", dir115 / "hidden_labels.json"
+bulk115._reset()
+bulk115._hidden_cache.clear()
+A115 = {n: "0x" + f"{i:02d}" * 20 for i, n in enumerate(
+    ("cur", "disp", "set", "tag", "wa", "heur", "hid", "miss", "alias", "noent", "same"), start=40)}
+try:
+    meta115 = lambda ds: {"dataset": ds, "title": ds, "source": ds, "source_kind": "research", "url": "",
+                          "licence": "CC0", "imported_at": "2026-11-21"}
+    row115 = lambda key, actor="", kind="attribution", how="", name="row": {
+        "key": key, "chain": "eth", "name": name, "type": "exchange", "category": "exchange", "upstream": "",
+        "licence": "CC0", "imported_at": "2026-11-21", "lastmod": "", "confidence": "high",
+        "strength": 2 if kind == "attribution" else 0, "kind": kind, "actor": actor, "entity_how": how}
+    bulk115.replace_dataset(meta115("graphsense-tagpacks"),
+                            [row115(A115["tag"], "kucoin"), row115(A115["heur"], "kucoin", "heuristic"),
+                             row115(A115["hid"], "kucoin"), row115(A115["miss"], "796"),
+                             row115(A115["alias"], "kucoinglobal"), row115(A115["same"], "huobi"),
+                             row115(A115["noent"])],
+                            entities=[{"id": "kucoin", "name": "KuCoin", "categories": ["exchange"],
+                                       "aliases": ["kucoinglobal"], "website": "kucoin.com"},
+                                      {"id": "okex", "name": "OKX", "website": "okx.com"},
+                                      {"id": "bitget", "name": "Bitget"}])
+    bulk115.replace_dataset(meta115("wallet-attribution"), [row115(A115["wa"], "bitget", how="name match")])
+    c115 = sqlite115.connect(bulk115.DB_PATH)
+    with c115:
+        c115.execute("INSERT INTO labels VALUES (?, 'eth', 'okx')", (A115["set"],))
+        c115.execute("INSERT INTO sets VALUES ('okx', 'OKX deposit address', 'exchange', 'deposit', 'OKX fixture', "
+                     "'self-published', '2026-09-08', '', 1, 0, 'okex')")
+    c115.close()
+    bulk115._reset()
+    bulk115.hide(A115["hid"], "graphsense-tagpacks", "fixture", today="2026-11-21")
+    labels._KNOWN.clear()
+    labels._load()
+    labels._KNOWN[A115["cur"]] = {"name": "KuCoin 7", "type": "exchange", "source": "fixture",
+                                  "source_kind": "research", "entity": "kucoin"}
+    labels._KNOWN[A115["disp"]] = {"name": "KuCoin 8", "type": "exchange", "source": "fixture",
+                                   "source_kind": "research", "entity": "kucoin", "disputed": "fixture"}
+    ent115 = lambda k: (labels.lookup(A115[k]) or {}).get("entity", "no label")
+    check("a curated entry's entity field → curated",
+          ent115("cur") == {"id": "kucoin", "name": "KuCoin", "how": "curated"}, str(ent115("cur")))
+    check("a disputed curated entry names no entity", ent115("disp") is None, str(ent115("disp")))
+    check("an exchange-published set's entity → set",
+          ent115("set") == {"id": "okex", "name": "OKX", "how": "set"}, str(ent115("set")))
+    check("a GraphSense tag's actor → actor tag",
+          ent115("tag") == {"id": "kucoin", "name": "KuCoin", "how": "actor tag"}, str(ent115("tag")))
+    check("a matched wallet-attribution name → name match",
+          ent115("wa") == {"id": "bitget", "name": "Bitget", "how": "name match"}, str(ent115("wa")))
+    check("an address known only to heuristic rows has no label and so no entity",
+          labels.lookup(A115["heur"]) is None)
+    check("a hidden row gives neither label nor entity", labels.lookup(A115["hid"]) is None)
+    check("an actor id with no record is kept and marked missing",
+          ent115("miss") == {"id": "796", "name": "796", "how": "actor tag", "missing": True}, str(ent115("miss")))
+    check("a GraphSense alias id resolves to its actor", ent115("alias")["id"] == "kucoin", str(ent115("alias")))
+    check("a curated same_as gives the curated record: huobi → cr:htx",
+          ent115("same") == {"id": "cr:htx", "name": "HTX", "how": "actor tag"}, str(ent115("same")))
+    check("a row without an actor has a label but entity null",
+          labels.lookup(A115["noent"])["name"] == "row" and ent115("noent") is None)
+    check("knowing the entity does not change the label's type or risk",
+          labels.type_of(A115["tag"]) == "exchange" and labels.risk_score(A115["tag"]) == labels.RISK["exchange"])
+    check("the curated entry in memory is not changed by the lookup",
+          labels._KNOWN[A115["cur"]]["entity"] == "kucoin")
+    old115 = dir115 / "old.sqlite"
+    bulk115.DB_PATH = old115
+    bulk115._reset()
+    o115 = sqlite115.connect(old115)
+    o115.execute("CREATE TABLE imported (key TEXT NOT NULL, dataset TEXT NOT NULL, chain TEXT, name TEXT, type TEXT, "
+                 "category TEXT, upstream TEXT, licence TEXT, imported_at TEXT, lastmod TEXT, confidence TEXT, "
+                 "strength INTEGER, kind TEXT, actor TEXT, sanction TEXT, PRIMARY KEY (key, dataset)) WITHOUT ROWID")
+    o115.execute("CREATE TABLE datasets (dataset TEXT PRIMARY KEY, title TEXT, source TEXT, source_kind TEXT, "
+                 "url TEXT, licence TEXT, count INTEGER, imported_at TEXT)")
+    o115.execute("CREATE TABLE labels (key TEXT PRIMARY KEY, chain TEXT, set_name TEXT) WITHOUT ROWID")
+    o115.execute("CREATE TABLE sets (set_name TEXT PRIMARY KEY, name TEXT, type TEXT, role TEXT, source TEXT, "
+                 "source_kind TEXT, snapshot TEXT, url TEXT, count INTEGER, imported_at INTEGER)")
+    o115.execute("INSERT INTO imported VALUES (?, 'x', 'eth', 'Old', 'exchange', 'exchange', '', '', '', '', "
+                 "'high', 2, 'attribution', '', NULL)", (A115["tag"],))
+    o115.commit()
+    o115.close()
+    check("a database from before this change answers entity null (task 1.1)",
+          labels.lookup(A115["tag"])["name"] == "Old" and ent115("tag") is None, str(labels.lookup(A115["tag"])))
+finally:
+    bulk115.DB_PATH, bulk115.HIDDEN_PATH = real115
+    bulk115._reset()
+    bulk115._hidden_cache.clear()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

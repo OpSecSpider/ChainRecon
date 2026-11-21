@@ -457,6 +457,9 @@ def lookup_imported(address: str) -> Optional[dict]:
     if row is None:
         return None
     name, entity = row["name"], None
+    # the address's entity (add-entity-model decision 3): the row's actor, set by
+    # GraphSense or by matching a wallet-attribution name (entity_how)
+    how = (row.get("entity_how") or "actor tag") if row["actor"] else ""
     if tier(row) == 0 and row["type"] == "sanctioned":
         # the official list gives the flag; another dataset's sanctions tag
         # (GraphSense `aidecisions_ofac`) may give the sanctioned entity's name
@@ -475,8 +478,8 @@ def lookup_imported(address: str) -> Optional[dict]:
             "chain": row["chain"], "dataset": row["dataset"], "upstream": row["upstream"],
             "licence": row["licence"], "confidence": row["confidence"],
             "strength": row["strength"], "kind": row["kind"], "category": row["category"],
-            "actor": row["actor"] or "",
-            "entity": entity["name"] if entity else ""}
+            "actor": row["actor"] or "", "entity_how": how,
+            "sanctioned_as": entity["name"] if entity else ""}
 
 
 def sanction_claims(rows: List[dict]) -> List[dict]:
@@ -540,18 +543,18 @@ def lookup(address: str, include_hidden: bool = False) -> Optional[dict]:
     if c is None:
         return None
     row = c.execute("SELECT s.name, s.type, s.role, s.source, s.source_kind, s.snapshot, l.chain, "
-                    "s.set_name, s.url "
+                    "s.set_name, s.url, s.entity "
                     "FROM labels l JOIN sets s USING (set_name) WHERE l.key = ?",
                     (address.strip().lower(),)).fetchone()
     if not row:
         return None
-    name, typ, role, source, kind, snapshot, chain, set_name, url = row
+    name, typ, role, source, kind, snapshot, chain, set_name, url, ent = row
     hid = hidden_entry(address, set_name)
     if hid and not include_hidden:
         return None
     return {"name": name, "type": typ, "role": role, "source": source,
             "source_kind": kind, "added": snapshot, "chain": chain, "dataset": set_name,
-            "url": url or "", "hidden": hid}
+            "url": url or "", "hidden": hid, "set_entity": ent or ""}
 
 
 def sets() -> Dict[str, dict]:
