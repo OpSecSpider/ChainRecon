@@ -310,7 +310,9 @@ def describe(e: Dict) -> str:
         parts.append(f"upstream {s['upstream']}" if s["upstream"] else NO_UPSTREAM)
         parts.append(f"licence {s['licence']}" if s["licence"] else "licence not recorded")
         dates = f"imported {s['imported_at'] or '—'}"
-        if s["lastmod"]:
+        if s.get("version"):
+            dates += f", OpenSanctions version {s['version']}"
+        elif s["lastmod"]:
             dates += f", upstream date {s['lastmod']}"
         parts.append(dates)
         if s["confidence"]:
@@ -337,4 +339,15 @@ def describe(e: Dict) -> str:
     hidden = [r["dataset"] for r in srcs if r.get("hidden")]
     if hidden:
         parts.append("hidden on this machine: " + ", ".join(dict.fromkeys(hidden)))
+    if e.get("sanctions_line"):
+        parts.append(e["sanctions_line"])
+    parts += opensanctions_citations(srcs)
     return "; ".join(parts)
+
+
+def opensanctions_citations(sources: List[dict]) -> List[str]:
+    """'OpenSanctions (CC BY-NC 4.0), source: <publisher>' once per publisher whose
+    list gives a non-hidden row (add-opensanctions: the licence asks for attribution)."""
+    pubs = [r["upstream"] for r in sources
+            if r["dataset"].startswith("os-") and r["kind"] != "heuristic" and not r.get("hidden")]
+    return [f"OpenSanctions (CC BY-NC 4.0), source: {p}" for p in dict.fromkeys(pubs) if p]

@@ -47,7 +47,7 @@ Map currency to candidate chains: `XBT`/`BTC`/`Bitcoin` → btc; `ETH`/`Ethereum
 
 ### 5. Rows, types and tiers
 
-One `imported` row per (address, `os-<source>`): `name` "<list short name> (sanctioned)" or "Lazarus Group — FBI attribution", `type` `sanctioned` (or `scam` / category `hack` for the FBI list), `source_kind` `official-list`, strength 3, kind `attribution`, `confidence` `authority_data`, `licence` "CC BY-NC 4.0 (OpenSanctions); source: <publisher>", `upstream` the publisher, `actor` `os:<holder id>`, `entity_how` `sanctions list`, and `sanction` JSON `{list, authority, program, startDate, sourceUrl}` from the holder's sanctions in that source.
+One `imported` row per (address, `os-<source>`): `name` "<list short name> (sanctioned)" or "Lazarus Group — FBI attribution", `type` `sanctioned` (or `scam` / category `hack` for the FBI list), `source_kind` `official-list`, strength 3, kind `attribution`, `confidence` `authority_data`, `licence` "CC BY-NC 4.0 (OpenSanctions)" (the publisher is the `upstream`; the provenance note adds one "OpenSanctions (CC BY-NC 4.0), source: <publisher>" per list, so it is not repeated), `upstream` the publisher, `actor` `os:<holder id>`, `entity_how` `sanctions list`, and `sanction` JSON `{list, authority, program, startDate, sourceUrl}` from the holder's sanctions in that source.
 
 `lookup_imported()` today orders by (tier, -strength, dataset). With several tier-0 rows a `sanctioned` row must win over the FBI `scam` row, so the key becomes (tier, not sanctioned, -strength, dataset). `sanction_claims()` keeps ignoring tier-0 rows, so decision 12 is unchanged: a GraphSense `aidecisions_ofac` tag still never makes an address sanctioned.
 

@@ -309,7 +309,7 @@ def _sanction_of(holder: Optional[dict], source: str, publisher: str,
 def rows_for(source: str, parsed: dict, publisher: str, today: str, version: str) -> Tuple[list, list]:
     """(imported rows, holder records) for one parsed source (decisions 5, 7)."""
     conf = SOURCES[source]
-    licence = f"{LICENCE} (OpenSanctions); source: {publisher}"
+    licence = f"{LICENCE} (OpenSanctions)"
     rows = []
     for w in parsed["wallets"]:
         hid = next((h for h in w["holders"] if h in parsed["holders"]), "")

@@ -883,6 +883,7 @@ async function inspect(addr){
       kv('address',`<span class="mono">${esc(short(addr))}</span>`)+
       (p.label?kv('label',pill(p.type,p.label)):kv('type',pill(p.type)))+
       (p.entity?kv('entity',`<span title="${esc(p.entity.id)} · ${esc(p.entity.how)}">${esc(p.entity.name)}</span>`):'')+
+      ((p.sanctioned_by||[]).length?kv('sanctioned by',(p.sanctioned_by||[]).map(s=>`<span title="${esc(s.authority)}${s.program?' · '+esc(s.program):''}">${esc(s.list)}</span>`).join(', ')+(p.sanctioned_as?` — ${esc(p.sanctioned_as)}`:'')):'')+
       kv('risk',`${p.risk||0}/100`)+
       basis+
       `<a class="btnlink" href="${safeUrl(addrUrl(addr))}" target="_blank" rel="noopener">Open on explorer ↗</a>`);

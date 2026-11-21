@@ -12,7 +12,7 @@
 
 - [x] 2.1 `sanctioned_by` / `sanctioned_as` and the holder entity in the label object (`/api/label`, `/api/profile`, `/api/trace` node labels, JSON reports, case files, evidence provenance); "Sanctioned: <lists> — <holder>" in text output (decision 6). Verify: selftest — Garantex on three lists, only-0xB10C address, not-sanctioned address gives `[]` and `""`.
 - [x] 2.2 `labels why` shows publisher, programme, source URL (http/https only), OpenSanctions version and licence per row; `labels entity` / `GET /api/entity` give the stored FtM `schema` and `sanctions`. Verify: selftest — hostile alias and `javascript:` URL shown as text with no link in HTML; `Person` schema in JSON; `--offline` output identical.
-- [ ] 2.3 Citation "OpenSanctions (CC BY-NC 4.0), source: <publisher>" in reports and evidence packs; side panel lists the sanctioning lists as escaped text. Verify: selftest on the HTML/MD/JSON report of a fixture address; by hand in the web UI.
+- [x] 2.3 Citation "OpenSanctions (CC BY-NC 4.0), source: <publisher>" in reports and evidence packs; side panel lists the sanctioning lists as escaped text. Verify: selftest on the HTML/MD/JSON report of a fixture address; by hand in the web UI.
 
 ## 3. Checks and docs
 

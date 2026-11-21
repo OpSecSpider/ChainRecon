@@ -8645,7 +8645,8 @@ try:
           in why128, why128)
     check("labels why shows the OpenSanctions version and the CC BY-NC 4.0 licence with the publisher",
           "OpenSanctions version 20261121-x" in why128
-          and "CC BY-NC 4.0 (OpenSanctions); source: Foreign, Commonwealth & Development Office" in why128, why128)
+          and "licence : CC BY-NC 4.0 (OpenSanctions)" in why128
+          and "upstream : Foreign, Commonwealth & Development Office" in why128, why128)
     check("a javascript: URL is not shown", "javascript" not in why128 and "list entry" not in why128, why128)
     j128 = entities128.describe("os:NK-x")
     check("labels entity --json: schema Person, the hostile alias as plain text, no javascript: URL",
@@ -8663,6 +8664,59 @@ try:
 finally:
     bulk128.DB_PATH, bulk128.HIDDEN_PATH = real128
     bulk128._reset()
+    labels._KNOWN.clear()
+
+section("129. OpenSanctions cited in reports and evidence packs; the side panel lists the sanctioning lists (add-opensanctions 2.3)")
+import pathlib as pathlib129, re
+from chainrecon.labels import bulk as bulk129, opensanctions as os129, audit as audit129
+from chainrecon import report as report129, webapp as webapp129
+dir129 = pathlib129.Path(tempfile.mkdtemp())
+real129 = (bulk129.DB_PATH, bulk129.HIDDEN_PATH)
+bulk129.DB_PATH, bulk129.HIDDEN_PATH = dir129 / "bulk_labels.sqlite", dir129 / "hidden_labels.json"
+bulk129._reset()
+labels._KNOWN.clear()
+A129 = "0x" + "f1" * 20
+EVIL129 = "Evil <img src=x onerror=alert(1)> | =HYPERLINK(1)"
+try:
+    for src129, pub129 in (("us_ofac_sdn", "Office of Foreign Assets Control"),
+                           ("jp_mof_sanctions", "Ministry of Finance")):
+        parsed129 = {"wallets": [{"id": "w", "key": A129, "chain": "eth", "holders": ["NK-e"], "topics": [],
+                                  "source_url": "", "sanctions": []}],
+                     "holders": {"NK-e": {"id": "NK-e", "schema": "Organization", "name": EVIL129, "aliases": [],
+                                          "jurisdictions": [], "website": "", "topics": [], "lastmod": "",
+                                          "sanctions": []}}, "skipped": {}}
+        rows129, holders129 = os129.rows_for(src129, parsed129, pub129, "2026-11-21", "v1")
+        bulk129.replace_dataset({"dataset": os129.dataset_name(src129), "title": src129, "source": src129,
+                                 "source_kind": "official-list", "url": "", "licence": os129.LICENCE,
+                                 "imported_at": "2026-11-21", "version": "v1"}, rows129, holders=holders129)
+    p129 = audit129.provenance(A129)
+    check("the provenance note cites OpenSanctions once per publisher",
+          "OpenSanctions (CC BY-NC 4.0), source: Office of Foreign Assets Control" in p129["note"]
+          and "OpenSanctions (CC BY-NC 4.0), source: Ministry of Finance" in p129["note"]
+          and p129["note"].count("source: Office of Foreign Assets Control") == 1
+          and "OpenSanctions version v1" in p129["note"], p129["note"])
+    check("the provenance note carries the sanctions line",
+          f"Sanctioned: OFAC SDN, Japan MoF — {EVIL129}" in p129["note"], p129["note"])
+    md129 = "".join(report129._md_provenance({"label_evidence": {A129: p129}, "subject": A129, "chain": "eth"}))
+    check("the Markdown case file cites OpenSanctions and escapes the holder's name",
+          "OpenSanctions (CC BY\\-NC 4.0)" in md129 or "OpenSanctions (CC BY-NC 4.0)" in md129)
+    check("the Markdown case file cannot open raw HTML or a new cell from the holder's name",
+          not re.search(r"(?<!\\)<img", md129) and "\\<img" in md129 and "\\| =HYPERLINK" in md129, md129[-400:])
+    bulk129.hide(A129, "os-jp_mof_sanctions", "fixture", today="2026-11-21")
+    check("a hidden list is no longer cited",
+          "source: Ministry of Finance" not in audit129.provenance(A129)["note"]
+          and "source: Office of Foreign Assets Control" in audit129.provenance(A129)["note"],
+          audit129.provenance(A129)["note"])
+    prof129 = webapp129.create_app().test_client().get(f"/api/label?address={A129}").get_json()
+    check("the page receives the lists and the holder as JSON text",
+          prof129["sanctioned_by"][0]["list"] == "OFAC SDN" and prof129["sanctioned_as"] == EVIL129)
+    html129 = (pathlib129.Path(webapp129.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+    check("the side panel shows the lists and the holder through esc()",
+          "kv('sanctioned by',(p.sanctioned_by||[]).map(s=>`<span title=\"${esc(s.authority)}" in html129
+          and "${esc(s.list)}</span>`).join(', ')+(p.sanctioned_as?` — ${esc(p.sanctioned_as)}`:'')" in html129)
+finally:
+    bulk129.DB_PATH, bulk129.HIDDEN_PATH = real129
+    bulk129._reset()
     labels._KNOWN.clear()
 
 print("\n" + "=" * 72)
