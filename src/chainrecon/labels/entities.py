@@ -165,6 +165,9 @@ def _counts(ids: List[str], known: List[tuple], want: Optional[str]) -> dict:
                 if any(e["dataset"] in (ds, bulk.ALL_DATASETS) for e in entries):
                     by_source[ds] = by_source.get(ds, 1) - 1
                     by_chain[chain or "?"] = by_chain.get(chain or "?", 1) - 1
+        # the temp-table writes opened a transaction on the shared connection; end
+        # it, or its read lock keeps the next import in this process from writing
+        c.commit()
     by_chain = {k: v for k, v in sorted(by_chain.items()) if v > 0}
     by_source = {k: v for k, v in sorted(by_source.items()) if v > 0}
     return {"by_chain": by_chain, "by_source": by_source, "total": sum(by_chain.values())}

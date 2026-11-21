@@ -8407,6 +8407,86 @@ finally:
     bulk124._reset()
     labels._KNOWN.clear()
 
+section("125. Sanctions-list holders as os: entities: kept properties only, merged across lists (add-opensanctions 1.4)")
+import json as json125, pathlib as pathlib125, sqlite3
+from chainrecon.labels import bulk as bulk125, opensanctions as os125, entities as entities125
+dir125 = pathlib125.Path(tempfile.mkdtemp())
+real125 = (bulk125.DB_PATH, bulk125.HIDDEN_PATH)
+bulk125.DB_PATH, bulk125.HIDDEN_PATH = dir125 / "bulk_labels.sqlite", dir125 / "hidden_labels.json"
+bulk125._reset()
+labels._KNOWN.clear()
+P125, G125 = "0x" + "b1" * 20, ["0x" + "b2" * 20, "0x" + "b3" * 20, "0x" + "b4" * 20]
+person125 = {"id": "NK-p", "schema": "Person", "caption": "Ivan Example",
+             "properties": {"name": ["Ivan Example"], "alias": ["I. Example"], "nationality": ["ru"],
+                            "birthDate": ["1980-02-03"], "passportNumber": ["P1234567"],
+                            "idNumber": ["ID-99"], "taxNumber": ["TAX-1"], "address": ["Lenina 1, Moscow"],
+                            "topics": ["sanction"]}}
+file125 = dir125 / "person.ftm.json"
+file125.write_text("\n".join(json125.dumps(e) for e in (
+    {"id": "w1", "schema": "CryptoWallet", "properties": {"publicKey": [P125], "currency": ["ETH"],
+                                                           "holder": ["NK-p"]}},
+    person125,
+    {"id": "s1", "schema": "Sanction", "properties": {"entity": ["NK-p"], "authority": ["FCDO"],
+                                                       "program": ["Russia"], "startDate": ["2024-05-01"]}})) + "\n")
+
+
+def store125(source, parsed, publisher="Pub"):
+    rows, holders = os125.rows_for(source, parsed, publisher, "2026-11-21", "v1")
+    return bulk125.replace_dataset({"dataset": os125.dataset_name(source), "title": source, "source": source,
+                                    "source_kind": "official-list", "url": "", "licence": os125.LICENCE,
+                                    "imported_at": "2026-11-21", "version": "v1"}, rows, holders=holders)
+
+
+def garantex125(source, key, program):
+    return {"wallets": [{"id": "w", "key": key, "chain": "eth", "holders": ["NK-g"], "topics": [],
+                         "source_url": "", "sanctions": []}],
+            "holders": {"NK-g": {"id": "NK-g", "schema": "Organization" if source != "gb_fcdo_sanctions"
+                                 else "Company", "name": "Garantex" if source != "gb_fcdo_sanctions"
+                                 else "GARANTEX EUROPE OU", "aliases": [], "jurisdictions": ["ee"],
+                                 "website": "", "topics": ["sanction"], "lastmod": "2026-11-01",
+                                 "sanctions": [{"authority": source, "program": program, "startDate": "",
+                                                "sourceUrl": ""}]}}, "skipped": {}}
+
+
+try:
+    store125("jp_mof_sanctions", os125.parse(file125, "2026-11-21"))
+    raw125 = sqlite3.connect(bulk125.DB_PATH)
+    dump125 = " ".join(str(v) for tbl in ("entities", "sanction_holders", "imported")
+                       for row in raw125.execute(f"SELECT * FROM {tbl}").fetchall() for v in row)
+    raw125.close()
+    check("a Person holder's birth date, passport, id, tax number and address are not stored anywhere",
+          not any(x in dump125 for x in ("1980-02-03", "P1234567", "ID-99", "TAX-1", "Lenina")), dump125[:300])
+    j125 = entities125.describe("os:NK-p")
+    check("labels entity --json shows schema Person, name, aliases, countries and the sanction",
+          j125 and j125["schema"] == "Person" and j125["name"] == "Ivan Example"
+          and j125["alias"] == ["I. Example"] and j125["jurisdiction"] == ["ru"]
+          and j125["sanctions"] == [{"authority": "FCDO", "program": "Russia", "list": "Japan MoF",
+                                     "startDate": "2024-05-01", "sourceUrl": ""}]
+          and j125["total"] == 1 and "birthDate" not in json125.dumps(j125), str(j125))
+    for src125, key125, prog125 in zip(("us_ofac_sdn", "gb_fcdo_sanctions", "fr_tresor_gels_avoir"), G125,
+                                       ("CYBER2", "Cyber", "UE 2025/389")):
+        store125(src125, garantex125(src125, key125, prog125))
+    g125 = labels.entity("os:NK-g")
+    check("one holder named by three lists is one record with three sanctions",
+          g125 and len(g125["sanctions"]) == 3
+          and {s["list"] for s in g125["sanctions"]} == {"OFAC SDN", "UK FCDO", "France DG Trésor"}
+          and bulk125.entity_count() == 2, f"{bulk125.entity_count()} {g125}")
+    check("the more specific schema and the other list's spelling (as an alias) are kept",
+          g125["schema"] == "Company" and "GARANTEX EUROPE OU" in g125["aliases"]
+          and g125["name"] == "Garantex", str(g125))
+    d125 = entities125.describe("garantex europe ou")
+    check("labels entity finds the holder by another list's spelling and lists its three addresses",
+          d125 and d125.get("id") == "os:NK-g" and d125["total"] == 3, str(d125)[:300])
+    bulk125.drop_dataset("os-gb_fcdo_sanctions")
+    g125b = labels.entity("os:NK-g")
+    check("dropping one list removes only its sanctions from the holder; other lists' holders stay",
+          g125b and {s["list"] for s in g125b["sanctions"]} == {"OFAC SDN", "France DG Trésor"}
+          and labels.entity("os:NK-p") is not None, str(g125b))
+finally:
+    bulk125.DB_PATH, bulk125.HIDDEN_PATH = real125
+    bulk125._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
