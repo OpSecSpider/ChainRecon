@@ -106,7 +106,7 @@ def build_guidance(r: dict) -> dict:
     steps: List[dict] = []
     exchanges = r["exchanges"]
     # an off-ramp finding names its company; its label text is the heuristic's, not a name
-    ex_names = sorted({f.get("company") or labels.company(f["label"]) for f in exchanges}) if exchanges else []
+    ex_names = sorted({f.get("company") or labels.company(f["label"], f.get("address")) for f in exchanges}) if exchanges else []
 
     if exchanges:
         headline = ("Good news, relatively speaking: the trail reaches a "

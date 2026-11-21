@@ -632,11 +632,12 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
                         f"{_e(sig['implication'])}.</div>")
     for f in d["key_findings"]:
         if f.get("memo"):
-            acts.append(f"<div class='box alert'><b>Deposit to {_e(labels.company(f['label']))} with memo "
+            acts.append(f"<div class='box alert'><b>Deposit to {_e(labels.company(f['label'], f.get('address')))} with memo "
                         f"{_e(f['memo'])}.</b> The memo names one account at the exchange, which holds "
                         "its owner's KYC and can freeze it. Quote the memo and the transaction hashes "
                         "below in the report to the exchange and the police.</div>")
-    exch = sorted({labels.company(f["label"]) for f in d["key_findings"] if f["type"] == "exchange"})
+    exch = sorted({labels.company(f["label"], f.get("address"))
+                   for f in d["key_findings"] if f["type"] == "exchange"})
     if exch:
         acts.append(f"<div class='box'><b>The funds reach {_e(', '.join(exch))}.</b> An exchange knows "
                     "who owns the receiving account and can freeze it on request. Give its compliance "

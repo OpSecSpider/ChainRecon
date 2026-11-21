@@ -7991,6 +7991,49 @@ finally:
     bulk119._hidden_cache.clear()
     labels._KNOWN.clear()
 
+section("120. Contact lines name the entity; label text is the fallback (add-entity-model 2.3)")
+import pathlib as pathlib120, copy as copy120
+from chainrecon.labels import bulk as bulk120
+from chainrecon import evidence as ev120, report as report120
+dir120 = pathlib120.Path(tempfile.mkdtemp())
+real120 = (bulk120.DB_PATH, bulk120.HIDDEN_PATH)
+bulk120.DB_PATH, bulk120.HIDDEN_PATH = dir120 / "bulk_labels.sqlite", dir120 / "hidden_labels.json"
+bulk120._reset()
+H120, F120, M120, X120 = ("0x" + "91" * 20, "0x" + "92" * 20, "0x" + "93" * 20, "0x" + "94" * 20)
+try:
+    r120 = lambda key, name, actor: {"key": key, "chain": "eth", "name": name, "type": "exchange",
+                                     "category": "exchange", "upstream": "", "licence": "CC0",
+                                     "imported_at": "2026-11-21", "lastmod": "", "confidence": "high",
+                                     "strength": 2, "kind": "attribution", "actor": actor}
+    bulk120.replace_dataset({"dataset": "graphsense-tagpacks", "title": "gs", "source": "gs",
+                             "source_kind": "research", "url": "", "licence": "MIT", "imported_at": "2026-11-21"},
+                            [r120(H120, "Huobi 9 (hot wallet)", "huobi"), r120(F120, "Foo Exchange 3 (hot wallet)", ""),
+                             r120(M120, "Mystery 4 (hot wallet)", "nope"), r120(X120, "mexc 2", "mxc")],
+                            entities=[{"id": "mxc", "name": "MEXC Global"}])
+    labels._KNOWN.clear()
+    check("an old brand id gives the current name: huobi tag → HTX",
+          labels.company(labels.label_of(H120), H120) == "HTX", labels.company(labels.label_of(H120), H120))
+    check("without an entity the name comes from the label text, as before",
+          labels.company(labels.label_of(F120), F120) == "Foo Exchange"
+          and labels.company("Binance 14 (hot wallet)") == "Binance")
+    check("an entity id with no record falls back to the label text",
+          labels.company(labels.label_of(M120), M120) == "Mystery")
+    check("MEXC's law-enforcement portal is found by entity id", ev120.LE_PORTALS_BY_ENTITY.get(
+          labels.lookup(X120)["entity"]["id"]) == ev120.LE_PORTALS["MEXC"])
+    base120 = {"type": "exchange", "risk": 10, "value_reached": 1.0, "symbol": "ETH", "usd_reached": None,
+               "tx_count": 1, "kind": "attribution"}
+    data120 = copy120.deepcopy(data)
+    data120["key_findings"] = [dict(base120, address=H120, label="Huobi 9 (hot wallet)", memo="777"),
+                               dict(base120, address=F120, label="Foo Exchange 3 (hot wallet)")]
+    html120 = report120.render_html(data120, json.dumps(data120), "0" * 64, "x.json")
+    check("the HTML case file names HTX for the memo deposit and lists HTX and Foo Exchange",
+          "Deposit to HTX with memo" in html120 and "The funds reach Foo Exchange, HTX." in html120,
+          html120[html120.find("Deposit to"):html120.find("Deposit to") + 80])
+finally:
+    bulk120.DB_PATH, bulk120.HIDDEN_PATH = real120
+    bulk120._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

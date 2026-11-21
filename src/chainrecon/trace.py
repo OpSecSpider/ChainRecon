@@ -119,7 +119,8 @@ def _record_finding(findings, ctx, to, val, cnt, memos=()):
     f = {"address": to, "type": hit["type"], "label": hit["name"],
          "risk": labels.risk_score(to), "value_reached": round(val, 6),
          "symbol": ctx.symbol, "usd_reached": prices.usd(val, ctx.price),
-         "tx_count": cnt, "kind": "attribution"}
+         "tx_count": cnt, "kind": "attribution",
+         "entity": hit.get("entity")}
     if memos:
         f["memo"] = ", ".join(memos)
     findings.append(f)
@@ -197,7 +198,7 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
         child = node.add(_edge_text(ctx, to, val, cnt))
         for memo in memos:
             child.add(Text(f"↳ deposit memo {memo} — names one account at "
-                           f"{labels.company(labels.label_of(to))}, which holds its KYC", style="bold green"))
+                           f"{labels.company(labels.label_of(to), to)}, which holds its KYC", style="bold green"))
         _expand(child, to, ctx, depth - 1, seen, findings)
 
 

@@ -1418,8 +1418,16 @@ def is_deposit(address: str) -> bool:
     return bool(hit and hit.get("role") == "deposit")
 
 
-def company(label: str) -> str:
-    """'Binance 14 (hot wallet)' -> 'Binance' — victims need the company, not our label."""
+def company(label: str, address: Optional[str] = None) -> str:
+    """The company to contact about an address: its entity's name when the shown
+    label's source names one with a record (add-entity-model decision 6), else
+    the name read from the label text — 'Binance 14 (hot wallet)' -> 'Binance'.
+    Victims need the company, not our label."""
+    if address:
+        hit = lookup(address)
+        ent = (hit or {}).get("entity")
+        if ent and not ent.get("missing") and ent.get("name"):
+            return ent["name"]
     name = re.sub(r"\(.*?\)", "", label)          # drop parentheticals
     name = name.split(" deposit")[0].split(":")[0]
     name = re.split(r"\s+(?:reserve|hot|cold)\s+wallet\b", name)[0]   # 'OKX reserve wallet'
