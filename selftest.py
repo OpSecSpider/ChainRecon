@@ -7185,6 +7185,66 @@ f = copy109.deepcopy(F1_109); f["evil"] = "<script>"; f["steps"][0]["edges"][0][
 check("unknown fields are dropped from the accepted file",
       "evil" not in st109.check_investigation(f)["file"] and "extra" not in st109.check_investigation(f)["file"]["steps"][0]["edges"][0], "")
 
+section("110. Step graphs kept in case files: case add-graph, drop-graph, show (add-graph-summaries 1.4)")
+import json as json110, tempfile as tempfile110
+from pathlib import Path as Path110
+from chainrecon import case as case110, cli as cli110
+tmp110 = Path110(tempfile110.mkdtemp(prefix="cr110-"))
+saved110 = case110.CASES_DIR
+try:
+    case110.CASES_DIR = tmp110 / "cases"
+    case110.new("graphs110")
+    good110 = tmp110 / "steps.json"
+    good110.write_text(json110.dumps(F2_109), encoding="utf-8")
+    out110 = CliRunner().invoke(cli110.app, ["case", "add-graph", "graphs110", str(good110), "--title", "first hop"])
+    c110 = case110.load("graphs110")
+    check("case add-graph stores graph 1 with its title, chain, seed and counts",
+          out110.exit_code == 0 and case110.graphs(c110)[0]["n"] == 1 and c110["graphs"][0]["title"] == "first hop"
+          and (c110["graphs"][0]["addresses"], c110["graphs"][0]["transfers"]) == (22, 120)
+          and case110.graph(c110, 1)["seed"] == SEED109, out110.output[-300:])
+    for _ in range(2):
+        case110.add_graph("graphs110", str(good110))
+    case110.drop_graph("graphs110", 2)
+    check("numbers stay stable after a drop: 1 and 3 remain",
+          [g["n"] for g in case110.graphs(case110.load("graphs110"))] == [1, 3], "")
+    case110.add_graph("graphs110", str(good110))
+    check("the next graph after a drop is number 4", case110.graphs(case110.load("graphs110"))[-1]["n"] == 4, "")
+    bad110 = tmp110 / "bad.json"
+    bad110.write_text(json110.dumps({"hello": 1}), encoding="utf-8")
+    before110 = (case110.CASES_DIR / "graphs110.json").read_text(encoding="utf-8")
+    o110 = CliRunner().invoke(cli110.app, ["case", "add-graph", "graphs110", str(bad110)])
+    check("a file that is not an investigation is refused and the case is unchanged",
+          o110.exit_code != 0 and "not a ChainRecon investigation file" in o110.output
+          and json110.loads((case110.CASES_DIR / "graphs110.json").read_text(encoding="utf-8"))["graphs"]
+          == json110.loads(before110)["graphs"], o110.output[-200:])
+    huge110 = tmp110 / "huge.json"
+    huge110.write_text(" " * 10_000_001 + "{}", encoding="utf-8")
+    try:
+        case110.add_graph("graphs110", str(huge110)); e110 = None
+    except case110.CaseError as e:
+        e110 = str(e)
+    check("a file over 10 MB is refused before it is parsed", e110 and "10 MB" in e110, str(e110))
+    for _ in range(17):
+        case110.add_graph("graphs110", str(good110))
+    try:
+        case110.add_graph("graphs110", str(good110)); e110b = None
+    except case110.CaseError as e:
+        e110b = str(e)
+    check("the 21st graph is refused naming the limit of 20",
+          len(case110.graphs(case110.load("graphs110"))) == 20 and e110b and "20" in e110b, str(e110b))
+    case110.new("hostile110")
+    case110.add_graph("hostile110", str(good110), title="[bold red]x[/bold red]\x1b[2J")
+    sh110 = CliRunner().invoke(cli110.app, ["case", "show", "hostile110"])
+    check("case show lists the graph with its title escaped (no markup run, no control codes)",
+          sh110.exit_code == 0 and "Step graphs" in sh110.output and "[bold" in sh110.output and "red]x" in sh110.output
+          and "\x1b" not in sh110.output, sh110.output[-400:])
+    d110 = CliRunner().invoke(cli110.app, ["case", "drop-graph", "hostile110", "7"])
+    check("drop-graph of a missing number says so", "no graph with that number" in d110.output, d110.output)
+    old110 = json110.loads((case110.CASES_DIR / "hostile110.json").read_text(encoding="utf-8"))
+    check("the case format stays 1 with an optional graphs list", old110["chainrecon_case"] == 1 and isinstance(old110["graphs"], list), "")
+finally:
+    case110.CASES_DIR = saved110
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -10,7 +10,9 @@ A case is one JSON file — by default ~/.chainrecon/cases/NAME.json, or any pat
   - for each address, the last snapshot taken by `refresh`: native balance
     and the time of the latest transfer (tokens included where the chain has
     them). The next `refresh` compares against it, which is how a case tells
-    you the money moved again.
+    you the money moved again;
+  - step graphs saved from the web UI (`case add-graph`), checked as the page
+    checks an opened file, numbered so a number stays with its graph.
 """
 import datetime as dt
 import json
@@ -24,6 +26,7 @@ from chainrecon import addresses, chains, config
 CASES_DIR = config.DATA_DIR / "cases"
 ROLES = ("victim", "suspect", "intermediary", "exchange", "mixer", "bridge", "other")
 FORMAT = 1
+MAX_GRAPHS = 20                          # step graphs per case (add-graph-summaries decision 6)
 _ALL_TOKENS = {"contract": None, "symbol": "*"}
 
 
@@ -185,3 +188,68 @@ def refresh(name: str, take: Callable[[str, str], dict] = snapshot) -> List[dict
     case.setdefault("refreshes", []).append(_now())
     save(case)
     return report
+
+
+def _graph_entry(g: dict) -> dict:
+    return {k: g.get(k) for k in ("n", "title", "added", "chain", "seed", "addresses", "transfers", "steps")}
+
+
+def add_graph(name: str, file: str, title: str = "") -> dict:
+    """Store a saved investigation file in the case; the case is unchanged when the
+    file is refused. Returns the listing entry of the new graph."""
+    from chainrecon import steptrace
+    case = load(name)
+    graphs = case.setdefault("graphs", [])
+    if not isinstance(graphs, list):
+        raise CaseError("the case's graphs entry is not a list")
+    if len(graphs) >= MAX_GRAPHS:
+        raise CaseError(f"a case holds at most {MAX_GRAPHS} step graphs; drop one with `case drop-graph`")
+    p = Path(file)
+    try:
+        size = p.stat().st_size
+        text = None if size > steptrace.INV_MAX_BYTES else p.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise CaseError(f"cannot read {p}: {getattr(e, 'strerror', None) or e}")
+    if text is None:
+        raise CaseError(f"{p} is larger than {steptrace.INV_MAX_BYTES // 1_000_000} MB")
+    try:
+        obj = json.loads(text)
+    except ValueError:
+        raise CaseError(f"{p} is not a JSON file")
+    try:
+        r = steptrace.check_investigation(obj)
+    except steptrace.InvestigationError as e:
+        raise CaseError(f"{p} refused: {e}")
+    if len(title) > 200:
+        raise CaseError("a title is at most 200 characters")
+    n = max([g.get("n", 0) for g in graphs if isinstance(g, dict)] + [0]) + 1
+    entry = {"n": n, "title": title, "added": _now(), "chain": r["chain"], "seed": r["seed"],
+             "addresses": r["addresses"], "transfers": r["transfers"], "steps": r["steps"], "graph": r["file"]}
+    graphs.append(entry)
+    save(case)
+    return _graph_entry(entry)
+
+
+def drop_graph(name: str, n: int) -> bool:
+    case = load(name)
+    graphs = case.get("graphs") or []
+    keep = [g for g in graphs if not (isinstance(g, dict) and g.get("n") == n)]
+    if len(keep) == len(graphs):
+        return False
+    case["graphs"] = keep
+    save(case)
+    return True
+
+
+def graphs(case: dict) -> List[dict]:
+    """The listing entries of a loaded case's step graphs (malformed entries skipped)."""
+    return [_graph_entry(g) for g in case.get("graphs") or []
+            if isinstance(g, dict) and isinstance(g.get("n"), int) and not isinstance(g.get("n"), bool)]
+
+
+def graph(case: dict, n: int) -> Optional[dict]:
+    """The stored investigation file of graph `n`, or None."""
+    for g in case.get("graphs") or []:
+        if isinstance(g, dict) and g.get("n") == n and not isinstance(g.get("n"), bool):
+            return g.get("graph")
+    return None
