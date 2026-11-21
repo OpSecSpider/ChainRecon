@@ -9197,6 +9197,44 @@ finally:
     bulk137._reset()
     labels._KNOWN.clear()
 
+# ---------------------------------------------------------------- clusters: storage
+section("138. Cluster storage: create, reload, merge, list, clear (add-clustering-engine 1.1)")
+store.clear()
+CA138 = store.cluster_create("btc", "common-input", "S1", '{"max_addresses": 500}', 1000)
+store.cluster_write(CA138, "btc", "common-input", {"updated_at": 1100, "confidence": "high", "coinjoins_skipped": 1},
+                    [{"address": "S1", "distance": 0, "links": 0, "read_at": 1100},
+                     {"address": "A1", "distance": 1, "via_tx": "t1", "links": 2},
+                     {"address": "J", "distance": 2, "via_tx": "t2", "links": 1, "wide": 1}])
+CB138 = store.cluster_create("btc", "common-input", "S2", "{}", 1000)
+store.cluster_write(CB138, "btc", "common-input", {"complete": 1, "coinjoins_skipped": 2, "wide_links": 1},
+                    [{"address": "S2", "distance": 0, "read_at": 1000},
+                     {"address": "J", "distance": 1, "via_tx": "u1", "links": 1},
+                     {"address": "B2", "distance": 2, "via_tx": "u2", "links": 1}])
+k138 = store.cluster_load(CA138)
+check("a stored cluster reloads with its fields and members closest first",
+      k138["seed"] == "S1" and k138["confidence"] == "high"
+      and [m["address"] for m in k138["members"]] == ["S1", "A1"], str(k138))
+check("an address belongs to one cluster per chain and method: the later write moved J",
+      store.cluster_id_of("btc", "common-input", "J") == CB138
+      and store.cluster_id_of("ltc", "common-input", "J") is None)
+m138 = store.cluster_absorb(CA138, CB138, "J", 2)
+k138 = store.cluster_load(CA138)
+d138 = {m["address"]: m["distance"] for m in k138["members"]}
+check("merging reports the other cluster's seed and size",
+      m138 == {"seed": "S2", "size": 3, "complete": True}, str(m138))
+check("after the merge one cluster holds both, distances along the path through the join",
+      store.cluster_load(CB138) is None and d138 == {"S1": 0, "A1": 1, "J": 2, "S2": 3, "B2": 5}, str(d138))
+check("merged counts are added and the result is incomplete when one side was",
+      k138["coinjoins_skipped"] == 3 and k138["wide_links"] == 1 and not k138["complete"], str(k138))
+l138 = store.cluster_list()
+check("store lists clusters with their size",
+      [(c["seed"], c["size"]) for c in l138] == [("S1", 5)], str(l138))
+check("store stats count clusters and members",
+      store.stats()["clusters"] == 1 and store.stats()["cluster_members"] == 5)
+store.clear()
+check("store clear deletes clusters too",
+      store.cluster_list() == [] and store.cluster_id_of("btc", "common-input", "S1") is None)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -70,6 +70,39 @@ def _conn() -> sqlite3.Connection:
             confidence TEXT,
             PRIMARY KEY (chain, address)
         );
+
+        -- heuristic address clusters (spec address-clusters): never labels, kept so a
+        -- cluster is grown from where it stopped instead of recomputed
+        CREATE TABLE IF NOT EXISTS clusters (
+            id                INTEGER PRIMARY KEY,
+            chain             TEXT NOT NULL,
+            method            TEXT NOT NULL,
+            seed              TEXT NOT NULL,
+            created_at        INTEGER,
+            updated_at        INTEGER,
+            params            TEXT,
+            complete          INTEGER,
+            stop_reason       TEXT,
+            confidence        TEXT,
+            confidence_reason TEXT,
+            coinjoins_skipped INTEGER DEFAULT 0,
+            wide_links        INTEGER DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS cluster_members (
+            chain        TEXT NOT NULL,
+            method       TEXT NOT NULL,
+            address      TEXT NOT NULL,
+            cluster_id   INTEGER NOT NULL,
+            distance     INTEGER,
+            via_tx       TEXT,
+            links        INTEGER DEFAULT 0,
+            wide         INTEGER DEFAULT 0,
+            read_at      INTEGER,
+            cut          INTEGER DEFAULT 0,
+            not_expanded TEXT,
+            PRIMARY KEY (chain, method, address)
+        );
+        CREATE INDEX IF NOT EXISTS ix_cluster_members ON cluster_members(cluster_id, distance);
     """)
     if c.execute("PRAGMA user_version").fetchone()[0] < 1:
         # 0.12.0 stored a TON transfer once per side (two transaction hashes),
@@ -413,9 +446,12 @@ def stats() -> Dict:
         addresses = c.execute("SELECT COUNT(*) FROM fetched").fetchone()[0]
         chains = c.execute("SELECT chain, COUNT(*) FROM transfers GROUP BY chain").fetchall()
         oldest = c.execute("SELECT MIN(fetched_at) FROM fetched").fetchone()[0]
+        n_clusters = c.execute("SELECT COUNT(*) FROM clusters").fetchone()[0]
+        n_members = c.execute("SELECT COUNT(*) FROM cluster_members").fetchone()[0]
     finally:
         c.close()
     return {"transfers": transfers, "addresses": addresses,
+            "clusters": n_clusters, "cluster_members": n_members,
             "by_chain": dict(chains), "oldest_fetch": oldest,
             "path": str(DB_PATH),
             "size_bytes": DB_PATH.stat().st_size if DB_PATH.exists() else 0}
@@ -424,7 +460,116 @@ def stats() -> Dict:
 def clear() -> None:
     c = _conn()
     try:
-        c.executescript("DELETE FROM transfers; DELETE FROM fetched; DELETE FROM deadends;")
+        c.executescript("DELETE FROM transfers; DELETE FROM fetched; DELETE FROM deadends; "
+                        "DELETE FROM cluster_members; DELETE FROM clusters;")
         c.commit()
     finally:
         c.close()
+
+
+# ---------------------------------------------------------------- clusters
+# Heuristic address clusters (spec address-clusters). One address belongs to at most
+# one cluster per chain and method; the engine (cluster.py) decides what joins.
+
+CLUSTER_FIELDS = ("seed", "created_at", "updated_at", "params", "complete", "stop_reason",
+                  "confidence", "confidence_reason", "coinjoins_skipped", "wide_links")
+MEMBER_FIELDS = ("address", "distance", "via_tx", "links", "wide", "read_at", "cut", "not_expanded")
+
+
+def cluster_id_of(chain: str, method: str, address: str) -> Optional[int]:
+    """The stored cluster an address belongs to, or None."""
+    c = _conn()
+    try:
+        row = c.execute("SELECT cluster_id FROM cluster_members WHERE chain=? AND method=? AND address=?",
+                        (chain, method, address)).fetchone()
+    finally:
+        c.close()
+    return row[0] if row else None
+
+
+def cluster_load(cluster_id: int) -> Optional[Dict[str, Any]]:
+    """A stored cluster with every member, closest first."""
+    c = _conn()
+    try:
+        row = c.execute(f"SELECT id, chain, method, {', '.join(CLUSTER_FIELDS)} FROM clusters WHERE id=?",
+                        (cluster_id,)).fetchone()
+        if not row:
+            return None
+        out = dict(zip(("id", "chain", "method") + CLUSTER_FIELDS, row))
+        out["members"] = [dict(zip(MEMBER_FIELDS, m)) for m in c.execute(
+            f"SELECT {', '.join(MEMBER_FIELDS)} FROM cluster_members WHERE cluster_id=? "
+            "ORDER BY distance, links DESC, address", (cluster_id,))]
+    finally:
+        c.close()
+    return out
+
+
+def cluster_create(chain: str, method: str, seed: str, params: str, now: int) -> int:
+    c = _conn()
+    try:
+        cur = c.execute("INSERT INTO clusters (chain, method, seed, created_at, updated_at, params, complete, "
+                        "coinjoins_skipped, wide_links) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0)",
+                        (chain, method, seed, now, now, params))
+        c.commit()
+        return cur.lastrowid
+    finally:
+        c.close()
+
+
+def cluster_write(cluster_id: int, chain: str, method: str, fields: Dict[str, Any],
+                  members: List[Dict[str, Any]]) -> None:
+    """Update a cluster's fields and insert or replace the given members, in one transaction."""
+    c = _conn()
+    try:
+        with c:
+            if fields:
+                cols = [k for k in fields if k in CLUSTER_FIELDS]
+                c.execute(f"UPDATE clusters SET {', '.join(k + '=?' for k in cols)} WHERE id=?",
+                          [fields[k] for k in cols] + [cluster_id])
+            c.executemany(
+                "INSERT OR REPLACE INTO cluster_members (chain, method, cluster_id, "
+                f"{', '.join(MEMBER_FIELDS)}) VALUES (?, ?, ?, {', '.join('?' * len(MEMBER_FIELDS))})",
+                [(chain, method, cluster_id) + tuple(m.get(k) for k in MEMBER_FIELDS) for m in members])
+    finally:
+        c.close()
+
+
+def cluster_absorb(into: int, other: int, join: str, join_distance: int) -> Dict[str, Any]:
+    """Merge cluster `other` into `into`, met at address `join` (distance `join_distance`
+    from `into`'s seed). A member's new distance is that of the path found through the
+    join and `other`'s seed — not always the shortest. Returns `other`'s seed and size."""
+    c = _conn()
+    try:
+        with c:
+            o = c.execute("SELECT seed, complete, coinjoins_skipped, wide_links FROM clusters WHERE id=?",
+                          (other,)).fetchone()
+            if not o:
+                return {}
+            size = c.execute("SELECT COUNT(*) FROM cluster_members WHERE cluster_id=?", (other,)).fetchone()[0]
+            jd = c.execute("SELECT distance FROM cluster_members WHERE cluster_id=? AND address=?",
+                           (other, join)).fetchone()
+            offset = join_distance + (jd[0] if jd and jd[0] is not None else 0)
+            c.execute("UPDATE cluster_members SET cluster_id=?, distance=CASE WHEN address=? THEN ? "
+                      "ELSE COALESCE(distance, 0) + ? END WHERE cluster_id=?",
+                      (into, join, join_distance, offset, other))
+            c.execute("UPDATE clusters SET coinjoins_skipped=coinjoins_skipped+?, wide_links=wide_links+?, "
+                      "complete=CASE WHEN ? THEN complete ELSE 0 END WHERE id=?",
+                      (o[2] or 0, o[3] or 0, o[1] or 0, into))
+            c.execute("DELETE FROM clusters WHERE id=?", (other,))
+    finally:
+        c.close()
+    return {"seed": o[0], "size": size, "complete": bool(o[1])}
+
+
+def cluster_list() -> List[Dict[str, Any]]:
+    """Stored clusters, newest update first, with their size."""
+    c = _conn()
+    try:
+        rows = c.execute(
+            "SELECT k.id, k.chain, k.method, k.seed, k.updated_at, k.complete, k.stop_reason, k.confidence, "
+            "(SELECT COUNT(*) FROM cluster_members m WHERE m.cluster_id=k.id) "
+            "FROM clusters k ORDER BY k.updated_at DESC, k.id DESC").fetchall()
+    finally:
+        c.close()
+    return [dict(zip(("id", "chain", "method", "seed", "updated_at", "complete", "stop_reason",
+                      "confidence", "size"), r)) for r in rows]

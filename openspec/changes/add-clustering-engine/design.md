@@ -88,7 +88,7 @@ CREATE TABLE cluster_members (
 CREATE INDEX ix_cluster_members ON cluster_members(cluster_id, distance);
 ```
 
-An address belongs to at most one cluster per chain and method (closure). Growth that adds an address already in cluster B while growing cluster A merges B into A: B's members move to A in one transaction (distances recomputed from A's seed as min), B's counts are added, B's row is deleted, and the output says "merged with a stored cluster of 140 addresses (seed …)". The merged cluster is complete only if both were.
+An address belongs to at most one cluster per chain and method (closure). Growth that adds an address already in cluster B while growing cluster A merges B into A: B's members move to A in one transaction (the join keeps its distance in A; every other member of B gets the length of the path found through the join and B's seed, d_A(join) + d_B(join) + d_B(member) — an upper bound, not always the shortest, since links between members are not stored), B's counts are added, B's row is deleted, and the output says "merged with a stored cluster of 140 addresses (seed …)". The merged cluster is complete only if both were.
 
 Incremental growth: the next `cluster` on any member loads the cluster and continues from the members with `read_at` NULL. A member already read is not read again unless `--fresh` (then every member is re-read, within `--max-reads`, from the closest). Addresses can be reused, so a cluster read long ago can miss newer co-spends: the summary always says "as of <oldest read date>".
 
