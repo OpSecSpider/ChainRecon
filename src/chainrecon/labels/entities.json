@@ -29,7 +29,9 @@
       "mxc"
     ],
     "source": "GraphSense ActorPack record `mxc` (lastmod 2026-10-14) names it \"MEXC Global\"; the exchange calls itself MEXC on mexc.com and in its Hacken proof-of-reserves audits (the source of ChainRecon's MEXC labels). Curated so contact lines say MEXC.",
-    "added": "2026-11-21"
+    "added": "2026-11-21",
+    "risk": "high-risk-exchange",
+    "risk_source": "FinCEN section 9714 order announced 2026-11-06, effective 30 days after its Federal Register publication (2026-11-10): primary money laundering concern, at least $16 billion in illicit finance including Garantex/Grinex flows (https://home.treasury.gov/news/press-releases/sb0685)"
   },
   "cr:kucoin": {
     "name": "KuCoin",
@@ -74,6 +76,110 @@
       "portal"
     ],
     "source": "GraphSense ActorPack record `portal` (lastmod 2026-10-14) names it \"Portal\"; with alias `wormhole` and site portalbridge.com: Portal is the token bridge built on Wormhole, and Wormhole is the name its contracts and incident reports use (\"Wormhole: Token Bridge\" in known.json). Curated so the bridge is named Wormhole.",
+    "added": "2026-11-21"
+  },
+  "cr:garantex": {
+    "name": "Garantex",
+    "categories": [
+      "exchange"
+    ],
+    "jurisdictions": [
+      "RU"
+    ],
+    "website": "garantex.io",
+    "same_as": [
+      "garantex"
+    ],
+    "risk_source": "OFAC designation 2022-04-05 (https://home.treasury.gov/news/press-releases/jy0701), re-designated 2025-08-14 together with its successor Grinex (https://home.treasury.gov/news/press-releases/sb0225)",
+    "risk": "high-risk-exchange",
+    "source": "Curated from the official action named in risk_source; GraphSense ActorPack id `garantex` (lastmod 2026-10-14)",
+    "added": "2026-11-21"
+  },
+  "cr:grinex": {
+    "name": "Grinex",
+    "categories": [
+      "exchange"
+    ],
+    "jurisdictions": [],
+    "website": "",
+    "same_as": [],
+    "risk_source": "OFAC designation 2025-08-14 as the successor set up by Garantex's officers (https://home.treasury.gov/news/press-releases/sb0225)",
+    "risk": "high-risk-exchange",
+    "source": "Curated from the official action named in risk_source; no GraphSense ActorPack record (checked 2026-11-21)",
+    "added": "2026-11-21"
+  },
+  "cr:suex": {
+    "name": "SUEX OTC",
+    "categories": [
+      "exchange"
+    ],
+    "jurisdictions": [],
+    "website": "",
+    "same_as": [],
+    "risk_source": "OFAC designation 2021-09-21 for laundering ransomware proceeds, the first designation of a virtual currency exchange (https://home.treasury.gov/news/press-releases/jy0364)",
+    "risk": "high-risk-exchange",
+    "source": "Curated from the official action named in risk_source; no GraphSense ActorPack record (checked 2026-11-21)",
+    "added": "2026-11-21"
+  },
+  "cr:chatex": {
+    "name": "Chatex",
+    "categories": [
+      "exchange"
+    ],
+    "jurisdictions": [
+      "EE"
+    ],
+    "website": "",
+    "same_as": [
+      "chatex"
+    ],
+    "risk_source": "OFAC designation 2021-11-08 for nesting through SUEX and handling ransomware proceeds (https://home.treasury.gov/news/press-releases/jy0471)",
+    "risk": "high-risk-exchange",
+    "source": "Curated from the official action named in risk_source; GraphSense ActorPack id `chatex` (lastmod 2026-10-14)",
+    "added": "2026-11-21"
+  },
+  "cr:cryptex": {
+    "name": "Cryptex",
+    "categories": [
+      "exchange"
+    ],
+    "jurisdictions": [],
+    "website": "cryptex.net",
+    "same_as": [],
+    "risk_source": "OFAC designation 2024-09-26 for handling ransomware proceeds (https://home.treasury.gov/news/press-releases/jy2616)",
+    "risk": "high-risk-exchange",
+    "source": "Curated from the official action named in risk_source; no GraphSense ActorPack record (checked 2026-11-21)",
+    "added": "2026-11-21"
+  },
+  "cr:bitzlato": {
+    "name": "Bitzlato",
+    "categories": [
+      "exchange"
+    ],
+    "jurisdictions": [],
+    "website": "bitzlato.com",
+    "same_as": [
+      "bitzlato"
+    ],
+    "risk_source": "FinCEN section 9714 order of 2023-01-18, effective 2023-02-01: primary money laundering concern in connection with Russian illicit finance (Federal Register 2023-01189)",
+    "risk": "high-risk-exchange",
+    "source": "Curated from the official action named in risk_source; GraphSense ActorPack id `bitzlato` (lastmod 2026-10-14)",
+    "added": "2026-11-21"
+  },
+  "cr:huione": {
+    "name": "Huione Group",
+    "categories": [
+      "organization",
+      "exchange"
+    ],
+    "jurisdictions": [
+      "KH"
+    ],
+    "website": "",
+    "same_as": [],
+    "risk_source": "FinCEN section 311 final rule published 2025-10-16, effective 2025-11-17: foreign financial institution of primary money laundering concern (Federal Register 2025-19571)",
+    "risk": "high-risk-exchange",
+    "source": "Curated from the official action named in risk_source; no GraphSense ActorPack record (checked 2026-11-21)",
     "added": "2026-11-21"
   }
 }

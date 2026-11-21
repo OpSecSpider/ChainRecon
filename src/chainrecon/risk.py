@@ -156,9 +156,23 @@ def shown_entries(hit: Optional[dict]) -> List[dict]:
     return [entry(cat, hit.get("dataset") or "curated", str(hit.get("category") or hit.get("name") or cat))]
 
 
-def categories(address: str, hit: Optional[dict]) -> List[dict]:
-    """An address's risk categories: official rows (fail closed) and the shown label `hit`."""
+# the one category a curated entity record may carry (spec risk-scoring)
+ENTITY_RISKS = {"high-risk-exchange"}
+
+
+def entity_entries(rec: Optional[dict]) -> List[dict]:
+    """`high-risk-exchange` from the shown label's curated entity record, only
+    when it carries the flag and a source (design decision 3)."""
+    if not rec or rec.get("risk") not in ENTITY_RISKS or not str(rec.get("risk_source") or "").strip():
+        return []
+    return [entry(rec["risk"], "curated", f"{rec['id']} — {rec['risk_source']}")]
+
+
+def categories(address: str, hit: Optional[dict], entity_rec: Optional[dict] = None) -> List[dict]:
+    """An address's risk categories: official rows (fail closed), the shown label
+    `hit` and its curated entity record."""
     from chainrecon.labels import bulk
     if not address:
         return []
-    return ordered(official_entries(bulk.imported_rows(address)) + shown_entries(hit))
+    shown = [] if not hit or hit.get("disputed") else entity_entries(entity_rec)
+    return ordered(official_entries(bulk.imported_rows(address)) + shown_entries(hit) + shown)

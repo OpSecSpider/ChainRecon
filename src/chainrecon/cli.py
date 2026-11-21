@@ -550,6 +550,14 @@ def labels_audit():
     else:
         console.print("\n  [green]every address passes its checksum[/green]")
 
+    if a.get("risk_flagged") or a.get("risk_unsourced"):
+        console.print(f"\n  [bold]entities flagged as a risk[/bold] ({len(a.get('risk_flagged') or [])})")
+        for f in a.get("risk_flagged") or []:
+            console.print(f"     {_t(f['id'])} {_t(f['name'])} — {_t(f['risk'])}: {_t(f['risk_source'])}")
+        for f in a.get("risk_unsourced") or []:
+            console.print(f"     [yellow]{_t(f['id'])} {_t(f['name'])} — {_t(f['risk'])} without a source: "
+                          "gives no category until one is added[/yellow]")
+
     if a.get("disputed"):
         console.print(f"\n  [yellow]{len(a['disputed'])} labels are disputed[/yellow] "
                       "— shown marked, type unknown, no risk until reviewed")

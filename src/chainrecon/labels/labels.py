@@ -1158,6 +1158,8 @@ def curated_entities() -> Dict[str, dict]:
                                 "website": str(v.get("website") or ""), "aliases": [],
                                 "same_as": [str(x) for x in v.get("same_as") or []],
                                 "source": str(v.get("source") or ""),
+                                "risk": str(v.get("risk") or ""),
+                                "risk_source": str(v.get("risk_source") or ""),
                                 "lastmod": str(v.get("added") or ""), "dataset": "curated",
                                 "schema": "Organization", "topics": [], "sanctions": []}
     return _ENTITIES
@@ -1400,7 +1402,10 @@ def with_sanctions(address: str, hit: Optional[dict]) -> Optional[dict]:
     else:
         as_ = ""
     out = dict(hit, sanctioned_by=by, sanctioned_as=as_)
-    out["risk_categories"] = risk.categories(address, out)
+    ent = out.get("entity")
+    rec = (_curated_for(ent["id"]) if isinstance(ent, dict) and ent.get("id") and not ent.get("missing")
+           else None)
+    out["risk_categories"] = risk.categories(address, out, rec)
     return out
 
 

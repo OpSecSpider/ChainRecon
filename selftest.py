@@ -8892,6 +8892,55 @@ finally:
     bulk132._reset()
     labels._KNOWN.clear()
 
+section("133. Curated high-risk exchanges: a flag with a source adds the category, never the type (add-risk-engine 1.4)")
+import json as json133, pathlib as pathlib133
+from chainrecon.labels import bulk as bulk133, audit as audit133
+cur133 = labels.curated_entities()
+check("Garantex, Grinex, SUEX, Chatex, Cryptex, Bitzlato, Huione and MEXC are flagged with an official source",
+      all(cur133[i]["risk"] == "high-risk-exchange" and cur133[i]["risk_source"]
+          for i in ("cr:garantex", "cr:grinex", "cr:suex", "cr:chatex", "cr:cryptex", "cr:bitzlato", "cr:huione",
+                    "cr:mexc")))
+check("MEXC keeps its name, website and same_as; only the flag is added",
+      cur133["cr:mexc"]["name"] == "MEXC" and cur133["cr:mexc"]["same_as"] == ["mxc"]
+      and "sb0685" in cur133["cr:mexc"]["risk_source"])
+check("only GraphSense ids that exist are linked; cryptexfinance (a DeFi index) is not Cryptex",
+      cur133["cr:garantex"]["same_as"] == ["garantex"] and cur133["cr:chatex"]["same_as"] == ["chatex"]
+      and cur133["cr:bitzlato"]["same_as"] == ["bitzlato"] and cur133["cr:cryptex"]["same_as"] == [])
+dir133 = pathlib133.Path(tempfile.mkdtemp())
+real133 = (bulk133.DB_PATH, bulk133.HIDDEN_PATH)
+bulk133.DB_PATH, bulk133.HIDDEN_PATH = dir133 / "bulk_labels.sqlite", dir133 / "hidden_labels.json"
+bulk133._reset()
+labels._KNOWN.clear()
+GAR133, NOSRC133, PLAIN133 = "0x" + "d1" * 20, "0x" + "d2" * 20, "0x" + "d3" * 20
+try:
+    bulk133.replace_dataset({"dataset": "graphsense-tagpacks", "title": "GraphSense", "source": "GraphSense",
+                             "source_kind": "research", "url": "", "licence": "MIT", "imported_at": "2026-11-21"},
+                            [{"key": k, "chain": "eth", "name": n, "type": "exchange", "category": "exchange",
+                              "upstream": "", "licence": "MIT", "imported_at": "2026-11-21", "lastmod": "",
+                              "confidence": "", "strength": 2, "kind": "attribution", "actor": a}
+                             for k, n, a in ((GAR133, "Garantex", "garantex"), (NOSRC133, "Flagged", "cr:nosource"),
+                                             (PLAIN133, "KuCoin", "kucoin"))])
+    labels._ENTITIES["cr:nosource"] = dict(cur133["cr:garantex"], id="cr:nosource", name="No Source",
+                                           same_as=[], risk_source="")
+    g133 = labels.lookup(GAR133)
+    check("a GraphSense garantex row: type exchange, entity cr:garantex, category high-risk-exchange, risk 70",
+          g133["type"] == "exchange" and g133["entity"]["id"] == "cr:garantex"
+          and [e["category"] for e in g133["risk_categories"]] == ["high-risk-exchange"]
+          and g133["risk_categories"][0]["basis"].startswith("cr:garantex — OFAC designation 2022-04-05")
+          and labels.risk_score(GAR133) == 70, str(g133.get("risk_categories")))
+    check("a flag without a source gives nothing", labels.lookup(NOSRC133)["risk_categories"] == []
+          and labels.risk_score(NOSRC133) == 20)
+    check("an unflagged exchange keeps 20", labels.risk_score(PLAIN133) == 20)
+    a133 = audit133.audit()
+    check("labels audit lists flagged records and the one without a source",
+          any(f["id"] == "cr:garantex" for f in a133["risk_flagged"])
+          and [f["id"] for f in a133["risk_unsourced"]] == ["cr:nosource"], str(a133["risk_unsourced"]))
+finally:
+    labels._ENTITIES.pop("cr:nosource", None)
+    bulk133.DB_PATH, bulk133.HIDDEN_PATH = real133
+    bulk133._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -80,9 +80,16 @@ def audit() -> Dict:
             disputed.append({"address": addr, "name": meta.get("name", ""),
                              "type": meta.get("type", ""), **labels.disputed_info(meta)})
 
+    # curated entity records with a risk flag (add-risk-engine decision 3); a flag
+    # without a source gives no category and is listed so it gets one
+    from chainrecon.labels import labels as _labels
+    flagged = [{"id": e["id"], "name": e["name"], "risk": e["risk"], "risk_source": e["risk_source"]}
+               for e in _labels.curated_entities().values() if e.get("risk")]
     return {
         "total": len(raw),
         "valid": ok,
+        "risk_flagged": [f for f in flagged if f["risk_source"].strip()],
+        "risk_unsourced": [f for f in flagged if not f["risk_source"].strip()],
         "problems": problems,
         "unsourced": unsourced,
         "disputed": disputed,
