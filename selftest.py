@@ -7090,6 +7090,101 @@ try:
 finally:
     web108.serve = saved108
 
+section("109. Saved investigation files checked in Python as the page checks them (add-graph-summaries 1.3)")
+import copy as copy109
+from chainrecon import steptrace as st109
+SEED109 = "0x" + "b1" * 20
+CP109 = ["0x" + f"{i:040x}" for i in range(1, 121)]
+
+
+def row109(i, frm, to, value, sym="ETH"):
+    return {"key": f"0x{i:064x}:{frm}:{to}::0", "hash": f"0x{i:064x}", "from": frm, "to": to, "value": value,
+            "symbol": sym, "timestamp": 1_700_000_000 + i, "counterparty": to if frm == SEED109 else frm,
+            "cp_type": "unknown", "cp_label": None}
+
+
+def step109(address, rows):
+    return {"address": address, "keys": [r["key"] for r in rows], "edges": rows}
+
+
+# 120 recipients, recipient i paid (121 - i) ETH: fan-out 20 draws CP109[0..19]
+ROWS109 = [row109(i, SEED109, CP109[i], float(121 - i)) for i in range(120)]
+F1_109 = {"chainrecon_steps": 1, "chain": "eth", "asset": "native", "seed": SEED109,
+          "saved": "2026-11-21T10:00:00Z", "steps": [step109(SEED109, ROWS109[:5])],
+          "notes": {CP109[0]: "first payee"}}
+F2_109 = {"chainrecon_steps": 2, "chain": "eth", "asset": "native", "seed": SEED109, "fanout": 20,
+          "saved": "2026-11-21T10:00:00Z", "steps": [step109(SEED109, ROWS109)], "notes": {}}
+r109 = st109.check_investigation(copy109.deepcopy(F1_109))
+check("format 1 file accepted: 6 addresses, 5 transfers, its note kept",
+      (r109["addresses"], r109["transfers"], r109["fanout"]) == (6, 5, 20) and r109["file"]["notes"] == {CP109[0]: "first payee"},
+      str({k: r109[k] for k in ("addresses", "transfers", "fanout")}))
+r109b = st109.check_investigation(copy109.deepcopy(F2_109))
+d109 = st109.drawn(SEED109, r109b["file"]["steps"], 20)
+sid109 = f"summary:0:{SEED109}:out:ETH"
+check("format 2: 120 recipients with fan-out 20 draw 21 addresses and one summary of 100",
+      r109b["addresses"] == 22 and len(d109["addresses"]) == 21 and list(d109["summaries"]) == [sid109]
+      and len(d109["summaries"][sid109]["members"]) == 100 and CP109[19] in d109["addresses"]
+      and CP109[20] not in d109["addresses"], str((r109b["addresses"], list(d109["summaries"]))))
+F3_109 = copy109.deepcopy(F2_109)
+F3_109["steps"].append({"expand": sid109, "addresses": [CP109[50], CP109[99]]})
+d109c = st109.drawn(SEED109, st109.check_investigation(F3_109)["file"]["steps"], 20)
+check("an expand step draws its two addresses and the summary holds 98",
+      CP109[50] in d109c["addresses"] and len(d109c["summaries"][sid109]["members"]) == 98, "")
+F4_109 = copy109.deepcopy(F2_109)
+F4_109["steps"].insert(0, step109(SEED109, [row109(500, SEED109, CP109[110], 0.5)]))
+d109d = st109.drawn(SEED109, st109.check_investigation(F4_109)["file"]["steps"], 20)
+check("a counterparty drawn by an earlier step is never summarised",
+      CP109[110] in d109d["addresses"] and CP109[110] not in d109d["summaries"][f"summary:1:{SEED109}:out:ETH"]["members"], "")
+F5_109 = copy109.deepcopy(F2_109)
+F5_109["steps"].append(step109(CP109[70], [row109(600, CP109[70], "0x" + "cc" * 20, 1.0)]))
+d109e = st109.drawn(SEED109, st109.check_investigation(F5_109)["file"]["steps"], 20)
+check("a summarised address that a later step starts from leaves the summary",
+      CP109[70] in d109e["addresses"] and CP109[70] not in d109e["summaries"][sid109]["members"], "")
+check("with fan-out 100 the same file draws 101 addresses and one summary of 20",
+      len(st109.drawn(SEED109, r109b["file"]["steps"], 100)["summaries"][sid109]["members"]) == 20, "")
+
+
+def refused109(f, limits=None):
+    try:
+        st109.check_investigation(f, limits)
+    except st109.InvestigationError as e:
+        return str(e)
+    return None
+
+
+bad109 = {}
+f = copy109.deepcopy(F1_109); f["chainrecon_steps"] = 3; bad109["format 3"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["chainrecon_steps"] = True; bad109["format true"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["chain"] = "xrp"; bad109["unknown chain"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["seed"] = ""; bad109["empty seed"] = refused109(f)
+f = copy109.deepcopy(F2_109); f["fanout"] = 4; bad109["fanout 4"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["steps"][0]["edges"][0]["value"] = "1e400"; bad109["value text"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["steps"][0]["keys"][0] = "x"; bad109["keys mismatch"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["steps"].append(copy109.deepcopy(f["steps"][0])); bad109["twice"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["notes"] = {CP109[0]: "x" * 2001}; bad109["long note"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["notes"] = {CP109[99]: "not drawn"}; bad109["note off graph"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["steps"][0]["edges"][0]["symbol"] = "x" * 1001; bad109["long symbol"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["steps"] = [{"expand": "summary:0", "addresses": [CP109[1]]}]; bad109["expand in format 1"] = refused109(f)
+big109 = [row109(10_000 + i, SEED109, "0x" + f"{i + 7000:040x}", 1.0) for i in range(10_001)]
+f = copy109.deepcopy(F2_109); f["steps"] = [step109(SEED109, big109)]; bad109["10001 transfers"] = refused109(f)
+wide109 = [row109(30_000 + i, SEED109, "0x" + f"{i + 9000:040x}", 1.0) for i in range(1100)]
+f = copy109.deepcopy(F2_109); f["fanout"] = 100
+f["steps"] = [step109("0x" + f"{50_000 + j:040x}", [dict(r, **{"from": "0x" + f"{50_000 + j:040x}",
+                                                           "key": r["key"] + f"-{j}"}) for r in wide109[j * 100:(j + 1) * 100]])
+              for j in range(11)]
+bad109["1100 drawn addresses"] = refused109(f)
+check("every bad file is refused with a reason", all(bad109.values()), str({k: v for k, v in bad109.items() if not v}))
+check("the reasons name the fault", bad109["unknown chain"] == "unknown chain"
+      and "format 1 or 2" in bad109["format 3"] and "2000" in bad109["long note"]
+      and "graph caps" in bad109["10001 transfers"] and "graph caps" in bad109["1100 drawn addresses"]
+      and "not on the graph" in bad109["note off graph"], str(bad109))
+check("a file over the server's caps but within the maxima is refused under those caps",
+      refused109(copy109.deepcopy(F2_109), {"nodes": 20, "transfers": 3000, "fanout": 20}) is not None
+      and refused109(copy109.deepcopy(F2_109)) is None, "")
+f = copy109.deepcopy(F1_109); f["evil"] = "<script>"; f["steps"][0]["edges"][0]["extra"] = 1
+check("unknown fields are dropped from the accepted file",
+      "evil" not in st109.check_investigation(f)["file"] and "extra" not in st109.check_investigation(f)["file"]["steps"][0]["edges"][0], "")
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

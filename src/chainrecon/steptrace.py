@@ -210,3 +210,243 @@ def listing(rows: Iterable[Dict], address: str, chain: str, view: str = "chronol
     res = (counterparty if view == "counterparty" else chronology)(out, page, per_page)
     res["hidden"] = hidden
     return res
+
+
+# ---------------------------------------------------------------- saved investigation files
+# The page checks an opened file in `readInvestigation`; `case add-graph` and
+# `/api/case-graph` check it here the same way (add-graph-summaries decision 5), and the
+# selftest feeds the same files to both. A file is untrusted: only the fields named
+# below are accepted, of their kind, and the whole file is refused on the first fault.
+INV_FORMATS = (1, 2)
+INV_MAX_BYTES = 10_000_000
+STR_MAX = 1000
+NOTE_MAX = 2000
+NODE_FIELDS = {"id": "s", "short": "s", "type": "s", "label": "s?", "root": "b", "terminal": "b", "level": "n",
+               "deadend": "s", "confidence": "s", "method": "s", "kind": "s", "note": "s", "protocol": "s",
+               "txids": "S", "risk": "n", "history_cut": "o", "others": "o"}
+ARROW_FIELDS = {"from": "s", "to": "s", "value": "n", "tx": "n", "usd": "n?", "memo": "s"}
+ROW_FIELDS = {"key": "s", "hash": "s?", "from": "s", "to": "s", "value": "n", "symbol": "s", "timestamp": "n?",
+              "counterparty": "s?", "cp_type": "s?", "cp_label": "s?"}
+
+
+class InvestigationError(ValueError):
+    pass
+
+
+def _str(v) -> bool:
+    return isinstance(v, str) and len(v) <= STR_MAX
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _field_ok(kind: str, v, max_tx: int) -> bool:
+    if kind == "s":
+        return _str(v)
+    if kind == "s?":
+        return v is None or _str(v)
+    if kind == "n":
+        return _num(v)
+    if kind == "n?":
+        return v is None or _num(v)
+    if kind == "b":
+        return isinstance(v, bool)
+    if kind == "S":
+        return isinstance(v, list) and len(v) <= max_tx and all(_str(x) for x in v)
+    if kind == "o":
+        return isinstance(v, dict) and len(v) <= 20 and all(
+            x is None or _str(x) or _num(x) or isinstance(x, bool) for x in v.values())
+    return False
+
+
+def _shaped(o, fields: Dict[str, str], need, what: str, max_tx: int) -> Dict:
+    if not isinstance(o, dict):
+        raise InvestigationError(f"{what} is not an object")
+    out = {}
+    for k, kind in fields.items():
+        if k not in o:
+            if k in need:
+                raise InvestigationError(f"{what} has no {k}")
+            continue
+        if not _field_ok(kind, o[k], max_tx):
+            raise InvestigationError(f"{what} has a bad {k}")
+        out[k] = o[k]
+    return out
+
+
+def drawn(seed: str, steps: List[Dict], fanout: int) -> Dict:
+    """What a journal draws (add-graph-summaries decision 1): {"addresses": set of drawn
+    addresses, "summaries": {id: {address, direction, symbol, members: {cp: [value, tx]}}}}.
+
+    Each step's counterparties not drawn before it (the seed, step 0's nodes, expanded
+    addresses and earlier steps' drawn addresses are) are ranked per direction and
+    symbol by total value, then address; the first `fanout` are drawn, the rest
+    summarised. A summarised address drawn by anything else leaves its summary.
+    The page's `journalGraph` applies the same rule."""
+    shown = {seed}
+    for s in steps:
+        if s.get("auto"):
+            shown.update(n["id"] for n in s["graph"]["nodes"])
+        elif "expand" in s:
+            shown.update(s["addresses"])
+    pending = []
+    for i, s in enumerate(steps):
+        if s.get("auto") or "expand" in s:
+            continue
+        a = s["address"]
+        shown.add(a)
+        grp: Dict[tuple, Dict[str, list]] = {}
+        for r in s["edges"]:
+            out = r["from"] == a
+            cp = r["to"] if out else r["from"]
+            if cp == a:
+                continue
+            m = grp.setdefault(("out" if out else "in", r["symbol"]), {}).setdefault(cp, [0.0, 0])
+            m[0] += r["value"] or 0
+            m[1] += 1
+        now = set()
+        for (d, sym), members in grp.items():
+            new = sorted(((cp, v) for cp, v in members.items() if cp not in shown),
+                         key=lambda kv: (-kv[1][0], kv[0]))
+            now.update(cp for cp, _ in new[:fanout])
+            rest = {cp: v for cp, v in new[fanout:]}
+            if rest:
+                pending.append((f"summary:{i}:{a}:{d}:{sym}", a, d, sym, rest))
+        shown |= now
+    summaries = {}
+    for sid, a, d, sym, rest in pending:
+        members = {cp: v for cp, v in rest.items() if cp not in shown}
+        if members:
+            summaries[sid] = {"address": a, "direction": d, "symbol": sym, "members": members}
+    return {"addresses": shown, "summaries": summaries}
+
+
+def check_investigation(f, limits: Optional[Dict] = None, chain_names=None) -> Dict:
+    """A saved investigation file (the parsed JSON) checked as the page checks it.
+
+    `limits`: caps to hold it to (default: the maximum caps). Returns {chain, seed,
+    asset, saved, fanout, steps, addresses, transfers, file} where `file` holds only
+    the accepted fields; raises InvestigationError naming the first fault."""
+    caps = limits or {k: hi for k, (_, hi) in LIMIT_RANGES.items()}
+    max_nodes, max_tx = caps["nodes"], caps["transfers"]
+    caps_text = f"the file exceeds the graph caps (at most {max_nodes} addresses and {max_tx} transfers)"
+    if not isinstance(f, dict) or f.get("chainrecon_steps") not in INV_FORMATS \
+            or isinstance(f.get("chainrecon_steps"), bool):
+        raise InvestigationError("not a ChainRecon investigation file (format 1 or 2)")
+    fmt = f["chainrecon_steps"]
+    if f.get("chain") not in (chain_names or chains.ALL_CHAINS):
+        raise InvestigationError("unknown chain")
+    for k in ("asset", "seed"):
+        if not _str(f.get(k)) or not f[k]:
+            raise InvestigationError(f"the file has a bad {k}")
+    if "saved" in f and not _str(f["saved"]):
+        raise InvestigationError("the file has a bad saved")
+    fanout = LIMITS["fanout"]
+    if fmt == 2:
+        lo, hi = LIMIT_RANGES["fanout"]
+        fo = f.get("fanout")
+        if isinstance(fo, bool) or not isinstance(fo, int) or not lo <= fo <= hi:
+            raise InvestigationError("the file has a bad fanout")
+        fanout = fo
+    if not isinstance(f.get("steps"), list):
+        raise InvestigationError("the file has no steps")
+    rows = 0                                 # the caps first, on raw counts
+    for s in f["steps"]:
+        if not isinstance(s, dict):
+            raise InvestigationError("a step is not an object")
+        if s.get("auto"):
+            g = s.get("graph")
+            if not isinstance(g, dict) or not isinstance(g.get("nodes"), list) or not isinstance(g.get("edges"), list):
+                raise InvestigationError("the auto trace step has no graph")
+            if len(g["nodes"]) > max_nodes or len(g["edges"]) > max_tx:
+                raise InvestigationError(caps_text)
+        elif fmt == 2 and "expand" in s:
+            if not isinstance(s.get("addresses"), list) or len(s["addresses"]) > max_nodes:
+                raise InvestigationError("an expand step has bad addresses")
+        else:
+            if not isinstance(s.get("edges"), list):
+                raise InvestigationError("a step has no edges")
+            rows += len(s["edges"])
+            if rows > max_tx:
+                raise InvestigationError(caps_text)
+    keys, steps = set(), []
+    for i, s in enumerate(f["steps"]):
+        if s.get("auto"):
+            if i != 0:
+                raise InvestigationError("only the first step can be an auto trace")
+            g, ids = s["graph"], set()
+            if not _str(s.get("address")):
+                raise InvestigationError("the auto trace step has a bad address")
+            if not _str(g.get("symbol")) or g.get("direction") not in ("in", "out"):
+                raise InvestigationError("the auto trace has a bad symbol or direction")
+            cuts = g.get("history_cut", [])
+            if not isinstance(cuts, list) or len(cuts) > max_nodes or not all(
+                    _field_ok("o", c, max_tx) and _str(c.get("address")) for c in cuts):
+                raise InvestigationError("the auto trace has a bad history_cut")
+            nodes = []
+            for n in g["nodes"]:
+                x = _shaped(n, NODE_FIELDS, ("id",), "a node", max_tx)
+                if x["id"] in ids:
+                    raise InvestigationError("a node is listed twice")
+                ids.add(x["id"])
+                nodes.append(x)
+            edges = [_shaped(e, ARROW_FIELDS, ("from", "to", "value"), "an arrow", max_tx) for e in g["edges"]]
+            steps.append({"auto": True, "address": s["address"],
+                          "graph": {"symbol": g["symbol"], "direction": g["direction"],
+                                    "history_cut": [dict(c) for c in cuts], "nodes": nodes, "edges": edges}})
+            continue
+        if fmt == 2 and "expand" in s:
+            if not _str(s.get("expand")) or not s["expand"].startswith("summary:"):
+                raise InvestigationError("an expand step has a bad summary id")
+            if not s["addresses"] or not all(_str(a) for a in s["addresses"]):
+                raise InvestigationError("an expand step has bad addresses")
+            steps.append({"expand": s["expand"], "addresses": list(s["addresses"])})
+            continue
+        if not _str(s.get("address")):
+            raise InvestigationError("a step has a bad address")
+        if not s["edges"]:
+            raise InvestigationError("a step has no transfers")
+        edges = []
+        for r in s["edges"]:
+            x = _shaped(r, ROW_FIELDS, ("key", "from", "to", "value", "symbol"), "a transfer", max_tx)
+            if x["key"] in keys:
+                raise InvestigationError("a transfer is listed twice")
+            keys.add(x["key"])
+            edges.append({k: x.get(k) for k in ROW_FIELDS})
+        if not isinstance(s.get("keys"), list) or s["keys"] != [r["key"] for r in edges]:
+            raise InvestigationError("a step's keys do not match its transfers")
+        steps.append({"address": s["address"], "keys": [r["key"] for r in edges], "edges": edges})
+    d = drawn(f["seed"], steps, fanout)
+    auto = steps[0]["graph"] if steps and steps[0].get("auto") else None
+    n_nodes = len(d["addresses"]) + len(d["summaries"]) + (
+        sum(1 for n in auto["nodes"] if (n.get("others") or {}).get("count")) if auto else 0)
+    # as the page counts: an auto-trace arrow's tx, plus added rows not on such an arrow
+    # (a row added on an auto arrow is listed with it, its total already counted)
+    on_auto = {(e["from"], e["to"], auto["symbol"]) for e in auto["edges"]} if auto else set()
+    n_tx = sum(1 for s in steps if not s.get("auto") and "expand" not in s for r in s["edges"]
+               if (r["from"], r["to"], r["symbol"]) not in on_auto)
+    n_tx += sum(int(e.get("tx") or 0) for e in auto["edges"]) if auto else 0
+    if n_nodes > max_nodes or n_tx > max_tx:
+        raise InvestigationError(caps_text)
+    notes = f.get("notes", {})
+    if not isinstance(notes, dict) or len(notes) > max_nodes:
+        raise InvestigationError("the file has bad notes")
+    kept = {}
+    for a, t in notes.items():
+        if not isinstance(t, str):
+            raise InvestigationError("a note is not text")
+        if len(t) > NOTE_MAX:
+            raise InvestigationError(f"a note is longer than {NOTE_MAX} characters")
+        if a not in d["addresses"]:
+            raise InvestigationError("a note is for an address not on the graph")
+        if t.strip():
+            kept[a] = t
+    out = {"chainrecon_steps": fmt, "chain": f["chain"], "asset": f["asset"], "seed": f["seed"],
+           "steps": steps, "notes": kept}
+    if fmt == 2:
+        out["fanout"] = fanout
+    if "saved" in f:
+        out["saved"] = f["saved"]
+    return {"chain": f["chain"], "seed": f["seed"], "asset": f["asset"], "saved": f.get("saved", ""),
+            "fanout": fanout, "steps": len(steps), "addresses": n_nodes, "transfers": n_tx, "file": out}
