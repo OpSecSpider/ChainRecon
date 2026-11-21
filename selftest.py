@@ -8775,6 +8775,71 @@ check("the score is the maximum, never a sum",
 check("the basis names the list and the programme",
       risk130.basis("OFAC SDN", "DPRK3") == "OFAC SDN · DPRK3" and risk130.basis("OFAC SDN") == "OFAC SDN")
 
+section("131. Categories over every row of an address: sanctions fail closed (add-risk-engine 1.2)")
+import json as json131, pathlib as pathlib131
+from chainrecon.labels import bulk as bulk131
+dir131 = pathlib131.Path(tempfile.mkdtemp())
+real131 = (bulk131.DB_PATH, bulk131.HIDDEN_PATH)
+bulk131.DB_PATH, bulk131.HIDDEN_PATH = dir131 / "bulk_labels.sqlite", dir131 / "hidden_labels.json"
+bulk131._reset()
+labels._KNOWN.clear()
+CUR131, DIS131, HID131, COM131, JP131, FBI131, HEU131, IL131 = ("0x" + f"{i:02x}" * 20 for i in range(0xb1, 0xb9))
+
+
+def row131(key, typ="sanctioned", category="", actor="", sanction=None, strength=3, kind="attribution", name="row"):
+    return {"key": key, "chain": "eth", "name": name, "type": typ, "category": category, "upstream": "",
+            "licence": "", "imported_at": "2026-11-21", "lastmod": "", "confidence": "", "strength": strength,
+            "kind": kind, "actor": actor, "sanction": json131.dumps(sanction) if sanction else ""}
+
+
+def store131(dataset, kind, rows):
+    bulk131.replace_dataset({"dataset": dataset, "title": dataset, "source": dataset, "source_kind": kind,
+                             "url": "", "licence": "", "imported_at": "2026-11-21"}, rows)
+
+
+try:
+    store131("ofac-0xb10c", "official-list", [row131(CUR131), row131(DIS131), row131(HID131)])
+    store131("os-jp_mof_sanctions", "official-list",
+             [row131(JP131, actor="os:NK-laz", sanction={"list": "Japan MoF", "program": "asset freeze"})])
+    store131("os-il_mod_crypto", "official-list",
+             [row131(IL131, sanction={"list": "Israel NBCTF", "program": "FO 43/25: FO (Forfeiture)"})])
+    store131("os-us_fbi_lazarus_crypto", "official-list",
+             [row131(FBI131, typ="scam", category="hack", actor="os:NK-laz")])
+    store131("scamsniffer", "community", [row131(COM131, typ="scam", category="phishing", strength=1)])
+    store131("graphsense-tagpacks", "research",
+             [row131(HEU131, typ="mixer", category="coinjoin", strength=0, kind="heuristic")])
+    labels._KNOWN[CUR131] = {"name": "Curated Exchange", "type": "exchange", "source": "fixture"}
+    labels._KNOWN[DIS131] = {"name": "Curated Mixer", "type": "mixer", "source": "fixture", "disputed": "wrong"}
+    labels._KNOWN[COM131] = {"name": "Exchange hot wallet", "type": "exchange", "source": "fixture"}
+    bulk131.hide(HID131, "ofac-0xb10c", "fixture", today="2026-11-21")
+
+    def cats131(a):
+        return [(e["category"], e["dataset"], e["hidden"]) for e in labels.risk_categories(a)]
+    check("a curated exchange that OFAC lists keeps its type and gets sanctions",
+          labels.type_of(CUR131) == "exchange" and cats131(CUR131) == [("sanctions", "ofac-0xb10c", False)],
+          str(cats131(CUR131)))
+    check("a disputed curated entry gives nothing of its own; the OFAC row still gives sanctions",
+          cats131(DIS131) == [("sanctions", "ofac-0xb10c", False)], str(cats131(DIS131)))
+    check("a hidden OFAC row still gives sanctions, marked hidden",
+          labels.lookup(HID131) is None and cats131(HID131) == [("sanctions", "ofac-0xb10c", True)],
+          str(cats131(HID131)))
+    check("a community phishing row under a curated exchange gives no category",
+          cats131(COM131) == [], str(cats131(COM131)))
+    check("a heuristic row gives no category", cats131(HEU131) == [], str(cats131(HEU131)))
+    check("the FBI list gives dprk and hack",
+          cats131(FBI131) == [("dprk", "os-us_fbi_lazarus_crypto", False), ("hack", "os-us_fbi_lazarus_crypto", False)],
+          str(cats131(FBI131)))
+    check("Japan's wallet of the FBI list's holder gets sanctions and dprk",
+          [c for c, _, _ in cats131(JP131)] == ["sanctions", "dprk"], str(cats131(JP131)))
+    il131 = labels.risk_categories(IL131)
+    check("an Israeli order gives sanctions and terrorism, the order number in the basis",
+          [e["category"] for e in il131] == ["sanctions", "terrorism"]
+          and il131[1]["basis"] == "Israel NBCTF · FO 43/25: FO (Forfeiture)", str(il131))
+finally:
+    bulk131.DB_PATH, bulk131.HIDDEN_PATH = real131
+    bulk131._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

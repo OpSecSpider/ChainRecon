@@ -35,6 +35,7 @@ from typing import Optional, Dict, List
 import requests
 
 from chainrecon import addresses, config
+from chainrecon import risk
 from chainrecon.labels import bulk, tonapi, tronscan
 
 _HERE = Path(__file__).parent
@@ -1484,6 +1485,14 @@ def label_of(address: str) -> str:
 def type_of(address: str) -> str:
     hit = lookup(address)
     return hit["type"] if hit else "unknown"
+
+
+def risk_categories(address: str, hit: Optional[dict] = None) -> List[dict]:
+    """The address's risk categories (spec risk-scoring): official rows, whatever
+    label is shown, and the shown label `hit` (looked up when not given)."""
+    if not address:
+        return []
+    return risk.categories(address, hit if hit is not None else lookup(address))
 
 
 def risk_score(address: str) -> int:

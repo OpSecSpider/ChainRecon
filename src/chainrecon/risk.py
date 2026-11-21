@@ -102,3 +102,63 @@ def ordered(entries: List[dict]) -> List[dict]:
 def score(type_weight: int, entries: List[dict]) -> int:
     """The maximum of the type's weight and the categories' weights (design decision 2)."""
     return max([type_weight] + [e["weight"] for e in entries])
+
+
+# ---------------------------------------------------------------- an address's categories
+
+def _claim(row: dict) -> dict:
+    """The list and programme an official row names (as `bulk.sanctioned_by` reads them)."""
+    import json
+    if row["dataset"] == "ofac-0xb10c":
+        return {"list": "OFAC SDN", "program": ""}
+    try:
+        got = json.loads(row.get("sanction") or "")
+    except (TypeError, ValueError):
+        got = {}
+    got = got if isinstance(got, dict) else {}
+    return {"list": str(got.get("list") or row.get("title") or row["dataset"]),
+            "program": str(got.get("program") or "")}
+
+
+def official_entries(rows: List[dict]) -> List[dict]:
+    """Categories from official rows, whatever label is shown (design decision 4):
+    every current sanctions row — hidden ones too, marked — gives `sanctions` and
+    its programme's `dprk` / `terrorism`; the FBI list gives `dprk` and `hack`;
+    an OpenSanctions row whose holder the FBI list also names gives `dprk`."""
+    from chainrecon.labels import bulk
+    out: List[dict] = []
+    for r in rows:
+        if r.get("kind") == "heuristic" or bulk.tier(r) != 0:
+            continue
+        hidden = bool(r.get("hidden"))
+        if r["type"] == "sanctioned":
+            c = _claim(r)
+            b = basis(c["list"], c["program"])
+            out += [entry(cat, r["dataset"], b, hidden) for cat in program_categories(r["dataset"], c["program"])]
+            actor = r.get("actor") or ""
+            if actor.startswith("os:") and bulk.dataset_has_actor(FBI_DATASET, actor):
+                out.append(entry("dprk", r["dataset"], basis(c["list"], "holder named by the FBI Lazarus list"),
+                                 hidden))
+        elif r["dataset"] == FBI_DATASET and not hidden:
+            b = "FBI Lazarus attribution"
+            out += [entry("dprk", r["dataset"], b), entry("hack", r["dataset"], b)]
+    return out
+
+
+def shown_entries(hit: Optional[dict]) -> List[dict]:
+    """The category the shown label gives (design decision 3); none for a disputed
+    curated entry or no label."""
+    if not hit or hit.get("disputed"):
+        return []
+    cat = label_category(hit.get("dataset") or "", hit.get("category") or "", hit.get("type") or "")
+    if not cat:
+        return []
+    return [entry(cat, hit.get("dataset") or "curated", str(hit.get("category") or hit.get("name") or cat))]
+
+
+def categories(address: str, hit: Optional[dict]) -> List[dict]:
+    """An address's risk categories: official rows (fail closed) and the shown label `hit`."""
+    from chainrecon.labels import bulk
+    if not address:
+        return []
+    return ordered(official_entries(bulk.imported_rows(address)) + shown_entries(hit))
