@@ -9275,6 +9275,211 @@ finally:
     bitcoin.raw_txs = saved139
     w2_64["vin"][40]["prevout"]["scriptpubkey_address"] = ME61
 
+# ---------------------------------------------------------------- clusters: growth
+section("140. Cluster growth: closure, caps, services, confidence, incremental, merge, offline (add-clustering-engine 1.3)")
+from chainrecon import cluster as cl140
+from chainrecon.fetchers import http as http140
+
+G140 = {}            # address -> links (as bitcoin.co_inputs gives them)
+READS140 = []
+
+
+def link140(txid, inputs, wide=False, coinjoin=None):
+    return {"txid": txid, "inputs": inputs, "wide": wide, "coinjoin": coinjoin}
+
+
+def co140(address, chain="btc", max_txs=None):
+    READS140.append(address)
+    if callable(G140.get("*")):
+        return G140["*"](address)
+    return {"links": G140.get(address, []), "txs": 10, "cut": address in G140.get("_cut", ())}
+
+
+saved140 = (bitcoin.co_inputs, chains.OFFLINE, chains.FORCE_FRESH)
+bitcoin.co_inputs = co140
+try:
+    store.clear()
+    labels._KNOWN.clear()
+    labels._load()
+    G140.update({"S": [link140("t1", ["A"])], "A": [link140("t1", ["S"]), link140("t2", ["B"])],
+                 "B": [link140("t2", ["A"]), link140("cj", ["Z1", "Z2"], coinjoin="whirlpool")]})
+    r140 = cl140.grow("S", "btc")
+    d140 = {m["address"]: (m["distance"], m["via_tx"]) for m in r140["members"]}
+    check("two hops: S, A via t1, B via t2; the CoinJoin's inputs stay out",
+          d140 == {"S": (0, None), "A": (1, "t1"), "B": (2, "t2")}, str(d140))
+    check("a closed cluster is complete, high, heuristic common-input, one CoinJoin skipped",
+          r140["complete"] and r140["confidence"] == "high" and r140["kind"] == "heuristic"
+          and r140["method"] == "common-input" and r140["coinjoins_skipped"] == 1 and r140["stop_reason"] == "",
+          str({k: r140[k] for k in ("complete", "confidence", "stop_reason", "coinjoins_skipped")}))
+    n140 = len(READS140)
+    r140b = cl140.grow("B", "btc")
+    check("the same cluster from another member, nothing read again",
+          r140b["seed"] == "S" and r140b["size"] == 3 and len(READS140) == n140 and r140b["reads"] == 0)
+
+    # an endless supply of co-signers
+    store.clear()
+    G140.clear()
+    CNT140 = {"n": 0}
+
+    def endless(address):
+        CNT140["n"] += 1
+        return {"links": [link140(f"e{CNT140['n']}", [f"N{CNT140['n']}a", f"N{CNT140['n']}b"])], "txs": 3,
+                "cut": False}
+    G140["*"] = endless
+    READS140.clear()
+    r140 = cl140.grow("E0", "btc")
+    check("endless supply: 25 histories read, then stopped and told how many are left",
+          r140["reads"] == 25 and not r140["complete"] and "max-reads" in r140["stop_codes"]
+          and f"stopped after 25 histories read — {r140['unread']} members not read yet; run again to grow"
+          in r140["stop_reason"], r140["stop_reason"])
+    first140 = list(READS140)
+    r140 = cl140.grow("E0", "btc")
+    check("a second run reads 25 more, none of them read before",
+          r140["reads"] == 25 and len(READS140) == 50 and not set(READS140[25:]) & set(first140))
+    store.clear()
+    r140 = cl140.grow("E0", "btc", max_addresses=100, max_reads=500)
+    check("address cap: no more than 100 members, 'stopped at 100 addresses'",
+          r140["size"] == 100 and "stopped at 100 addresses" in r140["stop_reason"] and not r140["complete"],
+          f"{r140['size']} {r140['stop_reason']}")
+    try:
+        cl140.grow("E0", "btc", max_reads=1000)
+        check("a cap above the maximum is refused", False)
+    except cl140.ClusterError as e:
+        check("a cap above the maximum is refused, naming it", "500" in str(e), str(e))
+    try:
+        cl140.grow("0x" + "1" * 40, "eth")
+        check("EVM is refused", False)
+    except cl140.ClusterError:
+        check("EVM is refused", True)
+    check("Dogecoin defaults to 5 reads", cl140.check_caps("doge", None, None)["max_reads"] == 5)
+
+    # big-cluster stop as a probable service
+    store.clear()
+    G140.clear()
+    CNT140["n"] = 0
+
+    def wide_fan(address):
+        CNT140["n"] += 1
+        return {"links": [link140(f"f{CNT140['n']}", [f"F{CNT140['n']}_{i}" for i in range(400)], wide=True)],
+                "txs": 1, "cut": False}
+    G140["*"] = wide_fan
+    r140 = cl140.grow("F0", "btc", max_addresses=10_000, max_reads=100)
+    check("past 2,000 addresses growth stops as a probable service",
+          "probable-service" in r140["stop_codes"] and "probably a service's wallet" in r140["stop_reason"]
+          and r140["size"] <= 2_000 + 400, f"{r140['size']} {r140['stop_codes']}")
+    check("wide links make the confidence medium with the count",
+          r140["confidence"] == "medium" and "links from wide transactions (≥ 20 inputs)" in r140["confidence_reason"],
+          r140["confidence_reason"])
+
+    # a service member is kept but not read
+    store.clear()
+    G140.clear()
+    READS140.clear()
+    labels._KNOWN["xch140"] = {"name": "Fixture Exchange", "type": "exchange", "source": "fixture",
+                               "source_kind": "research"}
+    G140.update({"S": [link140("t1", ["XCH140", "P"])], "XCH140": [link140("t9", ["Q"])]})
+    r140 = cl140.grow("S", "btc")
+    m140 = {m["address"]: m for m in r140["members"]}
+    check("an exchange member is kept, its history not read, and the cluster says so",
+          "XCH140" in m140 and "XCH140" not in READS140 and m140["XCH140"]["not_expanded"]
+          == "Fixture Exchange (exchange)" and "reaches Fixture Exchange (exchange) — not expanded"
+          in r140["stop_reason"] and not r140["complete"] and "Q" not in m140, r140["stop_reason"])
+    labels._KNOWN["s140x"] = {"name": "Seed Exchange", "type": "exchange", "source": "fixture",
+                              "source_kind": "research"}
+    store.clear()
+    G140.clear()
+    READS140.clear()
+    G140["S140X"] = [link140("u1", ["K"])]
+    cl140.grow("S140X", "btc", max_reads=1)
+    check("the seed is read once even when it is labelled", READS140 == ["S140X"], str(READS140))
+
+    # wide link, Litecoin, cut history
+    store.clear()
+    G140.clear()
+    G140.update({"S": [link140("w1", [f"W{i}" for i in range(34)], wide=True)], "_cut": ("S",)})
+    r140 = cl140.grow("S", "btc", max_reads=100)
+    check("one 35-input link: medium, '1 link from wide transactions', member marked wide",
+          r140["confidence"] == "medium" and r140["confidence_reason"] == "1 link from wide transactions (≥ 20 inputs)"
+          and all(m["wide"] for m in r140["members"] if m["address"] != "S"), r140["confidence_reason"])
+    check("a cut history leaves the cluster incomplete and says why",
+          "history-cut" in r140["stop_codes"] and "longer than 500 transactions" in r140["stop_reason"]
+          and not r140["complete"])
+    store.clear()
+    G140.clear()
+    G140.update({"L": [link140("l1", ["M"])]})
+    r140 = cl140.grow("L", "ltc")
+    check("Litecoin: medium because CoinJoins are not detected there",
+          r140["confidence"] == "medium" and "not detected on Litecoin" in r140["confidence_reason"] and r140["complete"])
+
+    # merge two stored clusters
+    store.clear()
+    G140.clear()
+    G140.update({"S1": [link140("a1", ["A1"])], "A1": [link140("a1", ["S1"])],
+                 "S2": [link140("b1", ["J"])], "J": [link140("b1", ["S2"])]})
+    cl140.grow("S1", "btc")
+    cl140.grow("S2", "btc")
+    G140["A1"] = [link140("a1", ["S1"]), link140("a2", ["J"])]
+    store.cluster_write(store.cluster_id_of("btc", "common-input", "A1"), "btc", "common-input", {},
+                        [{"address": "A1", "distance": 1, "via_tx": "a1", "links": 1, "read_at": None}])
+    r140 = cl140.grow("S1", "btc")
+    check("growth that meets a stored cluster merges it and says so",
+          r140["merged_from"] == [{"seed": "S2", "size": 2}] and r140["size"] == 4
+          and len(store.cluster_list()) == 1, str(r140["merged_from"]))
+
+    # rate limit on the 7th read keeps six
+    store.clear()
+    G140.clear()
+    CNT140["n"] = 0
+
+    def limited(address):
+        CNT140["n"] += 1
+        if CNT140["n"] == 7:
+            raise http140.RateLimited("mempool.space rate limit")
+        return {"links": [link140(f"r{CNT140['n']}", [f"R{CNT140['n']}"])], "txs": 1, "cut": False}
+    G140["*"] = limited
+    r140 = cl140.grow("R0", "btc")
+    check("a rate limit on the 7th read keeps the six read, incomplete, 'run again later'",
+          r140["read"] == 6 and not r140["complete"] and "run again later" in r140["stop_reason"]
+          and cl140.stored("R0", "btc")["read"] == 6, r140["stop_reason"])
+
+    # offline
+    READS140.clear()
+    chains.OFFLINE = True
+    off140 = cl140.grow("R3", "btc")
+    check("offline shows the stored cluster and reads nothing",
+          off140["seed"] == "R0" and off140["offline"] and "offline — stored cluster only" in off140["stop_reason"]
+          and READS140 == [] and CNT140["n"] == 7)
+    check("offline with nothing stored gives None", cl140.grow("NOPE", "btc") is None)
+    chains.OFFLINE = False
+
+    # fresh re-reads read members, closest first
+    store.clear()
+    G140.clear()
+    G140.update({"S": [link140("t1", ["A"])], "A": [link140("t1", ["S"])]})
+    cl140.grow("S", "btc")
+    READS140.clear()
+    cl140.grow("S", "btc", fresh=True, max_reads=1)
+    check("--fresh re-reads members closest first within the cap", READS140 == ["S"], str(READS140))
+
+    # never a label
+    labels._KNOWN["s140x"]["type"] = "exchange"
+    check("a cluster gives no member a label", labels.lookup("A") is None and labels.risk_score("A") == 0)
+
+    # memory bound: 10,000 members
+    store.clear()
+    G140.clear()
+    G140["BIG"] = [link140(f"b{j}", [f"B{j}_{i}" for i in range(100)], wide=True) for j in range(100)]
+    import time as time140
+    t140 = time140.time()
+    r140 = cl140.grow("BIG", "btc", max_addresses=10_000, max_reads=1)
+    check("a 10,000-member cluster is built and stored within the cap",
+          r140["size"] == 10_000 and "stopped at 10,000 addresses" in r140["stop_reason"],
+          f"{r140['size']} in {time140.time() - t140:.1f}s")
+finally:
+    bitcoin.co_inputs, chains.OFFLINE, chains.FORCE_FRESH = saved140
+    labels._KNOWN.clear()
+    store.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
