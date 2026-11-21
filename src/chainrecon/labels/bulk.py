@@ -670,6 +670,16 @@ def sanctioned_by(address: str) -> List[dict]:
              "dataset": ", ".join(e["datasets"])} for e in out.values()]
 
 
+def dataset_has_actor(dataset: str, actor: str) -> bool:
+    """Whether a dataset has a row naming this actor (the FBI list's Lazarus holder
+    for add-risk-engine decision 3); reads the `imported_actor` index."""
+    c = _db()
+    if c is None or not actor or not _has_table(c, "imported"):
+        return False
+    return c.execute("SELECT 1 FROM imported WHERE actor = ? AND dataset = ? LIMIT 1",
+                     (actor, dataset)).fetchone() is not None
+
+
 def sanctioned_holder(address: str) -> str:
     """The listed holder's name an OpenSanctions row gives for the address, or ''."""
     for r in imported_rows(address):

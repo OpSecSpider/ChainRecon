@@ -618,6 +618,7 @@ try:
 
     import json as _json
     data = _json.loads(paths["json"].read_text(encoding="utf-8"))
+    REPORT_FIXTURE = _json.loads(paths["json"].read_text(encoding="utf-8"))   # reused by section 137
     data["summary"]["label"] = "<img src=x onerror=alert(1)>"
     data["key_findings"][0]["label"] = "</script><script>alert(2)</script>"
     raw = _json.dumps(data)
@@ -1503,8 +1504,8 @@ try:
     out_phish31 = run31.invoke(cli31.app, ["label", PHISH]).output
     out_sanc31 = run31.invoke(cli31.app, ["label", SANC]).output
     check("ScamSniffer and OFAC ETH labels still answer `chainrecon label`",
-          "Phishing (ScamSniffer blacklist)" in out_phish31 and "risk: 85/100" in out_phish31
-          and "OFAC SDN (sanctioned)" in out_sanc31 and "risk: 100/100" in out_sanc31,
+          "Phishing (ScamSniffer blacklist)" in out_phish31 and "risk 85/100" in out_phish31
+          and "OFAC SDN (sanctioned)" in out_sanc31 and "risk 100/100" in out_sanc31,
           out_phish31 + out_sanc31)
     ev31 = audit.evidence(PHISH)
     check("labels why explains an imported label",
@@ -1670,7 +1671,7 @@ try:
           "9 addresses" in run39.output and "XMR 2" in run39.output, run39.output)
     out39 = CliRunner().invoke(cli39.app, ["label", USDT_T39]).output
     check("`chainrecon label` answers for a sanctioned Tron USDT address",
-          "OFAC SDN (sanctioned)" in out39 and "risk: 100/100" in out39, out39)
+          "OFAC SDN (sanctioned)" in out39 and "risk 100/100" in out39, out39)
     # TRX cannot be fetched: the whole list keeps its previous copy, ETH included
     answers39[labels.ofac_url("TRX")] = labels.requests.ConnectionError("down")
     answers39[labels.ofac_url("ETH")] = ""
@@ -3286,7 +3287,7 @@ try:
     out52 = " ".join(Runner52().invoke(cli52.app, ["label", SUBJ]).output.split())
     why52 = " ".join(Runner52().invoke(cli52.app, ["labels", "why", SUBJ]).output.split())
     check("terminal: `label` and `labels why` show the dispute and risk 0",
-          "(disputed)" in out52 and "risk: 0/100" in out52 and "recorded as scam" in out52
+          "(disputed)" in out52 and "risk 0/100" in out52 and "recorded as scam" in out52
           and "dispute : disputed since 2026-11-19 (issue #52)" in why52
           and "not used for risk until reviewed" in why52, out52 + why52[:500])
 
@@ -8364,8 +8365,8 @@ try:
     store124("us_ofac_sdn", parsed124((BOTH124, "NK-laz"), (GONE124, "NK-laz"), holders=LAZ124),
              "Office of Foreign Assets Control")
     f124 = labels.lookup(FBI124)
-    check("an address only on the FBI list is scam/hack, risk 85, named after its holder, not sanctioned",
-          f124["type"] == "scam" and f124["category"] == "hack" and labels.risk_score(FBI124) == 85
+    check("an address only on the FBI list is scam/hack, risk 100 from dprk (add-risk-engine), named after its holder, not sanctioned",
+          f124["type"] == "scam" and f124["category"] == "hack" and labels.risk_score(FBI124) == 100
           and f124["name"] == "Lazarus Group — Federal Bureau of Investigation attribution"
           and not f124.get("sanctioned_as"), str(f124))
     check("its entity is the holder, resolved from the sanctions list",
@@ -8722,6 +8723,478 @@ try:
 finally:
     bulk129.DB_PATH, bulk129.HIDDEN_PATH = real129
     bulk129._reset()
+    labels._KNOWN.clear()
+
+# ---------------------------------------------------------------- risk engine
+section("130. Risk categories: vocabulary, weights, programme and source-category mapping (add-risk-engine 1.1)")
+from chainrecon import risk as risk130
+check("the vocabulary and weights are fixed",
+      list(risk130.WEIGHTS.items()) == [("sanctions", 100), ("dprk", 100), ("terrorism", 100), ("mixer", 90),
+                                        ("ransomware", 85), ("hack", 85), ("darknet", 85), ("scam", 85),
+                                        ("high-risk-exchange", 70)])
+for ds130, prog130, want130 in (
+        ("os-us_ofac_sdn", "DPRK3", ["sanctions", "dprk"]),
+        ("os-us_ofac_sdn", "SDGT", ["sanctions", "terrorism"]),
+        ("os-us_ofac_sdn", "FTO", ["sanctions", "terrorism"]),
+        ("os-us_ofac_sdn", "CYBER2", ["sanctions"]),
+        ("os-us_ofac_sdn", "ILLICIT-DRUGS-EO14059", ["sanctions"]),
+        ("os-us_ofac_sdn", "SDGT; DPRK4", ["sanctions", "dprk", "terrorism"]),
+        ("os-gb_fcdo_sanctions", "The Counter-Terrorism (Sanctions) (EU Exit) Regulations 2019", ["sanctions", "terrorism"]),
+        ("os-gb_fcdo_sanctions", "The Russia (Sanctions) (EU Exit) Regulations 2019", ["sanctions"]),
+        ("os-il_mod_crypto", "FO 43/25: FO (Forfeiture)", ["sanctions", "terrorism"]),
+        ("ofac-0xb10c", "", ["sanctions"])):
+    check(f"official row {ds130} {prog130 or '(no programme)'} gives {', '.join(want130)}",
+          risk130.program_categories(ds130, prog130) == want130, str(risk130.program_categories(ds130, prog130)))
+for ds130, cat130, typ130, want130 in (
+        ("ransomwhere", "ransomware: Locky", "scam", "ransomware"),
+        ("graphsense-tagpacks", "ransomware", "scam", "ransomware"),
+        ("wallet-attribution", "hack", "scam", "hack"),
+        ("os-us_fbi_lazarus_crypto", "hack", "scam", "hack"),
+        ("graphsense-tagpacks", "service_hack", "scam", "hack"),
+        ("eth-labels", "bybit-exploit, heist", "scam", "hack"),
+        ("eth-labels", "phish-hack", "scam", "scam"),
+        ("wallet-attribution", "darknet", "unknown", "darknet"),
+        ("graphsense-tagpacks", "dark_web", "unknown", "darknet"),
+        ("graphsense-tagpacks", "market", "unknown", None),
+        ("wallet-attribution", "extremism", "unknown", "terrorism"),
+        ("graphsense-tagpacks", "terrorism", "unknown", "terrorism"),
+        ("scamsniffer", "phishing", "scam", "scam"),
+        ("", "", "mixer", "mixer"),
+        ("wallet-attribution", "exchange", "exchange", None),
+        ("", "", "bridge", None)):
+    check(f"shown label {ds130 or 'curated'} '{cat130}' ({typ130}) gives {want130}",
+          risk130.label_category(ds130, cat130, typ130) == want130, str(risk130.label_category(ds130, cat130, typ130)))
+e130 = [risk130.entry("hack", "x", "hack"), risk130.entry("sanctions", "a", "OFAC SDN", hidden=True),
+        risk130.entry("dprk", "b", "OFAC SDN · DPRK3"), risk130.entry("sanctions", "c", "UK FCDO")]
+o130 = risk130.ordered(e130)
+check("entries are one per category, by weight then vocabulary order, a shown row before a hidden one",
+      [e["category"] for e in o130] == ["sanctions", "dprk", "hack"] and o130[0]["dataset"] == "c"
+      and not o130[0]["hidden"], str(o130))
+check("the score is the maximum, never a sum",
+      risk130.score(40, []) == 40 and risk130.score(20, [risk130.entry("high-risk-exchange", "d", "x")]) == 70
+      and risk130.score(85, e130) == 100)
+check("the basis names the list and the programme",
+      risk130.basis("OFAC SDN", "DPRK3") == "OFAC SDN · DPRK3" and risk130.basis("OFAC SDN") == "OFAC SDN")
+
+section("131. Categories over every row of an address: sanctions fail closed (add-risk-engine 1.2)")
+import json as json131, pathlib as pathlib131
+from chainrecon.labels import bulk as bulk131
+dir131 = pathlib131.Path(tempfile.mkdtemp())
+real131 = (bulk131.DB_PATH, bulk131.HIDDEN_PATH)
+bulk131.DB_PATH, bulk131.HIDDEN_PATH = dir131 / "bulk_labels.sqlite", dir131 / "hidden_labels.json"
+bulk131._reset()
+labels._KNOWN.clear()
+CUR131, DIS131, HID131, COM131, JP131, FBI131, HEU131, IL131 = ("0x" + f"{i:02x}" * 20 for i in range(0xb1, 0xb9))
+
+
+def row131(key, typ="sanctioned", category="", actor="", sanction=None, strength=3, kind="attribution", name="row"):
+    return {"key": key, "chain": "eth", "name": name, "type": typ, "category": category, "upstream": "",
+            "licence": "", "imported_at": "2026-11-21", "lastmod": "", "confidence": "", "strength": strength,
+            "kind": kind, "actor": actor, "sanction": json131.dumps(sanction) if sanction else ""}
+
+
+def store131(dataset, kind, rows):
+    bulk131.replace_dataset({"dataset": dataset, "title": dataset, "source": dataset, "source_kind": kind,
+                             "url": "", "licence": "", "imported_at": "2026-11-21"}, rows)
+
+
+try:
+    store131("ofac-0xb10c", "official-list", [row131(CUR131), row131(DIS131), row131(HID131)])
+    store131("os-jp_mof_sanctions", "official-list",
+             [row131(JP131, actor="os:NK-laz", sanction={"list": "Japan MoF", "program": "asset freeze"})])
+    store131("os-il_mod_crypto", "official-list",
+             [row131(IL131, sanction={"list": "Israel NBCTF", "program": "FO 43/25: FO (Forfeiture)"})])
+    store131("os-us_fbi_lazarus_crypto", "official-list",
+             [row131(FBI131, typ="scam", category="hack", actor="os:NK-laz")])
+    store131("scamsniffer", "community", [row131(COM131, typ="scam", category="phishing", strength=1)])
+    store131("graphsense-tagpacks", "research",
+             [row131(HEU131, typ="mixer", category="coinjoin", strength=0, kind="heuristic")])
+    labels._KNOWN[CUR131] = {"name": "Curated Exchange", "type": "exchange", "source": "fixture"}
+    labels._KNOWN[DIS131] = {"name": "Curated Mixer", "type": "mixer", "source": "fixture", "disputed": "wrong"}
+    labels._KNOWN[COM131] = {"name": "Exchange hot wallet", "type": "exchange", "source": "fixture"}
+    bulk131.hide(HID131, "ofac-0xb10c", "fixture", today="2026-11-21")
+
+    def cats131(a):
+        return [(e["category"], e["dataset"], e["hidden"]) for e in labels.risk_categories(a)]
+    check("a curated exchange that OFAC lists keeps its type and gets sanctions",
+          labels.type_of(CUR131) == "exchange" and cats131(CUR131) == [("sanctions", "ofac-0xb10c", False)],
+          str(cats131(CUR131)))
+    check("a disputed curated entry gives nothing of its own; the OFAC row still gives sanctions",
+          cats131(DIS131) == [("sanctions", "ofac-0xb10c", False)], str(cats131(DIS131)))
+    check("a hidden OFAC row still gives sanctions, marked hidden",
+          labels.lookup(HID131) is None and cats131(HID131) == [("sanctions", "ofac-0xb10c", True)],
+          str(cats131(HID131)))
+    check("a community phishing row under a curated exchange gives no category",
+          cats131(COM131) == [], str(cats131(COM131)))
+    check("a heuristic row gives no category", cats131(HEU131) == [], str(cats131(HEU131)))
+    check("the FBI list gives dprk and hack",
+          cats131(FBI131) == [("dprk", "os-us_fbi_lazarus_crypto", False), ("hack", "os-us_fbi_lazarus_crypto", False)],
+          str(cats131(FBI131)))
+    check("Japan's wallet of the FBI list's holder gets sanctions and dprk",
+          [c for c, _, _ in cats131(JP131)] == ["sanctions", "dprk"], str(cats131(JP131)))
+    il131 = labels.risk_categories(IL131)
+    check("an Israeli order gives sanctions and terrorism, the order number in the basis",
+          [e["category"] for e in il131] == ["sanctions", "terrorism"]
+          and il131[1]["basis"] == "Israel NBCTF · FO 43/25: FO (Forfeiture)", str(il131))
+finally:
+    bulk131.DB_PATH, bulk131.HIDDEN_PATH = real131
+    bulk131._reset()
+    labels._KNOWN.clear()
+
+section("132. The score is the maximum of type and categories; sanctioned_by whatever label is shown (add-risk-engine 1.3)")
+import json as json132, pathlib as pathlib132
+from chainrecon.labels import bulk as bulk132
+dir132 = pathlib132.Path(tempfile.mkdtemp())
+real132 = (bulk132.DB_PATH, bulk132.HIDDEN_PATH)
+bulk132.DB_PATH, bulk132.HIDDEN_PATH = dir132 / "bulk_labels.sqlite", dir132 / "hidden_labels.json"
+bulk132._reset()
+labels._KNOWN.clear()
+CUR132, BRI132, DARK132, HID132, FBI132, RAN132 = ("0x" + f"{i:02x}" * 20 for i in range(0xc1, 0xc7))
+
+
+def row132(key, typ, category="", dataset_kind="", strength=3, actor=""):
+    return {"key": key, "chain": "eth", "name": "row", "type": typ, "category": category, "upstream": "",
+            "licence": "", "imported_at": "2026-11-21", "lastmod": "", "confidence": "", "strength": strength,
+            "kind": "attribution", "actor": actor}
+
+
+def store132(dataset, kind, rows):
+    bulk132.replace_dataset({"dataset": dataset, "title": dataset, "source": dataset, "source_kind": kind,
+                             "url": "", "licence": "", "imported_at": "2026-11-21"}, rows)
+
+
+try:
+    store132("ofac-0xb10c", "official-list", [row132(CUR132, "sanctioned"), row132(HID132, "sanctioned")])
+    store132("wallet-attribution", "aggregator", [row132(DARK132, "unknown", "darknet", strength=2)])
+    store132("ransomwhere", "community", [row132(RAN132, "scam", "ransomware: Locky", strength=1)])
+    store132("os-us_fbi_lazarus_crypto", "official-list", [row132(FBI132, "scam", "hack", actor="os:NK-laz")])
+    labels._KNOWN[CUR132] = {"name": "Curated Exchange", "type": "exchange", "source": "fixture"}
+    labels._KNOWN[BRI132] = {"name": "Some Bridge", "type": "bridge", "source": "fixture"}
+    bulk132.hide(HID132, "ofac-0xb10c", "fixture", today="2026-11-21")
+    c132 = labels.lookup(CUR132)
+    check("a curated exchange OFAC lists: type exchange, risk 100, sanctioned_by OFAC SDN, the Sanctioned line",
+          c132["type"] == "exchange" and labels.risk_score(CUR132) == 100
+          and [s["list"] for s in c132["sanctioned_by"]] == ["OFAC SDN"]
+          and labels.sanctions_line(c132).startswith("Sanctioned: OFAC SDN"), str(c132))
+    check("a bridge with no category keeps 40", labels.risk_score(BRI132) == 40
+          and labels.lookup(BRI132)["risk_categories"] == [] and labels.lookup(BRI132)["sanctioned_by"] == [])
+    check("a darknet row (type unknown) scores 85", labels.type_of(DARK132) == "unknown"
+          and labels.risk_score(DARK132) == 85)
+    check("a ransomware row keeps type scam and scores 85 with category ransomware",
+          labels.type_of(RAN132) == "scam" and labels.risk_score(RAN132) == 85
+          and labels.lookup(RAN132)["risk_categories"][0]["basis"] == "ransomware: Locky")
+    check("an FBI-only Lazarus wallet: type scam, risk 100, no Sanctioned line",
+          labels.type_of(FBI132) == "scam" and labels.risk_score(FBI132) == 100
+          and labels.sanctions_line(labels.lookup(FBI132)) == "")
+    check("a hidden OFAC row with no label shown still scores 100",
+          labels.lookup(HID132) is None and labels.risk_score(HID132) == 100)
+finally:
+    bulk132.DB_PATH, bulk132.HIDDEN_PATH = real132
+    bulk132._reset()
+    labels._KNOWN.clear()
+
+section("133. Curated high-risk exchanges: a flag with a source adds the category, never the type (add-risk-engine 1.4)")
+import json as json133, pathlib as pathlib133
+from chainrecon.labels import bulk as bulk133, audit as audit133
+cur133 = labels.curated_entities()
+check("Garantex, Grinex, SUEX, Chatex, Cryptex, Bitzlato, Huione and MEXC are flagged with an official source",
+      all(cur133[i]["risk"] == "high-risk-exchange" and cur133[i]["risk_source"]
+          for i in ("cr:garantex", "cr:grinex", "cr:suex", "cr:chatex", "cr:cryptex", "cr:bitzlato", "cr:huione",
+                    "cr:mexc")))
+check("MEXC keeps its name, website and same_as; only the flag is added",
+      cur133["cr:mexc"]["name"] == "MEXC" and cur133["cr:mexc"]["same_as"] == ["mxc"]
+      and "sb0685" in cur133["cr:mexc"]["risk_source"])
+check("only GraphSense ids that exist are linked; cryptexfinance (a DeFi index) is not Cryptex",
+      cur133["cr:garantex"]["same_as"] == ["garantex"] and cur133["cr:chatex"]["same_as"] == ["chatex"]
+      and cur133["cr:bitzlato"]["same_as"] == ["bitzlato"] and cur133["cr:cryptex"]["same_as"] == [])
+dir133 = pathlib133.Path(tempfile.mkdtemp())
+real133 = (bulk133.DB_PATH, bulk133.HIDDEN_PATH)
+bulk133.DB_PATH, bulk133.HIDDEN_PATH = dir133 / "bulk_labels.sqlite", dir133 / "hidden_labels.json"
+bulk133._reset()
+labels._KNOWN.clear()
+GAR133, NOSRC133, PLAIN133 = "0x" + "d1" * 20, "0x" + "d2" * 20, "0x" + "d3" * 20
+try:
+    bulk133.replace_dataset({"dataset": "graphsense-tagpacks", "title": "GraphSense", "source": "GraphSense",
+                             "source_kind": "research", "url": "", "licence": "MIT", "imported_at": "2026-11-21"},
+                            [{"key": k, "chain": "eth", "name": n, "type": "exchange", "category": "exchange",
+                              "upstream": "", "licence": "MIT", "imported_at": "2026-11-21", "lastmod": "",
+                              "confidence": "", "strength": 2, "kind": "attribution", "actor": a}
+                             for k, n, a in ((GAR133, "Garantex", "garantex"), (NOSRC133, "Flagged", "cr:nosource"),
+                                             (PLAIN133, "KuCoin", "kucoin"))])
+    labels._ENTITIES["cr:nosource"] = dict(cur133["cr:garantex"], id="cr:nosource", name="No Source",
+                                           same_as=[], risk_source="")
+    g133 = labels.lookup(GAR133)
+    check("a GraphSense garantex row: type exchange, entity cr:garantex, category high-risk-exchange, risk 70",
+          g133["type"] == "exchange" and g133["entity"]["id"] == "cr:garantex"
+          and [e["category"] for e in g133["risk_categories"]] == ["high-risk-exchange"]
+          and g133["risk_categories"][0]["basis"].startswith("cr:garantex — OFAC designation 2022-04-05")
+          and labels.risk_score(GAR133) == 70, str(g133.get("risk_categories")))
+    check("a flag without a source gives nothing", labels.lookup(NOSRC133)["risk_categories"] == []
+          and labels.risk_score(NOSRC133) == 20)
+    check("an unflagged exchange keeps 20", labels.risk_score(PLAIN133) == 20)
+    a133 = audit133.audit()
+    check("labels audit lists flagged records and the one without a source",
+          any(f["id"] == "cr:garantex" for f in a133["risk_flagged"])
+          and [f["id"] for f in a133["risk_unsourced"]] == ["cr:nosource"], str(a133["risk_unsourced"]))
+finally:
+    labels._ENTITIES.pop("cr:nosource", None)
+    bulk133.DB_PATH, bulk133.HIDDEN_PATH = real133
+    bulk133._reset()
+    labels._KNOWN.clear()
+
+section("134. Sanctions screening status: not loaded, fresh, stale (add-risk-engine 1.5)")
+import pathlib as pathlib134
+from chainrecon import risk as risk134
+from chainrecon.labels import bulk as bulk134
+dir134 = pathlib134.Path(tempfile.mkdtemp())
+real134 = (bulk134.DB_PATH, bulk134.HIDDEN_PATH)
+bulk134.DB_PATH, bulk134.HIDDEN_PATH = dir134 / "bulk_labels.sqlite", dir134 / "hidden_labels.json"
+bulk134._reset()
+
+
+def meta134(name, date):
+    return {"dataset": name, "title": name, "source": name, "source_kind": "official-list", "url": "",
+            "licence": "", "imported_at": date}
+
+
+try:
+    s134 = risk134.screening(today="2026-11-21")
+    check("with no database nothing is screened",
+          s134 == {"screened": False, "stale": False, "newest": "", "lists": []}
+          and risk134.screening_line(s134) == "sanctions lists not loaded — not screened")
+    bulk134.replace_dataset(meta134("os-us_fbi_lazarus_crypto", "2026-11-20"), [])
+    bulk134.replace_dataset(meta134("scamsniffer", "2026-11-20"), [])
+    check("the FBI list and community lists are not sanctions screening",
+          not risk134.screening(today="2026-11-21")["screened"])
+    bulk134.replace_dataset(meta134("ofac-0xb10c", "2026-10-01"), [])
+    bulk134.replace_dataset(meta134("os-gb_fcdo_sanctions", "2026-11-20"), [])
+    s134 = risk134.screening(today="2026-11-21")
+    check("fresh lists: screened, newest date, both lists named",
+          s134["screened"] and not s134["stale"] and s134["newest"] == "2026-11-20"
+          and [x["dataset"] for x in s134["lists"]] == ["ofac-0xb10c", "os-gb_fcdo_sanctions"]
+          and risk134.screening_line(s134) == "sanctions lists from 2026-11-20")
+    s134 = risk134.screening(today="2027-01-04")
+    check("45 days after the newest import the lists are stale",
+          s134["stale"] and risk134.screening_line(s134) == "sanctions lists from 2026-11-20 — stale, run update-labels")
+finally:
+    bulk134.DB_PATH, bulk134.HIDDEN_PATH = real134
+    bulk134._reset()
+
+section("135. Exposure: sanctioned, DPRK and terrorism counterparties are never cut (add-risk-engine 2.1)")
+import json as json135, pathlib as pathlib135, time as time135, requests as requests135
+from chainrecon import assess as assess135, verify as verify135
+from chainrecon.labels import bulk as bulk135
+dir135 = pathlib135.Path(tempfile.mkdtemp())
+real135 = (bulk135.DB_PATH, bulk135.HIDDEN_PATH, chains.transfers, verify135.reconcile, assess135.freeze.check,
+           assess135.poisoning.baited_payments, assess135.poisoning.lookalikes, assess135.poisoning.campaign,
+           requests135.get, chains.OFFLINE)
+bulk135.DB_PATH, bulk135.HIDDEN_PATH = dir135 / "bulk_labels.sqlite", dir135 / "hidden_labels.json"
+bulk135._reset()
+labels._KNOWN.clear()
+ME135 = "bc1q" + "m" * 38
+SENDERS135 = ["bc1q" + f"{i:038d}" for i in range(45)]
+SANC135, DPRK135, OUTS135, HACK135 = SENDERS135[39], "bc1q" + "d" * 38, "bc1q" + "s" * 38, "bc1q" + "h" * 38
+rows135 = [{"from": a, "to": ME135, "value": round(1.0 - i * 0.02, 4), "timestamp": 1000 + i, "hash": f"in{i}",
+            "symbol": "BTC"} for i, a in enumerate(SENDERS135)]
+rows135[39]["value"] = 0.0001
+rows135 += [{"from": ME135, "to": OUTS135, "value": 0.00002, "timestamp": 5000, "hash": "o1", "symbol": "BTC"},
+            {"from": ME135, "to": DPRK135, "value": 0.5, "timestamp": 5001, "hash": "o2", "symbol": "BTC"},
+            {"from": HACK135, "to": ME135, "value": 3.0, "timestamp": 5002, "hash": "i9", "symbol": "BTC"},
+            {"from": ME135, "to": SANC135, "value": 0.3, "timestamp": 5003, "hash": "o3", "symbol": "BTC",
+             "kind": "coinjoin"}]
+
+
+def store135(dataset, kind, rows):
+    bulk135.replace_dataset({"dataset": dataset, "title": dataset, "source": dataset, "source_kind": kind,
+                             "url": "", "licence": "", "imported_at": "2026-11-21"},
+                            [{"key": k, "chain": "btc", "name": "row", "type": t, "category": c, "upstream": "",
+                              "licence": "", "imported_at": "2026-11-21", "lastmod": "", "confidence": "",
+                              "strength": 3, "kind": "attribution", "actor": "",
+                              "sanction": json135.dumps(sc) if sc else ""} for k, t, c, sc in rows])
+
+
+try:
+    store135("ofac-0xb10c", "official-list", [(SANC135, "sanctioned", "", None), (OUTS135, "sanctioned", "", None)])
+    store135("os-us_ofac_sdn", "official-list",
+             [(DPRK135, "sanctioned", "", {"list": "OFAC SDN", "program": "DPRK3"})])
+    store135("wallet-attribution", "aggregator", [(HACK135, "scam", "hack", None)])
+    chains.transfers = lambda address, chain="btc", limit=1000, asset=None, **kw: list(rows135)
+    verify135.reconcile = lambda *a, **k: {"status": "verified"}
+    assess135.freeze.check = lambda *a, **k: []
+    assess135.poisoning.baited_payments = lambda *a, **k: []
+    assess135.poisoning.lookalikes = lambda *a, **k: []
+    assess135.poisoning.campaign = lambda *a, **k: None
+
+    def no_network(*a, **k):
+        raise AssertionError("network used")
+    requests135.get = no_network
+    a135 = assess135.assess(ME135, "btc")
+    sig135 = {s["name"]: s for s in a135["signals"]}
+    rec135 = sig135.get("received from sanctioned")
+    check("the 40th sender, 0.0001 BTC from an OFAC wallet, is reported with weight 50",
+          rec135 is not None and rec135["weight"] == 50
+          and rec135["evidence"]["counterparties"][0]["address"] == SANC135
+          and rec135["evidence"]["counterparties"][0]["value"] == 0.0001
+          and rec135["evidence"]["counterparties"][0]["basis"] == "OFAC SDN", str(sig135.keys()))
+    check("a dust payment to a sanctioned wallet is reported; the CoinJoin row is not counted",
+          {c["address"] for c in sig135["sent to sanctioned"]["evidence"]["counterparties"]} == {OUTS135, DPRK135}
+          and abs(sig135["sent to sanctioned"]["evidence"]["amount"] - 0.50002) < 1e-9,
+          str(sig135["sent to sanctioned"]["evidence"]))
+    check("an OFAC DPRK3 recipient gives 'sent to DPRK-attributed' as well as 'sent to sanctioned'",
+          "sent to DPRK-attributed" in sig135 and DPRK135 in [c["address"] for c in
+                                                              sig135["sent to sanctioned"]["evidence"]["counterparties"]])
+    check("hack proceeds received from a top sender are reported",
+          sig135.get("received hack or ransomware proceeds", {}).get("weight") == 40)
+    check("the old fixed buckets are gone", "sanctions exposure" not in sig135)
+    check("the statement says it in words",
+          "official sanctions list" in a135["assessment"] and "North Korean" in a135["assessment"])
+    chains.OFFLINE = True
+    off135 = assess135.assess(ME135, "btc")
+    check("--offline reports the same signals and makes no request",
+          [s["name"] for s in off135["signals"]] == [s["name"] for s in a135["signals"]])
+    chains.OFFLINE = real135[9]
+    many135 = [{"from": "bc1q" + f"{i:038x}", "to": ME135, "value": 0.001 + i * 1e-6, "timestamp": i,
+                "hash": f"m{i}", "symbol": "BTC"} for i in range(1000)]
+    chains.transfers = lambda address, chain="btc", limit=1000, asset=None, **kw: list(many135)
+    t135 = time135.perf_counter()
+    assess135.assess(ME135, "btc")
+    took135 = time135.perf_counter() - t135
+    check("1,000 counterparties assess in under 0.5 s", took135 < 0.5, f"{took135:.3f} s")
+finally:
+    (bulk135.DB_PATH, bulk135.HIDDEN_PATH, chains.transfers, verify135.reconcile, assess135.freeze.check,
+     assess135.poisoning.baited_payments, assess135.poisoning.lookalikes, assess135.poisoning.campaign,
+     requests135.get, chains.OFFLINE) = real135
+    bulk135._reset()
+    labels._KNOWN.clear()
+
+section("136. risk_categories and screening in label JSON, graph nodes and trace findings (add-risk-engine 2.2)")
+import json as json136, pathlib as pathlib136
+from chainrecon import webapp as webapp136, trace as trace136, prices as prices136
+from chainrecon.labels import bulk as bulk136, audit as audit136
+dir136 = pathlib136.Path(tempfile.mkdtemp())
+real136 = (bulk136.DB_PATH, bulk136.HIDDEN_PATH, chains.flows, prices136.native_price)
+bulk136.DB_PATH, bulk136.HIDDEN_PATH = dir136 / "bulk_labels.sqlite", dir136 / "hidden_labels.json"
+bulk136._reset()
+labels._KNOWN.clear()
+DP136, UNK136, ROOT136 = "0x" + "e1" * 20, "0x" + "e2" * 20, "0x" + "e3" * 20
+try:
+    client136 = webapp136.create_app().test_client()
+    u136 = client136.get(f"/api/label?address={UNK136}").get_json()
+    check("an unknown address with no lists: risk 0, no categories, not screened",
+          u136["risk"] == 0 and u136["risk_categories"] == [] and u136["screening"]["screened"] is False, str(u136))
+    bulk136.replace_dataset({"dataset": "os-us_ofac_sdn", "title": "OFAC", "source": "OFAC",
+                             "source_kind": "official-list", "url": "", "licence": "", "imported_at": "2026-11-20"},
+                            [{"key": DP136, "chain": "eth", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "", "upstream": "", "licence": "", "imported_at": "2026-11-20",
+                              "lastmod": "", "confidence": "", "strength": 3, "kind": "attribution", "actor": "",
+                              "sanction": json136.dumps({"list": "OFAC SDN", "program": "DPRK3"})}])
+    d136 = client136.get(f"/api/label?address={DP136}").get_json()
+    check("a DPRK wallet: risk 100, sanctions and dprk with basis, weight, dataset and hidden",
+          d136["risk"] == 100 and d136["risk_categories"] == [
+              {"category": "sanctions", "weight": 100, "dataset": "os-us_ofac_sdn", "basis": "OFAC SDN · DPRK3",
+               "hidden": False},
+              {"category": "dprk", "weight": 100, "dataset": "os-us_ofac_sdn", "basis": "OFAC SDN · DPRK3",
+               "hidden": False}], str(d136.get("risk_categories")))
+    check("with a list stored the screening names it",
+          d136["screening"]["screened"] and d136["screening"]["lists"] == [{"dataset": "os-us_ofac_sdn",
+                                                                            "imported_at": "2026-11-20"}])
+    u136 = client136.get(f"/api/label?address={UNK136}").get_json()
+    check("an unknown address with lists: risk 0, screened", u136["risk"] == 0 and u136["screening"]["screened"])
+    check("evidence provenance carries the categories",
+          [c["category"] for c in audit136.provenance(DP136)["risk_categories"]] == ["sanctions", "dprk"])
+    found136 = []
+    trace136._record_finding(found136, trace136._Ctx("eth", 3, None, "ETH", None), DP136, 1.0, 1)
+    check("a trace finding carries risk_categories",
+          [c["category"] for c in found136[0]["risk_categories"]] == ["sanctions", "dprk"], str(found136))
+    def flows136(a, chain, top, direction="out", limit=1000, asset=None, rest=False):
+        head = [(DP136, 1.0, 1)] if a == ROOT136 else []
+        return (head, {"count": 0, "value": 0.0, "tx": 0}) if rest else head
+    chains.flows = flows136
+    prices136.native_price = lambda chain: None
+    g136 = trace136.build_graph(ROOT136, "eth", 1, 3)
+    n136 = {n["id"]: n for n in g136["nodes"]}
+    check("graph nodes carry risk_categories",
+          [c["category"] for c in n136[DP136]["risk_categories"]] == ["sanctions", "dprk"]
+          and n136[ROOT136]["risk_categories"] == [], str(n136.get(DP136)))
+finally:
+    bulk136.DB_PATH, bulk136.HIDDEN_PATH, chains.flows, prices136.native_price = real136
+    bulk136._reset()
+    labels._KNOWN.clear()
+
+section("137. Risk categories in text, labels why, case files and the side panel; hostile text stays text (add-risk-engine 2.3)")
+import copy as copy137, json as json137, pathlib as pathlib137, re as re137
+from typer.testing import CliRunner as Runner137
+from chainrecon import cli as cli137, report as report137, webapp as webapp137, risk as risk137
+from chainrecon.labels import bulk as bulk137, audit as audit137
+dir137 = pathlib137.Path(tempfile.mkdtemp())
+real137 = (bulk137.DB_PATH, bulk137.HIDDEN_PATH)
+bulk137.DB_PATH, bulk137.HIDDEN_PATH = dir137 / "bulk_labels.sqlite", dir137 / "hidden_labels.json"
+bulk137._reset()
+labels._KNOWN.clear()
+DP137, UNK137, CUR137, OTHER137 = "0x" + "f2" * 20, "0x" + "f3" * 20, "0x" + "f4" * 20, "0x" + "f5" * 20
+EVIL137 = "DPRK3 <img src=x onerror=alert(1)> javascript:alert(1) | =HYPERLINK(1)"
+try:
+    run137 = Runner137()
+    out137 = " ".join(run137.invoke(cli137.app, ["label", UNK137]).output.split())
+    check("an unknown address with no lists says it was not screened",
+          "Unknown address — no label, risk 0/100; sanctions lists not loaded — not screened" in out137, out137)
+    bulk137.replace_dataset({"dataset": "os-us_ofac_sdn", "title": "OFAC", "source": "OFAC",
+                             "source_kind": "official-list", "url": "", "licence": "", "imported_at": "2026-11-20"},
+                            [{"key": k, "chain": "eth", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "", "upstream": "", "licence": "", "imported_at": "2026-11-20",
+                              "lastmod": "", "confidence": "", "strength": 3, "kind": "attribution", "actor": "",
+                              "sanction": json137.dumps({"list": "OFAC SDN", "program": p})}
+                             for k, p in ((DP137, "DPRK3"), (CUR137, EVIL137))])
+    bulk137.replace_dataset({"dataset": "scamsniffer", "title": "ScamSniffer", "source": "ScamSniffer",
+                             "source_kind": "community", "url": "", "licence": "", "imported_at": "2026-11-20"},
+                            [{"key": DP137, "chain": "eth", "name": "phishing", "type": "scam",
+                              "category": "phishing", "upstream": "", "licence": "", "imported_at": "2026-11-20",
+                              "lastmod": "", "confidence": "", "strength": 1, "kind": "attribution", "actor": ""}])
+    labels._KNOWN[OTHER137] = {"name": "Other", "type": "bridge", "source": "fixture"}
+    out137 = " ".join(run137.invoke(cli137.app, ["label", DP137]).output.split())
+    check("the label line names the score and the categories with their basis",
+          "risk 100/100 — sanctions (OFAC SDN · DPRK3), dprk" in out137, out137)
+    check("and the screening state", "sanctions lists from 2026-11-20" in out137, out137)
+    out137 = " ".join(run137.invoke(cli137.app, ["label", UNK137]).output.split())
+    check("an unknown address with lists names their date",
+          "Unknown address — no label, risk 0/100; sanctions lists from 2026-11-20" in out137, out137)
+    why137 = " ".join(run137.invoke(cli137.app, ["labels", "why", DP137]).output.split())
+    check("labels why says which row gives which category and which gives none",
+          "risk : gives sanctions, dprk" in why137 and "risk : not the shown label — no risk" in why137, why137)
+    check("the provenance note lists the categories",
+          "risk categories: sanctions (OFAC SDN · DPRK3), dprk" in audit137.provenance(DP137)["note"])
+    data137 = copy137.deepcopy(REPORT_FIXTURE)
+    data137["summary"]["risk_categories"] = labels.risk_categories(CUR137)
+    data137["summary"]["screening"] = risk137.screening()
+    md137 = report137._render_md(data137, "x.json")
+    check("the Markdown case file has the risk-categories table and the screening line",
+          "## Risk categories" in md137 and "| Sanctions screening | sanctions lists from 2026-11-20 |" in md137
+          and "| sanctions | 100 |" in md137, md137[-900:])
+    check("hostile programme text cannot open markup or a new cell in Markdown",
+          not re137.search(r"(?<!\\)<img", md137) and "\\| =HYPERLINK" in md137)
+    html137 = report137.render_html(data137, json137.dumps(data137), "0" * 64, "x.json")
+    check("the HTML case file shows the categories as text and links nothing from them",
+          "<h2>Risk categories</h2>" in html137 and "<img src=x" not in html137
+          and "href='javascript" not in html137 and 'href="javascript' not in html137
+          and "&lt;img src=x onerror=alert(1)&gt;" in html137)
+    page137 = (pathlib137.Path(webapp137.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+    check("the side panel prints categories, basis and dataset through esc()",
+          "${esc(c.basis)} · ${esc(c.dataset)}\">${esc(c.category)}" in page137
+          and "kv('sanctions screening',esc(screeningText(p.screening)))" in page137)
+    for ds137 in ("ofac-0xb10c", "os-jp_mof_sanctions"):
+        bulk137.replace_dataset({"dataset": ds137, "title": ds137, "source": ds137, "source_kind": "official-list",
+                                 "url": "", "licence": "", "imported_at": "2026-11-20"},
+                                [{"key": DP137, "chain": "eth", "name": "listed", "type": "sanctioned",
+                                  "category": "", "upstream": "", "licence": "", "imported_at": "2026-11-20",
+                                  "lastmod": "", "confidence": "", "strength": 3, "kind": "attribution", "actor": "",
+                                  "sanction": json137.dumps({"list": "Japan MoF", "program": "freeze"})
+                                  if ds137.startswith("os-") else ""}])
+    check("with three lists the basis comes from OFAC's row that names the programme",
+          [(c["category"], c["basis"]) for c in labels.risk_categories(DP137)]
+          == [("sanctions", "OFAC SDN · DPRK3"), ("dprk", "OFAC SDN · DPRK3")], str(labels.risk_categories(DP137)))
+finally:
+    bulk137.DB_PATH, bulk137.HIDDEN_PATH = real137
+    bulk137._reset()
     labels._KNOWN.clear()
 
 print("\n" + "=" * 72)

@@ -80,9 +80,16 @@ def audit() -> Dict:
             disputed.append({"address": addr, "name": meta.get("name", ""),
                              "type": meta.get("type", ""), **labels.disputed_info(meta)})
 
+    # curated entity records with a risk flag (add-risk-engine decision 3); a flag
+    # without a source gives no category and is listed so it gets one
+    from chainrecon.labels import labels as _labels
+    flagged = [{"id": e["id"], "name": e["name"], "risk": e["risk"], "risk_source": e["risk_source"]}
+               for e in _labels.curated_entities().values() if e.get("risk")]
     return {
         "total": len(raw),
         "valid": ok,
+        "risk_flagged": [f for f in flagged if f["risk_source"].strip()],
+        "risk_unsourced": [f for f in flagged if not f["risk_source"].strip()],
         "problems": problems,
         "unsourced": unsourced,
         "disputed": disputed,
@@ -296,6 +303,7 @@ def provenance(address: str) -> Dict:
                      match="partial" if hit.get("partial") else "explorer-tag")
     shown = next((r for r in e.get("sources") or [] if r["shown"]), None)
     e["shown_source"] = shown
+    e["risk_categories"] = labels.risk_categories(address)
     e["weak"] = bool(e["known"] and is_weak(e.get("strength")))
     e["note"] = describe(e) if e["known"] else ""
     return e
@@ -331,6 +339,9 @@ def describe(e: Dict) -> str:
         from chainrecon.labels import labels
         parts.append(labels.describe_dispute(e["disputed"])
                      + f"; recorded as {e.get('claimed_type') or 'unknown'}, not used for risk until reviewed")
+    if e.get("risk_categories"):
+        from chainrecon import risk as _risk
+        parts.append("risk categories: " + _risk.categories_text(e["risk_categories"]))
     srcs = e.get("sources") or []
     others = [r["dataset"] for r in srcs
               if not r["shown"] and r["kind"] != "heuristic" and not r.get("hidden")]

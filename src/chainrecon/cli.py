@@ -505,17 +505,26 @@ def label(
     address: str = typer.Argument(..., help="Address to look up"),
 ):
     """Look up what an address is (from the local label DB) and its risk score."""
+    from chainrecon import risk as risk_mod
     hit = labels.lookup(address)
+    cats = labels.risk_categories(address, hit)
+    screening = risk_mod.screening_line(risk_mod.screening())
     if hit:
         console.print(f"{labels.icon(address)} [bold]{_t(hit['name'])}[/bold] "
-                      f"— type: {_t(hit['type'])}, risk: {labels.risk_score(address)}/100")
+                      f"— type: {_t(hit['type'])}, "
+                      f"{_t(risk_mod.risk_text(labels.risk_score(address), cats))}")
+        console.print(f"  [dim]{_t(screening)}[/dim]")
         if labels.sanctions_line(hit):
             console.print(f"  [red]{_t(labels.sanctions_line(hit))}[/red]")
         if hit.get("disputed") is not None:
             console.print(f"  [yellow]{_t(labels.describe_dispute(hit['disputed']))}[/yellow] — "
                           f"recorded as {_t(hit['claimed_type'])}; not used for risk until reviewed")
+    elif cats:
+        # every row hidden, but an official list still has it: sanctions fail closed
+        console.print(f"🔴 [dim]No label shown[/dim] — "
+                      f"{_t(risk_mod.risk_text(risk_mod.score(0, cats), cats))}; {_t(screening)}")
     else:
-        console.print(f"⚪ [dim]Unknown address[/dim] — no label, risk 0/100")
+        console.print(f"⚪ [dim]Unknown address[/dim] — no label, risk 0/100; {_t(screening)}")
 
 
 labels_app = typer.Typer(help="Inspect the label database and the evidence behind it.")
@@ -549,6 +558,14 @@ def labels_audit():
             console.print(f"     {p['address'][:24]}… — {p['issue']}")
     else:
         console.print("\n  [green]every address passes its checksum[/green]")
+
+    if a.get("risk_flagged") or a.get("risk_unsourced"):
+        console.print(f"\n  [bold]entities flagged as a risk[/bold] ({len(a.get('risk_flagged') or [])})")
+        for f in a.get("risk_flagged") or []:
+            console.print(f"     {_t(f['id'])} {_t(f['name'])} — {_t(f['risk'])}: {_t(f['risk_source'])}")
+        for f in a.get("risk_unsourced") or []:
+            console.print(f"     [yellow]{_t(f['id'])} {_t(f['name'])} — {_t(f['risk'])} without a source: "
+                          "gives no category until one is added[/yellow]")
 
     if a.get("disputed"):
         console.print(f"\n  [yellow]{len(a['disputed'])} labels are disputed[/yellow] "
@@ -601,6 +618,7 @@ def labels_why(
         rows = sorted(e.get("sources") or [], key=lambda r: not r["shown"])
         if not rows:
             return
+        cats = labels.risk_categories(address)
         console.print(f"\n  [bold]sources that know this address ({len(rows)})[/bold]")
         for r in rows:
             mark = ("[yellow]hidden on this machine[/yellow]" if r.get("hidden")
@@ -610,6 +628,13 @@ def labels_why(
             what = escape(f"{r['name'] or '—'} ({r['type'] or '?'}"
                           + (f", {r['category']}" if r["category"] else "") + ")")
             console.print(f"  • {escape(r['dataset'])} — {what}  {mark}")
+            gives = [c["category"] for c in cats if c["dataset"] == r["dataset"]]
+            if gives:
+                console.print(f"      risk      : gives {escape(', '.join(gives))}")
+            elif r["kind"] == "heuristic":
+                console.print("      risk      : none (heuristic)")
+            elif not r["shown"]:
+                console.print("      risk      : not the shown label — no risk")
             console.print(f"      upstream  : {escape(r['upstream']) if r['upstream'] else audit_mod.NO_UPSTREAM}")
             console.print(f"      licence   : {escape(r['licence']) if r['licence'] else 'not recorded'}")
             dates = f"imported {r['imported_at'] or '—'}"
