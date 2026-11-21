@@ -3,8 +3,7 @@ schema: spec-driven
 context: |
   ChainRecon is a local, read-only OSINT tool for tracing crypto funds: a Typer CLI
   (`chainrecon`) and a Flask web UI on 127.0.0.1, Python 3.10+, package src/chainrecon/.
-  It is based on crypttrace 0.35.1 (MIT); keep the original copyright notice in LICENSE
-  and the attribution in README.md. It is not published on PyPI: never tell users to
+  It is MIT-licensed; keep the copyright notice in LICENSE unchanged. It is not published on PyPI: never tell users to
   `pip install chainrecon` from an index, only `pip install -e .` from the folder.
 
   The tool never signs, sends, or holds funds and never asks for keys or seed phrases.
@@ -41,4 +40,4 @@ rules:
 operations:
   apply:
     guidance:
-      - Record user-visible changes in ЛОКАЛЬНІ-ЗМІНИ.md; leave CHANGELOG.md as crypttrace's history.
+      - Record user-visible changes in ЛОКАЛЬНІ-ЗМІНИ.md.
