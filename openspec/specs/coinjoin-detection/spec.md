@@ -4,6 +4,7 @@
 Which Bitcoin transactions ChainRecon calls CoinJoins, how it marks them in transfers, traces, clusters and case files, and that the result is a heuristic that obscures the trail, never a label or a risk score.
 
 ## Requirements
+
 ### Requirement: CoinJoin transactions are recognised on Bitcoin
 
 ChainRecon SHALL check every Bitcoin transaction it reads against CoinJoin rules and SHALL name the protocol and a confidence for each one it recognises: `whirlpool`, `wasabi1`, `wasabi2` with confidence `high`, and `equal-output` (JoinMarket-like and others) with confidence `medium`. A transaction with a coinbase input SHALL never be a CoinJoin. A transaction that matches no rule SHALL be treated as before. Litecoin and Dogecoin transactions SHALL NOT be checked.
@@ -68,11 +69,15 @@ Transfer rows built from a recognised CoinJoin SHALL carry `kind` `coinjoin`, th
 
 ### Requirement: Common-input clustering skips CoinJoins
 
-`cluster` on Bitcoin SHALL NOT link addresses through inputs of a recognised CoinJoin, and SHALL say how many CoinJoin transactions it skipped. On Litecoin and Dogecoin it SHALL say that CoinJoins are not detected there.
+`cluster` on Bitcoin SHALL NOT link addresses through inputs of a recognised CoinJoin in the history of any member it reads, and SHALL say how many CoinJoin transactions it skipped over the whole cluster. On Litecoin and Dogecoin it SHALL say that CoinJoins are not detected there.
 
 #### Scenario: Address that mixed once
-- **WHEN** `chainrecon cluster` runs on an address that co-signed one ordinary transaction with address A and one Wasabi 2 round with 80 other inputs
-- **THEN** only A is listed and the output says "skipped 1 CoinJoin transaction (heuristic: coinjoin)"
+- **WHEN** `chainrecon cluster` runs on an address that co-signed one ordinary transaction with address A and one Wasabi 2 round with 80 other inputs, and A co-signed nothing else
+- **THEN** the cluster is the address and A, and the output says "skipped 1 CoinJoin transaction (heuristic: coinjoin)"
+
+#### Scenario: CoinJoin in a member's history
+- **WHEN** member A, reached through an ordinary transaction, took part in a Whirlpool round
+- **THEN** none of the round's other inputs join the cluster and the skipped count includes the round
 
 #### Scenario: Litecoin
 - **WHEN** `chainrecon cluster --chain ltc` runs
