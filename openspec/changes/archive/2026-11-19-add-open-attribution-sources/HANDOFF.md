@@ -71,7 +71,7 @@ Still open (outside task 0.5, for later phases): XBlock terms; OpenSanctions cry
 ## Rules to keep (from openspec/config.yaml and the decisions)
 
 - Verify with `python selftest.py` (offline, no API keys, stub fetchers, fixtures — no live downloads) and `openspec validate --strict`.
-- Record user-visible changes in `ЛОКАЛЬНІ-ЗМІНИ.md` (Ukrainian); leave `CHANGELOG.md` as crypttrace history. Specs are in English.
+- Record user-visible changes in `ЛОКАЛЬНІ-ЗМІНИ.md` (Ukrainian). Specs are in English.
 - No dataset is shipped; `update-labels` downloads them. PyYAML only as optional extra `[labels]`, only the safe loader (`safe_load` / `CSafeLoader`).
 - `sanctioned` only from the current official list (decision 12); heuristics never become labels (decision 13); a stablecoin freeze is a fact, not a risk label (decision 10).
 - Imported label text is untrusted: escape in HTML, neutralise in CSV.
