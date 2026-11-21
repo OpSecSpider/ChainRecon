@@ -4,9 +4,10 @@
 returns. Everything is read from the shipped JSON (known.json, entities.json) and
 `bulk_labels.sqlite`; nothing is fetched, so `--offline` changes nothing.
 
-The JSON uses FollowTheMoney's `Organization` property names (`name`, `alias`,
-`jurisdiction`, `website`) and lists addresses as `CryptoWallet`-like objects
-(`publicKey`), so OpenSanctions entities (4.3) can sit next to them.
+The JSON uses FollowTheMoney property names (`name`, `alias`, `jurisdiction`,
+`website`) with the record's FtM `schema` (`Organization`, or `Person`/`Company`
+for an OpenSanctions holder) and its `sanctions`, and lists addresses as
+`CryptoWallet`-like objects (`publicKey`).
 """
 import json
 import re
@@ -210,11 +211,15 @@ def describe(query: str, chain: Optional[str] = None, limit: int = LIMIT_DEFAULT
                 break
             if key not in seen and not bulk.hidden_entry(key, ds):
                 add(key, chain_of)
-    return {"schema": "Organization", "id": rec["id"], "name": rec["name"],
+    # FtM schema of the record: Organization for GraphSense and curated records,
+    # the stored schema (Person, Company…) for a sanctions-list holder (add-opensanctions)
+    return {"schema": rec.get("schema") or "Organization", "id": rec["id"], "name": rec["name"],
             "alias": list(rec.get("aliases") or []),
             "jurisdiction": list(rec.get("jurisdictions") or []),
             "website": rec.get("website") or "", "categories": list(rec.get("categories") or []),
             "same_as": list(rec.get("same_as") or []), "source": rec.get("source") or "",
+            "topics": list(rec.get("topics") or []),
+            "sanctions": [dict(s) for s in rec.get("sanctions") or []],
             "lastmod": rec.get("lastmod") or "", "dataset": rec.get("dataset") or "",
             "counts": counts, "addresses": listed, "shown": len(listed),
             "total": counts["total"], "capped": counts["total"] > len(listed)}

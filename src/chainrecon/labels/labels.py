@@ -1157,7 +1157,8 @@ def curated_entities() -> Dict[str, dict]:
                                 "website": str(v.get("website") or ""), "aliases": [],
                                 "same_as": [str(x) for x in v.get("same_as") or []],
                                 "source": str(v.get("source") or ""),
-                                "lastmod": str(v.get("added") or ""), "dataset": "curated"}
+                                "lastmod": str(v.get("added") or ""), "dataset": "curated",
+                                "schema": "Organization", "topics": [], "sanctions": []}
     return _ENTITIES
 
 

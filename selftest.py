@@ -8106,6 +8106,66 @@ finally:
     bulk121._reset()
     labels._KNOWN.clear()
 
+# ---------------------------------------------------------------- OpenSanctions
+section("122. Source versions, entity schema/topics/sanctions and holders upgraded in place (add-opensanctions 1.1)")
+import sqlite3 as sqlite122, pathlib as pathlib122
+from chainrecon.labels import bulk as bulk122, entities as entities122
+dir122 = pathlib122.Path(tempfile.mkdtemp())
+real122 = (bulk122.DB_PATH, bulk122.HIDDEN_PATH)
+bulk122.DB_PATH, bulk122.HIDDEN_PATH = dir122 / "bulk_labels.sqlite", dir122 / "hidden_labels.json"
+bulk122._reset()
+E122 = "0x" + "22" * 20
+try:
+    old122 = sqlite122.connect(bulk122.DB_PATH)      # a database from add-entity-model
+    old122.execute("CREATE TABLE datasets (dataset TEXT PRIMARY KEY, title TEXT, source TEXT, source_kind TEXT, "
+                   "url TEXT, licence TEXT, count INTEGER, imported_at TEXT)")
+    old122.execute("CREATE TABLE entities (id TEXT PRIMARY KEY, name TEXT, categories TEXT, jurisdictions TEXT, "
+                   "website TEXT, aliases TEXT, source TEXT, dataset TEXT, lastmod TEXT, imported_at TEXT) WITHOUT ROWID")
+    old122.execute("INSERT INTO datasets VALUES ('fixture122', 'fixture', 'fixture', 'research', '', 'CC0', 1, "
+                   "'2026-11-20')")
+    old122.execute("INSERT INTO entities VALUES ('kraken122', 'Kraken122', '[\"exchange\"]', '[\"us\"]', "
+                   "'https://kraken.com', '[]', 'GraphSense', 'graphsense-tagpacks', '2026-10-14', '2026-11-20')")
+    old122.commit()
+    old122.close()
+    c122 = bulk122._db()
+    ecols122 = tuple(r[1] for r in c122.execute("PRAGMA table_info(entities)"))
+    dcols122 = tuple(r[1] for r in c122.execute("PRAGMA table_info(datasets)"))
+    hcols122 = tuple(r[1] for r in c122.execute("PRAGMA table_info(sanction_holders)"))
+    check("an older database gains entities.schema/topics/sanctions, datasets.version and sanction_holders",
+          ecols122 == bulk122.ENTITY_COLS and dcols122 == bulk122.DATASET_COLS
+          and hcols122 == bulk122.HOLDER_COLS, f"{ecols122} {dcols122} {hcols122}")
+    s122 = bulk122.stored_entity("kraken122")
+    check("an entity stored before the upgrade reads as an Organization with no topics or sanctions",
+          s122 and s122["schema"] == "Organization" and s122["topics"] == [] and s122["sanctions"] == [],
+          str(s122))
+    check("a dataset stored before the upgrade has an empty version",
+          bulk122.datasets()["fixture122"]["version"] is None)
+    bulk122.replace_dataset({"dataset": "graphsense-tagpacks", "title": "GraphSense", "source": "GraphSense",
+                             "source_kind": "research", "url": "", "licence": "MIT",
+                             "imported_at": "2026-11-21", "version": "v122"},
+                            [{"key": E122, "chain": "eth", "name": "Kraken 1", "type": "exchange",
+                              "category": "exchange", "upstream": "", "licence": "MIT",
+                              "imported_at": "2026-11-21", "lastmod": "", "confidence": "service_data",
+                              "strength": 2, "kind": "attribution", "actor": "kraken122"}],
+                            entities=[{"id": "kraken122", "name": "Kraken122", "categories": ["exchange"],
+                                       "jurisdictions": ["us"], "website": "https://kraken.com",
+                                       "source": "GraphSense", "lastmod": "2026-10-14"}])
+    check("a dataset stored after the upgrade keeps its version",
+          bulk122.datasets()["graphsense-tagpacks"]["version"] == "v122")
+    j122 = entities122.describe("kraken122")
+    check("labels entity --json keeps its shape and adds schema Organization, topics [] and sanctions []",
+          j122 and j122["schema"] == "Organization" and j122["sanctions"] == [] and j122["topics"] == []
+          and j122["total"] == 1 and j122["addresses"][0]["publicKey"] == E122, str(j122))
+    check("stored sanctions are read back as strings with the five keys only",
+          bulk122._sanction_list('[{"authority": "OFAC", "program": 7, "extra": "x"}, "junk"]')
+          == [{"authority": "OFAC", "program": "7", "list": "", "startDate": "", "sourceUrl": ""}]
+          and bulk122._sanction_list("not json") == [])
+    check("curated entities are Organizations with no sanctions",
+          all(e["schema"] == "Organization" and e["sanctions"] == [] for e in labels.curated_entities().values()))
+finally:
+    bulk122.DB_PATH, bulk122.HIDDEN_PATH = real122
+    bulk122._reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
