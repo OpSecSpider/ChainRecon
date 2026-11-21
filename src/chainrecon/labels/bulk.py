@@ -434,11 +434,13 @@ def set_entity_matches(dataset: str, found: Dict[str, Optional[str]]) -> None:
                       [(i or "", "name match" if i else "", dataset, n) for n, i in found.items()])
 
 
-def entity_count() -> int:
-    """Stored entity records."""
+def entity_count(dataset: Optional[str] = None) -> int:
+    """Stored entity records (of one dataset, when given)."""
     c = _db()
     if c is None or not _has_table(c, "entities"):
         return 0
+    if dataset:
+        return c.execute("SELECT COUNT(*) FROM entities WHERE dataset = ?", (dataset,)).fetchone()[0]
     return c.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
 
 

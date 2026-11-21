@@ -827,6 +827,11 @@ def update_labels(
         help="Also import labels copied from Etherscan-family label clouds (eth-labels, "
              "GraphSense etherscan-* packs, wallet-attribution etherscan-labels rows). "
              "Etherscan's terms forbid reproducing its name tags; off by default"),
+    opensanctions_: bool = typer.Option(
+        False, "--opensanctions",
+        help="Also import crypto wallets from OpenSanctions (US OFAC, UK, France, Japan, "
+             "Israel NBCTF, FBI Lazarus) from data.opensanctions.org, with the listed holders. "
+             "CC BY-NC 4.0: non-commercial use only; off by default"),
 ):
     """Download the latest label lists (OFAC sanctions, etc.) into the local DB."""
     from chainrecon.labels import bulk
@@ -844,6 +849,21 @@ def update_labels(
             console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] addresses")
         if note:
             console.print(f"    [dim]{_t(note)}[/dim]")
+    if opensanctions_:
+        from chainrecon.labels import opensanctions
+        console.print(f"  [yellow]{_t(opensanctions.LICENCE_NOTE)}[/yellow]")
+        for name, cnt, err, note in opensanctions.update():
+            if err:
+                console.print(f"  [red]✗[/red] {_t(name)}: {_t(err)}")
+            elif cnt is None:
+                console.print(f"  [dim]–[/dim] {_t(name)}")
+            else:
+                console.print(f"  [green]✓[/green] {_t(name)}: [bold]{cnt}[/bold] addresses")
+            if note:
+                console.print(f"    [dim]{_t(note)}[/dim]")
+        line = opensanctions.compare_line()
+        if line:
+            console.print(f"  {_t(line)}")
     if okx or okx_file:
         try:
             n, snap = bulk.import_okx(str(okx_file) if okx_file else None,

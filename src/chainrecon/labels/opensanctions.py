@@ -405,6 +405,32 @@ def import_source(source: str, timeout: int = 60, today: Optional[str] = None,
     return title, n, None, f"version {version}" + (f"; {note}" if note else "")
 
 
+OFAC_DATASETS = ("ofac-0xb10c", dataset_name("us_ofac_sdn"))
+
+
+def compare_ofac() -> Optional[Tuple[int, int]]:
+    """(only in OpenSanctions, only in 0xB10C) addresses of the two OFAC copies,
+    or None unless both are stored (decision 8). Either copy flags an address."""
+    stored = bulk.datasets()
+    if not all(stored.get(d, {}).get("count") for d in OFAC_DATASETS):
+        return None
+    c = bulk._db()
+    b10c, os_ofac = OFAC_DATASETS
+    q = ("SELECT COUNT(*) FROM (SELECT key FROM imported WHERE dataset = ? "
+         "EXCEPT SELECT key FROM imported WHERE dataset = ?)")
+    return (c.execute(q, (os_ofac, b10c)).fetchone()[0], c.execute(q, (b10c, os_ofac)).fetchone()[0])
+
+
+def compare_line() -> str:
+    """The `update-labels` line about the two OFAC copies, or ''."""
+    got = compare_ofac()
+    if got is None:
+        return ""
+    only_os, only_b10c = got
+    return (f"OFAC copies: {only_os} only in OpenSanctions, {only_b10c} only in 0xB10C; "
+            "either copy marks an address sanctioned")
+
+
 def new_crypto_sources(timeout: int = 60) -> List[str]:
     """Sources the catalog tags `sector.crypto` that are neither imported nor
     deliberately left out; [] when the catalog cannot be read."""

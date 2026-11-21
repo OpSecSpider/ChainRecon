@@ -1252,7 +1252,10 @@ def entities_summary() -> str:
         text = (f"entities: GraphSense actors not read (install the [labels] extra: "
                 f"pip install -e \".[labels]\"); {n_cur} curated")
     else:
-        text = f"entities: {bulk.entity_count()} from GraphSense, {n_cur} curated"
+        n_os = bulk.entity_count(bulk.OS_ENTITY_DATASET)
+        text = (f"entities: {bulk.entity_count() - n_os} from GraphSense, "
+                + (f"{n_os} sanctions-list holders from OpenSanctions, " if n_os else "")
+                + f"{n_cur} curated")
     if LAST_MATCH is not None and (LAST_MATCH[0] or LAST_MATCH[1]):
         matched, missed, top = LAST_MATCH
         text += f"; wallet-attribution names: {matched} matched, {missed} not matched"

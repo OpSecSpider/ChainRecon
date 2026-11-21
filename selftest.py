@@ -8487,6 +8487,58 @@ finally:
     bulk125._reset()
     labels._KNOWN.clear()
 
+section("126. update-labels --opensanctions: licence, per-source lines, OFAC copies compared (add-opensanctions 1.5)")
+import pathlib as pathlib126
+from chainrecon.labels import bulk as bulk126, opensanctions as os126
+import chainrecon.cli as cli126
+dir126 = pathlib126.Path(tempfile.mkdtemp())
+real126 = (bulk126.DB_PATH, bulk126.HIDDEN_PATH, os126.requests.get)
+bulk126.DB_PATH, bulk126.HIDDEN_PATH = dir126 / "bulk_labels.sqlite", dir126 / "hidden_labels.json"
+bulk126._reset()
+labels._KNOWN.clear()
+ONLYB126 = "0x" + "c1" * 20
+try:
+    os126.requests.get = get123          # the stub of section 123: records every URL asked for
+    FILES123.clear()
+    FILES123["us_ofac_sdn"] = ("v1", GOOD123, None)
+    SEEN123.clear()
+    plain126 = " ".join(CliRunner().invoke(cli126.app, ["update-labels"]).output.split())
+    check("without --opensanctions nothing goes to data.opensanctions.org",
+          not any("opensanctions" in u for u in SEEN123) and "OpenSanctions" not in plain126
+          and "CC BY-NC" not in plain126, f"{SEEN123[:5]} {plain126[:300]}")
+    run126 = " ".join(CliRunner().invoke(cli126.app, ["update-labels", "--opensanctions"]).output.split())
+    check("the licence is printed before the sources",
+          "CC BY-NC 4.0: free for non-commercial use; commercial use needs a licence from OpenSanctions"
+          in run126 and run126.index("CC BY-NC 4.0") < run126.index("OpenSanctions us_ofac_sdn"), run126[:600])
+    check("each source gets a line: stored count with version and skips, or the error",
+          "OpenSanctions us_ofac_sdn: 3 addresses" in run126 and "version v1" in run126
+          and "XMR 1" in run126 and "OpenSanctions gb_fcdo_sanctions:" in run126
+          and "no previous copy to keep" in run126, run126)
+    check("a new crypto source in the catalog is named", "not imported: xx_new_crypto" in run126)
+    check("the entities line counts the sanctions-list holders",
+          "1 sanctions-list holders from OpenSanctions" in run126, run126[-500:])
+    bulk126.replace_dataset({"dataset": "ofac-0xb10c", "title": "OFAC", "source": "0xB10C",
+                             "source_kind": "official-list", "url": "", "licence": "MIT",
+                             "imported_at": "2026-11-21"},
+                            [{"key": k, "chain": c, "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "sanctioned", "upstream": "OFAC", "licence": "MIT",
+                              "imported_at": "2026-11-21", "lastmod": "", "confidence": "authority_data",
+                              "strength": 3, "kind": "attribution", "actor": ""}
+                             for k, c in ((BTC123, "btc"), (ONLYB126, "eth"))])
+    check("the two OFAC copies are compared by count",
+          os126.compare_ofac() == (2, 1) and os126.compare_line().startswith(
+              "OFAC copies: 2 only in OpenSanctions, 1 only in 0xB10C"), os126.compare_line())
+    check("an address in either copy is sanctioned",
+          all(labels.type_of(a) == "sanctioned" for a in (BTC123, TRON123, ETH123, ONLYB126)))
+    again126 = " ".join(CliRunner().invoke(cli126.app, ["update-labels", "--opensanctions"]).output.split())
+    check("a second run says unchanged and prints the comparison",
+          "unchanged since v1 (3 addresses)" in again126 and "OFAC copies: 2 only in OpenSanctions" in again126,
+          again126)
+finally:
+    bulk126.DB_PATH, bulk126.HIDDEN_PATH, os126.requests.get = real126
+    bulk126._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
