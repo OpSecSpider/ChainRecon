@@ -86,6 +86,11 @@ def graph_data(entry: dict, group: str = "none") -> dict:
     addrs = [n["id"] for n in plain["nodes"] if not n.get("sum")]
     members = [m for n in plain["nodes"] if n.get("sum") for m in n.get("members") or []]
     facts = graphfacts.facts(f["chain"], addrs + members)
+    for n in plain["nodes"]:          # no local label: the one the saved rows carried (what the page showed)
+        fa = facts.get(n["id"])
+        if fa is not None and not fa.get("label") and n.get("label") and not n.get("sum"):
+            facts[n["id"]] = dict(fa, label=n["label"], type=n.get("type") or fa.get("type"),
+                                  label_from="the saved graph")
     drawn = steptrace.to_graph(f, facts, group)
     summaries = []
     for n in plain["nodes"]:
@@ -371,10 +376,181 @@ def write(name: str, out_dir: Path, numbers: Optional[List[int]] = None, group: 
     return {"paths": paths, "pdf_note": pdf_note, "digest": digest}
 
 
+def _layout(g: dict) -> Tuple[Dict[str, Tuple[int, int]], int, int]:
+    """(column, row) per node like svg(): columns by hop from the seed, rows by neighbours."""
+    nodes = g["nodes"]
+    lo = min(n.get("level", 0) for n in nodes)
+    cols: Dict[int, List[dict]] = {}
+    for n in nodes:
+        cols.setdefault(n.get("level", 0) - lo, []).append(n)
+    ypos: Dict[str, float] = {}
+    for c in sorted(cols):
+        def near(n):
+            ys = [ypos[e["from"]] for e in g["edges"] if e["to"] == n["id"] and e["from"] in ypos]
+            ys += [ypos[e["to"]] for e in g["edges"] if e["from"] == n["id"] and e["to"] in ypos]
+            return (sum(ys) / len(ys) if ys else 0, n["id"])
+        cols[c].sort(key=near)
+        for i, n in enumerate(cols[c]):
+            ypos[n["id"]] = i
+    tallest = max(len(v) for v in cols.values())
+    pos = {}
+    for c, ns in cols.items():
+        off = (tallest - len(ns)) / 2
+        for i, n in enumerate(ns):
+            pos[n["id"]] = (c, i + off)
+    return pos, max(cols) + 1, tallest
+
+
+_RGB = {k: tuple(int(v[i:i + 2], 16) for i in (1, 3, 5)) for k, v in _COLOUR.items()}
+
+
+def _latin(s) -> str:
+    """Courier (addresses, hashes) holds Latin-1 only: anything else becomes '?'."""
+    return str(s).encode("latin-1", "replace").decode("latin-1")
+
+
+def _pdf_graph(p, g: dict) -> None:
+    """The step graph on its own landscape page, drawn with rectangles, lines and plain text."""
+    pos, ncols, nrows = _layout(g)
+    p.add_page(orientation="L")
+    left, top = p.l_margin, p.t_margin + 8
+    W, H = p.w - p.l_margin - p.r_margin, p.h - top - p.b_margin - 4
+    cw, rh = W / ncols, H / max(nrows, 1)
+    bw, bh = min(cw * 0.72, 62), min(rh * 0.7, 11)
+    fs = max(3.2, min(7.5, bh * 0.75))
+    xy = {i: (left + c * cw, top + r * rh) for i, (c, r) in pos.items()}
+    p.set_draw_color(148, 163, 184)
+    p.set_line_width(0.25)
+    for e in g["edges"]:
+        if e["from"] not in xy or e["to"] not in xy:
+            continue
+        (x1, y1), (x2, y2) = xy[e["from"]], xy[e["to"]]
+        fwd = x2 >= x1
+        sx, tx = (x1 + bw, x2) if fwd else (x1, x2 + bw)
+        sy, ty = y1 + bh / 2, y2 + bh / 2
+        if e.get("summary"):
+            p.set_dash_pattern(dash=1.2, gap=1)
+        p.line(sx, sy, tx, ty)
+        p.set_dash_pattern()
+        d = 1.4 if fwd else -1.4
+        p.set_fill_color(148, 163, 184)
+        p.polygon([(tx, ty), (tx - d, ty - 0.8), (tx - d, ty + 0.8)], style="F")
+    for n in g["nodes"]:
+        x, y = xy[n["id"]]
+        kind = "summary" if n.get("sum") else n.get("type") or "unknown"
+        r, gg, b = _RGB.get(kind, _RGB["unknown"])
+        p.set_draw_color(r, gg, b)
+        p.set_line_width(0.6 if n.get("root") else 0.3)
+        if n.get("sum") or (n.get("group") or {}).get("kind") == "cluster":
+            p.set_dash_pattern(dash=1, gap=0.8)
+        p.rect(x, y, bw, bh, style="D")
+        p.set_dash_pattern()
+        p.set_font("body", "B", fs)
+        p.set_xy(x + 0.8, y + 0.4)
+        p.cell(bw - 1.6, bh / 2, _name(n)[:40])
+        p.set_font("Courier", "", fs * 0.9)
+        p.set_xy(x + 0.8, y + bh / 2)
+        sub = n["id"] if not (n.get("sum") or n.get("group")) else (
+            "heuristic group" if (n.get("group") or {}).get("kind") == "cluster" else
+            "entity group" if n.get("group") else "summary")
+        p.cell(bw - 1.6, bh / 2 - 0.4, _latin((sub[:14] + "..." + sub[-6:]) if len(sub) > 23 else sub))
+    p.set_line_width(0.2)
+    p.set_draw_color(0)
+
+
 def render_pdf(d: dict) -> bytes:
-    """Filled in by add-graph-groups 4.2."""
+    """The case file as an A4 PDF: plain text, tables and drawn shapes only (security.md:
+    no markup reaches fpdf2). PdfError when fpdf2 or a font is missing."""
     from chainrecon import pdf as pdf_mod
-    raise pdf_mod.PdfError("not yet")
+    c = d["case"]
+    p = pdf_mod.document(f"Case {c['name']}")
+
+    def W():
+        return p.w - p.l_margin - p.r_margin
+
+    def text(s, size=9.5, bold=False, h=4.8):
+        p.set_font("body", "B" if bold else "", size)
+        p.multi_cell(W(), h, str(s), new_x="LMARGIN", new_y="NEXT")
+
+    def h2(s):
+        p.ln(2)
+        text(s, 12.5, True, 7)
+        p.set_draw_color(150)
+        p.line(p.l_margin, p.get_y(), p.l_margin + W(), p.get_y())
+        p.ln(1.5)
+
+    def mono(s, size=6.6):
+        p.set_font("Courier", "", size)
+        p.multi_cell(W(), 3.4, _latin(s), new_x="LMARGIN", new_y="NEXT")
+
+    def facts_line(f):
+        f = f or {}
+        ent, k = f.get("entity") or {}, f.get("cluster") or {}
+        parts = [f.get("label") or "unlabelled"]
+        if ent:
+            parts.append("entity " + str(ent.get("name") or ent.get("id")))
+        if k:
+            parts.append(f"cluster {k['id']} ({k.get('confidence')}, heuristic"
+                         + ("" if k.get("complete") else ", incomplete") + ")")
+        if f.get("risk") is not None:
+            parts.append(f"risk {f['risk']}")
+        cats = ", ".join(x.get("category", "") for x in f.get("risk_categories") or [])
+        if cats:
+            parts.append(cats)
+        return " · ".join(parts)
+
+    text(f"Case file: {c['name']}", 16, True, 8)
+    text(f"Generated {d['generated']} by {d['tool']} · {d['facts_note']}. Nothing was fetched to write this file.", 8)
+    h2("Addresses")
+    if not c["addresses"]:
+        text("No addresses in this case.")
+    for a in c["addresses"]:
+        text(f"{a.get('role')} · {a.get('chain')}", 9, True)
+        mono(a.get("address", ""), 8)
+        text(facts_line(a.get("facts")) + (f" — note: {a['note']}" if a.get("note") else ""), 8.5)
+    if c["notes"]:
+        h2("Notes")
+        for n in c["notes"]:
+            if isinstance(n, dict):
+                text(f"{_when(n.get('at'))} — {n.get('text')}", 9)
+    for g in d["graphs"]:
+        h2(f"Graph {g['n']}" + (f" — {g['title']}" if g["title"] else ""))
+        text(f"chain {g['chain']} · asset {g['asset']} · saved {g['saved'] or '—'} · {g['addresses']} addresses · "
+             f"{g['transfers']} transfers · {g['steps']} steps" + (f" · grouped by {g['group']}" if g["group"] != "none" else ""), 8.5)
+        mono("seed " + g["seed"], 7.5)
+        n_drawn = len(g["drawn"]["nodes"])
+        if n_drawn <= PDF_MAX_NODES:
+            _pdf_graph(p, g["drawn"])
+            p.add_page(orientation="P")
+        else:
+            text(f"graph too large to draw in the PDF ({n_drawn} nodes); see the HTML", 9, True)
+        text("Addresses on the graph", 10, True, 6)
+        for n in g["drawn"]["nodes"]:
+            if n.get("sum"):
+                continue
+            ids = n["group"]["members"] if n.get("group") else [n["id"]]
+            if n.get("group"):
+                text(n["short"], 8.5, True)
+            for a in ids:
+                mono(a, 7)
+                text("   " + facts_line(g["facts"].get(a)), 7.5, h=3.8)
+        if g["notes"]:
+            text("Notes on addresses", 10, True, 6)
+            for a, t in g["notes"].items():
+                mono(a, 7)
+                text("   " + t, 8)
+        for s in g["summaries"]:
+            text(f"+{s['count']} addresses ({s['direction']} of {s['address'][:12]}..., {_amount(s['value'])} {s['symbol']})",
+                 8.5, True)
+            mono(", ".join(m["address"] for m in s["members"]), 6.2)
+        text("Transfers", 10, True, 6)
+        for r in g["rows"][:MAX_ROWS]:
+            when = _when(r["timestamp"]) if r.get("timestamp") else "auto trace"
+            mono(f"{when} · {_amount(r.get('value'))} {r.get('symbol') or ''} · {r.get('hash') or str(r.get('tx')) + ' tx'}", 6.4)
+            mono(f"   {r['from']} -> {r['to']}", 6.0)
+        if len(g["rows"]) > MAX_ROWS:
+            text(f"{len(g['rows']) - MAX_ROWS} more transfers in the JSON file", 8.5, True)
+    return bytes(p.output())
 
 
 # ------------------------------------------------------------------ link-analysis formats

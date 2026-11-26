@@ -9967,6 +9967,60 @@ except AssertionError as e:
 finally:
     case110.CASES_DIR, http143.request_json, http143.requests.get, chains.OFFLINE = saved149
 
+section("150. case export PDF: text and shapes, large graphs listed, a missing extra said (add-graph-groups 4.2)")
+from chainrecon import pdf as pdf150
+tmp150 = Path110(tempfile110.mkdtemp(prefix="cr150-"))
+saved150 = (case110.CASES_DIR, pdf150.document, pdf150.available, cf149._pdf_graph)
+LOG150, DRAWN150 = [], []
+def doc150(title):
+    p = saved150[1](title)
+    orig = p.multi_cell
+    def mc(w, h, text="", *a, **k):
+        LOG150.append(str(text) + (" [markdown]" if k.get("markdown") else ""))
+        return orig(w, h, text, *a, **k)
+    p.multi_cell = mc
+    return p
+try:
+    case110.CASES_DIR = tmp150 / "cases"
+    case110.new("big")
+    rows150 = []
+    for j, sym in enumerate(("ETH", "USDT", "USDC", "DAI")):
+        for i in range(100):
+            r = row148(j * 100 + i, f"0x{j * 1000 + i + 1:040x}", 1.0 + i, sym)
+            r["key"] = f"p{j}_{i}"
+            rows150.append(r)
+    inv150 = dict(inv148, fanout=100, steps=[{"address": S148, "keys": [r["key"] for r in rows150], "edges": rows150}])
+    (tmp150 / "big.json").write_text(json100.dumps(inv150), encoding="utf-8")
+    case110.add_graph("big", str(tmp150 / "big.json"))
+    (tmp150 / "small.json").write_text(json100.dumps(inv148), encoding="utf-8")
+    case110.add_graph("big", str(tmp150 / "small.json"))
+    if pdf150.available():
+        pdf150.document = doc150
+        cf149._pdf_graph = lambda p, g: (DRAWN150.append(len(g["nodes"])), saved150[3](p, g))
+        r150 = cf149.write("big", tmp150 / "out")
+        pdf_p150 = tmp150 / "out" / "big-case.pdf"
+        check("the PDF is written next to the HTML and JSON",
+              pdf_p150.exists() and pdf_p150.read_bytes()[:5] == b"%PDF-" and r150["pdf_note"] == "", r150["pdf_note"])
+        check("a 401-node graph is listed with the note; the 7-node graph is drawn",
+              any("graph too large to draw in the PDF (401 nodes); see the HTML" in t for t in LOG150)
+              and DRAWN150 == [7], str(DRAWN150))
+        check("no markup reaches the PDF: a label \"Ex <b>\" is written literally, never as markdown",
+              any("Ex <b>" in t for t in LOG150) and not any(t.endswith("[markdown]") for t in LOG150))
+    else:
+        check("PDF tests need fpdf2 (not installed): skipped", True)
+    pdf150.document, pdf150.available = saved150[1], (lambda: False)
+    def nofpdf(title):
+        raise pdf150.PdfError(pdf150.INSTALL_HINT)
+    pdf150.document = nofpdf
+    r150n = CliRunner().invoke(cli110.app, ["case", "export", "big", "--out", str(tmp150 / "nopdf")])
+    html150 = (tmp150 / "nopdf" / "big-case.html").read_text(encoding="utf-8")
+    check("without the pdf extra: no PDF, and the terminal and the HTML say so",
+          r150n.exit_code == 0 and not (tmp150 / "nopdf" / "big-case.pdf").exists()
+          and "no PDF: install the pdf extra" in r150n.output and "no PDF: install the pdf extra" in html150,
+          r150n.output[-300:])
+finally:
+    case110.CASES_DIR, pdf150.document, pdf150.available, cf149._pdf_graph = saved150
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

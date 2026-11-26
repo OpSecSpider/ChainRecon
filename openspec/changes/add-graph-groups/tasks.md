@@ -19,7 +19,7 @@
 ## 4. Case file
 
 - [x] 4.1 `case export` CLI and the JSON + HTML writer (decisions 3, 4, 6): sections, layered SVG drawing, 1000-row transfer cap with "N more", CSP, inert JSON, SHA-256, date of the facts, `--graph`, `--group`, errors write nothing, no network (fetchers stubbed to raise). Verify: selftest — a case with two graphs; hostile note, label and memo escaped; 2500-transfer graph capped; unknown graph → error, no file; `--offline` same output.
-- [ ] 4.2 PDF through `pdf.py`: plain text and shapes only, graph drawn up to 150 nodes else node table with the note, "no PDF: …" when fpdf2 or a font is missing. Verify: selftest — PDF written when fpdf2 is present (skipped with a note otherwise), 400-node graph listed not drawn, missing extra reported.
+- [x] 4.2 PDF through `pdf.py`: plain text and shapes only, graph drawn up to 150 nodes else node table with the note, "no PDF: …" when fpdf2 or a font is missing. Verify: selftest — PDF written when fpdf2 is present (skipped with a note otherwise), 400-node graph listed not drawn, missing extra reported.
 - [ ] 4.3 `case export --format graphml|gexf|csv` with exactly one `--graph`. Verify: selftest — file per format, two graphs refused.
 
 ## 5. Checks and docs
