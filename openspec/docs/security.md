@@ -29,12 +29,12 @@ name a TON account. Those strings reach every output:
 | Output | Defence | Where |
 |---|---|---|
 | Web UI | every value goes through `esc()`; links through `safeUrl()` (http/https only); vis-network titles are plain text | `web/index.html` |
-| HTML case file, evidence pack | `untrusted.html`; embedded JSON has every `<` written as `<` | `report.py`, `evidence.py` |
+| HTML case file, evidence pack | `untrusted.html`; embedded JSON has every `<` written as `<` | `report.py`, `evidence.py`, `casefile.py` (also a Content-Security-Policy meta tag and http/https-only links) |
 | Markdown case file, evidence pack, guidance | `untrusted.md` (backslash-escapes `` \`*_[]<>\|~ ``, one line) / `md_code` / `fence`, so text cannot open a link, raw HTML or a table row | `report.py`, `evidence.py`, `investigate.py` |
 | CSV | `untrusted.csv`: text starting with `=`, `+`, `-`, `@`, tab, CR or LF (also after leading spaces) gets a leading `'`; the web UI quotes every cell | `export.csv_safe`, `index.html` `downloadCsv` |
 | GEXF / GraphML | `untrusted.xml` / `xml_text` (escaped, XML-forbidden characters removed) | `export.py` |
 | Terminal | `untrusted.rich` (markup escaped, C0/C1 control codes removed) | `render.py`, `cli.py` (`_t`) |
-| PDF | plain text through fpdf2 (no markup) | `evidence.py` |
+| PDF | plain text through fpdf2 (no markup); `case export` also draws rectangles and lines, and writes Courier text as Latin-1 | `evidence.py`, `casefile.py` |
 
 URLs from these sources are shown as text, never turned into links.
 

@@ -30,7 +30,13 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
   steptrace.py  — transfer keys, direction, counterparty groups and panel-only
                   noise for GET /api/transfers (step-by-step tracing in the page);
                   step-graph caps (LIMITS) and the Python check of a saved
-                  investigation file (check_investigation, drawn)
+                  investigation file (check_investigation, drawn); groups of
+                  drawn addresses (group_graph) and a saved graph in the
+                  exporters' shape (to_graph)
+  graphfacts.py — label, entity, risk and stored cluster of drawn addresses from
+                  local databases only (GET /api/graph-facts, exports, case export)
+  casefile.py   — `case export`: a case's addresses, notes and step graphs as
+                  JSON + HTML (+ PDF), or one step graph as GraphML/GEXF/CSV
 ```
 
 - **Analysis modules talk to `chains.py`, not to fetchers.** A new chain is added
@@ -71,9 +77,27 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
   `steptrace.check_investigation` and keeps it in the case under `graphs`;
   `GET /api/cases` and `GET /api/case-graph?case=NAME&n=N` serve them read-only (plain
   case names only, the stored graph checked again before it is sent).
+- **Entities, clusters and groups on the graph** (`add-graph-groups`, phase-4 item 4.7
+  part 2). `GET /api/graph-facts?chain=C&addresses=…` gives each drawn address's label,
+  entity, risk and stored common-input cluster from the label database and
+  `transfers.sqlite` (`graphfacts.py`; never a fetch, the same under `--offline`). The
+  page asks for addresses it draws and has no facts for, 100 a request, and keeps them in
+  memory until reload; tooltips show entity and cluster. *Group by entity / cluster* draws
+  two or more drawn addresses (not the seed, not summaries) sharing an entity from their
+  shown label's source, or a stored cluster, as one node (`groupGraph`;
+  `steptrace.group_graph` is the same rule): arrows are joined per other end and symbol,
+  arrows inside a group are counted, not drawn; *Ungroup* splits one group. Facts, groups
+  and the mode are never in the journal or a saved file (format stays 2), and caps are
+  counted on the ungrouped graph. `chainrecon case export NAME` (`casefile.py`) writes the
+  case's addresses, notes and step graphs (`steptrace.to_graph`, drawn as a static SVG)
+  as JSON + HTML, plus a PDF with the `pdf` extra; `--format graphml|gexf|csv --graph N`
+  writes one step graph through `export.py`. Every export gains `entity_id`,
+  `entity_name`, `cluster_id`, `cluster_confidence`, `risk`, `risk_categories` and the
+  left-out counterparties as `summary` nodes; CSV appends its new columns.
 - **Output modules render data and do not fetch:** `render.py` (terminal),
   `report.py` (HTML/Markdown/JSON case file), `evidence.py` (HTML/Markdown/JSON/PDF
-  evidence pack), `export.py` (GEXF/GraphML/CSV graph), `analysis.export_csv`
+  evidence pack), `casefile.py` (JSON/HTML/PDF case export, reads local data only),
+  `export.py` (GEXF/GraphML/CSV graph), `analysis.export_csv`
   (victim list CSV). Every text they did not write themselves (label names,
   upstream URLs, memos, token symbols) goes through `untrusted.py`.
 
@@ -390,6 +414,17 @@ or a direction's rows 200 a request. Exchange, mixer and bridge nodes and nodes 
 its URL. Under `--offline` the route lists stored rows only (an address never stored
 gives an empty listing with "offline: nothing stored for this address"); `--fresh` reads
 around the store.
+
+**Graph facts, groups and case export** (`add-graph-groups`). `/api/graph-facts` takes at
+most 100 addresses (400 "at most 100 addresses a request" before any read) and reads one
+label lookup and, on UTXO chains, one cluster row and count per address
+(`store.cluster_brief`, never the member list); nothing is cached on disk, the page keeps
+facts in memory until reload. Grouping only ever reduces drawn nodes; caps are counted on
+the ungrouped graph. `case export` processes one stored graph (≤ 10 MB) at a time, lists at
+most 1000 transfers per graph in HTML and PDF ("N more transfers in <NAME>-case.json"; the
+JSON holds all) and draws a graph in the PDF only up to 150 drawn nodes (a larger one is
+listed, "graph too large to draw in the PDF (N nodes); see the HTML"). It makes no request,
+so `--offline` and `--fresh` change nothing.
 
 A change that walks the transaction graph, grows a cluster, draws a graph or pulls
 a whole contract's history states in its proposal and design:

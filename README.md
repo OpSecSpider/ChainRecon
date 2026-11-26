@@ -38,7 +38,8 @@ interactive fund-flow graph. Nothing you investigate is uploaded anywhere.
 - **Watch and alerts** — a loud alert the moment watched funds head for an
   exchange, optionally to Telegram.
 - **Reports and exports** — self-contained HTML case files, Markdown, JSON,
-  GEXF (Gephi), GraphML (yEd, Cytoscape), CSV (Maltego).
+  GEXF (Gephi), GraphML (yEd, Cytoscape), CSV (Maltego); a whole case with its
+  step graphs as HTML, JSON and PDF (`case export`).
 - **Self-verification** — `verify` re-derives totals and checks them against
   the chain.
 
@@ -241,7 +242,8 @@ funds here, and address poisoning (look-alikes planted in the wallet's history,
 and payments lured by this address). **Case file** downloads the same one-page
 HTML report `chainrecon report` writes; **Gephi**, **GraphML** and **CSV**
 download the graph for Gephi (with its layout and colours), yEd or Cytoscape,
-and Maltego. The page's address is a link to the investigation
+and Maltego — each address with its entity, stored cluster and risk, and the
+counterparties the trace left out as one "+N recipients" node. The page's address is a link to the investigation
 (`/?address=…&chain=…&direction=…&depth=…&tab=check`), ready to bookmark or
 send. Everything runs on your machine — nothing is uploaded anywhere.
 
@@ -274,6 +276,14 @@ chainrecon serve --graph-nodes 600 --graph-transfers 8000 --graph-fanout 30
 ```
 
 (ranges 50–1000 addresses, 100–10000 transfers, 5–100 per summary).
+
+**Entities and clusters on the graph.** Hover a node to see the entity its label names
+and, on Bitcoin, Litecoin and Dogecoin, the common-input cluster stored for it (`cluster`).
+**Group by entity** draws seven Binance deposit addresses as one node, "Binance · 7
+addresses", with their arrows joined; **Group by cluster** does the same for addresses of
+one stored cluster, drawn dashed and marked *heuristic*. Click a group for its addresses
+and **Ungroup**. These facts come from this machine's label database and clusters —
+nothing is fetched — and they are never saved into the investigation file.
 
 The web UI exists so non-technical victims can use the tool at all: a form and
 a picture, instead of command-line flags.
@@ -415,6 +425,18 @@ chainrecon case drop-graph ronin 1   # graph numbers stay with their graphs
 `case add-graph` keeps a step graph saved from the web UI with the case (checked
 first, at most 20 per case); in the web UI, **From a case…** opens it again. The web
 server only reads cases, it never writes them.
+
+```bash
+chainrecon case export ronin                       # ronin-case.html, .json (+ .pdf with the pdf extra)
+chainrecon case export ronin --graph 2 --group entity
+chainrecon case export ronin --graph 1 --format graphml   # one step graph for Gephi, yEd, Maltego
+```
+
+`case export` turns the case into a file to hand over: its addresses with label,
+entity, cluster and risk, its notes, and each step graph drawn with its summaries
+(and groups with `--group`), the notes on addresses and the transfers (up to 1000 per
+graph in the HTML and PDF; all of them in the JSON). It fetches nothing; the file says
+on which date the labels are this machine's.
 
 A case is one JSON file in `~/.chainrecon/cases/`. Every `case` command also
 takes a path to a `.json` file, so handing a case to a colleague is sending the
@@ -1011,7 +1033,9 @@ src/chainrecon/
   case.py          # investigations as files: addresses, roles, notes, snapshots
   report.py        # HTML, Markdown + JSON reports
   pdf.py           # PDF page setup and font discovery (evidence packs)
-  export.py        # traced graph as GEXF (Gephi), GraphML (yEd) and edge-list CSV (Maltego)
+  export.py        # traced or step graph as GEXF (Gephi), GraphML (yEd) and edge-list CSV (Maltego)
+  graphfacts.py    # label, entity, risk and stored cluster of graph addresses (local only)
+  casefile.py      # `case export`: a case and its step graphs as HTML, JSON and PDF
   prices.py        # USD valuation
   render.py        # rich terminal rendering
   webapp.py        # Flask backend for the web UI
