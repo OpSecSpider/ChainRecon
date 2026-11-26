@@ -1,0 +1,74 @@
+## ADDED Requirements
+
+### Requirement: Pool catalogue
+ChainRecon SHALL know the Tornado Cash ETH pools on Ethereum (0.1, 1, 10 and 100 ETH) and the routers that deposit into them, each with its denomination and deployment block. Every pool and router SHALL have a `known.json` label of type `mixer` with a source.
+
+#### Scenario: 1 ETH pool
+- **WHEN** `label 0x47ce0c6ed5b0ce3d3a51fdb1c52dc66a7c3c2936` runs
+- **THEN** it shows a Tornado Cash 1 ETH pool label of type `mixer` with its source
+
+### Requirement: Pool events are synced into a local table
+`tornado sync` SHALL read each pool's `Deposit` and `Withdrawal` logs from Etherscan into `transfers.sqlite`, with the deposit's sender, the withdrawal's recipient, relayer and fee, and each transaction's gas price. A later run SHALL continue from the last stored block. No other command and no web route SHALL read pool events from the network.
+
+#### Scenario: Second sync
+- **WHEN** `tornado sync` ran to completion and runs again
+- **THEN** it requests only blocks after the last stored block of each pool
+
+#### Scenario: Trace does not sync
+- **WHEN** `trace` reaches a pool and the table is empty
+- **THEN** no `getLogs` request is made and the finding says "pool events not synced: run chainrecon tornado sync"
+
+### Requirement: Sync is capped, resumable and reports progress
+A sync run SHALL make at most `--max-requests` Etherscan calls (default 500, maximum 5,000), print progress per pool, and store each page with its last block before the next request, never splitting a block across pages. A run stopped by the cap, an error or an interrupt SHALL keep every whole page and say where it stopped.
+
+#### Scenario: Stopped by the cap
+- **WHEN** a sync reaches 500 requests before the newest block
+- **THEN** it prints "stopped after 500 requests at block N; run again to continue", and the next run starts at block N + 1
+
+#### Scenario: Cap above the maximum
+- **WHEN** the user runs `tornado sync --max-requests 9000`
+- **THEN** it is refused before any request
+
+#### Scenario: Error mid-sync
+- **WHEN** Etherscan returns an error on page 7
+- **THEN** pages 1–6 stay stored, the error is shown without the API key, and the next run starts after page 6
+
+### Requirement: Deposits and withdrawals are linked by named methods
+`tornado link` SHALL return candidates scored by the methods `tornado-address-match` (high), `tornado-gas-price` (medium), `tornado-linked-addresses` (medium), `tornado-multi-denomination` (medium) and `tornado-fifo` (low). Each candidate SHALL carry `kind` heuristic, every matched method with its evidence, and a confidence. A candidate matched only by `tornado-fifo` SHALL be shown as having no linking evidence.
+
+#### Scenario: Address match
+- **WHEN** an address deposits into the 10 ETH pool and later the same address receives a withdrawal from it
+- **THEN** that withdrawal is the first candidate with method `tornado-address-match` and confidence high
+
+#### Scenario: Only time order
+- **WHEN** no method other than `tornado-fifo` matches a deposit
+- **THEN** the output says "no linking evidence; nearest withdrawals by time order" and every candidate is low
+
+### Requirement: Linking is capped and local
+Linking SHALL read only the local event table and stored histories. Per deposit it SHALL look at withdrawals within `--window` days (default 30, maximum 365), score at most 1,000 of them (the nearest in time, saying so when more exist) and return at most `--max-candidates` (default 10, maximum 50). History fetches SHALL happen only with `--read-histories N` (maximum 25).
+
+#### Scenario: No fetch by default
+- **WHEN** `tornado link ADDRESS` runs
+- **THEN** no request is made
+
+#### Scenario: Many withdrawals
+- **WHEN** 1,400 withdrawals follow a deposit within the window
+- **THEN** 1,000 are scored and the output says 400 were not scored
+
+### Requirement: Candidates in trace, profile and the web
+A trace that reaches a pool deposit SHALL add a heuristic finding with the top 3 candidates and SHALL NOT follow them. `profile` SHALL list the address's deposits and withdrawals with candidates. `/api/tornado-links` SHALL return the same as `link --json` from the local table, and the side panel SHALL let the investigator add a candidate as a dashed edge marked with its method and confidence, kept as such in the saved investigation file.
+
+#### Scenario: Trace into a pool
+- **WHEN** a traced address sends 10 ETH to the 10 ETH pool
+- **THEN** the trace stops at the pool as before and shows "deposited 10 ETH into Tornado Cash: 10 ETH; N candidate withdrawals (heuristic)" with the top candidates
+
+#### Scenario: Saved heuristic edge
+- **WHEN** the investigator adds a candidate to the graph, saves the investigation and loads it again
+- **THEN** the edge is dashed and carries its method and confidence
+
+### Requirement: Candidates are leads, never labels
+A candidate SHALL NOT create or change a label, a label type, an entity or a risk category of any address, and SHALL be worded as "possible withdrawal of this deposit", never as ownership or identity.
+
+#### Scenario: High-confidence candidate
+- **WHEN** a withdrawal recipient is a high-confidence candidate for a deposit from a sanctioned address
+- **THEN** the recipient's label, type and risk score stay what they were without the link

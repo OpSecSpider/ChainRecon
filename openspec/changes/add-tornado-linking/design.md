@@ -1,0 +1,96 @@
+# Design
+
+## Context
+
+- **Labels.** `known.json` types the 0.1, 10 and 100 ETH pools and two routers (`0xd90e…f31b`, `0x7221…6967`) as `mixer`, entity `tornado`. The 1 ETH pool is missing. Since decision 12 of add-open-attribution-sources they stay `mixer` (risk 90), not `sanctioned`.
+- **Trace.** `trace.py` stops at types `exchange`, `mixer`, `sanctioned` and adds findings. Heuristic findings come from `heuristics.mark()`.
+- **Etherscan.** `fetchers/etherscan.py` has `_call()` with a one-hour cache, a 0.22 s throttle, rate-limit retries and key redaction. History calls page by `endblock` (EVM paging change). There is no `getLogs` call.
+- **Store.** `transfers.sqlite` holds normalised transfers per address. Tables are added by `CREATE TABLE IF NOT EXISTS` on open.
+- **Step trace (4.20).** The panel lists transfers; chosen transfers add edges; the saved investigation file stores nodes and edges.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Read the four ETH pools' events once, then extend them.
+- Link deposits and withdrawals with named methods and a confidence, from local data only.
+- Show candidates where the investigator meets a pool: trace, profile, side panel.
+
+**Non-Goals:**
+- Following a candidate automatically in `trace`.
+- Labelling a recipient or depositor.
+- ERC-20 pools, other chains, Nova, TORN mining, Dune.
+
+## Decisions
+
+### 1. Catalogue in code, labels in `known.json`
+
+`tornado.POOLS` lists, per pool: chain `eth`, address, denomination in wei, asset `ETH`, deployment block. `tornado.ROUTERS` lists the routers. The pool's label stays in `known.json`, so `label` and `trace` keep working without the table. Deployment blocks and the 1 ETH pool are checked in task 1.1 against each contract's first event, not taken from memory.
+
+### 2. Events and senders
+
+`Deposit(bytes32 indexed commitment, uint32 leafIndex, uint256 timestamp)` and `Withdrawal(address to, bytes32 nullifierHash, address indexed relayer, uint256 fee)` are read with `getLogs` per pool and topic0. Etherscan's log rows carry the block, time, transaction hash, log index and gas price, but not the sender. A deposit's sender is the transaction's `from`:
+- a direct deposit is in the pool's `txlist`;
+- a deposit through a router is in that router's `txlist`.
+
+Both lists are read over the same block range as the logs and joined on the transaction hash. A deposit whose hash is in neither list is stored with sender empty and counted ("N deposits with unknown sender"); it takes part only in `tornado-fifo`. Task 1.1 measures the counts per pool and the request count of a full first sync and records them in HANDOFF.md. If a full sync needs more than 5,000 requests, the per-run cap is kept and the first download spans several runs.
+
+A withdrawal's sender is the transaction's `from` too (the relayer, or the recipient when there is none). It comes from the same `txlist` join. `relayer` from the event is zero when there was no relayer.
+
+### 3. Storage and resume
+
+```sql
+CREATE TABLE tornado_events (
+  chain TEXT, pool TEXT, kind TEXT,          -- 'deposit' | 'withdrawal'
+  block INTEGER, time INTEGER, tx TEXT, log_index INTEGER,
+  note TEXT,                                 -- commitment or nullifier hash
+  sender TEXT, recipient TEXT, relayer TEXT, fee TEXT, gas_price TEXT,
+  PRIMARY KEY (chain, pool, tx, log_index));
+CREATE TABLE tornado_sync (
+  chain TEXT, pool TEXT, kind TEXT, last_block INTEGER, updated INTEGER,
+  PRIMARY KEY (chain, pool, kind));
+```
+
+Pages are read oldest first from `last_block + 1`. Each page is written in one transaction together with the new `last_block`. A page with 1,000 rows ends at its highest block; the rows of that block are dropped and read again from the next page, so a block is never split (the rule used by the reference-case tool). Ctrl-C or an error leaves the table at the last whole page. The next run continues from there. Rows are immutable, so `--fresh` never re-reads stored blocks.
+
+### 4. Methods and confidence
+
+Each candidate is `heuristics.mark()`-ed with the strongest method that matched. All matched methods are listed with their evidence. Confidence is that of the strongest method:
+
+| Method | Rule | Confidence |
+|---|---|---|
+| `tornado-address-match` | deposit sender == withdrawal recipient, or the withdrawal's sender when there is no relayer | high |
+| `tornado-gas-price` | same gas price, unique among the pool's deposits and withdrawals in the window; withdrawal without relayer; pre-EIP-1559 rows or legacy-priced ones only | medium |
+| `tornado-linked-addresses` | a stored transfer between the deposit sender and the withdrawal recipient, either way, outside the pool | medium |
+| `tornado-multi-denomination` | one sender's deposits across pools in the window form a multiset of denominations, and one recipient's withdrawals after them form the same multiset (≥ 2 deposits) | medium |
+| `tornado-fifo` | among withdrawals after the deposit, in time order, the first one not already matched to an earlier unmatched deposit of the same pool | low |
+
+The rules are re-read from the papers in task 1.1. Where the papers set a parameter (gas-price uniqueness window, multi-denomination window), the paper's value is used and cited in the code. `tornado-fifo` alone never makes a candidate `medium`. Two medium methods agreeing make the candidate `high` only if one of them is `tornado-address-match` or `tornado-linked-addresses`.
+
+Ranking: confidence, then number of methods, then time distance.
+
+### 5. Candidates per deposit are capped
+
+A deposit's candidate withdrawals are those of the same pool after it within `--window` days (default 30). At most 1,000 are scored; if there are more, the 1,000 nearest in time are scored and the output says so. The top `--max-candidates` (default 10) are returned. A candidate set with only `tornado-fifo` matches is shown as "no linking evidence; nearest withdrawals by time order".
+
+### 6. Linked addresses read only stored histories
+
+`tornado-linked-addresses` looks only at `transfers.sqlite`. It fetches nothing, because one deposit has up to 1,000 candidates. `link --read-histories N` (default 0, maximum 25) fetches the histories of the top N candidate recipients through the existing EVM history path before scoring, within the usual caps. The output says how many recipients had stored histories.
+
+### 7. Trace and profile
+
+When a traced address sends to a pool (directly or through a router), trace adds a finding with `kind` heuristic, the deposit, and the top 3 candidates. The edge to the pool and the stop are unchanged. `profile` lists the address's deposits and withdrawals with their top candidates. Both read only the table. Without it they say "pool events not synced". If the address's deposit is newer than the table, they say "deposit after the last synced block N".
+
+### 8. Web
+
+`/api/tornado-links?address=&chain=eth` returns deposits and withdrawals of the address with candidates (JSON as `link --json`). The side panel shows them under "Tornado Cash (heuristic)". "Add to graph" adds the candidate's recipient (or depositor) as a node and a dashed edge `{kind: "heuristic", method, confidence, deposit_tx, withdrawal_tx}`. The saved investigation file stores the edge as is and reloads it dashed. The route reads only the table.
+
+### 9. Wording
+
+A candidate is "possible withdrawal of this deposit (heuristic: tornado-gas-price, medium)". It is never "withdrew", "owner" or "same person". README states what a candidate claims, that it can be wrong, and that it concerns a person's privacy.
+
+## Risks / Trade-offs
+
+- **Sender join can miss rows** (a deposit through a contract not in `ROUTERS`). Counted and shown, and such deposits link only by time.
+- **First sync size.** Unknown until measured in 1.1. Mitigated by the per-run cap and resume.
+- **Gas price after EIP-1559.** Wallets set similar fees, so uniqueness is rarer and weaker. The method skips type-2 transactions when the log row's gas price is the effective price, which task 1.1 checks.
+- **False links hurt people.** Confidence, method and evidence are always shown. Nothing becomes a label or a risk category.
