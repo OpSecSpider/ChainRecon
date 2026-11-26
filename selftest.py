@@ -6196,8 +6196,8 @@ def mins95():
 try:
     chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
     chains._READS.clear()
-    check("store version 12, fetched.newest_ts",
-          store._conn().execute("PRAGMA user_version").fetchone()[0] == 12 and "newest_ts" in store.HISTORY_COLUMNS)
+    check("store version 12 or later, fetched.newest_ts",
+          store._conn().execute("PRAGMA user_version").fetchone()[0] >= 12 and "newest_ts" in store.HISTORY_COLUMNS)
 
     # a wallet: 30 TRX outflows and 60 contract calls (items 0-89, newest at 3,000,000 s)
     pool95 = [tx90(i, VH91, DH91[i % 30], 1000 * 10 ** 6) if i % 3 == 0 else
@@ -9647,7 +9647,7 @@ try:
     b143 = store.cluster_brief(cid143)
     check("cluster_brief: size and confidence without loading the 10,000 members",
           b143 == {"id": cid143, "chain": "btc", "method": "common-input", "seed": "S143", "size": 10_000,
-                   "confidence": "high", "complete": False}, str(b143))
+                   "confidence": "high", "complete": False, "seed_entity": None}, str(b143))
     fc143 = graphfacts.facts("btc", ["M143_5", "M143_6", "1NoClusterNoClusterNoCluster1"])
     check("stored cluster members answer with the cluster; a non-member has none",
           fc143["M143_5"]["cluster"] == {"id": cid143, "size": 10_000, "confidence": "high", "complete": False,
@@ -10223,6 +10223,45 @@ finally:
     bulk154.DB_PATH, bulk154.HIDDEN_PATH = real154
     bulk154._reset()
     labels._KNOWN.clear()
+
+section("155. Seeded clusters in the store: columns added in place, found by mixer and by member (add-custodial-mixers 2.1)")
+import sqlite3 as sqlite155, pathlib as pathlib155, json as json155
+real155 = store.DB_PATH
+store.DB_PATH = pathlib155.Path(tempfile.mkdtemp(prefix="cr155-")) / "transfers.sqlite"
+try:
+    c155 = sqlite155.connect(store.DB_PATH)
+    c155.executescript("""CREATE TABLE clusters (id INTEGER PRIMARY KEY, chain TEXT NOT NULL, method TEXT NOT NULL,
+        seed TEXT NOT NULL, created_at INTEGER, updated_at INTEGER, params TEXT, complete INTEGER, stop_reason TEXT,
+        confidence TEXT, confidence_reason TEXT, coinjoins_skipped INTEGER DEFAULT 0, wide_links INTEGER DEFAULT 0);
+        INSERT INTO clusters (chain, method, seed, complete) VALUES ('btc', 'common-input', 'OLD155', 1);
+        PRAGMA user_version=12;""")
+    c155.commit()
+    c155.close()
+    cols155 = [r[1] for r in store._conn().execute("PRAGMA table_info(clusters)")]
+    check("a 4.6-era store gains clusters.seed_entity and seeds, keeps its cluster, version 13",
+          cols155[-2:] == ["seed_entity", "seeds"]
+          and store._conn().execute("PRAGMA user_version").fetchone()[0] == 13
+          and store.cluster_load(1)["seed"] == "OLD155" and store.cluster_load(1)["seed_entity"] is None)
+    seeds155 = json155.dumps([{"address": "S1", "source": "os-us_ofac_sdn"}, {"address": "S2", "source": "os-us_ofac_sdn"}])
+    k155 = store.cluster_create("btc", "common-input", "S1", "{}", 1000, seed_entity="cr:blender", seeds=seeds155)
+    store.cluster_write(k155, "btc", "common-input", {}, [{"address": "S1", "distance": 0}, {"address": "S2", "distance": 0},
+                                                          {"address": "A155", "distance": 1, "via_tx": "t1"}])
+    l155 = store.cluster_load(k155)
+    check("a seeded cluster reloads with its mixer and seeds",
+          l155["seed_entity"] == "cr:blender" and json155.loads(l155["seeds"])[1]["address"] == "S2"
+          and len(l155["members"]) == 3)
+    check("found by mixer, chain and method; not for another mixer or chain",
+          store.cluster_seeded("btc", "common-input", "cr:blender") == k155
+          and store.cluster_seeded("btc", "common-input", "cr:sinbad") is None
+          and store.cluster_seeded("ltc", "common-input", "cr:blender") is None)
+    check("a member's mixer in one lookup; an ordinary cluster's member has none",
+          store.cluster_entity_of("btc", "common-input", "A155") == "cr:blender"
+          and store.cluster_entity_of("btc", "common-input", "OLD155") is None
+          and store.cluster_entity_of("btc", "common-input", "NOPE") is None)
+    check("brief and list carry the mixer", store.cluster_brief(k155)["seed_entity"] == "cr:blender"
+          and {x["id"]: x["seed_entity"] for x in store.cluster_list()}[k155] == "cr:blender")
+finally:
+    store.DB_PATH = real155
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
