@@ -16,7 +16,7 @@ A member whose shown label is of type `exchange`, `service`, `mixer`, `dex` or `
 - **THEN** that address is not added or read, the cluster is incomplete and the output says "reaches Blender.io (mixer; heuristic cluster) — not expanded"
 
 ### Requirement: Clusters that meet are merged
-When growth reaches a member of another stored cluster of the same chain and method, the two clusters SHALL be merged into one, and the output SHALL say so with the other cluster's seed and size. The merged cluster SHALL be complete only if both were. An ordinary cluster SHALL never absorb a seeded mixer cluster. Growth of a seeded mixer cluster SHALL absorb an ordinary cluster it reaches. Two seeded clusters of different mixers SHALL NOT be merged, and each SHALL name the other at the meeting address.
+When growth reaches a member of another stored cluster of the same chain and method, the two clusters SHALL be merged into one, and the output SHALL say so with the other cluster's seed and size. The merged cluster SHALL be complete only if both were. An ordinary cluster SHALL never absorb a seeded mixer cluster. Growth of a seeded mixer cluster SHALL absorb an ordinary cluster it reaches. Two seeded clusters of different mixers SHALL NOT be merged, and the one that grew into the other SHALL name it at the meeting address.
 
 #### Scenario: Merge
 - **WHEN** clusters of S1 and S2 are stored separately and growth from S1 adds a member of S2's cluster
