@@ -68,6 +68,8 @@ Alternative considered: a separate `mixers.json`. Rejected because the entity re
 
 0xB10C rows have no holder, so they never make a seed on their own. They do confirm the same addresses.
 
+Spelling (found in task 1.4): `bulk.replace_dataset` stores every imported key lower-cased. Legacy and P2SH Bitcoin addresses are base58 and case-sensitive, so a lower-cased key cannot be sent to an explorer. `imported` therefore gains a column `spelled`, filled on import with the source's spelling when lower-casing changed it and the value is a plain alphanumeric address. Rows imported before this change have no spelling: such a seed is listed with `spelling_lost` and the hint to run `update-labels --opensanctions` again, and growth skips it. Nothing else reads `spelled` in this change.
+
 ### 3. `mixer` category from the curated entity
 
 `risk.ENTITY_RISKS` becomes `{"high-risk-exchange", "mixer"}`. Rules are unchanged: a record without `risk_source` gives nothing, and `labels audit` lists it. A Blender.io address then has `sanctions` (100, fail-closed) and `mixer` (90). The score is 100, and the type stays `sanctioned`, so trace behaviour is unchanged.

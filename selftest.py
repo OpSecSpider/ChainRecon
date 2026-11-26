@@ -7500,7 +7500,7 @@ try:
     scols113 = [r[1] for r in c113.execute("PRAGMA table_info(sets)")]
     idx113 = {r[1] for r in c113.execute("PRAGMA index_list(imported)")}
     check("an older database gains entity_name/entity_how, sets.entity, the actor index and both entity tables",
-          icols113[-2:] == ["entity_name", "entity_how"] and tuple(icols113) == bulk113.IMPORTED_COLS
+          icols113[-3:] == ["entity_name", "entity_how", "spelled"] and tuple(icols113) == bulk113.IMPORTED_COLS
           and scols113[-1] == "entity" and "imported_actor" in idx113
           and bulk113._has_table(c113, "entities") and bulk113._has_table(c113, "entity_aliases"),
           f"{icols113} {scols113} {idx113}")
@@ -10144,6 +10144,84 @@ finally:
     labels._ENTITIES.pop("cr:nosource153", None)
     bulk153.DB_PATH, bulk153.HIDDEN_PATH = real153
     bulk153._reset()
+    labels._KNOWN.clear()
+
+section("154. Mixer catalogue and seeds: holders on official lists, spelling kept, hints (add-custodial-mixers 1.4)")
+import pathlib as pathlib154
+from chainrecon import mixers as mixers154
+from chainrecon.labels import bulk as bulk154
+dir154 = pathlib154.Path(tempfile.mkdtemp())
+real154 = (bulk154.DB_PATH, bulk154.HIDDEN_PATH)
+bulk154.DB_PATH, bulk154.HIDDEN_PATH = dir154 / "bulk_labels.sqlite", dir154 / "hidden_labels.json"
+bulk154._reset()
+labels._KNOWN.clear()
+A154, B154, C154, D154 = ("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "1dice8EMZmqKvrGE4Qc9bUFf9PX3xaYDp",
+                          "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy", "1HLoD9E4SDFFPDiYfNYnkBLQ85Y51J3Zb1")
+
+
+def row154(key, actor=""):
+    return {"key": key, "chain": "btc", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+            "category": "sanctioned", "upstream": "", "licence": "", "imported_at": "2026-11-25", "lastmod": "",
+            "confidence": "", "strength": 3, "kind": "attribution", "actor": actor,
+            "sanction": '{"list": "OFAC SDN", "program": "CYBER2"}'}
+
+
+def meta154(name):
+    return {"dataset": name, "title": name, "source": name, "source_kind": "official-list", "url": "",
+            "licence": "", "imported_at": "2026-11-25"}
+
+
+try:
+    check("the catalogue is the four curated mixers in file order",
+          [r["name"] for r in mixers154.catalogue()] == ["Blender.io", "Sinbad", "ChipMixer", "Bitcoin Fog"])
+    check("a mixer is found by id, name or website in any spelling",
+          all(mixers154.find(n)["id"] == i for n, i in (("blender", "cr:blender"), ("Blender.io", "cr:blender"),
+                                                        ("cr:sinbad", "cr:sinbad"), ("SINBAD.IO", "cr:sinbad"),
+                                                        ("bitcoin fog", "cr:bitcoin-fog"),
+                                                        ("Bitcoin-Fog", "cr:bitcoin-fog"),
+                                                        ("ChipMixer", "cr:chipmixer"))))
+    try:
+        mixers154.find("helix")
+        err154 = ""
+    except LookupError as e:
+        err154 = str(e)
+    check("an unknown mixer is an error naming the catalogue",
+          "Blender.io, Sinbad, ChipMixer, Bitcoin Fog" in err154, err154)
+    s154 = mixers154.seeds(mixers154.find("blender"))
+    check("no sanctions import: no list seeds, the hint to run update-labels --opensanctions",
+          s154["seeds"] == [] and mixers154.NO_LIST_HINT in s154["notes"], str(s154["notes"]))
+    bulk154.replace_dataset(meta154("os-us_ofac_sdn"),
+                            [row154(A154, "os:NK-KufmBdWzVt6DBj8Ertkgoh"), row154(B154, "os:NK-KufmBdWzVt6DBj8Ertkgoh"),
+                             row154(C154, "os:NK-3vNcvaCkqnTczbAYtrBVqj"), row154(D154.lower(), "os:NK-KufmBdWzVt6DBj8Ertkgoh")])
+    bulk154.replace_dataset(meta154("ofac-0xb10c"), [row154(A154), row154("1" + "Q" * 33)])
+    s154 = mixers154.seeds(mixers154.find("blender"))
+    by154 = {x["key"]: x for x in s154["seeds"]}
+    check("Blender.io's seeds are its holder's rows; a 0xB10C row without a holder adds none",
+          sorted(by154) == sorted(k.lower() for k in (A154, B154, D154)), str(sorted(by154)))
+    check("a seed keeps the source's spelling and names its lists and programme",
+          by154[A154.lower()]["address"] == A154 and by154[A154.lower()]["kind"] == "list"
+          and by154[A154.lower()]["basis"].startswith("OFAC SDN · CYBER2, downloaded 2026-11-25")
+          and not by154[A154.lower()]["spelling_lost"])
+    check("a row stored without its spelling is marked and the hint says to import again",
+          by154[D154.lower()]["spelling_lost"] and mixers154.SPELLING_HINT in s154["notes"])
+    check("Sinbad's seeds are its own holder's", [x["address"] for x in mixers154.seeds(mixers154.find("sinbad"))["seeds"]]
+          == [C154])
+    n154 = mixers154.seeds(mixers154.find("chipmixer"))
+    check("ChipMixer has no seeds: 'no published addresses found' with the documents checked",
+          n154["seeds"] == [] and n154["notes"][0].startswith("no published addresses found (checked: https://"))
+    labels._load()
+    labels._KNOWN[D154.lower()] = {"name": "ChipMixer", "type": "mixer", "entity": "cr:chipmixer", "chain": "btc",
+                                    "source": "fixture court document, p. 1", "source_kind": "court"}
+    labels._KNOWN["1" + "R" * 33] = {"name": "ChipMixer?", "type": "mixer", "entity": "cr:chipmixer", "chain": "btc",
+                                      "source": "a blog", "source_kind": "research"}
+    d154 = mixers154.seeds(mixers154.find("chipmixer"))["seeds"]
+    check("a known.json mixer entry citing a court document is a document seed; a blog is not",
+          [(x["kind"], x["basis"]) for x in d154] == [("document", "fixture court document, p. 1")], str(d154))
+    sp154 = bulk154._db().execute("SELECT spelled FROM imported WHERE key = ?", (A154.lower(),)).fetchall()
+    check("imported rows keep a base58 key's spelling in `spelled`", sp154 and sp154[0][0] == A154, str(sp154))
+finally:
+    bulk154.DB_PATH, bulk154.HIDDEN_PATH = real154
+    bulk154._reset()
     labels._KNOWN.clear()
 
 print("\n" + "=" * 72)
