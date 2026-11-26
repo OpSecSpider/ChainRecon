@@ -10101,6 +10101,49 @@ finally:
     bulk152._reset()
     labels._KNOWN.clear()
 
+section("153. A curated custodial mixer gives mixer beside sanctions; the type and score stay (add-custodial-mixers 1.3)")
+import pathlib as pathlib153
+from chainrecon.labels import bulk as bulk153, audit as audit153
+dir153 = pathlib153.Path(tempfile.mkdtemp())
+real153 = (bulk153.DB_PATH, bulk153.HIDDEN_PATH)
+bulk153.DB_PATH, bulk153.HIDDEN_PATH = dir153 / "bulk_labels.sqlite", dir153 / "hidden_labels.json"
+bulk153._reset()
+labels._KNOWN.clear()
+BL153, NS153, SB153 = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "1dice8EMZmqKvrGE4Qc9bUFf9PX3xaYDp", "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"
+
+
+def row153(key, actor):
+    return {"key": key, "chain": "btc", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+            "category": "sanctioned", "upstream": "", "licence": "", "imported_at": "2026-11-25", "lastmod": "",
+            "confidence": "", "strength": 3, "kind": "attribution", "actor": actor,
+            "sanction": '{"list": "OFAC SDN", "program": "CYBER2"}'}
+
+
+try:
+    bulk153.replace_dataset({"dataset": "os-us_ofac_sdn", "title": "OFAC SDN", "source": "OFAC",
+                             "source_kind": "official-list", "url": "", "licence": "", "imported_at": "2026-11-25"},
+                            [row153(BL153, "os:NK-KufmBdWzVt6DBj8Ertkgoh"), row153(NS153, "os:NK-nosource"),
+                             row153(SB153, "os:NK-3vNcvaCkqnTczbAYtrBVqj")])
+    labels._ENTITIES["cr:nosource153"] = dict(labels.curated_entities()["cr:blender"], id="cr:nosource153",
+                                              name="No Source Mixer", same_as=["os:NK-nosource"], risk_source="")
+    c153 = labels.risk_categories(BL153)
+    check("an OFAC Blender.io address: sanctions (100) and mixer (90) with basis naming cr:blender",
+          [(e["category"], e["weight"]) for e in c153] == [("sanctions", 100), ("mixer", 90)]
+          and c153[1]["basis"].startswith("cr:blender — OFAC designation of 2022-05-06"), str(c153))
+    check("its score is 100 and its type stays sanctioned",
+          labels.risk_score(BL153) == 100 and labels.type_of(BL153) == "sanctioned")
+    check("Sinbad's OFAC address gets mixer too",
+          [e["category"] for e in labels.risk_categories(SB153)] == ["sanctions", "mixer"])
+    check("a mixer flag without a source gives no category; sanctions stays",
+          [e["category"] for e in labels.risk_categories(NS153)] == ["sanctions"])
+    check("labels audit lists the unsourced mixer flag",
+          any(f["id"] == "cr:nosource153" for f in audit153.audit()["risk_unsourced"]))
+finally:
+    labels._ENTITIES.pop("cr:nosource153", None)
+    bulk153.DB_PATH, bulk153.HIDDEN_PATH = real153
+    bulk153._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

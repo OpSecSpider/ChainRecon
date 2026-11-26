@@ -4,7 +4,7 @@
 
 - [x] 1.1 Research (by hand, with sources): the primary documents for each mixer: OFAC designations of Blender.io (2022) and Sinbad (2023), DOJ/Europol ChipMixer takedown (2023), DOJ Bitcoin Fog case and court filings. Record the end dates, how each service ended, and every Bitcoin address printed in a primary document. Verify: each date and address has a URL (and page or exhibit). The list of documents checked goes into the record's `mixer.checked`. No address comes from a secondary source.
 - [x] 1.2 `entities.json`: add `cr:blender`, `cr:sinbad`, `cr:chipmixer`, `cr:bitcoin-fog` (decision 1). `known.json`: add document seeds from 1.1 only (decision 2). Check that `same_as` with an `os:` id resolves through `labels.curated_for()` and fix it if not. Verify: selftest — a Blender.io OFAC row gets entity `cr:blender`, document seeds pass address validation, and `labels audit` shows no unsourced mixer record.
-- [ ] 1.3 `risk.ENTITY_RISKS` gains `mixer` (decision 3). Verify: selftest — an OFAC Blender.io address has `sanctions` and `mixer`, score 100, type `sanctioned`. A record without `risk_source` gives nothing and is listed by `labels audit`.
+- [x] 1.3 `risk.ENTITY_RISKS` gains `mixer` (decision 3). Verify: selftest — an OFAC Blender.io address has `sanctions` and `mixer`, score 100, type `sanctioned`. A record without `risk_source` gives nothing and is listed by `labels audit`.
 - [ ] 1.4 `src/chainrecon/mixers.py`: `catalogue()`, `find(name)`, `seeds(entity_id)` (official-list rows by holder, `known.json` document rows, "no list seeds" hint). Verify: selftest with stub `imported` rows — 45 and 2 seeds by holder, 0xB10C-only rows give no seed, no import gives the hint, unknown name gives an error with the catalogue names.
 
 ## 2. Seeded clusters

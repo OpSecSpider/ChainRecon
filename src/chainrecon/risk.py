@@ -160,13 +160,14 @@ def shown_entries(hit: Optional[dict]) -> List[dict]:
     return [entry(cat, hit.get("dataset") or "curated", str(hit.get("category") or hit.get("name") or cat))]
 
 
-# the one category a curated entity record may carry (spec risk-scoring)
-ENTITY_RISKS = {"high-risk-exchange"}
+# the categories a curated entity record may carry (spec risk-scoring): high-risk
+# exchanges (add-risk-engine) and custodial mixers (add-custodial-mixers decision 3)
+ENTITY_RISKS = {"high-risk-exchange", "mixer"}
 
 
 def entity_entries(rec: Optional[dict]) -> List[dict]:
-    """`high-risk-exchange` from the shown label's curated entity record, only
-    when it carries the flag and a source (design decision 3)."""
+    """`high-risk-exchange` or `mixer` from the shown label's curated entity
+    record, only when it carries the flag and a source (design decision 3)."""
     if not rec or rec.get("risk") not in ENTITY_RISKS or not str(rec.get("risk_source") or "").strip():
         return []
     return [entry(rec["risk"], "curated", f"{rec['id']} — {rec['risk_source']}")]
