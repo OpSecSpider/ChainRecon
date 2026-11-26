@@ -8,8 +8,8 @@
 
 ## 2. Web page
 
-- [ ] 2.1 Facts in the page: batches of 100 for drawn addresses without facts, `Map` cache until reload, tooltips with entity and cluster in the auto trace and the step graph, failure said in the status line. Verify: selftest section runs the tooltip template under node with a hostile entity name; by hand offline on a stored step graph.
-- [ ] 2.2 *Group by* control, group nodes and joined arrows from the same rule as 1.3, group panel (members, internal transfers, *Ungroup*), caps counted ungrouped, *Undo* recomputes. Verify: selftest — the page's grouping function and `steptrace.group_graph` give the same groups on shared fixtures (as for summaries); saved file unchanged (format 2, same fields); by hand offline: group, ungroup, undo, save/open.
+- [x] 2.1 Facts in the page: batches of 100 for drawn addresses without facts, `Map` cache until reload, tooltips with entity and cluster in the auto trace and the step graph, failure said in the status line. Verify: selftest section runs the tooltip template under node with a hostile entity name; by hand offline on a stored step graph.
+- [x] 2.2 *Group by* control, group nodes and joined arrows from the same rule as 1.3, group panel (members, internal transfers, *Ungroup*), caps counted ungrouped, *Undo* recomputes. Verify: selftest — the page's grouping function and `steptrace.group_graph` give the same groups on shared fixtures (as for summaries); saved file unchanged (format 2, same fields); by hand offline: group, ungroup, undo, save/open.
 
 ## 3. Exports
 

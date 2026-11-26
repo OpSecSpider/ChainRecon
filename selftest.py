@@ -6815,7 +6815,7 @@ check("Save downloads chainrecon-steps_<chain>_<seed[:12]>.json and the page has
       and 'id="openFile" type="file"' in html99)
 check("each address has a note in the panel, escaped, at most 2000 characters, shown in the node's tooltip",
       "esc(noteOf(addr))" in js_fn99("noteHtml") and 'maxlength="${NOTE_MAX}"' in js_fn99("noteHtml")
-      and "t.value.slice(0,NOTE_MAX)" in js_fn99("bindNote") and "noteOf(n.id)" in js_fn99("renderGraph")
+      and "t.value.slice(0,NOTE_MAX)" in js_fn99("bindNote") and "noteOf(n.id)" in js_fn99("nodeTitle") and "title:nodeTitle(n)" in js_fn99("renderGraph")
       and "noteHtml(addr)" in js_fn99("inspect"))
 check("the page warns before unload while steps or notes are unsaved",
       "window.addEventListener('beforeunload'" in html99 and "journal&&journal.dirty" in html99
@@ -7465,7 +7465,7 @@ check("From a case… lists /api/cases and opens /api/case-graph through openInv
       and 'id="fromCase"' in html112 and "$('#fromCase').onclick=listCaseGraphs" in html112)
 check("clicking a summary node or its arrow opens its panel; a double-click opens no explorer",
       "sm?inspectSummary(sm)" in html112 and "if(sm){ inspectSummary(sm); return; }" in html112
-      and "if(!p.nodes.length||sumNode(p.nodes[0])) return;" in html112)
+      and "if(!p.nodes.length||sumNode(p.nodes[0])||groupNode(p.nodes[0])) return;" in html112)
 
 # ---------------------------------------------------------------- entity model
 section("113. Entity tables, columns and an older database upgraded in place (add-entity-model 1.1)")
@@ -9747,6 +9747,57 @@ check("an ungrouped key is drawn separately", len(u145["nodes"]) == 12)
 check("mode none, or no key with two members, leaves the graph as it is",
       st145.group_graph(g145(), F145, "none", "eth", "S") == g145()
       and st145.group_graph(g145(), {"K1": F145["K1"]}, "entity", "eth", "S") == g145())
+
+section("146. Facts on nodes and Group by in the page: same groups as Python, text escaped, files unchanged (add-graph-groups 2.1, 2.2)")
+html146 = open(os.path.join("src", "chainrecon", "web", "index.html"), encoding="utf-8").read()
+html100 = html146
+defs146 = "\n".join(js_decl100(n) for n in ("esc", "short", "fmtVal", "card", "kv", "pill", "clusterText", "groupKeyOf",
+                                          "groupLabel", "groupGraph", "groupTitle", "groupHtml"))
+def cmp146(g):
+    return ([n["id"] for n in g["nodes"]], [n.get("short") for n in g["nodes"]],
+            [n["group"]["members"] for n in g["nodes"] if n.get("group")],
+            [n["group"]["internal_tx"] for n in g["nodes"] if n.get("group")],
+            sorted((e["from"], e["to"], e.get("symbol"), round(float(e.get("value") or 0), 8), int(e.get("tx") or 0),
+                    len(e.get("rows") or [])) for e in g["edges"]))
+EVIL146 = "<img src=x onerror=alert(1)>"
+if node100 and "function groupGraph(" in defs146:
+    cases146 = [("entity", "eth", []), ("cluster", "btc", []), ("entity", "eth", ["entity:binance"]), ("none", "eth", [])]
+    js146 = (defs146 + "\nconst G=" + json100.dumps(g145()) + ", F=new Map(Object.entries(" + json100.dumps(F145) + "));"
+             "\nconst out=" + json100.dumps(cases146) + ".map(([m,c,u])=>groupGraph(JSON.parse(JSON.stringify(G)),F,m,c,'S',new Set(u)));"
+             "\nconst ev={id:'group:entity:e',short:" + json100.dumps(EVIL146 + " · 2 addresses") + ",group:{key:'entity:e',kind:'entity',"
+             "members:['A1','A2'],internal_tx:1,internal:[],entity:{id:'e',name:" + json100.dumps(EVIL146) + "},cluster:null}};"
+             "\nconst raw={nodes:[{id:'A1',label:" + json100.dumps(EVIL146) + ",type:'exchange'},{id:'A2',type:'unknown'}],"
+             "edges:[{from:'A1',to:'A2',value:1,tx:1,symbol:" + json100.dumps(EVIL146) + "}],symbol:''};"
+             "\nprocess.stdout.write(JSON.stringify({out,html:groupHtml(ev,raw),title:groupTitle(ev)}));")
+    r146 = sp100.run([node100, "-"], input=js146, capture_output=True, text=True, timeout=30)
+    o146 = json100.loads(r146.stdout) if r146.returncode == 0 else {"out": [], "html": "", "title": ""}
+    py146 = [st145.group_graph(g145(), F145, m, c, "S", set(u)) for m, c, u in cases146]
+    check("the page's groupGraph gives the same groups, labels and joined arrows as steptrace.group_graph",
+          len(o146["out"]) == 4 and all(cmp146(a) == cmp146(b) for a, b in zip(o146["out"], py146)),
+          r146.stderr[:300] or str([cmp146(a) for a in o146["out"]])[:400])
+    check("the group panel shows a hostile entity name, label and symbol as text",
+          "<img" not in o146["html"] and o146["html"].count("&lt;img src=x onerror=alert(1)&gt;") >= 3
+          and 'id="ungroup">Ungroup' in o146["html"] and "1 transfers between these addresses" in o146["html"],
+          o146["html"][:400])
+    check("the group tooltip is plain text naming the entity and internal transfers",
+          o146["title"].startswith(EVIL146) and "1 transfers between them (not drawn)" in o146["title"])
+else:
+    check("the group panel escapes its text (node not found: source check only)",
+          "esc(gr.entity.name" in defs146 and "esc(n.short)" in defs146)
+show146, load146, save146 = js_decl100("showGraph"), js_decl100("loadFacts"), js_decl100("saveInvestigation")
+check("showGraph draws the grouped graph and keeps the raw one for lookups",
+      "renderGraph(groupGraph(g,facts,groupMode(),c,seed,UNGROUPED),g)" in show146
+      and "lastGraph=raw||g; drawnGraph=g;" in html146)
+check("facts are asked 100 a request from /api/graph-facts and kept in memory only",
+      "FACTS_BATCH=100" in html146 and "/api/graph-facts?chain=" in load146
+      and "FACTS" not in js_decl100("capRefusal") and "localStorage" not in load146)
+check("the caps are counted on the graph before grouping",
+      "journalGraph(J)" in js_decl100("capRefusal") and "groupGraph" not in js_decl100("capRefusal"))
+check("node tooltips carry the entity and cluster line", "${factLine(n.id)}" in js_decl100("nodeTitle"))
+check("a saved investigation holds no facts, groups or grouping mode",
+      all(w not in save146 for w in ("FACTS", "UNGROUPED", "groupBy", "group")) and save146 != "", save146[:200])
+check("the Group by control offers none, entity and cluster",
+      'id="groupBy"' in html146 and all(f'<option value="{v}">' in html146 for v in ("none", "entity", "cluster")))
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
