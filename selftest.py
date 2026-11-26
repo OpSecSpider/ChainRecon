@@ -9701,6 +9701,53 @@ finally:
     http143.request_json, http143.requests.get, chains.OFFLINE, graphfacts.one = saved144
     store.clear()
 
+section("145. Grouping drawn addresses by entity or cluster (add-graph-groups 1.3)")
+from chainrecon import steptrace as st145
+def g145():
+    nodes = [{"id": "S", "root": True, "level": 0, "type": "unknown"}]
+    nodes += [{"id": f"B{i}", "level": 1, "type": "exchange"} for i in range(7)]
+    nodes += [{"id": "K1", "level": 1, "type": "exchange"}, {"id": "C1", "level": 2}, {"id": "C2", "level": 2},
+              {"id": "summary:0:S:out:ETH", "sum": True, "type": "summary", "level": 1}]
+    edges = [{"from": "S", "to": f"B{i}", "symbol": "ETH", "value": 1.5, "tx": 2, "usd": None,
+              "rows": [{"key": f"r{i}a"}, {"key": f"r{i}b"}]} for i in range(7)]
+    edges += [{"from": "B0", "to": "B1", "symbol": "ETH", "value": 0.1, "tx": 1, "rows": [{"key": "int"}]},
+              {"from": "S", "to": "K1", "symbol": "ETH", "value": 3, "tx": 1, "rows": []},
+              {"from": "K1", "to": "C1", "symbol": "ETH", "value": 1, "tx": 1, "rows": []},
+              {"from": "S", "to": "summary:0:S:out:ETH", "symbol": "ETH", "value": 9, "tx": 9, "rows": []}]
+    return {"nodes": nodes, "edges": edges, "symbol": "", "direction": "out"}
+F145 = {f"B{i}": {"entity": {"id": "binance", "name": "Binance"}, "cluster": None} for i in range(7)}
+F145["K1"] = {"entity": {"id": "kraken", "name": "Kraken"}, "cluster": None}
+F145["S"] = {"entity": None, "cluster": {"id": 12, "size": 500, "confidence": "high", "complete": False,
+                                          "method": "common-input"}}
+for a in ("C1", "C2"):
+    F145[a] = {"entity": None, "cluster": dict(F145["S"]["cluster"])}
+F145["summary:0:S:out:ETH"] = {"entity": {"id": "binance", "name": "Binance"}}
+e145 = st145.group_graph(g145(), F145, "entity", "eth", "S")
+ids145 = [n["id"] for n in e145["nodes"]]
+grp145 = next(n for n in e145["nodes"] if n["id"] == "group:entity:binance")
+check("seven Binance addresses become one group node; Kraken alone and the summary stay",
+      ids145 == ["S", "group:entity:binance", "K1", "C1", "C2", "summary:0:S:out:ETH"]
+      and grp145["short"] == "Binance · 7 addresses" and grp145["group"]["members"] == [f"B{i}" for i in range(7)]
+      and grp145["type"] == "exchange", str(ids145))
+j145 = [e for e in e145["edges"] if e["to"] == "group:entity:binance"]
+check("the seven arrows join into one with the summed value, count and rows",
+      len(j145) == 1 and j145[0]["value"] == 10.5 and j145[0]["tx"] == 14 and len(j145[0]["rows"]) == 14
+      and j145[0]["joined"] == 7, str(j145))
+check("an arrow between members is not drawn and counts as internal",
+      grp145["group"]["internal_tx"] == 1 and not any(e["from"] == e["to"] for e in e145["edges"])
+      and len(e145["edges"]) == 4)
+c145 = st145.group_graph(g145(), F145, "cluster", "btc", "S")
+cg145 = next(n for n in c145["nodes"] if n.get("group"))
+check("the seed stays alone in its cluster; the other members group with a heuristic label",
+      "S" in [n["id"] for n in c145["nodes"]] and cg145["group"]["members"] == ["C1", "C2"]
+      and cg145["short"] == "Cluster 12 · common-input, high · 2 of 500 on graph · incomplete · heuristic"
+      and cg145["id"] == "group:cluster:btc:12", str(cg145))
+u145 = st145.group_graph(g145(), F145, "entity", "eth", "S", ungrouped={"entity:binance"})
+check("an ungrouped key is drawn separately", len(u145["nodes"]) == 12)
+check("mode none, or no key with two members, leaves the graph as it is",
+      st145.group_graph(g145(), F145, "none", "eth", "S") == g145()
+      and st145.group_graph(g145(), {"K1": F145["K1"]}, "entity", "eth", "S") == g145())
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

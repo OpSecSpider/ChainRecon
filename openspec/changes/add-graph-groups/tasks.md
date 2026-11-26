@@ -4,12 +4,12 @@
 
 - [x] 1.1 `store.cluster_brief(id)` (size, confidence, complete; no member list) and a `graph_facts(chain, addresses)` helper (label, type, entity, risk, categories, cluster) reading only local databases (decision 1). Verify: selftest — exchange address, stored cluster member, unknown address, a 10,000-member cluster answered from one row; no fetcher is called (stubs raise).
 - [x] 1.2 `GET /api/graph-facts`: 100-address cap, chain and address validation before any read, duplicates read once, `as_of`, same answer under `--offline`, 403 cross-site like other routes. Verify: selftest — JSON shape, 101 addresses → 400, bad address → 400 naming it, offline answer equals online answer with fetchers stubbed to fail.
-- [ ] 1.3 `steptrace.groups(graph, facts, mode, ungrouped)` (decision 2): members exclude seed and summaries, ≥ 2 members, entity only from the shown label's source, cluster keys per chain, joined edges with sums and transaction lists, internal transfers counted. Verify: selftest — seven Binance addresses → one group and one joined arrow; one member → no group; seed in a cluster stays alone; ungrouped key drawn separately; cluster label with "incomplete".
+- [x] 1.3 `steptrace.group_graph(graph, facts, mode, ungrouped)` (decision 2): members exclude seed and summaries, ≥ 2 members, entity only from the shown label's source, cluster keys per chain, joined edges with sums and transaction lists, internal transfers counted. Verify: selftest — seven Binance addresses → one group and one joined arrow; one member → no group; seed in a cluster stays alone; ungrouped key drawn separately; cluster label with "incomplete".
 
 ## 2. Web page
 
 - [ ] 2.1 Facts in the page: batches of 100 for drawn addresses without facts, `Map` cache until reload, tooltips with entity and cluster in the auto trace and the step graph, failure said in the status line. Verify: selftest section runs the tooltip template under node with a hostile entity name; by hand offline on a stored step graph.
-- [ ] 2.2 *Group by* control, group nodes and joined arrows from the same rule as 1.3, group panel (members, internal transfers, *Ungroup*), caps counted ungrouped, *Undo* recomputes. Verify: selftest — the page's grouping function and `steptrace.groups` give the same groups on shared fixtures (as for summaries); saved file unchanged (format 2, same fields); by hand offline: group, ungroup, undo, save/open.
+- [ ] 2.2 *Group by* control, group nodes and joined arrows from the same rule as 1.3, group panel (members, internal transfers, *Ungroup*), caps counted ungrouped, *Undo* recomputes. Verify: selftest — the page's grouping function and `steptrace.group_graph` give the same groups on shared fixtures (as for summaries); saved file unchanged (format 2, same fields); by hand offline: group, ungroup, undo, save/open.
 
 ## 3. Exports
 

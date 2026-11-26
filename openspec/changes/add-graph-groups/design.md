@@ -25,7 +25,7 @@ The page asks for addresses it draws and has no facts for, in batches of 100, an
 
 Alternative: put entity and cluster into each journal row at add time. Rejected: a file saved before `update-labels` or before a cluster grew would draw stale groups forever, and files would change format for data that is this machine's, not the chain's.
 
-### 2. Grouping rule (page and `steptrace.groups`)
+### 2. Grouping rule (page and `steptrace.group_graph`)
 
 Input: the drawn graph (after summaries), the facts, the mode, the set of ungrouped keys. A key is `entity:<id>` or `cluster:<chain>:<id>`. Members are drawn addresses that are not the seed and not summary nodes. A key with at least two members becomes one group node, unless the user ungrouped it. In entity mode the entity is the one from the shown label's source (spec entities), so a disputed or hidden label never groups. In cluster mode only stored common-input clusters count; the group node has a dashed border and the word "heuristic".
 
