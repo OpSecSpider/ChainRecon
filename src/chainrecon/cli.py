@@ -1260,7 +1260,11 @@ def _print_mixer(res: dict, show: int, sources: bool):
         for c in m.get("checked") or []:
             console.print(Text(f"  checked: {c}", style="dim"))
     seeds_ = res["seeds"]
-    if seeds_:
+    if seeds_ and not sources:
+        n_doc = sum(1 for x in seeds_ if x["kind"] == "document")
+        console.print(Text(f"  {len(seeds_)} published addresses ({len(seeds_) - n_doc} from sanctions lists, "
+                           f"{n_doc} from documents); mixers show lists them", style="dim"))
+    elif seeds_:
         t = Table(title=f"Seeds ({len(seeds_)})", header_style="bold")
         for col in ("Address", "Chain", "Kind", "Basis", "Note"):
             t.add_column(col)
@@ -1282,7 +1286,8 @@ def _print_mixer(res: dict, show: int, sources: bool):
             console.print(Text(f"  {ch}: no stored cluster", style="dim"))
             continue
         from chainrecon import cluster as cluster_mod
-        k["members"] = cluster_mod.with_labels(k["members"][:max(show, 0)]) if show else []
+        # every member's own label, as `cluster` does: labelled members and leads are listed in full
+        k["members"] = cluster_mod.with_labels(k["members"])
         console.print(render.cluster_report(k, show))
 
 

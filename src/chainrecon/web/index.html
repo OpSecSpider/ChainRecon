@@ -1125,7 +1125,7 @@ async function inspect(addr){
 // Leads beside the label (add-custodial-mixers): a member of a mixer's stored cluster.
 // Pure: hs the `heuristics` list of /api/profile; never changes label, type or risk.
 function leadsHtml(hs){
-  return (hs||[]).map(h=>kv('lead',`<span style="color:#c084fc">${esc(h.text||'')}</span> <span class="muted">— a lead, not a label</span>`)).join('');
+  return (hs||[]).map(h=>kv('lead',`<span style="color:#c084fc;overflow-wrap:anywhere">${esc(h.text||'')}</span> <span class="muted">— a lead, not a label</span>`)).join('');
 }
 // ---------- clusters (spec address-clusters) ----------
 const UTXO=['btc','ltc','doge'];

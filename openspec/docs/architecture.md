@@ -24,6 +24,10 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
   coinjoin.py — recognises Bitcoin CoinJoin rounds (heuristic: coinjoin)
   cluster.py — transitive common-input clusters on UTXO chains, stored in
                transfers.sqlite and grown across runs (heuristic: common-input)
+  mixers.py — custodial mixers (Blender.io, Sinbad, ChipMixer, Bitcoin Fog): the
+              curated records in labels/entities.json (`mixer` block), their seeds
+              (official-list holders, cited known.json entries), `mixers grow` and
+              the mixer-cluster lead of a member (heuristic: mixer-cluster)
   deadend.py — recognises Lightning channels and Monero swap locks on Bitcoin
                (heuristics: lightning-channel, xmr-atomic-swap)
   untrusted.py  — per-format escaping of text ChainRecon did not write
@@ -465,6 +469,26 @@ run continues from `read_at IS NULL`; clusters that meet are merged
 loads only; `--fresh` re-reads closest first. Largest structure in memory: the member
 map (≤ 10,000) plus one history (≤ 500 transactions). Nothing from a cluster reaches
 the label database, `risk_score` or `assess`.
+
+**Custodial mixer clusters** (`add-custodial-mixers`, phase-4 item 4.14).
+`mixers grow NAME` calls `cluster.grow(seeds=…, seed_entity=…)`: every seed
+(an official-list row whose holder is `same_as` the mixer's record, or a
+`known.json` entry citing a court or government document) starts at distance 0
+and is read first. Caps: `--max-reads` 25 a run (max 500), `--max-addresses`
+2,000 (max 10,000), history depth 500 as above; the probable-service stop is off
+(the mixer is a service; the address cap is the bound), other services are not
+expanded. One seeded cluster per mixer, chain and method: `clusters.seed_entity`,
+`seeds` (JSON: address, source, basis, `gone`) and `meets` (JSON: where growth met
+a mixer's cluster it may not take in), store version 13. An ordinary cluster never
+takes in a mixer's seed or a member of its cluster (it records the meeting and is
+incomplete); a mixer's cluster takes in an ordinary one it reaches; two mixers'
+clusters are never merged. Seeds are read from `bulk_labels.sqlite` at run time and
+need the source's spelling (`imported.spelled`, kept on import for base58 keys); a
+row imported before that is listed but not read. Members other than seeds are
+`mixer-cluster` leads in `label`, `profile`, `/api/label`, `/api/profile`, trace
+findings, `/api/cluster` and `/api/graph-facts` (`seeded_from`), read from the store
+only; they never get a label, type or risk category. The web never grows a mixer's
+cluster. Largest structure in memory: the member map (≤ 10,000) plus one history.
 
 - **4.6 Clustering.** Cluster growth is bounded by addresses and by fetches per
   run (an exchange cluster is never expanded in full); a cluster that hit the cap is

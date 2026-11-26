@@ -339,6 +339,7 @@ chainrecon offramp 0xADDRESS
 
 # Bitcoin, Litecoin, Dogecoin: the wallets owned by the same person (stored; run again to grow)
 chainrecon cluster bc1qADDRESS
+chainrecon mixers show blender          # a custodial mixer's published addresses and cluster
 
 # Who fed this wallet? In a mass theft, that's the victim list → CSV
 chainrecon victims bc1qADDRESS --chain btc --depth 1 -o victims.csv
@@ -659,6 +660,45 @@ chainrecon store clusters                            # stored clusters
 - **Web.** The side panel of a Bitcoin, Litecoin or Dogecoin address shows the
   stored cluster (size, confidence, complete or why not) or *Find cluster*; each
   click reads at most 5 member histories (`GET /api/cluster`).
+
+### Custodial mixers (Blender.io, Sinbad, ChipMixer, Bitcoin Fog)
+
+A custodial mixer takes coins into its own wallets and pays out other coins, so a
+trail that reaches it ends there. ChainRecon ships a curated record for four of
+them, each with how and when it ended (OFAC designation, seizure, the operator's
+arrest) and the documents it rests on:
+
+```bash
+chainrecon mixers list                     # the mixers, their published addresses, stored clusters
+chainrecon mixers show blender             # sources, published addresses, the stored cluster
+chainrecon mixers grow blender             # grow its cluster from all published addresses (heuristic)
+chainrecon mixers grow blender --max-reads 100 --max-addresses 5000
+```
+
+- **Published addresses only.** A mixer's seeds are the addresses a cited source
+  attributes to it: the OFAC SDN entries of Blender.io (45) and Sinbad (2), read
+  from the sanctions lists `update-labels --opensanctions` imported on this machine
+  (never shipped in the repository), and addresses printed in a court or
+  government document. None of the documents checked for ChipMixer and Bitcoin
+  Fog (the FBI affidavit against ChipMixer's alleged operator, the complaint and
+  an opinion in the Bitcoin Fog case) prints one of the service's own addresses,
+  so they have none; `mixers show` lists what was checked.
+- **`mixer` risk category.** A published address of Blender.io or Sinbad shows its
+  entity as the mixer and gets `mixer` (90) beside `sanctions` (100); the type
+  stays `sanctioned`.
+- **The cluster is a heuristic.** `mixers grow` grows one common-input cluster from
+  all the seeds, seeds first, 25 histories a run (up to 500) and 2,000 addresses
+  (up to 10,000); the next run continues. Mixer wallets often have long histories,
+  so expect "history longer than 500 transactions" and an incomplete cluster. An
+  exchange met on the way is not expanded. A member that is not a published
+  address is shown as a lead — "probably a Blender.io wallet (heuristic:
+  mixer-cluster, medium, 2 hops from an OFAC-listed address via …)" — under
+  `label`, `profile`, in trace findings and in the web panel; it never gets a
+  label, a type or risk points, and the trace goes on through it.
+- **Ordinary clusters stop there.** `cluster ADDRESS` never takes in a mixer's
+  wallet: it says "reaches Blender.io (mixer; heuristic cluster) — not expanded".
+- **What it claims.** That an address probably held the mixer's coins — not that
+  anyone who sent to it did something wrong.
 
 ### EVM clustering (gas funding)
 
