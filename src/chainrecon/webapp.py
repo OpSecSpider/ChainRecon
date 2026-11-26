@@ -206,6 +206,12 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         return jsonify({"chain": chain, "assets": opts,
                         "tokens_supported": not chains.is_utxo(chain)})
 
+    def _mixer_leads(addr, chain=None):
+        """Leads beside the label (add-custodial-mixers decision 7): never in label, type or risk."""
+        from chainrecon import mixers
+        ld = mixers.lead(addr, chain)
+        return [dict(ld, text=mixers.lead_line(ld))] if ld else []
+
     @app.route("/api/label")
     def api_label():
         addr = request.args.get("address", "")
@@ -220,6 +226,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "sanctioned_as": (hit or {}).get("sanctioned_as") or "",
             "risk_categories": labels.risk_categories(addr),
             "screening": risk_mod.screening(),
+            "heuristics": _mixer_leads(addr),
         })
 
     @app.route("/api/graph-facts")
@@ -288,6 +295,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "sanctioned_as": (hit or {}).get("sanctioned_as") or "",
             "risk_categories": labels.risk_categories(addr),
             "screening": risk_mod.screening(),
+            "heuristics": _mixer_leads(addr, chain),
             "explorer": chains.explorer_url(addr, chain),
             "deposits": chains.exchange_deposits(addr, chain)[:5],
         })

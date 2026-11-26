@@ -615,6 +615,20 @@ def cluster_entity_of(chain: str, method: str, address: str) -> Optional[str]:
     return row[0] if row and row[0] else None
 
 
+def cluster_member(chain: str, method: str, address: str) -> Optional[Dict[str, Any]]:
+    """One member with its cluster's id, mixer, seeds and confidence, or None (one row)."""
+    c = _conn()
+    try:
+        row = c.execute("SELECT m.cluster_id, m.distance, m.via_tx, k.seed_entity, k.seeds, k.confidence, "
+                        "k.complete FROM cluster_members m JOIN clusters k ON k.id = m.cluster_id "
+                        "WHERE m.chain=? AND m.method=? AND m.address=?", (chain, method, address)).fetchone()
+    finally:
+        c.close()
+    if not row:
+        return None
+    return dict(zip(("cluster_id", "distance", "via_tx", "seed_entity", "seeds", "confidence", "complete"), row))
+
+
 def cluster_delete(cluster_id: int) -> None:
     c = _conn()
     try:

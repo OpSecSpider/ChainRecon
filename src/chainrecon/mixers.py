@@ -183,3 +183,54 @@ def grow(rec: dict, max_reads: Optional[int] = None, max_addresses: Optional[int
                                               caps[chain]["max_reads"], fresh, progress,
                                               seeds=readable, seed_entity=rec["id"])
     return out
+
+
+LEAD_CHAINS = ("btc", "ltc", "doge")
+METHOD = "mixer-cluster"
+
+
+def _seed_words(source: str) -> str:
+    s = source or ""
+    if "ofac" in s:
+        return "an OFAC-listed address"
+    if s.startswith("os-"):
+        return "a sanctions-listed address"
+    if "known.json" in s:
+        return "an address printed in a court or government document"
+    return "a published address"
+
+
+def lead(address: str, chain: Optional[str] = None) -> Optional[dict]:
+    """The `mixer-cluster` lead for a member of a mixer's stored seeded cluster that
+    is not itself a seed (decision 7), or None. Reads the store only."""
+    import json
+    from chainrecon import heuristics, store
+    for ch in ([chain] if chain else LEAD_CHAINS):
+        if ch not in LEAD_CHAINS:
+            continue
+        m = store.cluster_member(ch, "common-input", (address or "").strip())
+        if not m or not m.get("seed_entity"):
+            continue
+        try:
+            seeds_ = json.loads(m.get("seeds") or "[]")
+        except ValueError:
+            seeds_ = []
+        if (m.get("distance") or 0) == 0 or any(s.get("address") == address for s in seeds_):
+            return None                       # a seed: its own label speaks for it
+        sources = sorted({x for s in seeds_ for x in str(s.get("source") or "").split(", ") if x})
+        out = {"address": address, "chain": ch, "entity": m["seed_entity"], "name": name_of(m["seed_entity"]),
+               "distance": m["distance"], "via_tx": m.get("via_tx") or "", "confidence": m.get("confidence") or "",
+               "cluster_id": m["cluster_id"], "complete": bool(m.get("complete")),
+               "seed_source": ", ".join(sources)}
+        return heuristics.mark(out, METHOD)
+    return None
+
+
+def lead_line(ld: dict) -> str:
+    """'probably a Blender.io wallet (heuristic: mixer-cluster, medium, 2 hops from an
+    OFAC-listed address via <tx>)' — plain text; the caller escapes."""
+    hops = ld.get("distance") or 0
+    via = f" via {ld['via_tx']}" if ld.get("via_tx") else ""
+    conf = f", {ld['confidence']}" if ld.get("confidence") else ""
+    return (f"probably a {ld['name']} wallet (heuristic: {METHOD}{conf}, {hops} hop{'s' if hops != 1 else ''} "
+            f"from {_seed_words(ld.get('seed_source') or '')}{via})")

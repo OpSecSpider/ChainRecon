@@ -174,6 +174,10 @@ def profile(
     console.print(render.profile_rows_table(address, chain, bal, rows,
                                             prices.native_price(chain),
                                             chains_mod.symbol(chain)))
+    from chainrecon import mixers as mixers_mod
+    lead = mixers_mod.lead(address, chain)
+    if lead:
+        console.print(f"  [magenta]{_t(mixers_mod.lead_line(lead))}[/magenta] — a lead, not a label")
     if rows:
         console.print(render.counterparties_rows_table(address, chain, rows))
         deposits = chains_mod.exchange_deposits(address, chain)
@@ -528,6 +532,11 @@ def label(
                       f"{_t(risk_mod.risk_text(risk_mod.score(0, cats), cats))}; {_t(screening)}")
     else:
         console.print(f"⚪ [dim]Unknown address[/dim] — no label, risk 0/100; {_t(screening)}")
+    from chainrecon import mixers as mixers_mod
+    lead = mixers_mod.lead(address)
+    if lead:
+        # a lead, never the label: the address keeps its own type and risk (add-custodial-mixers 3.1)
+        console.print(f"  [magenta]{_t(mixers_mod.lead_line(lead))}[/magenta] — a lead, not a label")
 
 
 labels_app = typer.Typer(help="Inspect the label database and the evidence behind it.")

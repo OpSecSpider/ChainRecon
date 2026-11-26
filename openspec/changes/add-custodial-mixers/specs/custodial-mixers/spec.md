@@ -85,10 +85,10 @@ Under `--offline`, `mixers grow` and `mixers show` SHALL show only the stored cl
 - **THEN** it shows the stored cluster with its date, says it is offline, and makes no request
 
 ### Requirement: Mixer cluster members are leads, never labels
-A member of a seeded mixer cluster that is not itself a seed SHALL keep its own shown label, type and risk categories. It SHALL be shown as a lead with `kind: heuristic`, method `mixer-cluster`, the mixer's name, its distance, linking transaction, the cluster's confidence and the seed source, under the label in `label` and `profile` and as `heuristics` in their JSON.
+A member of a seeded mixer cluster that is not itself a seed SHALL keep its own shown label, type and risk categories. It SHALL be shown as a lead with `kind: heuristic`, method `mixer-cluster`, the mixer's name, its distance, linking transaction, the cluster's confidence and the seed source, under the label in `label` and `profile`, and as `heuristics` in `/api/label` and `/api/profile`.
 
 #### Scenario: Label JSON
-- **WHEN** `label --json` runs for an unlabelled member of Blender.io's cluster
+- **WHEN** `/api/label` is asked about an unlabelled member of Blender.io's cluster
 - **THEN** `label` and `risk_categories` are those of the address alone, and `heuristics` holds one entry with method `mixer-cluster` and the mixer's name
 
 ### Requirement: Mixer leads in traces and graphs

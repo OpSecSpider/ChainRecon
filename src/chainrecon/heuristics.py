@@ -29,6 +29,8 @@ METHODS: Dict[str, str] = {
                 "so the funds' path through it cannot be followed",
     "lightning-channel": "a P2WSH output spent with a sorted 2-of-2 multisig script (BOLT 3 funding script) "
                          "is a Lightning channel, so payments inside it are off-chain",
+    "mixer-cluster": "addresses that co-signed inputs with a custodial mixer's published addresses "
+                     "are probably that mixer's wallets",
     "xmr-atomic-swap": "a P2WSH output spent with the script <A> CHECKSIGVERIFY <B> CHECKSIG is the lock "
                        "of a BTC→Monero atomic swap, so the other side of the trade is on Monero",
 }

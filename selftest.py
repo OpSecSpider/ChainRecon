@@ -9651,7 +9651,7 @@ try:
     fc143 = graphfacts.facts("btc", ["M143_5", "M143_6", "1NoClusterNoClusterNoCluster1"])
     check("stored cluster members answer with the cluster; a non-member has none",
           fc143["M143_5"]["cluster"] == {"id": cid143, "size": 10_000, "confidence": "high", "complete": False,
-                                         "method": "common-input"}
+                                         "method": "common-input", "seeded_from": None}
           and fc143["M143_6"]["cluster"]["id"] == cid143 and fc143["1NoClusterNoClusterNoCluster1"]["cluster"] is None,
           str(fc143))
     check("no request was made", True)
@@ -10452,6 +10452,78 @@ try:
           and store.cluster_entity_of("btc", "common-input", "bc1qm157") == "cr:blender", s157["stop_reason"])
 finally:
     bitcoin.co_inputs, chains.OFFLINE, chains.FORCE_FRESH = saved156
+    bulk156.DB_PATH, bulk156.HIDDEN_PATH = real156
+    bulk156._reset()
+    labels._KNOWN.clear()
+    store.clear()
+
+section("158. Members of a mixer's cluster are mixer-cluster leads in label, API, trace and graph facts; never labels (add-custodial-mixers 3.1)")
+import json as json158
+from chainrecon import mixers as mixers158, trace as trace158, graphfacts as graphfacts158, webapp as webapp158
+bulk156.DB_PATH, bulk156.HIDDEN_PATH = dir156 / "bulk158.sqlite", dir156 / "hidden158.json"
+bulk156._reset()
+saved158 = (trace158._outflows, trace158.offramp.detect, trace158.deadend.of, trace158.coinjoin_steps,
+            trace158.history_cut, trace158.labels.enrich, trace158.prices.native_price, chains.OFFLINE)
+OUT158 = []
+try:
+    store.clear()
+    labels._KNOWN.clear()
+    labels._load()
+    ofac156([(seed156(1), BLH156)])
+    k158 = store.cluster_create("btc", "common-input", seed156(1), "{}", 1000, seed_entity="cr:blender",
+                                seeds=json158.dumps([{"address": seed156(1), "source": "os-us_ofac_sdn"}]))
+    store.cluster_write(k158, "btc", "common-input", {"confidence": "medium", "complete": 0},
+                        [{"address": seed156(1), "distance": 0}, {"address": "bc1qhop1", "distance": 1, "via_tx": "t8"},
+                         {"address": "bc1qmember158", "distance": 2, "via_tx": "t9"}])
+    ld158 = mixers158.lead("bc1qmember158")
+    check("an unlabelled member: a mixer-cluster lead naming Blender.io, its distance, transaction and source",
+          ld158 and ld158["kind"] == "heuristic" and ld158["method"] == "mixer-cluster" and ld158["name"] == "Blender.io"
+          and ld158["distance"] == 2 and ld158["via_tx"] == "t9" and ld158["seed_source"] == "os-us_ofac_sdn",
+          str(ld158))
+    check("the lead's line says probably, the method, the hops and an OFAC-listed address",
+          mixers158.lead_line(ld158) == "probably a Blender.io wallet (heuristic: mixer-cluster, medium, 2 hops "
+                                       "from an OFAC-listed address via t9)", mixers158.lead_line(ld158))
+    check("the member keeps type unknown, no label, no risk category, risk 0",
+          labels.lookup("bc1qmember158") is None and labels.type_of("bc1qmember158") == "unknown"
+          and labels.risk_categories("bc1qmember158") == [] and labels.risk_score("bc1qmember158") == 0)
+    check("a seed gets no lead: its own label speaks", mixers158.lead(seed156(1)) is None)
+    check("an address in no cluster gets none", mixers158.lead("bc1qnobody158") is None)
+    j158 = webapp158.create_app().test_client().get("/api/label?address=bc1qmember158").get_json()
+    check("/api/label: label and risk_categories of the address alone, the lead under heuristics",
+          j158["label"] is None and j158["risk_categories"] == [] and j158["risk"] == 0
+          and len(j158["heuristics"]) == 1 and j158["heuristics"][0]["method"] == "mixer-cluster"
+          and j158["heuristics"][0]["name"] == "Blender.io", str(j158.get("heuristics")))
+    r158 = CliRunner().invoke(cli110.app, ["label", "bc1qmember158"])
+    check("label prints the lead as a lead, not a label",
+          "Unknown address" in r158.output and "probably a Blender.io wallet (heuristic: mixer-cluster" in r158.output
+          and "a lead, not a label" in r158.output, r158.output)
+
+    # a trace through the member goes on past it
+    def outs158(address, chain, top, asset, direction="out", rest=False):
+        OUT158.append(address)
+        return {"bc1qroot158": [("bc1qmember158", 1.5, 2)], "bc1qmember158": [("bc1qnext158", 1.4, 1)]}.get(address, [])
+    trace158._outflows = outs158
+    trace158.offramp.detect = lambda *a, **k: None
+    trace158.deadend.of = lambda *a, **k: None
+    trace158.coinjoin_steps = lambda *a, **k: []
+    trace158.history_cut = lambda *a, **k: None
+    trace158.labels.enrich = lambda *a, **k: None
+    trace158.prices.native_price = lambda *a, **k: None
+    tree158, f158 = trace158.build("bc1qroot158", "btc", 3, 3)
+    mf158 = [f for f in f158 if f.get("method") == "mixer-cluster"]
+    check("the trace has the finding 'funds reach a probable Blender.io wallet (heuristic)' with the amount",
+          len(mf158) == 1 and mf158[0]["label"] == "funds reach a probable Blender.io wallet (heuristic)"
+          and mf158[0]["kind"] == "heuristic" and mf158[0]["risk"] == 0 and mf158[0]["value_reached"] == 1.5
+          and mf158[0]["address"] == "bc1qmember158", str(f158))
+    check("the trace continues past the member as before", OUT158[:3] == ["bc1qroot158", "bc1qmember158", "bc1qnext158"],
+          str(OUT158))
+    fa158 = graphfacts158.facts("btc", ["bc1qmember158", "bc1qnobody158"])
+    check("graph facts carry seeded_from for the member, nothing for others",
+          fa158["bc1qmember158"]["cluster"]["seeded_from"] == {"entity": "cr:blender", "name": "Blender.io"}
+          and fa158["bc1qmember158"]["type"] == "unknown" and fa158["bc1qnobody158"]["cluster"] is None)
+finally:
+    (trace158._outflows, trace158.offramp.detect, trace158.deadend.of, trace158.coinjoin_steps,
+     trace158.history_cut, trace158.labels.enrich, trace158.prices.native_price, chains.OFFLINE) = saved158
     bulk156.DB_PATH, bulk156.HIDDEN_PATH = real156
     bulk156._reset()
     labels._KNOWN.clear()
