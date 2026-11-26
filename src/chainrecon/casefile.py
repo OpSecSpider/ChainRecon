@@ -1,0 +1,399 @@
+"""A case as a file to hand over: its addresses, notes and step graphs (add-graph-groups).
+
+`chainrecon case export NAME` writes <NAME>-case.json, <NAME>-case.html and, with the
+`pdf` extra, <NAME>-case.pdf. Unlike `report`, nothing is traced or fetched: the case
+file, the label database and `transfers.sqlite` are all it reads, so `--offline`
+changes nothing. Labels, entities and clusters are this machine's at export time and
+the files say so with the date.
+
+The HTML follows report.py: one file, no script but the inert JSON block, a
+Content-Security-Policy, every chain-derived or imported text escaped, links only to
+http(s) explorers. Bounds: at most MAX_ROWS transfers per graph in HTML and PDF (the
+JSON holds all); the PDF draws a graph of at most PDF_MAX_NODES drawn nodes.
+Largest structure: one stored graph (≤ 10 MB) at a time with its facts.
+"""
+import hashlib
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from chainrecon import __version__, chains, graphfacts, steptrace, untrusted
+from chainrecon import case as case_mod
+
+MAX_ROWS = 1000
+PDF_MAX_NODES = 150
+FORMAT = 1
+CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+
+_e = untrusted.html
+
+
+def _safe_url(u: str) -> str:
+    u = str(u or "")
+    return u if u.lower().startswith(("https://", "http://")) else "#"
+
+
+def _when(ts) -> str:
+    try:
+        return datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return str(ts or "—")
+
+
+def _amount(v) -> str:
+    try:
+        return f"{float(v):,.8f}".rstrip("0").rstrip(".")
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _choose(case: dict, numbers: Optional[List[int]]) -> List[dict]:
+    have = {g.get("n"): g for g in case.get("graphs") or [] if isinstance(g, dict)
+            and isinstance(g.get("n"), int) and not isinstance(g.get("n"), bool)}
+    if not numbers:
+        return [have[n] for n in sorted(have)]
+    out = []
+    for n in numbers:
+        if n not in have:
+            raise case_mod.CaseError(f"graph {n}: case {case.get('name')} has no graph {n}")
+        out.append(have[n])
+    return out
+
+
+def _transfers(f: dict) -> List[dict]:
+    """Every transfer of a stored graph: the rows of its steps, then an auto trace's arrows."""
+    rows = []
+    for s in f.get("steps") or []:
+        if s.get("auto"):
+            for e in s["graph"]["edges"]:
+                rows.append({"from": e["from"], "to": e["to"], "value": e.get("value"),
+                             "symbol": s["graph"].get("symbol"), "tx": e.get("tx"), "auto": True})
+        elif "expand" not in s:
+            rows += [dict(r) for r in s["edges"]]
+    return rows
+
+
+def graph_data(entry: dict, group: str = "none") -> dict:
+    """One stored graph checked again, drawn, with facts for its drawn and summarised addresses."""
+    try:
+        r = steptrace.check_investigation(entry.get("graph"))
+    except steptrace.InvestigationError as e:
+        raise case_mod.CaseError(f"graph {entry.get('n')}: {e}")
+    f = r["file"]
+    plain = steptrace.to_graph(f)
+    addrs = [n["id"] for n in plain["nodes"] if not n.get("sum")]
+    members = [m for n in plain["nodes"] if n.get("sum") for m in n.get("members") or []]
+    facts = graphfacts.facts(f["chain"], addrs + members)
+    drawn = steptrace.to_graph(f, facts, group)
+    summaries = []
+    for n in plain["nodes"]:
+        if n.get("sum"):
+            s = n["summary"]
+            summaries.append({"id": n["id"], "address": s["address"], "direction": s["direction"],
+                              "symbol": s["symbol"], "count": s["count"], "value": s["value"],
+                              "members": [{"address": m, "label": (facts.get(m) or {}).get("label")}
+                                          for m in n["members"]]})
+    return {"n": entry.get("n"), "title": entry.get("title") or "", "added": entry.get("added"),
+            "chain": f["chain"], "asset": f["asset"], "seed": f["seed"], "saved": f.get("saved") or "",
+            "addresses": r["addresses"], "transfers": r["transfers"], "steps": r["steps"],
+            "fanout": f.get("fanout"), "group": group, "notes": dict(f.get("notes") or {}),
+            "facts": facts, "drawn": drawn, "summaries": summaries, "rows": _transfers(f)}
+
+
+def collect(name: str, numbers: Optional[List[int]] = None, group: str = "none") -> dict:
+    """Everything the case file shows; CaseError (nothing written) on any fault."""
+    if group not in steptrace.GROUP_MODES:
+        raise case_mod.CaseError(f"--group must be one of: {', '.join(steptrace.GROUP_MODES)}")
+    case = case_mod.load(name)
+    chosen = _choose(case, numbers)
+    graphs = [graph_data(g, group) for g in chosen]
+    by_chain: Dict[str, List[str]] = {}
+    for a in case.get("addresses") or []:
+        by_chain.setdefault(a.get("chain", ""), []).append(a.get("address", ""))
+    afacts = {c: graphfacts.facts(c, al) for c, al in by_chain.items() if c in chains.ALL_CHAINS}
+    addresses = [dict(a, facts=(afacts.get(a.get("chain")) or {}).get(a.get("address")))
+                 for a in case.get("addresses") or []]
+    as_of = graphfacts.as_of()
+    return {"chainrecon_case_file": FORMAT, "tool": f"ChainRecon {__version__}",
+            "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+            "facts_as_of": as_of or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "facts_note": "labels, entities and clusters as on this machine on "
+                          + (as_of or datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+                          + ("" if as_of else " (no label datasets imported)"),
+            "case": {"name": case.get("name"), "created": case.get("created"), "updated": case.get("updated"),
+                     "addresses": addresses, "notes": case.get("notes") or []},
+            "group": group, "graphs": graphs}
+
+
+# ------------------------------------------------------------------ HTML
+
+_COLOUR = {"exchange": "#15803d", "mixer": "#7c3aed", "sanctioned": "#b91c1c", "scam": "#b91c1c",
+           "bridge": "#0891b2", "dex": "#2563eb", "service": "#2563eb", "coinjoin": "#db2777",
+           "summary": "#b45309", "cluster": "#2563eb", "unknown": "#64748b"}
+
+
+def _name(n: dict) -> str:
+    if n.get("group") or n.get("sum"):
+        return n.get("short") or n["id"]
+    return n.get("label") or ("subject" if n.get("root") else "unlabelled")
+
+
+def svg(g: dict, chain: str) -> str:
+    """Layered left-to-right drawing: one column per hop from the seed (senders left)."""
+    nodes = g["nodes"]
+    if not nodes:
+        return "<p class='muted'>Nothing to draw.</p>"
+    W, H, COL, ROW, PAD = 230, 46, 300, 70, 20
+    lo = min(n.get("level", 0) for n in nodes)
+    cols: Dict[int, List[dict]] = {}
+    for n in nodes:
+        cols.setdefault(n.get("level", 0) - lo, []).append(n)
+    ypos: Dict[str, float] = {}
+    for c in sorted(cols):
+        def parent_y(n):
+            ys = [ypos[e["from"]] for e in g["edges"] if e["to"] == n["id"] and e["from"] in ypos]
+            ys += [ypos[e["to"]] for e in g["edges"] if e["from"] == n["id"] and e["to"] in ypos]
+            return (sum(ys) / len(ys) if ys else 0, n["id"])
+        cols[c].sort(key=parent_y)
+        for i, n in enumerate(cols[c]):
+            ypos[n["id"]] = i
+    tallest = max(len(v) for v in cols.values())
+    width, height = PAD * 2 + (max(cols) + 1) * COL - (COL - W), PAD * 2 + tallest * ROW
+    xy = {}
+    for c, ns in cols.items():
+        top = PAD + (tallest - len(ns)) * ROW / 2
+        for i, n in enumerate(ns):
+            xy[n["id"]] = (PAD + c * COL, top + i * ROW)
+    out = [f'<svg viewBox="0 0 {width} {height}" width="{width}" role="img" aria-label="Step graph" '
+           'xmlns="http://www.w3.org/2000/svg"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" '
+           'markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" '
+           'fill="#94a3b8"/></marker></defs>']
+    for e in g["edges"]:
+        if e["from"] not in xy or e["to"] not in xy:
+            continue
+        (x1, y1), (x2, y2) = xy[e["from"]], xy[e["to"]]
+        fwd = x2 >= x1
+        sx, tx = (x1 + W, x2) if fwd else (x1, x2 + W)
+        sy, ty = y1 + H / 2, y2 + H / 2
+        mid = (sx + tx) / 2
+        dash = ' stroke-dasharray="5 4"' if e.get("summary") else ""
+        out.append(f'<path d="M{sx},{sy} C{mid},{sy} {mid},{ty} {tx - (2 if fwd else -2)},{ty}" fill="none" '
+                   f'stroke="#94a3b8" stroke-width="1.5"{dash} marker-end="url(#arr)"/>')
+        n_tx = max(int(e.get("tx") or 0), len(e.get("rows") or []))
+        label = f"{_amount(e.get('value'))} {e.get('symbol') or g.get('symbol') or ''} · {n_tx} tx"
+        out.append(f'<text x="{mid}" y="{(sy + ty) / 2 - 5}" text-anchor="middle" class="edge">{_e(label)}</text>')
+    for n in nodes:
+        x, y = xy[n["id"]]
+        kind = "summary" if n.get("sum") else n.get("type") or "unknown"
+        colour = _COLOUR.get(kind, _COLOUR["unknown"])
+        dash = ' stroke-dasharray="5 4"' if n.get("sum") or (n.get("group") or {}).get("kind") == "cluster" else ""
+        name = _name(n)
+        sub = n.get("short") if not (n.get("group") or n.get("sum")) else (
+            "heuristic group" if (n.get("group") or {}).get("kind") == "cluster" else
+            "entity group" if n.get("group") else "summary")
+        box = (f'<title>{_e(name + chr(10) + n["id"])}</title>'
+               f'<rect x="{x}" y="{y}" width="{W}" height="{H}" rx="8" fill="{colour}" fill-opacity="0.10" '
+               f'stroke="{colour}" stroke-width="{3 if n.get("root") else 1.4}"{dash}/>'
+               f'<text x="{x + 10}" y="{y + 19}" class="nname">{_e(name[:34])}</text>'
+               f'<text x="{x + 10}" y="{y + 36}" class="naddr">{_e(str(sub)[:36])}</text>')
+        if n.get("sum") or n.get("group"):
+            out.append(f"<g>{box}</g>")
+        else:
+            out.append(f'<a href="{_e(_safe_url(chains.explorer_url(n["id"], chain)))}" target="_blank" '
+                       f'rel="noopener">{box}</a>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+_CSS = """
+:root{--fg:#0f172a;--muted:#64748b;--line:#e2e8f0;--bg:#fff;--card:#f8fafc}
+@media (prefers-color-scheme:dark){:root{--fg:#e2e8f0;--muted:#94a3b8;--line:#334155;--bg:#0b1120;--card:#111827}}
+body{font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--fg);background:var(--bg);
+ max-width:1100px;margin:0 auto;padding:24px 16px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:19px;margin:30px 0 10px;border-bottom:1px solid var(--line);padding-bottom:4px}
+h3{font-size:16px;margin:20px 0 8px}.muted{color:var(--muted)}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:13px;word-break:break-all}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}td.num{text-align:right;white-space:nowrap}
+.graph{overflow-x:auto;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--card)}
+svg text{fill:var(--fg);font-family:system-ui,sans-serif}svg .edge{font-size:11px;fill:var(--muted)}
+svg .nname{font-size:12px;font-weight:600}svg .naddr{font-size:11px;font-family:ui-monospace,Consolas,monospace}
+a{color:#2563eb}.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+.note{white-space:pre-wrap}
+@media print{:root{--fg:#000;--muted:#444;--line:#bbb;--bg:#fff;--card:#fff}body{max-width:none;padding:0}
+ .graph{overflow:visible}a{color:inherit;text-decoration:none}}
+"""
+
+
+def _addr_link(a: str, chain: str) -> str:
+    return (f'<a class="mono" href="{_e(_safe_url(chains.explorer_url(a, chain)))}" target="_blank" '
+            f'rel="noopener">{_e(a)}</a>')
+
+
+def _facts_cells(f: Optional[dict]) -> str:
+    f = f or {}
+    ent = (f.get("entity") or {})
+    k = f.get("cluster") or {}
+    cl = (f"cluster {k['id']} · {k.get('size')} addresses · {k.get('confidence')}"
+          + ("" if k.get("complete") else " · incomplete") + " (heuristic)") if k else ""
+    cats = ", ".join(c.get("category", "") for c in f.get("risk_categories") or [])
+    return (f"<td>{_e(f.get('label') or '')}{' <span class=pill>' + _e(f.get('type')) + '</span>' if f.get('type') not in (None, 'unknown') else ''}</td>"
+            f"<td>{_e(ent.get('name') or ent.get('id') or '')}</td><td>{_e(cl)}</td>"
+            f"<td class='num'>{_e(f.get('risk') if f.get('risk') is not None else '')}</td><td>{_e(cats)}</td>")
+
+
+def _graph_html(g: dict, json_name: str) -> List[str]:
+    c = g["chain"]
+    P = [f"<h2>Graph {_e(g['n'])}{(' — ' + _e(g['title'])) if g['title'] else ''}</h2>",
+         f"<p class='muted'>chain {_e(c)} · asset {_e(g['asset'])} · seed <span class='mono'>{_e(g['seed'])}</span> · "
+         f"saved {_e(g['saved'] or '—')} · added to the case {_e(_when(g['added']))} · {_e(g['addresses'])} addresses · "
+         f"{_e(g['transfers'])} transfers · {_e(g['steps'])} steps"
+         + (f" · grouped by {_e(g['group'])}" if g["group"] != "none" else "") + "</p>",
+         f"<div class='graph'>{svg(g['drawn'], c)}</div>"]
+    if g["notes"]:
+        P.append("<h3>Notes on addresses</h3><table><tr><th>address</th><th>note</th></tr>")
+        P += [f"<tr><td>{_addr_link(a, c)}</td><td class='note'>{_e(t)}</td></tr>" for a, t in g["notes"].items()]
+        P.append("</table>")
+    drawn_ids = [n["id"] for n in g["drawn"]["nodes"] if not n.get("sum") and not n.get("group")]
+    grouped = [m for n in g["drawn"]["nodes"] if n.get("group") for m in n["group"]["members"]]
+    P.append("<h3>Addresses on the graph</h3><table><tr><th>address</th><th>label</th><th>entity</th>"
+             "<th>cluster</th><th class='num'>risk</th><th>risk categories</th></tr>")
+    for a in drawn_ids + grouped:
+        P.append(f"<tr><td>{_addr_link(a, c)}</td>{_facts_cells(g['facts'].get(a))}</tr>")
+    P.append("</table>")
+    groups = [n for n in g["drawn"]["nodes"] if n.get("group")]
+    if groups:
+        P.append("<h3>Groups</h3>")
+        for n in groups:
+            P.append(f"<div class='box'><b>{_e(n['short'])}</b><br><span class='muted'>"
+                     + ("addresses that co-signed inputs — likely one wallet, not certain"
+                        if n["group"]["kind"] == "cluster" else "the entity each address's own label names")
+                     + f"; {_e(n['group']['internal_tx'])} transfers between them</span><br>"
+                     + " ".join(f"<span class='mono'>{_e(m)}</span>" for m in n["group"]["members"]) + "</div>")
+    if g["summaries"]:
+        P.append("<h3>Summaries (addresses not drawn one by one)</h3>")
+        for s in g["summaries"]:
+            P.append(f"<div class='box'><b>+{_e(s['count'])} addresses</b> · {_e(s['direction'])} of "
+                     f"<span class='mono'>{_e(s['address'])}</span> · {_e(_amount(s['value']))} {_e(s['symbol'])}<br>"
+                     + "<br>".join(f"{_addr_link(m['address'], c)}{(' — ' + _e(m['label'])) if m['label'] else ''}"
+                                   for m in s["members"]) + "</div>")
+    rows = g["rows"]
+    P.append("<h3>Transfers</h3><table><tr><th>time</th><th>from</th><th>to</th><th class='num'>value</th>"
+             "<th>transaction</th></tr>")
+    for r in rows[:MAX_ROWS]:
+        tx = (f'<a class="mono" href="{_e(_safe_url(chains.tx_url(r["hash"], c)))}" target="_blank" rel="noopener">'
+              f'{_e(str(r["hash"])[:18])}…</a>' if r.get("hash") else
+              f"<span class='muted'>auto trace: {_e(r.get('tx'))} tx</span>")
+        P.append(f"<tr><td>{_e(_when(r['timestamp']) if r.get('timestamp') else '—')}</td>"
+                 f"<td class='mono'>{_e(r['from'])}</td><td class='mono'>{_e(r['to'])}</td>"
+                 f"<td class='num'>{_e(_amount(r.get('value')))} {_e(r.get('symbol') or '')}</td><td>{tx}</td></tr>")
+    P.append("</table>")
+    if len(rows) > MAX_ROWS:
+        P.append(f"<p class='muted'>{len(rows) - MAX_ROWS} more transfers in {_e(json_name)}</p>")
+    return P
+
+
+def render_html(d: dict, raw: str, digest: str, json_name: str, pdf_note: str = "") -> str:
+    c = d["case"]
+    P = ["<!doctype html><html lang='en'><head><meta charset='utf-8'>",
+         f"<meta http-equiv='Content-Security-Policy' content=\"{CSP}\">",
+         "<meta name='viewport' content='width=device-width,initial-scale=1'>",
+         f"<title>Case {_e(c['name'])}</title><style>{_CSS}</style></head><body>",
+         f"<h1>Case file: {_e(c['name'])}</h1>",
+         f"<p class='muted'>Generated {_e(d['generated'])} by {_e(d['tool'])} · case created {_e(_when(c['created']))}, "
+         f"updated {_e(_when(c['updated']))} · {_e(d['facts_note'])}. Nothing was fetched to write this file.</p>"]
+    if pdf_note:
+        P.append(f"<p class='muted'>{_e(pdf_note)}</p>")
+    P.append("<h2>Addresses</h2>")
+    if c["addresses"]:
+        P.append("<table><tr><th>role</th><th>chain</th><th>address</th><th>label</th><th>entity</th><th>cluster</th>"
+                 "<th class='num'>risk</th><th>risk categories</th><th>last snapshot</th><th>note</th></tr>")
+        for a in c["addresses"]:
+            snap = a.get("snapshot") or {}
+            s = (f"{_amount(snap.get('balance'))} · last transfer {_when(snap['last_seen'])}"
+                 if snap.get("last_seen") else (snap.get("error") or "—")) if snap else "—"
+            P.append(f"<tr><td>{_e(a.get('role'))}</td><td>{_e(a.get('chain'))}</td>"
+                     f"<td>{_addr_link(a.get('address', ''), a.get('chain', 'eth'))}</td>"
+                     f"{_facts_cells(a.get('facts'))}<td>{_e(s)}</td><td class='note'>{_e(a.get('note') or '')}</td></tr>")
+        P.append("</table>")
+    else:
+        P.append("<p class='muted'>No addresses in this case.</p>")
+    if c["notes"]:
+        P.append("<h2>Notes</h2><table><tr><th>time</th><th>note</th></tr>")
+        P += [f"<tr><td>{_e(_when(n.get('at')))}</td><td class='note'>{_e(n.get('text'))}</td></tr>"
+              for n in c["notes"] if isinstance(n, dict)]
+        P.append("</table>")
+    if not d["graphs"]:
+        P.append("<p class='muted'>This case has no step graphs (add one with chainrecon case add-graph).</p>")
+    for g in d["graphs"]:
+        P += _graph_html(g, json_name)
+    P.append("<h2>How to read this file</h2><p class='muted'>Each step graph was built in the ChainRecon web UI "
+             "from transfers the investigator chose. Summaries stand for addresses not drawn one by one. Entity "
+             "groups join addresses whose own label names the same entity; cluster groups are a heuristic "
+             "(common-input) and may be wrong. Labels, entities, clusters and risk are this machine's on the date "
+             "above and never change what the chain shows.</p>")
+    P.append(f"<p class='muted'>The raw data is in {_e(json_name)} (SHA-256 of the JSON: "
+             f"<span class='mono'>{digest}</span>) and embedded below for analysts.</p>")
+    P.append("<script type='application/json' id='case-data'>" + raw.replace("<", "\\u003c") + "</script></body></html>")
+    return "".join(P)
+
+
+def _json(d: dict) -> Tuple[str, str]:
+    raw = json.dumps(d, indent=2, ensure_ascii=False, default=str)
+    return raw, hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def write(name: str, out_dir: Path, numbers: Optional[List[int]] = None, group: str = "none") -> Dict:
+    """Write the case file; {paths: [...], pdf_note}. CaseError before anything is written."""
+    d = collect(name, numbers, group)
+    stem = re.sub(r"[^A-Za-z0-9._-]", "_", str(d["case"]["name"] or "case")).lstrip(".") or "case"
+    raw, digest = _json(d)
+    json_name = f"{stem}-case.json"
+    pdf_bytes, pdf_note = None, ""
+    try:
+        pdf_bytes = render_pdf(d)
+    except Exception as e:  # PdfError: no fpdf2 or no font — the HTML says why
+        from chainrecon import pdf as pdf_mod
+        pdf_note = "no PDF: " + ("install the pdf extra" if not pdf_mod.available() else str(e))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    (out_dir / json_name).write_bytes(raw.encode("utf-8"))
+    paths.append(out_dir / json_name)
+    html_p = out_dir / f"{stem}-case.html"
+    html_p.write_text(render_html(d, raw, digest, json_name, pdf_note), encoding="utf-8")
+    paths.append(html_p)
+    if pdf_bytes:
+        (out_dir / f"{stem}-case.pdf").write_bytes(pdf_bytes)
+        paths.append(out_dir / f"{stem}-case.pdf")
+    return {"paths": paths, "pdf_note": pdf_note, "digest": digest}
+
+
+def render_pdf(d: dict) -> bytes:
+    """Filled in by add-graph-groups 4.2."""
+    from chainrecon import pdf as pdf_mod
+    raise pdf_mod.PdfError("not yet")
+
+
+# ------------------------------------------------------------------ link-analysis formats
+
+LINK_FORMATS = ("graphml", "gexf", "csv")
+
+
+def write_graph(name: str, n: int, fmt: str, out_dir: Path, group: str = "none") -> Path:
+    """One step graph as GraphML, GEXF or CSV through export.py (with its facts)."""
+    from chainrecon import export
+    if fmt not in LINK_FORMATS:
+        raise case_mod.CaseError(f"--format must be one of: {', '.join(LINK_FORMATS)}")
+    if group not in steptrace.GROUP_MODES:
+        raise case_mod.CaseError(f"--group must be one of: {', '.join(steptrace.GROUP_MODES)}")
+    case = case_mod.load(name)
+    g = graph_data(_choose(case, [n])[0], group)
+    text = export.render(export.prepare(g["drawn"], g["chain"], facts=g["facts"]), g["chain"], fmt)
+    stem = re.sub(r"[^A-Za-z0-9._-]", "_", str(case.get("name") or "case")).lstrip(".") or "case"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    p = out_dir / f"{stem}-graph{n}.{fmt}"
+    p.write_text(text, encoding="utf-8", newline="")
+    return p

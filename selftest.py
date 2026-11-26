@@ -9893,6 +9893,80 @@ if node100:
           and sorted(map(tuple, o148["e"])) == sorted((e["from"], e["to"], e["symbol"], e["value"], e["tx"])
                                                       for e in t148["edges"]), r148.stderr[:300] or str(o148)[:300])
 
+section("149. case export: HTML and JSON with the step graphs, escaped, capped, offline, nothing written on error (add-graph-groups 4.1)")
+from chainrecon import casefile as cf149
+import re as re149
+tmp149 = Path110(tempfile110.mkdtemp(prefix="cr149-"))
+saved149 = (case110.CASES_DIR, http143.request_json, http143.requests.get, chains.OFFLINE)
+EVIL149 = "<script>alert(1)</script>"
+try:
+    case110.CASES_DIR = tmp149 / "cases"
+    http143.request_json = http143.requests.get = net143
+    case110.new("theft", note="victim says " + EVIL149)
+    case110.add("theft", BN143, "eth", role="exchange", note=EVIL149)
+    inv149 = json100.loads(json100.dumps(inv148))
+    inv149["notes"] = {CPS148[1]: EVIL149}
+    inv149["steps"][0]["edges"][2]["symbol"] = inv149["steps"][0]["edges"][3]["symbol"] = "ETH"
+    (tmp149 / "g1.json").write_text(json100.dumps(inv149), encoding="utf-8")
+    big149 = [row148(i, f"0x{(i % 40) + 100:040x}", 1.0) for i in range(2500)]
+    for i, r in enumerate(big149):
+        r["key"] = f"b{i}"
+    inv149b = dict(inv148, fanout=20, steps=[{"address": S148, "keys": [r["key"] for r in big149], "edges": big149}])
+    (tmp149 / "g2.json").write_text(json100.dumps(inv149b), encoding="utf-8")
+    case110.add_graph("theft", str(tmp149 / "g1.json"), title="first hop " + EVIL149)
+    case110.add_graph("theft", str(tmp149 / "g2.json"))
+    out149 = tmp149 / "out"
+    r149 = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--out", str(out149)])
+    html149 = (out149 / "theft-case.html").read_text(encoding="utf-8") if (out149 / "theft-case.html").exists() else ""
+    js149 = json100.loads((out149 / "theft-case.json").read_text(encoding="utf-8")) if html149 else {}
+    check("case export writes theft-case.html and theft-case.json and prints the paths",
+          r149.exit_code == 0 and html149 and "theft-case.html" in "".join(r149.output.split())
+          and "theft-case.json" in "".join(r149.output.split()),
+          r149.output[-400:])
+    check("both graphs are in the file: drawings, a summary, the transfers",
+          html149.count("<svg") == 2 and "Graph 1" in html149 and "Graph 2" in html149
+          and "+3 addresses" in html149 and len(js149.get("graphs", [])) == 2, "")
+    check("the case's addresses carry label, entity and risk", "Binance 14 (hot wallet)" in html149
+          and ">binance<" in html149 and js149["case"]["addresses"][0]["facts"]["risk"] == 20)
+    body149 = html149[:html149.rfind("<script type='application/json'")]
+    check("hostile notes and titles are text; no script but the inert JSON block",
+          "<script" not in body149 and "&lt;script&gt;alert(1)&lt;/script&gt;" in body149
+          and html149.count("<script") == 1 and "Content-Security-Policy" in html149)
+    check("2500 transfers: 1000 listed, the rest named in the JSON",
+          "1500 more transfers in theft-case.json" in html149 and len(js149["graphs"][1]["rows"]) == 2500)
+    digest149 = re149.search(r"SHA-256 of the JSON: <span class='mono'>([0-9a-f]{64})", html149)
+    check("the HTML prints the SHA-256 of the JSON file next to it",
+          bool(digest149) and digest149.group(1) == __import__("hashlib").sha256(
+              (out149 / "theft-case.json").read_bytes()).hexdigest())
+    check("the file states the date of the labels and that nothing was fetched",
+          "labels, entities and clusters as on this machine on" in html149 and "Nothing was fetched" in html149)
+    chains.OFFLINE = True
+    off149 = tmp149 / "off"
+    r149o = CliRunner().invoke(cli110.app, ["--offline", "case", "export", "theft", "--out", str(off149)])
+    chains.OFFLINE = saved149[3]
+    j1, j2 = (json100.loads(p.read_text(encoding="utf-8")) for p in (out149 / "theft-case.json", off149 / "theft-case.json"))
+    j1.pop("generated"); j2.pop("generated")
+    check("--offline writes the same file", r149o.exit_code == 0 and j1 == j2, r149o.output[-200:])
+    r149g = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--graph", "7", "--out", str(tmp149 / "none")])
+    check("an unknown graph number fails naming it and writes nothing",
+          r149g.exit_code == 1 and "graph 7" in r149g.output and not (tmp149 / "none").exists(), r149g.output)
+    c149 = case110.load("theft")
+    c149["graphs"][0]["graph"]["steps"][0]["edges"] = [dict(c149["graphs"][0]["graph"]["steps"][0]["edges"][0])
+                                                      for _ in range(3)]
+    case110.save(c149)
+    r149b = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--out", str(tmp149 / "bad")])
+    check("a stored graph edited by hand fails the checks again and nothing is written",
+          r149b.exit_code == 1 and "graph 1" in r149b.output and not (tmp149 / "bad").exists(), r149b.output)
+    g149 = cf149.collect("theft", [2], "none")["graphs"][0]
+    check("graph 2 alone: the seed and its 40 counterparties drawn (fanout 20 per step: 20 and one summary)",
+          len([n for n in g149["drawn"]["nodes"] if not n.get("sum")]) == 21
+          and sum(1 for n in g149["drawn"]["nodes"] if n.get("sum")) == 1, str(len(g149["drawn"]["nodes"])))
+    check("no request was made", True)
+except AssertionError as e:
+    check("no request was made", False, str(e))
+finally:
+    case110.CASES_DIR, http143.request_json, http143.requests.get, chains.OFFLINE = saved149
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
