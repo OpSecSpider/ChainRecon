@@ -35,7 +35,7 @@ COLORS = {"exchange": (63, 223, 135), "mixer": (196, 140, 255), "sanctioned": (2
           "scam": (255, 107, 96), "bridge": (63, 216, 232), "dex": (77, 157, 255),
           "service": (77, 157, 255), "coinjoin": (240, 120, 200),
           "lightning-channel": (245, 185, 66), "xmr-atomic-swap": (255, 138, 61), "unknown": (96, 108, 128),
-          "summary": (255, 200, 87)}
+          "summary": (255, 200, 87), "cluster": (77, 157, 255)}
 NOTABLE = {"exchange", "mixer", "sanctioned", "scam", "bridge", "coinjoin", "lightning-channel", "xmr-atomic-swap"}
 X_STEP, Y_STEP = 360.0, 150.0
 
@@ -47,7 +47,7 @@ NODE_KEYS = [("label", "string"), ("kind", "string"), ("hop", "int"), ("root", "
              ("x", "float"), ("y", "float"), ("size", "float"), ("r", "int"), ("g", "int"), ("b", "int"),
              ("entity_id", "string"), ("entity_name", "string"), ("cluster_id", "string"),
              ("cluster_confidence", "string"), ("risk", "int"), ("risk_categories", "string"),
-             ("count", "int"), ("value", "double"), ("transfers", "int")]
+             ("count", "int"), ("value", "double"), ("transfers", "int"), ("members", "string")]
 FACT_KEYS = ("entity_id", "entity_name", "cluster_id", "cluster_confidence", "risk", "risk_categories")
 EDGE_KEYS = [("amount", "double"), ("symbol", "string"), ("usd", "double"), ("transfers", "int"),
              ("memo", "string"), ("weight", "double")]
@@ -99,7 +99,7 @@ def prepare(graph: dict, chain: str, facts: Optional[Dict[str, dict]] = None) ->
     from chainrecon import graphfacts
     nodes, edges = [dict(n) for n in graph.get("nodes", [])], list(graph.get("edges", []))
     addrs = [n["id"] for n in nodes if n.get("type") not in ("summary", "coinjoin") and not n.get("summary")
-             and not str(n["id"]).startswith(("coinjoin:", "others:", "summary:"))]
+             and not n.get("group") and not str(n["id"]).startswith(("coinjoin:", "others:", "summary:", "group:"))]
     got = facts if facts is not None else graphfacts.facts(chain, addrs)
     extra_n, extra_e = [], []
     for n in nodes:
@@ -175,7 +175,8 @@ def _node_attrs(n: dict, chain: str, pos: Tuple[float, float]) -> dict:
             "history_cut": _cut_attr(n), "chain": chain, "explorer": "" if kind == "summary" else _explorer(n, chain),
             "x": round(pos[0], 1), "y": round(pos[1], 1), "size": size, "r": r, "g": g, "b": b,
             **{k: f.get(k) for k in FACT_KEYS},
-            "count": sm.get("count"), "value": sm.get("value"), "transfers": sm.get("transfers")}
+            "count": sm.get("count"), "value": sm.get("value"), "transfers": sm.get("transfers"),
+            "members": ", ".join(n.get("members") or (n.get("group") or {}).get("members") or []) or None}
 
 
 def _edge_attrs(e: dict, symbol: str) -> dict:
@@ -234,7 +235,7 @@ def to_gexf(graph: dict, chain: str) -> str:
                  ("history_cut", "string"), ("chain", "string"), ("explorer", "string"),
                  ("entity_id", "string"), ("entity_name", "string"), ("cluster_id", "string"),
                  ("cluster_confidence", "string"), ("risk", "integer"), ("risk_categories", "string"),
-                 ("count", "integer"), ("value", "double"), ("transfers", "integer")]
+                 ("count", "integer"), ("value", "double"), ("transfers", "integer"), ("members", "string")]
     edge_cols = [("amount", "double"), ("symbol", "string"), ("usd", "double"), ("transfers", "integer"),
                  ("memo", "string")]
     out = ['<?xml version="1.0" encoding="UTF-8"?>',

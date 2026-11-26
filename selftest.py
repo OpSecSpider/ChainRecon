@@ -9846,6 +9846,53 @@ check("XML: entity name and cluster confidence escaped", "<b>" not in x147 and "
 check("prepare is idempotent: a prepared graph gets no second summary",
       len(export147.prepare(p147, "eth")["nodes"]) == 3)
 
+section("148. A saved step graph in the export shape: summaries, joined arrows, groups; same as the page (add-graph-groups 3.2)")
+S148 = "0x" + "a" * 40
+CPS148 = [f"0x{i:040x}" for i in range(1, 9)]
+def row148(i, cp, v, sym="ETH", out=True):
+    return {"key": f"k{i}", "hash": f"0x{i:064x}", "from": S148 if out else cp, "to": cp if out else S148,
+            "value": v, "symbol": sym, "timestamp": 1700000000 + i, "counterparty": cp,
+            "cp_type": "exchange" if i == 0 else "unknown", "cp_label": "Ex <b>" if i == 0 else None}
+rows148 = [row148(i, cp, 10 - i) for i, cp in enumerate(CPS148)] + [row148(8, CPS148[0], 0.5)]
+inv148 = {"chainrecon_steps": 2, "chain": "eth", "asset": "native", "seed": S148, "saved": "2026-11-25",
+          "fanout": 5, "steps": [{"address": S148, "keys": [r["key"] for r in rows148], "edges": rows148}], "notes": {}}
+f148 = st145.check_investigation(inv148)["file"]
+t148 = st145.to_graph(f148)
+ids148 = {n["id"] for n in t148["nodes"]}
+sm148 = next(n for n in t148["nodes"] if n.get("sum"))
+check("format 2: five counterparties drawn, three in one summary node with members, count, value",
+      ids148 == {S148, *CPS148[:5], sm148["id"]} and sm148["members"] == sorted(CPS148[5:])
+      and sm148["summary"]["count"] == 3 and sm148["summary"]["value"] == 12.0 and sm148["type"] == "summary",
+      str(sorted(ids148)))
+a148 = next(e for e in t148["edges"] if e["to"] == CPS148[0])
+check("two transfers to one counterparty are one arrow with both rows; the row's label is used",
+      a148["tx"] == 2 and a148["value"] == 10.5 and len(a148["rows"]) == 2
+      and next(n for n in t148["nodes"] if n["id"] == CPS148[0])["label"] == "Ex <b>")
+check("levels: the seed 0, its recipients 1", {n["id"]: n["level"] for n in t148["nodes"]}[CPS148[1]] == 1
+      and next(n for n in t148["nodes"] if n["root"])["id"] == S148)
+inv148b = dict(inv148, chainrecon_steps=1)
+inv148b.pop("fanout")
+t148b = st145.to_graph(st145.check_investigation(inv148b)["file"])
+check("format 1 (fanout 20): all eight drawn, no summary", not any(n.get("sum") for n in t148b["nodes"])
+      and len(t148b["nodes"]) == 9)
+fx148 = {a: {"entity": {"id": "ex", "name": "Ex"}, "cluster": None, "type": "exchange", "label": "Ex"} for a in CPS148[:3]}
+gr148 = st145.to_graph(f148, fx148, "entity")
+check("grouped by entity: three members become one group node in the export shape",
+      sum(1 for n in gr148["nodes"] if n.get("group")) == 1 and len(gr148["nodes"]) == len(t148["nodes"]) - 2)
+x148 = export147.render(gr148, "eth", "graphml")
+check("the exporters take it: summary members and group members as attributes",
+      '<data key="n_members">' in x148 and '<data key="n_kind">summary</data>' in x148 and "Ex · 3 addresses" in x148)
+if node100:
+    defs148 = "\n".join(js_decl100(n) for n in ("short", "drawnSet", "autoSummaries", "journalGraph"))
+    js148 = (defs148 + "\nconst LIMITS={nodes:300,transfers:3000,fanout:20};\nconst g=journalGraph(" + json100.dumps(dict(f148, notes={}))
+             + ");\nprocess.stdout.write(JSON.stringify({n:g.nodes.map(x=>[x.id,x.level]),e:g.edges.map(x=>[x.from,x.to,x.symbol,x.value,x.tx])}));")
+    r148 = sp100.run([node100, "-"], input=js148, capture_output=True, text=True, timeout=30)
+    o148 = json100.loads(r148.stdout) if r148.returncode == 0 else {"n": [], "e": []}
+    check("the page's journalGraph and steptrace.to_graph draw the same nodes, levels and arrows",
+          sorted(map(tuple, o148["n"])) == sorted((n["id"], n["level"]) for n in t148["nodes"])
+          and sorted(map(tuple, o148["e"])) == sorted((e["from"], e["to"], e["symbol"], e["value"], e["tx"])
+                                                      for e in t148["edges"]), r148.stderr[:300] or str(o148)[:300])
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

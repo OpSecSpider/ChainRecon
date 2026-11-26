@@ -14,7 +14,7 @@
 ## 3. Exports
 
 - [x] 3.1 `export.py`: node attributes `entity_id`, `entity_name`, `cluster_id`, `cluster_confidence`, `risk`, `risk_categories`; summary nodes from `others`; CSV columns appended (decision 5). Verify: selftest — GraphML/GEXF attributes, "+17 recipients" summary node, CSV header order (first 16 columns unchanged), formula in an entity name neutralised, hostile name escaped in XML.
-- [ ] 3.2 `steptrace.to_graph(file, facts, group)`: a checked step graph turned into the export shape (drawn nodes, summaries with members, joined edges, groups when asked). Verify: selftest — shapes for a format 1 and a format 2 file, with and without grouping.
+- [x] 3.2 `steptrace.to_graph(file, facts, group)`: a checked step graph turned into the export shape (drawn nodes, summaries with members, joined edges, groups when asked). Verify: selftest — shapes for a format 1 and a format 2 file, with and without grouping.
 
 ## 4. Case file
 
