@@ -15,13 +15,16 @@
                "Import Graph from Table" (map `from` and `to` to a
                cryptocurrency-address entity), Neo4j's LOAD CSV, a spreadsheet.
 
-Both take the dict `trace.build_graph` returns, the same graph the web UI draws.
+Both take the dict `trace.build_graph` returns, the same graph the web UI draws, or a
+step graph turned into that shape (`steptrace.to_graph`). Every export carries what this
+machine knows about each address — entity, stored cluster, risk (add-graph-groups
+decision 5) — and the counterparties a trace left out as one `summary` node each.
 """
 import csv
 import io
 import math
 from collections import defaultdict
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 from xml.sax.saxutils import quoteattr as _quoteattr
 
 from chainrecon import chains, untrusted
@@ -31,7 +34,8 @@ from chainrecon import chains, untrusted
 COLORS = {"exchange": (63, 223, 135), "mixer": (196, 140, 255), "sanctioned": (255, 107, 96),
           "scam": (255, 107, 96), "bridge": (63, 216, 232), "dex": (77, 157, 255),
           "service": (77, 157, 255), "coinjoin": (240, 120, 200),
-          "lightning-channel": (245, 185, 66), "xmr-atomic-swap": (255, 138, 61), "unknown": (96, 108, 128)}
+          "lightning-channel": (245, 185, 66), "xmr-atomic-swap": (255, 138, 61), "unknown": (96, 108, 128),
+          "summary": (255, 200, 87)}
 NOTABLE = {"exchange", "mixer", "sanctioned", "scam", "bridge", "coinjoin", "lightning-channel", "xmr-atomic-swap"}
 X_STEP, Y_STEP = 360.0, 150.0
 
@@ -40,12 +44,18 @@ X_STEP, Y_STEP = 360.0, 150.0
 NODE_KEYS = [("label", "string"), ("kind", "string"), ("hop", "int"), ("root", "boolean"),
              ("trail_ends", "boolean"), ("history_cut", "string"), ("chain", "string"),
              ("explorer", "string"),
-             ("x", "float"), ("y", "float"), ("size", "float"), ("r", "int"), ("g", "int"), ("b", "int")]
+             ("x", "float"), ("y", "float"), ("size", "float"), ("r", "int"), ("g", "int"), ("b", "int"),
+             ("entity_id", "string"), ("entity_name", "string"), ("cluster_id", "string"),
+             ("cluster_confidence", "string"), ("risk", "int"), ("risk_categories", "string"),
+             ("count", "int"), ("value", "double"), ("transfers", "int")]
+FACT_KEYS = ("entity_id", "entity_name", "cluster_id", "cluster_confidence", "risk", "risk_categories")
 EDGE_KEYS = [("amount", "double"), ("symbol", "string"), ("usd", "double"), ("transfers", "int"),
              ("memo", "string"), ("weight", "double")]
 CSV_HEAD = ["from", "from_label", "from_kind", "to", "to_label", "to_kind", "amount", "symbol",
             "usd", "transfers", "memo", "chain", "from_explorer", "to_explorer",
-            "from_history_cut", "to_history_cut"]
+            "from_history_cut", "to_history_cut",
+            # added by add-graph-groups after the existing columns, so old imports keep their positions
+            "from_entity", "from_cluster", "from_risk", "to_entity", "to_cluster", "to_risk"]
 
 # Memos, labels and explorer names come from the chain or from imported datasets,
 # where anyone can write "=HYPERLINK(...)" or "<script>": cells go through
@@ -56,6 +66,50 @@ escape = untrusted.xml
 
 def quoteattr(v) -> str:
     return _quoteattr(untrusted.xml_text(v))
+
+
+def _facts_attrs(f: dict) -> dict:
+    ent, k = f.get("entity") or {}, f.get("cluster") or {}
+    return {"entity_id": ent.get("id") or "", "entity_name": ent.get("name") or ent.get("id") or "",
+            "cluster_id": "" if k.get("id") is None else str(k["id"]),
+            "cluster_confidence": k.get("confidence") or "",
+            "risk": f.get("risk"),
+            "risk_categories": ", ".join(c.get("category", "") for c in f.get("risk_categories") or [])}
+
+
+def _summary_node(n: dict, direction: str) -> tuple:
+    """A traced node's `others` (counterparties left out by branching) as a node and an edge."""
+    o = n["others"]
+    who = "senders" if direction == "in" else "recipients"
+    sid = f"others:{n['id']}:{direction}"
+    node = {"id": sid, "type": "summary", "label": f"+{o.get('count', 0)} {who}", "short": f"+{o.get('count', 0)} {who}",
+            "level": n.get("level", 0) + 1, "summary": {"count": o.get("count", 0), "value": o.get("value") or 0,
+                                                       "transfers": o.get("tx") or 0}}
+    a, b = (sid, n["id"]) if direction == "in" else (n["id"], sid)
+    edge = {"from": a, "to": b, "value": o.get("value") or 0, "tx": o.get("tx") or 0, "usd": o.get("usd")}
+    return node, edge
+
+
+def prepare(graph: dict, chain: str, facts: Optional[Dict[str, dict]] = None) -> dict:
+    """The graph with each address node's facts and the trace's left-out counterparties
+    as summary nodes. Facts come from this machine's databases (graphfacts), never the
+    network; `facts` given (a step graph's) are used as they are. Idempotent."""
+    if graph.get("_prepared"):
+        return graph
+    from chainrecon import graphfacts
+    nodes, edges = [dict(n) for n in graph.get("nodes", [])], list(graph.get("edges", []))
+    addrs = [n["id"] for n in nodes if n.get("type") not in ("summary", "coinjoin") and not n.get("summary")
+             and not str(n["id"]).startswith(("coinjoin:", "others:", "summary:"))]
+    got = facts if facts is not None else graphfacts.facts(chain, addrs)
+    extra_n, extra_e = [], []
+    for n in nodes:
+        if n["id"] in got:
+            n["facts"] = _facts_attrs(got[n["id"]])
+        if n.get("others") and (n["others"].get("count") or 0) > 0:
+            sn, se = _summary_node(n, graph.get("direction", "out"))
+            extra_n.append(sn)
+            extra_e.append(se)
+    return dict(graph, nodes=nodes + extra_n, edges=edges + extra_e, _prepared=True)
 
 
 def layout(graph: dict) -> Dict[str, Tuple[float, float]]:
@@ -114,10 +168,14 @@ def _node_attrs(n: dict, chain: str, pos: Tuple[float, float]) -> dict:
     kind = _kind(n)
     r, g, b = COLORS.get(kind, COLORS["unknown"])
     size = 50.0 if n.get("root") else 36.0 if kind in NOTABLE else 28.0
+    f = n.get("facts") or {}
+    sm = n.get("summary") if isinstance(n.get("summary"), dict) else {}
     return {"label": n.get("label") or n.get("short") or n["id"], "kind": kind,
             "hop": n.get("level", 0), "root": bool(n.get("root")), "trail_ends": bool(n.get("terminal")),
-            "history_cut": _cut_attr(n), "chain": chain, "explorer": _explorer(n, chain),
-            "x": round(pos[0], 1), "y": round(pos[1], 1), "size": size, "r": r, "g": g, "b": b}
+            "history_cut": _cut_attr(n), "chain": chain, "explorer": "" if kind == "summary" else _explorer(n, chain),
+            "x": round(pos[0], 1), "y": round(pos[1], 1), "size": size, "r": r, "g": g, "b": b,
+            **{k: f.get(k) for k in FACT_KEYS},
+            "count": sm.get("count"), "value": sm.get("value"), "transfers": sm.get("transfers")}
 
 
 def _edge_attrs(e: dict, symbol: str) -> dict:
@@ -139,6 +197,7 @@ def _val(v, kind: str) -> str:
 
 def to_graphml(graph: dict, chain: str) -> str:
     """GraphML 1.0, directed: money flows along the edges."""
+    graph = prepare(graph, chain)
     symbol = graph.get("symbol", "")
     pos = layout(graph)
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
@@ -168,10 +227,14 @@ def to_gexf(graph: dict, chain: str) -> str:
     """GEXF, Gephi's own format: the layout, colour, size and edge thickness go in
     its viz: elements, which Gephi always applies on open; the data rides along
     as attributes, ready for its filters and partitions."""
+    graph = prepare(graph, chain)
     symbol = graph.get("symbol", "")
     pos = layout(graph)
     node_cols = [("kind", "string"), ("hop", "integer"), ("root", "boolean"), ("trail_ends", "boolean"),
-                 ("history_cut", "string"), ("chain", "string"), ("explorer", "string")]
+                 ("history_cut", "string"), ("chain", "string"), ("explorer", "string"),
+                 ("entity_id", "string"), ("entity_name", "string"), ("cluster_id", "string"),
+                 ("cluster_confidence", "string"), ("risk", "integer"), ("risk_categories", "string"),
+                 ("count", "integer"), ("value", "double"), ("transfers", "integer")]
     edge_cols = [("amount", "double"), ("symbol", "string"), ("usd", "double"), ("transfers", "integer"),
                  ("memo", "string")]
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
@@ -190,7 +253,7 @@ def to_gexf(graph: dict, chain: str) -> str:
         out.append(f'      <node id={quoteattr(n["id"])} label={quoteattr(a["label"])}>')
         out.append("        <attvalues>" + "".join(
             f'<attvalue for="{k}" value={quoteattr(_val(a[k], t) if t == "boolean" else str(a[k]))}/>'
-            for k, t in node_cols) + "</attvalues>")
+            for k, t in node_cols if a[k] is not None) + "</attvalues>")
         out.append(f'        <viz:size value="{a["size"]}"/>')
         out.append(f'        <viz:position x="{a["x"]}" y="{a["y"]}" z="0.0"/>')
         out.append(f'        <viz:color r="{a["r"]}" g="{a["g"]}" b="{a["b"]}" a="1.0"/>')
@@ -213,6 +276,7 @@ def to_gexf(graph: dict, chain: str) -> str:
 
 def to_csv(graph: dict, chain: str) -> str:
     """One row per edge, both ends described — what a link-analysis import wants."""
+    graph = prepare(graph, chain)
     symbol = graph.get("symbol", "")
     nodes = {n["id"]: n for n in graph.get("nodes", [])}
     buf = io.StringIO()
@@ -225,8 +289,15 @@ def to_csv(graph: dict, chain: str) -> str:
             e["from"], a.get("label") or "", _kind(a),
             e["to"], b.get("label") or "", _kind(b),
             ea["amount"], symbol, "" if ea["usd"] is None else ea["usd"], ea["transfers"],
-            ea["memo"], chain, _explorer(a, chain), _explorer(b, chain), _cut_attr(a), _cut_attr(b))])
+            ea["memo"], chain, "" if _kind(a) == "summary" else _explorer(a, chain),
+            "" if _kind(b) == "summary" else _explorer(b, chain), _cut_attr(a), _cut_attr(b),
+            *_csv_facts(a), *_csv_facts(b))])
     return buf.getvalue()
+
+
+def _csv_facts(n: dict) -> tuple:
+    f = n.get("facts") or {}
+    return (f.get("entity_name") or "", f.get("cluster_id") or "", "" if f.get("risk") is None else f["risk"])
 
 
 FORMATS = {"gexf": (to_gexf, "application/gexf+xml"), "graphml": (to_graphml, "application/graphml+xml"),

@@ -7057,7 +7057,11 @@ try:
           "others" not in str(tree107) and "more" not in str(tree107).lower(), "")
     from chainrecon import export as export107
     gml107 = export107.render(g107, "eth", "graphml")
-    check("GraphML export unchanged by others (no such key)", "others" not in gml107, "")
+    # add-graph-groups decision 5: what branching left out is one summary node in exports
+    check("GraphML export: the 40 left out are one summary node \"+40 recipients\" joined to the seed",
+          f'<node id="others:{SEED107}:out">' in gml107 and "+40 recipients" in gml107
+          and '<data key="n_kind">summary</data>' in gml107 and '<data key="n_count">40</data>' in gml107
+          and f'source="{SEED107}" target="others:{SEED107}:out"' in gml107, "")
 finally:
     ch107.transfers, prices107.native_price = saved107
 
@@ -8095,7 +8099,9 @@ try:
           and nodes121.get(ME121, {}).get("entity") is None, str(nodes121)[:300])
     from chainrecon import export as export121
     gml121 = export121.to_graphml(gr121, "eth") + export121.to_gexf(gr121, "eth")
-    check("GraphML and GEXF exports carry no entity attribute", "entity" not in gml121 and "Fix K 1" in gml121)
+    # add-graph-groups decision 5: exports carry each node's entity
+    check("GraphML and GEXF exports carry the entity attribute", '<data key="n_entity_id">fixk</data>' in gml121
+          and 'for="entity_id" value="fixk"' in gml121 and "Fix K 1" in gml121)
     html121 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
     check("the side panel shows the entity name as escaped text with its id as a tooltip",
           "(p.entity?kv('entity',`<span title=\"${esc(p.entity.id)} · ${esc(p.entity.how)}\">${esc(p.entity.name)}</span>`):'')" in html121)
@@ -9798,6 +9804,47 @@ check("a saved investigation holds no facts, groups or grouping mode",
       all(w not in save146 for w in ("FACTS", "UNGROUPED", "groupBy", "group")) and save146 != "", save146[:200])
 check("the Group by control offers none, entity and cluster",
       'id="groupBy"' in html146 and all(f'<option value="{v}">' in html146 for v in ("none", "entity", "cluster")))
+
+section("147. Exports carry entity, cluster, risk and summary nodes; CSV columns appended (add-graph-groups 3.1)")
+from chainrecon import export as export147
+import csv as csv147, io as io147
+S147 = "0x" + "5" * 40
+g147 = {"symbol": "ETH", "direction": "out", "nodes": [
+            {"id": S147, "root": True, "level": 0, "type": "unknown", "label": "",
+             "others": {"count": 17, "value": 12.5, "tx": 20, "usd": None}},
+            {"id": BN143, "level": 1, "type": "exchange", "label": "Binance 14 (hot wallet)"}],
+        "edges": [{"from": S147, "to": BN143, "value": 3.0, "tx": 2, "usd": None}]}
+labels._KNOWN.clear()
+labels._load()
+gexf147 = export147.render(g147, "eth", "gexf")
+check("GEXF: the Binance node has entity_id binance and risk 20",
+      'for="entity_id" value="binance"' in gexf147 and 'for="risk" value="20"' in gexf147, gexf147[:200])
+gml147 = export147.render(g147, "eth", "graphml")
+check("GraphML: a summary node \"+17 recipients\" of kind summary with count, value and transfers",
+      f'<node id="others:{S147}:out">' in gml147 and "+17 recipients" in gml147 and '<data key="n_count">17</data>' in gml147
+      and '<data key="n_value">12.5</data>' in gml147 and '<data key="n_transfers">20</data>' in gml147)
+rows147 = list(csv147.reader(io147.StringIO(export147.render(g147, "eth", "csv"))))
+check("CSV: the first 16 columns keep their order and the new ones follow to_history_cut",
+      rows147[0][:16] == ["from", "from_label", "from_kind", "to", "to_label", "to_kind", "amount", "symbol", "usd",
+                          "transfers", "memo", "chain", "from_explorer", "to_explorer", "from_history_cut",
+                          "to_history_cut"]
+      and rows147[0][16:] == ["from_entity", "from_cluster", "from_risk", "to_entity", "to_cluster", "to_risk"], str(rows147[0]))
+row147 = next(r for r in rows147[1:] if r[3] == BN143)
+check("CSV: the edge to Binance has to_entity and to_risk 20", row147[19] == "binance" and row147[21] == "20", str(row147))
+sum147 = next(r for r in rows147[1:] if r[5] == "summary")
+check("CSV: the summary is one row whose other end is kind summary, \"+17 recipients\" (leading + neutralised), no explorer link",
+      sum147[4] == "'+17 recipients" and sum147[13] == "" and sum147[9] == "20", str(sum147))
+EVILF147 = {"entity": {"id": "=x", "name": '=HYPERLINK("http://x")'}, "cluster": {"id": 3, "confidence": "<b>"},
+            "risk": 0, "risk_categories": [{"category": "scam"}]}
+p147 = export147.prepare(g147, "eth", facts={BN143: EVILF147, S147: {}})
+rows147 = list(csv147.reader(io147.StringIO(export147.to_csv(p147, "eth"))))
+check("CSV: a formula in an entity name is neutralised", any(r[19] == "'=HYPERLINK(\"http://x\")" for r in rows147[1:]),
+      str(rows147[1:]))
+x147 = export147.to_graphml(p147, "eth") + export147.to_gexf(p147, "eth")
+check("XML: entity name and cluster confidence escaped", "<b>" not in x147 and "&lt;b&gt;" in x147
+      and "'=HYPERLINK(\"http://x\")'" in x147, "")
+check("prepare is idempotent: a prepared graph gets no second summary",
+      len(export147.prepare(p147, "eth")["nodes"]) == 3)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
