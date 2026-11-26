@@ -10021,6 +10021,37 @@ try:
 finally:
     case110.CASES_DIR, pdf150.document, pdf150.available, cf149._pdf_graph = saved150
 
+section("151. case export --format graphml|gexf|csv: one step graph through the exporters (add-graph-groups 4.3)")
+tmp151 = Path110(tempfile110.mkdtemp(prefix="cr151-"))
+saved151 = case110.CASES_DIR
+try:
+    case110.CASES_DIR = tmp151 / "cases"
+    case110.new("theft")
+    (tmp151 / "g.json").write_text(json100.dumps(inv148), encoding="utf-8")
+    case110.add_graph("theft", str(tmp151 / "g.json"))
+    case110.add_graph("theft", str(tmp151 / "g.json"))
+    outs151 = {}
+    for fmt in ("graphml", "gexf", "csv"):
+        r = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--graph", "1", "--format", fmt,
+                                            "--out", str(tmp151 / "out")])
+        p = tmp151 / "out" / f"theft-graph1.{fmt}"
+        outs151[fmt] = p.read_text(encoding="utf-8") if p.exists() else ""
+        check(f"--format {fmt} writes theft-graph1.{fmt}", r.exit_code == 0 and outs151[fmt], r.output[-200:])
+    check("GraphML: one node per drawn address and the summary, with entity and risk attributes",
+          outs151["graphml"].count("<node ") == 7 and '<data key="n_kind">summary</data>' in outs151["graphml"]
+          and 'attr.name="entity_id"' in outs151["graphml"] and '<data key="n_risk">0</data>' in outs151["graphml"])
+    rows151 = list(csv147.reader(io147.StringIO(outs151["csv"])))
+    check("CSV: the same header as trace --export, one row per arrow",
+          rows151[0] == export147.CSV_HEAD and len(rows151) == 7, str(len(rows151)))
+    r151 = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--graph", "1", "--graph", "2", "--format", "csv",
+                                           "--out", str(tmp151 / "two")])
+    check("two graphs with a link-analysis format are refused and nothing is written",
+          r151.exit_code == 1 and "--format csv takes exactly one --graph" in r151.output and not (tmp151 / "two").exists())
+    r151 = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--format", "pdf"])
+    check("an unknown format is refused", r151.exit_code == 1 and "--format must be" in r151.output)
+finally:
+    case110.CASES_DIR = saved151
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
