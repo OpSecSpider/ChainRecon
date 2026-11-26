@@ -88,7 +88,7 @@ Largest structure in memory: one cluster's member dicts, up to 10,000 (as in 4.6
 
 ### 5. Storage
 
-`clusters` gains `seed_entity TEXT` and `seeds TEXT` (a JSON list of `{address, source}`), added by `ALTER TABLE` when the store opens, defaulting to NULL. Member rows are unchanged. Each mixer has one seeded cluster per chain and method. `mixers grow` finds it by `seed_entity`.
+`clusters` gains `seed_entity TEXT`, `seeds TEXT` (a JSON list of `{address, source, basis, gone}`) and `meets TEXT` (decision 6), added by `ALTER TABLE` when the store opens, defaulting to NULL. Member rows are unchanged. Each mixer has one seeded cluster per chain and method. `mixers grow` finds it by `seed_entity`.
 
 - **Incremental.** A later run reads unread seeds and members only.
 - **New seeds.** A seed added later (a new list import) is inserted at distance 0 and read on the next run.
@@ -101,7 +101,7 @@ In `cluster.grow()` without `seed_entity`, a candidate member is handled as foll
 - If it is in a seeded cluster (looked up in `cluster_members` and then `clusters.seed_entity`), or is a seed of a catalogue mixer, it is not added.
 - The cluster records it under `not_expanded` with the reason "reaches Blender.io (mixer; heuristic cluster)". The cluster is then incomplete.
 
-It is not merged. The member stays in the mixer cluster (the primary key allows one cluster per address and method).
+It is not merged. The member stays in the mixer cluster (the primary key allows one cluster per address and method). The meeting is stored in a third new column, `clusters.meets` (JSON: address, mixer, linking transaction), because the address cannot also be a member of the ordinary cluster. `cluster ADDRESS` on a mixer's seed or a member of its cluster exits with an error that names the mixer and points to `mixers show` (offline it shows the stored mixer cluster).
 
 In a seeded run, reaching a member of an ordinary stored cluster merges that cluster into the mixer cluster as today. A user's cluster that co-spent with the mixer's wallet is the mixer's (common-input). The output names the merged cluster's seed so the investigator sees the claim.
 

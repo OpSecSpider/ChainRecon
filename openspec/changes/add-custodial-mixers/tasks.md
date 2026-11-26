@@ -10,8 +10,8 @@
 ## 2. Seeded clusters
 
 - [x] 2.1 `store.py`: `clusters.seed_entity` and `seeds` columns via `ALTER TABLE` on open (old stores keep working), lookup of a seeded cluster by entity, member lookup returning `seed_entity`. Verify: selftest — open a 4.6-era store and add the columns; reload a seeded cluster.
-- [ ] 2.2 `cluster.grow()` seeded mode (decision 4) covering: all seeds at distance 0 read first; own seeds and members expanded; other services not expanded; probable-service stop off; caps 25 / 2,000 (max 500 / 10,000); stop text with seeds and members left; new seed added and gone seed marked (decision 5). Verify: selftest with stubbed `raw_txs` — two seeds and a co-signer; an exchange is not expanded; 45 seeds stop at 25 reads with the stated text; the second run reads the 20 remaining seeds first; a cut member; `--offline` makes no request; a cap above the maximum is refused before reads.
-- [ ] 2.3 Ordinary growth stops at mixer seeds and seeded clusters, and nothing is merged into them. A seeded run absorbs an ordinary cluster. Two mixers are not merged (decision 6). Verify: selftest — each of the three cases, with the output text, and the existing 4.6 merge checks unchanged.
+- [x] 2.2 `cluster.grow()` seeded mode (decision 4) covering: all seeds at distance 0 read first; own seeds and members expanded; other services not expanded; probable-service stop off; caps 25 / 2,000 (max 500 / 10,000); stop text with seeds and members left; new seed added and gone seed marked (decision 5). Verify: selftest with stubbed `raw_txs` — two seeds and a co-signer; an exchange is not expanded; 45 seeds stop at 25 reads with the stated text; the second run reads the 20 remaining seeds first; a cut member; `--offline` makes no request; a cap above the maximum is refused before reads.
+- [x] 2.3 Ordinary growth stops at mixer seeds and seeded clusters, and nothing is merged into them. A seeded run absorbs an ordinary cluster. Two mixers are not merged (decision 6). Verify: selftest — each of the three cases, with the output text, and the existing 4.6 merge checks unchanged.
 
 ## 3. Leads and output
 

@@ -7,6 +7,10 @@ A member whose shown label is of type `exchange`, `service`, `mixer`, `dex` or `
 - **WHEN** a member is labelled "Binance" (exchange)
 - **THEN** its history is not read, the cluster is incomplete and the output says "reaches Binance (exchange) — not expanded"
 
+#### Scenario: Cluster asked for a mixer's address
+- **WHEN** `cluster ADDRESS` runs for a member of Blender.io's seeded cluster or one of its seeds
+- **THEN** it exits with an error naming Blender.io as a mixer's heuristic cluster and pointing to `mixers show`, and reads nothing
+
 #### Scenario: Ordinary cluster reaches a mixer cluster
 - **WHEN** `cluster ADDRESS` grows to an unlabelled address that is a member of Blender.io's seeded cluster
 - **THEN** that address is not added or read, the cluster is incomplete and the output says "reaches Blender.io (mixer; heuristic cluster) — not expanded"

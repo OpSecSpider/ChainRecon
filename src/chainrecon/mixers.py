@@ -134,3 +134,52 @@ def seeds(rec: dict) -> Dict[str, object]:
 def _case_sensitive(key: str) -> bool:
     """A lower-cased key of a chain that spells addresses with case (base58)."""
     return not re.match(r"^(0x|bc1|tb1|ltc1)", key) and bool(re.search(r"[a-z]", key))
+
+
+def mixer_of(address: str) -> Optional[dict]:
+    """The catalogue mixer an address is a seed of: its shown label's entity is the
+    mixer's record (an official-list holder or a cited known.json entry). Local only."""
+    hit = labels.lookup(address)
+    ent = (hit or {}).get("entity")
+    if not isinstance(ent, dict) or not ent.get("id") or ent.get("missing"):
+        return None
+    rec = labels.entity(ent["id"])
+    return dict(rec) if rec and rec.get("mixer") else None
+
+
+def name_of(entity_id: Optional[str]) -> str:
+    rec = labels.entity(entity_id or "") if entity_id else None
+    return rec["name"] if rec else (entity_id or "")
+
+
+DEFAULT_MAX_ADDRESSES = 2_000      # a mixer is a service: the address cap is the bound (decision 4)
+
+
+def grow(rec: dict, max_reads: Optional[int] = None, max_addresses: Optional[int] = None,
+         fresh: Optional[bool] = None, progress=None) -> Dict[str, object]:
+    """Grow (or, offline, show) the mixer's seeded cluster on each of its chains.
+
+    {mixer: {id, name, mixer}, seeds, notes, clusters: {chain: cluster JSON or None}}.
+    Caps are checked before anything is read; seeds whose spelling was lost are
+    listed but not read."""
+    from chainrecon import chains as _chains, cluster
+    ma = DEFAULT_MAX_ADDRESSES if max_addresses is None else max_addresses
+    wanted = list((rec.get("mixer") or {}).get("chains") or ["btc"])
+    caps = {c: cluster.check_caps(c, ma, max_reads) for c in wanted}      # raises before any read
+    sd = seeds(rec)
+    out: Dict[str, object] = {"mixer": {"id": rec["id"], "name": rec["name"], "mixer": rec.get("mixer")},
+                              "seeds": sd["seeds"], "notes": list(sd["notes"]), "clusters": {}}
+    for chain in wanted:
+        readable = [s for s in sd["seeds"] if s["chain"] == chain and not s["spelling_lost"]]
+        stored = store_id = None
+        from chainrecon import store
+        store_id = store.cluster_seeded(chain, cluster.METHOD, rec["id"])
+        if _chains.OFFLINE or not readable:
+            stored = cluster.result(store.cluster_load(store_id), offline=_chains.OFFLINE) \
+                if store_id is not None else None
+            out["clusters"][chain] = stored
+            continue
+        out["clusters"][chain] = cluster.grow(readable[0]["address"], chain, caps[chain]["max_addresses"],
+                                              caps[chain]["max_reads"], fresh, progress,
+                                              seeds=readable, seed_entity=rec["id"])
+    return out

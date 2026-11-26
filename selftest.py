@@ -10238,8 +10238,8 @@ try:
     c155.commit()
     c155.close()
     cols155 = [r[1] for r in store._conn().execute("PRAGMA table_info(clusters)")]
-    check("a 4.6-era store gains clusters.seed_entity and seeds, keeps its cluster, version 13",
-          cols155[-2:] == ["seed_entity", "seeds"]
+    check("a 4.6-era store gains clusters.seed_entity, seeds and meets, keeps its cluster, version 13",
+          cols155[-3:] == ["seed_entity", "seeds", "meets"]
           and store._conn().execute("PRAGMA user_version").fetchone()[0] == 13
           and store.cluster_load(1)["seed"] == "OLD155" and store.cluster_load(1)["seed_entity"] is None)
     seeds155 = json155.dumps([{"address": "S1", "source": "os-us_ofac_sdn"}, {"address": "S2", "source": "os-us_ofac_sdn"}])
@@ -10262,6 +10262,200 @@ try:
           and {x["id"]: x["seed_entity"] for x in store.cluster_list()}[k155] == "cr:blender")
 finally:
     store.DB_PATH = real155
+
+section("156. A mixer's cluster grown from all its seeds: caps, stop text, incremental, offline (add-custodial-mixers 2.2)")
+import pathlib as pathlib156
+from chainrecon import mixers as mixers156, cluster as cl156
+from chainrecon.labels import bulk as bulk156
+dir156 = pathlib156.Path(tempfile.mkdtemp())
+real156 = (bulk156.DB_PATH, bulk156.HIDDEN_PATH)
+saved156 = (bitcoin.co_inputs, chains.OFFLINE, chains.FORCE_FRESH)
+bulk156.DB_PATH, bulk156.HIDDEN_PATH = dir156 / "bulk_labels.sqlite", dir156 / "hidden_labels.json"
+bulk156._reset()
+G156, READS156 = {}, []
+BLH156, SBH156 = "os:NK-KufmBdWzVt6DBj8Ertkgoh", "os:NK-3vNcvaCkqnTczbAYtrBVqj"
+
+
+def seed156(n):
+    return f"bc1qblender{n:03d}"
+
+
+def co156(address, chain="btc", max_txs=None):
+    READS156.append(address)
+    if callable(G156.get("*")):
+        return G156["*"](address)
+    return {"links": G156.get(address, []), "txs": 10, "cut": address in G156.get("_cut", ())}
+
+
+def ofac156(rows):
+    bulk156.replace_dataset({"dataset": "os-us_ofac_sdn", "title": "OFAC SDN", "source": "OFAC",
+                             "source_kind": "official-list", "url": "", "licence": "", "imported_at": "2026-11-25"},
+                            [{"key": k, "chain": "btc", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "sanctioned", "upstream": "", "licence": "", "imported_at": "2026-11-25",
+                              "lastmod": "", "confidence": "", "strength": 3, "kind": "attribution", "actor": a,
+                              "sanction": '{"list": "OFAC SDN", "program": "CYBER2"}'} for k, a in rows])
+
+
+BL156 = mixers156.find("blender")
+bitcoin.co_inputs = co156
+chains.OFFLINE, chains.FORCE_FRESH = False, False
+try:
+    store.clear()
+    labels._KNOWN.clear()
+    labels._load()
+    ofac156([(seed156(1), BLH156), (seed156(2), BLH156)])
+    G156.update({seed156(1): [{"txid": "t1", "inputs": ["bc1qa156"], "wide": False, "coinjoin": None}],
+                 "bc1qa156": [{"txid": "t1", "inputs": [seed156(1)], "wide": False, "coinjoin": None},
+                              {"txid": "t2", "inputs": ["bc1qbinance156"], "wide": False, "coinjoin": None}]})
+    labels._KNOWN["bc1qbinance156"] = {"name": "Binance", "type": "exchange", "source": "fixture"}
+    g156 = mixers156.grow(BL156)["clusters"]["btc"]
+    d156 = {m["address"]: (m["distance"], m["via_tx"], m["not_expanded"]) for m in g156["members"]}
+    check("two seeds at distance 0 and a co-signer at distance 1 via its transaction",
+          d156[seed156(1)][:2] == (0, None) and d156[seed156(2)][:2] == (0, None)
+          and d156["bc1qa156"][:2] == (1, "t1"), str(d156))
+    check("an exchange met is kept, not read, and named",
+          d156["bc1qbinance156"][2] == "Binance (exchange)" and "bc1qbinance156" not in READS156
+          and "reaches Binance (exchange) — not expanded" in g156["stop_reason"] and not g156["complete"],
+          g156["stop_reason"])
+    check("heuristic common-input, seeded from Blender.io, confidence reason names the seed source",
+          g156["kind"] == "heuristic" and g156["method"] == "common-input"
+          and g156["seeded_from"] == {"entity": "cr:blender", "name": "Blender.io", "source": "os-us_ofac_sdn"}
+          and g156["confidence_reason"].endswith("; seeds from os-us_ofac_sdn"), str(g156["seeded_from"]))
+    check("seeds are read before other members",
+          READS156[:2] == [seed156(1), seed156(2)], str(READS156))
+
+    # 45 seeds and an endless supply of co-signers
+    store.clear()
+    G156.clear()
+    READS156.clear()
+    ofac156([(seed156(i), BLH156) for i in range(1, 46)])
+    CNT156 = {"n": 0}
+
+    def endless156(address):
+        CNT156["n"] += 1
+        return {"links": [{"txid": f"e{CNT156['n']}", "inputs": [f"bc1qn{CNT156['n']}x"], "wide": False,
+                           "coinjoin": None}], "txs": 3, "cut": False}
+    G156["*"] = endless156
+    g156 = mixers156.grow(BL156)["clusters"]["btc"]
+    check("45 seeds, defaults: 25 seeds read, stopped with seeds and members left",
+          g156["reads"] == 25 and set(READS156) <= {seed156(i) for i in range(1, 46)}
+          and "stopped after 25 histories read — 20 seeds and 25 members not read yet; run again to grow"
+          in g156["stop_reason"] and not g156["complete"], g156["stop_reason"])
+    first156 = set(READS156)
+    READS156.clear()
+    g156 = mixers156.grow(BL156)["clusters"]["btc"]
+    check("the second run reads the 20 remaining seeds first, none of the first 25",
+          len(READS156) == 25 and not (set(READS156) & first156)
+          and set(READS156[:20]) == {seed156(i) for i in range(1, 46)} - first156, str(READS156[:3]))
+
+    # a seed gone from the list, a new seed, a cut history
+    ofac156([(seed156(i), BLH156) for i in range(2, 47)])
+    G156.clear()
+    G156["_cut"] = (seed156(46),)
+    READS156.clear()
+    g156 = mixers156.grow(BL156, max_reads=500)["clusters"]["btc"]
+    sd156 = {x["address"]: x for x in g156["seeds"]}
+    check("a new seed joins at distance 0 and is read; a seed no longer listed stays a member marked gone",
+          seed156(46) in READS156 and {m["address"]: m["distance"] for m in g156["members"]}[seed156(46)] == 0
+          and sd156[seed156(1)].get("gone") and seed156(1) in {m["address"] for m in g156["members"]})
+    check("a member with a history longer than the depth is cut and the cluster incomplete",
+          "history-cut" in g156["stop_codes"] and not g156["complete"], str(g156["stop_codes"]))
+
+    # caps
+    READS156.clear()
+    try:
+        mixers156.grow(BL156, max_addresses=20_000)
+        e156 = ""
+    except cl156.ClusterError as e:
+        e156 = str(e)
+    check("--max-addresses above 10,000 is refused before any read", "10,000" in e156 and READS156 == [], e156)
+    chains.OFFLINE = True
+    g156 = mixers156.grow(BL156)["clusters"]["btc"]
+    check("offline: the stored cluster with its date, said offline, no request",
+          READS156 == [] and g156["offline"] and "offline — stored cluster only" in g156["stop_reason"]
+          and g156["size"] >= 46)
+    chains.OFFLINE = False
+
+    # no probable-service stop for a mixer
+    store.clear()
+    ofac156([(seed156(1), BLH156)])
+    G156.clear()
+    G156[seed156(1)] = [{"txid": "big", "inputs": [f"bc1qw{i}" for i in range(2_100)], "wide": True,
+                         "coinjoin": None}]
+    READS156.clear()
+    g156 = mixers156.grow(BL156, max_reads=2, max_addresses=3_000)["clusters"]["btc"]
+    check("past 2,000 addresses a mixer's cluster keeps growing: the address cap is the bound",
+          g156["reads"] == 2 and "probable-service" not in g156["stop_codes"] and g156["size"] == 2_101,
+          str((g156["reads"], g156["stop_codes"], g156["size"])))
+
+    # spelling lost and no seeds
+    store.clear()
+    ofac156([("1boatslrhtknngkdxeeobr76b53lettpyt", BLH156)])
+    READS156.clear()
+    r156 = mixers156.grow(BL156)
+    check("a seed without its spelling is not read; the hint says to import again",
+          READS156 == [] and r156["clusters"]["btc"] is None and mixers156.SPELLING_HINT in r156["notes"])
+finally:
+    bitcoin.co_inputs, chains.OFFLINE, chains.FORCE_FRESH = saved156
+    bulk156.DB_PATH, bulk156.HIDDEN_PATH = real156
+    bulk156._reset()
+    labels._KNOWN.clear()
+    store.clear()
+
+section("157. Ordinary clusters stop at a mixer's; a mixer's takes in an ordinary one; two mixers stay apart (add-custodial-mixers 2.3)")
+bulk156.DB_PATH, bulk156.HIDDEN_PATH = dir156 / "bulk157.sqlite", dir156 / "hidden157.json"
+bulk156._reset()
+bitcoin.co_inputs = co156
+chains.OFFLINE, chains.FORCE_FRESH = False, False
+SB157 = mixers156.find("sinbad")
+try:
+    store.clear()
+    labels._KNOWN.clear()
+    labels._load()
+    ofac156([(seed156(1), BLH156), ("bc1qsinbad001", SBH156)])
+    G156.clear()
+    G156.update({seed156(1): [{"txid": "t1", "inputs": ["bc1qm157"], "wide": False, "coinjoin": None}]})
+    mixers156.grow(BL156)
+    G156.update({"bc1qu157": [{"txid": "u1", "inputs": ["bc1qm157", "bc1qq157"], "wide": False, "coinjoin": None}],
+                 "bc1qq157": [{"txid": "u1", "inputs": ["bc1qu157", "bc1qm157"], "wide": False, "coinjoin": None}]})
+    READS156.clear()
+    u157 = cl156.grow("bc1qu157", "btc")
+    mem157 = {m["address"] for m in u157["members"]}
+    check("an ordinary cluster does not take in a member of Blender.io's cluster and says where it stopped",
+          "bc1qm157" not in mem157 and "bc1qq157" in mem157 and not u157["complete"] and "mixer" in u157["stop_codes"]
+          and "reaches Blender.io (mixer; heuristic cluster) — not expanded" in u157["stop_reason"]
+          and store.cluster_entity_of("btc", "common-input", "bc1qm157") == "cr:blender", u157["stop_reason"])
+    G156["bc1qv157"] = [{"txid": "v1", "inputs": ["bc1qsinbad001"], "wide": False, "coinjoin": None}]
+    v157 = cl156.grow("bc1qv157", "btc")
+    check("an ordinary cluster stops at a mixer's seed not yet in any cluster",
+          [m["address"] for m in v157["members"]] == ["bc1qv157"]
+          and "reaches Sinbad (mixer; heuristic cluster) — not expanded" in v157["stop_reason"], v157["stop_reason"])
+    try:
+        cl156.grow("bc1qm157", "btc")
+        e157 = ""
+    except cl156.ClusterError as e:
+        e157 = str(e)
+    check("cluster on a member of a mixer's cluster names the mixer and points to mixers show",
+          "Blender.io (mixer; heuristic cluster)" in e157 and "mixers show" in e157, e157)
+    G156[seed156(1)] = [{"txid": "t1", "inputs": ["bc1qm157"], "wide": False, "coinjoin": None},
+                        {"txid": "t3", "inputs": ["bc1qq157"], "wide": False, "coinjoin": None}]
+    g157 = mixers156.grow(BL156, fresh=True)["clusters"]["btc"]
+    mem157 = {m["address"] for m in g157["members"]}
+    check("Blender.io's cluster takes in the ordinary cluster it reaches and names its seed and size",
+          {"bc1qu157", "bc1qq157"} <= mem157 and g157["merged_from"] == [{"seed": "bc1qu157", "size": 2}]
+          and store.cluster_entity_of("btc", "common-input", "bc1qu157") == "cr:blender", str(g157["merged_from"]))
+    G156["bc1qsinbad001"] = [{"txid": "s1", "inputs": ["bc1qm157"], "wide": False, "coinjoin": None}]
+    s157 = mixers156.grow(SB157)["clusters"]["btc"]
+    check("two mixers' clusters stay apart; Sinbad's says it reached Blender.io's",
+          [m["address"] for m in s157["members"]] == ["bc1qsinbad001"]
+          and "reaches Blender.io (mixer cluster) — not merged" in s157["stop_reason"]
+          and store.cluster_entity_of("btc", "common-input", "bc1qm157") == "cr:blender", s157["stop_reason"])
+finally:
+    bitcoin.co_inputs, chains.OFFLINE, chains.FORCE_FRESH = saved156
+    bulk156.DB_PATH, bulk156.HIDDEN_PATH = real156
+    bulk156._reset()
+    labels._KNOWN.clear()
+    store.clear()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

@@ -88,7 +88,8 @@ def _conn() -> sqlite3.Connection:
             coinjoins_skipped INTEGER DEFAULT 0,
             wide_links        INTEGER DEFAULT 0,
             seed_entity       TEXT,
-            seeds             TEXT
+            seeds             TEXT,
+            meets             TEXT
         );
         CREATE TABLE IF NOT EXISTS cluster_members (
             chain        TEXT NOT NULL,
@@ -204,9 +205,10 @@ def _conn() -> sqlite3.Connection:
         c.commit()
     if c.execute("PRAGMA user_version").fetchone()[0] < 13:
         # a custodial mixer's cluster grown from its published addresses
-        # (add-custodial-mixers decision 5): the mixer and its seeds. Old clusters keep NULL.
+        # (add-custodial-mixers decision 5): the mixer and its seeds; and where growth met
+        # a mixer's cluster it may not take in (decision 6). Old clusters keep NULL.
         cols = [r[1] for r in c.execute("PRAGMA table_info(clusters)")]
-        for col in ("seed_entity", "seeds"):
+        for col in ("seed_entity", "seeds", "meets"):
             if col not in cols:
                 c.execute(f"ALTER TABLE clusters ADD COLUMN {col} TEXT")
         c.execute("PRAGMA user_version=13")
@@ -484,7 +486,7 @@ def clear() -> None:
 
 CLUSTER_FIELDS = ("seed", "created_at", "updated_at", "params", "complete", "stop_reason",
                   "confidence", "confidence_reason", "coinjoins_skipped", "wide_links",
-                  "seed_entity", "seeds")
+                  "seed_entity", "seeds", "meets")
 MEMBER_FIELDS = ("address", "distance", "via_tx", "links", "wide", "read_at", "cut", "not_expanded")
 
 
