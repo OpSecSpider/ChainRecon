@@ -9610,6 +9610,51 @@ else:
     check("the cluster card escapes its text (node not found: source check only)",
           "esc(k.stop_reason" in defs142 and "esc(r.error)" in defs142)
 
+# ---------------------------------------------------------------- graph facts
+section("143. Graph facts: label, entity, risk, stored cluster; local only (add-graph-groups 1.1)")
+from chainrecon import graphfacts
+from chainrecon.fetchers import http as http143
+saved143 = (http143.request_json, http143.requests.get)
+def net143(*a, **k):
+    raise AssertionError("network used")
+http143.request_json = net143
+http143.requests.get = net143
+BN143 = "0x28c6c06298d514db089934071355e5743bf21d60"
+try:
+    store.clear()
+    labels._KNOWN.clear()
+    labels._load()
+    cid143 = store.cluster_create("btc", "common-input", "S143", "{}", 1000)
+    store.cluster_write(cid143, "btc", "common-input", {"confidence": "high", "complete": 0},
+                        [{"address": f"M143_{i}", "distance": min(i, 1)} for i in range(10_000)])
+    f143 = graphfacts.facts("eth", [BN143.upper().replace("0X", "0x"), BN143, "0x" + "9" * 40])
+    fb143 = f143[BN143]
+    check("an exchange address: type, entity binance, risk, no cluster on EVM",
+          fb143["type"] == "exchange" and fb143["entity"]["id"] == "binance" and fb143["entity"]["how"] == "curated"
+          and fb143["risk"] == 20 and fb143["cluster"] is None, str(fb143))
+    check("a mixed-case EVM address is read in lower case and answered under its own spelling",
+          len(f143) == 3 and f143[BN143.upper().replace("0X", "0x")]["entity"]["id"] == "binance")
+    fu143 = f143["0x" + "9" * 40]
+    check("an unknown address: unknown, no label, no entity, risk 0",
+          fu143["type"] == "unknown" and fu143["label"] is None and fu143["entity"] is None and fu143["risk"] == 0,
+          str(fu143))
+    b143 = store.cluster_brief(cid143)
+    check("cluster_brief: size and confidence without loading the 10,000 members",
+          b143 == {"id": cid143, "chain": "btc", "method": "common-input", "seed": "S143", "size": 10_000,
+                   "confidence": "high", "complete": False}, str(b143))
+    fc143 = graphfacts.facts("btc", ["M143_5", "M143_6", "1NoClusterNoClusterNoCluster1"])
+    check("stored cluster members answer with the cluster; a non-member has none",
+          fc143["M143_5"]["cluster"] == {"id": cid143, "size": 10_000, "confidence": "high", "complete": False,
+                                         "method": "common-input"}
+          and fc143["M143_6"]["cluster"]["id"] == cid143 and fc143["1NoClusterNoClusterNoCluster1"]["cluster"] is None,
+          str(fc143))
+    check("no request was made", True)
+except AssertionError as e:
+    check("no request was made", False, str(e))
+finally:
+    http143.request_json, http143.requests.get = saved143
+    store.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

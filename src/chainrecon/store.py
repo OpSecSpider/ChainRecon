@@ -504,6 +504,22 @@ def cluster_load(cluster_id: int) -> Optional[Dict[str, Any]]:
     return out
 
 
+def cluster_brief(cluster_id: int) -> Optional[Dict[str, Any]]:
+    """{id, chain, method, seed, size, confidence, complete} of a stored cluster without
+    its member list (add-graph-groups decision 1): one row and one count, whatever its size."""
+    c = _conn()
+    try:
+        row = c.execute("SELECT id, chain, method, seed, confidence, complete FROM clusters WHERE id=?",
+                        (cluster_id,)).fetchone()
+        if not row:
+            return None
+        size = c.execute("SELECT COUNT(*) FROM cluster_members WHERE cluster_id=?", (cluster_id,)).fetchone()[0]
+    finally:
+        c.close()
+    return {"id": row[0], "chain": row[1], "method": row[2], "seed": row[3], "size": size,
+            "confidence": row[4], "complete": bool(row[5])}
+
+
 def cluster_create(chain: str, method: str, seed: str, params: str, now: int) -> int:
     c = _conn()
     try:
