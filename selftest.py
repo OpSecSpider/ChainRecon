@@ -10052,6 +10052,55 @@ try:
 finally:
     case110.CASES_DIR = saved151
 
+section("152. Custodial mixer records: sources, same_as an OFAC holder, no document seeds (add-custodial-mixers 1.2)")
+import pathlib as pathlib152
+from chainrecon.labels import bulk as bulk152, audit as audit152
+cur152 = labels.curated_entities()
+MIX152 = ("cr:blender", "cr:sinbad", "cr:chipmixer", "cr:bitcoin-fog")
+check("Blender.io, Sinbad, ChipMixer and Bitcoin Fog are curated mixing services with a mixer block",
+      all(i in cur152 and cur152[i]["categories"] == ["mixing_service"] and cur152[i]["mixer"]
+          and cur152[i]["mixer"]["custodial"] is True and cur152[i]["mixer"]["chains"] == ["btc"]
+          for i in MIX152))
+check("each says when and how it ended, with an http(s) source, and lists the documents checked",
+      all(re149.match(r"\d{4}-\d{2}-\d{2}$", cur152[i]["mixer"]["ended"]) and cur152[i]["mixer"]["ended_how"]
+          and cur152[i]["mixer"]["ended_source"].startswith("https://") and cur152[i]["mixer"]["checked"]
+          for i in MIX152))
+check("each carries risk mixer with a source",
+      all(cur152[i]["risk"] == "mixer" and "https://" in cur152[i]["risk_source"] for i in MIX152))
+check("Blender.io and Sinbad are same_as their OpenSanctions holders; no mixer is same_as another",
+      cur152["cr:blender"]["same_as"] == ["os:NK-KufmBdWzVt6DBj8Ertkgoh"]
+      and cur152["cr:sinbad"]["same_as"] == ["os:NK-3vNcvaCkqnTczbAYtrBVqj"]
+      and cur152["cr:chipmixer"]["same_as"] == [] and cur152["cr:bitcoin-fog"]["same_as"] == [])
+check("no known.json entry is a document seed: no court document read prints a mixer's own address",
+      not any(isinstance(v, dict) and v.get("entity") in MIX152 for v in json.loads((pathlib152.Path(labels.__file__).parent / "known.json").read_text(encoding="utf-8")).values()))
+check("other curated records have no mixer block", cur152["cr:mexc"]["mixer"] is None)
+dir152 = pathlib152.Path(tempfile.mkdtemp())
+real152 = (bulk152.DB_PATH, bulk152.HIDDEN_PATH)
+bulk152.DB_PATH, bulk152.HIDDEN_PATH = dir152 / "bulk_labels.sqlite", dir152 / "hidden_labels.json"
+bulk152._reset()
+labels._KNOWN.clear()
+BL152 = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+try:
+    bulk152.replace_dataset({"dataset": "os-us_ofac_sdn", "title": "OFAC SDN", "source": "OFAC",
+                             "source_kind": "official-list", "url": "", "licence": "", "imported_at": "2026-11-25"},
+                            [{"key": BL152, "chain": "btc", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "sanctioned", "upstream": "", "licence": "", "imported_at": "2026-11-25",
+                              "lastmod": "", "confidence": "", "strength": 3, "kind": "attribution",
+                              "actor": "os:NK-KufmBdWzVt6DBj8Ertkgoh",
+                              "sanction": '{"list": "OFAC SDN", "program": "CYBER2"}'}])
+    h152 = labels.lookup(BL152)
+    check("an OFAC row of Blender.io's holder: entity cr:blender named Blender.io, type stays sanctioned",
+          h152 and h152["type"] == "sanctioned" and h152["entity"]["id"] == "cr:blender"
+          and h152["entity"]["name"] == "Blender.io", str(h152 and h152.get("entity")))
+    a152 = audit152.audit()
+    check("labels audit lists the four mixers as flagged with a source, none unsourced",
+          all(any(f["id"] == i for f in a152["risk_flagged"]) for i in MIX152)
+          and not any(f["id"] in MIX152 for f in a152["risk_unsourced"]))
+finally:
+    bulk152.DB_PATH, bulk152.HIDDEN_PATH = real152
+    bulk152._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

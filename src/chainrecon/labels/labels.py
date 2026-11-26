@@ -1160,6 +1160,8 @@ def curated_entities() -> Dict[str, dict]:
                                 "source": str(v.get("source") or ""),
                                 "risk": str(v.get("risk") or ""),
                                 "risk_source": str(v.get("risk_source") or ""),
+                                # add-custodial-mixers: the catalogue block of a custodial mixer
+                                "mixer": dict(v["mixer"]) if isinstance(v.get("mixer"), dict) else None,
                                 "lastmod": str(v.get("added") or ""), "dataset": "curated",
                                 "schema": "Organization", "topics": [], "sanctions": []}
     return _ENTITIES
