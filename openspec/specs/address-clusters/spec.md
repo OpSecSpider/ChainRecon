@@ -32,11 +32,14 @@ Growth SHALL stop at `--max-addresses` addresses (default 500, maximum 10,000) a
 - **THEN** it exits with an error that names the maximum of 500 and reads nothing
 
 ### Requirement: Services are not expanded
-A member whose shown label is of type `exchange`, `service`, `mixer`, `dex` or `bridge` SHALL be kept in the cluster but its history SHALL NOT be read, and the cluster SHALL say which member stopped growth and why. A seed of a curated custodial mixer and a member of a seeded mixer cluster SHALL stop growth the same way, with the reason "reaches <mixer> (mixer; heuristic cluster) — not expanded", and SHALL NOT be added to the ordinary cluster. A cluster that passes 2,000 addresses SHALL stop growing with the reason "probably a service's wallet"; this stop SHALL NOT apply to a seeded mixer cluster. The seed's own history SHALL be read once even when it is labelled.
+A member whose shown label is of type `exchange`, `service`, `mixer`, `dex` or `bridge` SHALL be kept in the cluster but its history SHALL NOT be read, and the cluster SHALL say which member stopped growth and why. A cluster that passes 2,000 addresses SHALL stop growing with the reason "probably a service's wallet"; this stop SHALL NOT apply to a seeded mixer cluster. The seed's own history SHALL be read once even when it is labelled.
 
 #### Scenario: Exchange hot wallet among the co-signers
 - **WHEN** a member is labelled "Binance" (exchange)
 - **THEN** its history is not read, the cluster is incomplete and the output says "reaches Binance (exchange) — not expanded"
+
+### Requirement: Ordinary clusters stop at custodial mixers
+A seed of a curated custodial mixer and a member of a seeded mixer cluster SHALL stop the growth of an ordinary cluster with the reason "reaches <mixer> (mixer; heuristic cluster) — not expanded", SHALL NOT be added to it, and the cluster SHALL be incomplete. `cluster` asked for such an address SHALL exit with an error naming the mixer.
 
 #### Scenario: Cluster asked for a mixer's address
 - **WHEN** `cluster ADDRESS` runs for a member of Blender.io's seeded cluster or one of its seeds
@@ -69,11 +72,14 @@ Clusters SHALL be stored in `~/.chainrecon/transfers.sqlite` with method, parame
 - **THEN** the six members read so far stay stored, the cluster is incomplete and the output says to run again later
 
 ### Requirement: Clusters that meet are merged
-When growth reaches a member of another stored cluster of the same chain and method, the two clusters SHALL be merged into one, and the output SHALL say so with the other cluster's seed and size. The merged cluster SHALL be complete only if both were. An ordinary cluster SHALL never absorb a seeded mixer cluster. Growth of a seeded mixer cluster SHALL absorb an ordinary cluster it reaches. Two seeded clusters of different mixers SHALL NOT be merged, and the one that grew into the other SHALL name it at the meeting address.
+When growth reaches a member of another stored cluster of the same chain and method, the two clusters SHALL be merged into one, and the output SHALL say so with the other cluster's seed and size. The merged cluster SHALL be complete only if both were.
 
 #### Scenario: Merge
 - **WHEN** clusters of S1 and S2 are stored separately and growth from S1 adds a member of S2's cluster
 - **THEN** one cluster remains containing both, and the output says it merged a stored cluster with S2's seed and size
+
+### Requirement: Merging with custodial mixer clusters
+An ordinary cluster SHALL never absorb a seeded mixer cluster. Growth of a seeded mixer cluster SHALL absorb an ordinary cluster it reaches. Two seeded clusters of different mixers SHALL NOT be merged, and the one that grew into the other SHALL name it at the meeting address.
 
 #### Scenario: Mixer cluster reaches an ordinary cluster
 - **WHEN** Blender.io's seeded cluster grows to a member of a stored ordinary cluster seeded at U
