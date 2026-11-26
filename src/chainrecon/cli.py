@@ -1172,13 +1172,18 @@ def cluster(
         raise typer.Exit(1)
     if show < 0:
         show = 0
-    if as_json:
-        res = cluster_mod.grow(address, chain, max_addresses, max_reads)
-    else:
-        with console.status("Reading member histories…") as st:
-            res = cluster_mod.grow(address, chain, max_addresses, max_reads,
-                                   progress=lambda r, n, size: st.update(
-                                       f"Reading member histories… {r}/{n} read, {size:,} addresses"))
+    try:
+        if as_json:
+            res = cluster_mod.grow(address, chain, max_addresses, max_reads)
+        else:
+            with console.status("Reading member histories…") as st:
+                res = cluster_mod.grow(address, chain, max_addresses, max_reads,
+                                       progress=lambda r, n, size: st.update(
+                                           f"Reading member histories… {r}/{n} read, {size:,} addresses"))
+    except cluster_mod.ClusterError as e:
+        # a mixer's seed or a member of its cluster (add-custodial-mixers decision 6)
+        console.print(f"[red]Error:[/red] {untrusted.rich(str(e))}")
+        raise typer.Exit(1)
     if res and res.get("error") and res["size"] == 0:
         console.print(f"[red]Error:[/red] {untrusted.rich(res['error'])}")
         raise typer.Exit(1)
@@ -1194,6 +1199,155 @@ def cluster(
         typer.echo(json.dumps(res, indent=2, ensure_ascii=False))
         return
     console.print(render.cluster_report(res, show))
+
+
+mixers_app = typer.Typer(help="Custodial mixers: curated records, their published addresses and the clusters "
+                                "grown from them (heuristic).")
+app.add_typer(mixers_app, name="mixers")
+
+
+def _mixer_or_exit(name: str) -> dict:
+    from chainrecon import mixers as mixers_mod
+    try:
+        return mixers_mod.find(name)
+    except LookupError as e:
+        console.print(f"[red]Error:[/red] {untrusted.rich(str(e))}")
+        raise typer.Exit(1)
+
+
+def _mixer_cluster_line(k) -> str:
+    if not k:
+        return "no stored cluster"
+    state = "complete" if k["complete"] else "incomplete"
+    as_of = f", as of {render._day(k['updated_at'])}" if k.get("updated_at") else ""
+    return f"{k['size']:,} addresses, {k['confidence']}, {state}{as_of}"
+
+
+@mixers_app.command("list")
+def mixers_list():
+    """The custodial mixers ChainRecon knows, their seeds and their stored clusters."""
+    from chainrecon import mixers as mixers_mod, store as store_mod, cluster as cluster_mod
+    t = Table(title="Custodial mixers", header_style="bold")
+    for col in ("Mixer", "Ended", "Seeds", "Stored cluster (heuristic)"):
+        t.add_column(col)
+    for rec in mixers_mod.catalogue():
+        m = rec["mixer"]
+        sd = mixers_mod.seeds(rec)["seeds"]
+        n_list = sum(1 for x in sd if x["kind"] == "list")
+        n_doc = sum(1 for x in sd if x["kind"] == "document")
+        lines = []
+        for ch in m.get("chains") or ["btc"]:
+            cid = store_mod.cluster_seeded(ch, cluster_mod.METHOD, rec["id"])
+            k = cluster_mod.result(store_mod.cluster_load(cid)) if cid is not None else None
+            lines.append(f"{ch}: {_mixer_cluster_line(k)}")
+        t.add_row(Text(rec["name"]), Text(f"{m.get('ended', '?')} ({m.get('ended_how', '?')})"),
+                  f"{n_list} from lists, {n_doc} from documents", Text("; ".join(lines)))
+    console.print(t)
+    console.print("[dim]A seed is an address a cited source attributes to the mixer; the cluster grown from the "
+                  "seeds is a heuristic. mixers show NAME lists them.[/dim]")
+
+
+def _print_mixer(res: dict, show: int, sources: bool):
+    rec = res["mixer"]
+    m = rec.get("mixer") or {}
+    from chainrecon.labels import labels as labels_mod
+    full = labels_mod.entity(rec["id"]) or {}
+    console.print(Text(f"{rec['name']} — custodial mixer ({', '.join(m.get('chains') or [])}); "
+                       f"ended {m.get('ended', '?')} ({m.get('ended_how', '?')})", style="bold"))
+    if sources:
+        console.print(Text(f"  source: {full.get('source') or ''}"))
+        console.print(Text(f"  risk mixer: {full.get('risk_source') or ''}"))
+        for c in m.get("checked") or []:
+            console.print(Text(f"  checked: {c}", style="dim"))
+    seeds_ = res["seeds"]
+    if seeds_:
+        t = Table(title=f"Seeds ({len(seeds_)})", header_style="bold")
+        for col in ("Address", "Chain", "Kind", "Basis", "Note"):
+            t.add_column(col)
+        for x in seeds_[:show] if show else seeds_:
+            note = "spelling lost — import again" if x["spelling_lost"] else ""
+            t.add_row(Text(untrusted.plain(x["address"])), x["chain"], x["kind"],
+                      Text(untrusted.plain(x["basis"])), note)
+        gone = [x for k in (res.get("clusters") or {}).values() for x in (k or {}).get("seeds") or [] if x.get("gone")]
+        for x in gone:
+            t.add_row(Text(untrusted.plain(x["address"])), "", "", Text(untrusted.plain(x.get("basis") or "")),
+                      "gone: no longer listed")
+        console.print(t)
+    for n in res.get("notes") or []:
+        if sources and n.startswith("no published addresses found"):
+            n = "no published addresses found in the documents checked above"
+        console.print(Text(f"  {n}", style="yellow"))
+    for ch, k in (res.get("clusters") or {}).items():
+        if k is None:
+            console.print(Text(f"  {ch}: no stored cluster", style="dim"))
+            continue
+        from chainrecon import cluster as cluster_mod
+        k["members"] = cluster_mod.with_labels(k["members"][:max(show, 0)]) if show else []
+        console.print(render.cluster_report(k, show))
+
+
+@mixers_app.command("show")
+def mixers_show(
+    name: str = typer.Argument(..., help="Blender.io, Sinbad, ChipMixer or Bitcoin Fog (any spelling)"),
+    show: int = typer.Option(50, "--show", help="How many cluster members to list"),
+    as_json: bool = typer.Option(False, "--json", help="Print as JSON"),
+):
+    """A mixer's sources, its seeds and its stored cluster. Reads nothing from the network."""
+    from chainrecon import mixers as mixers_mod, store as store_mod, cluster as cluster_mod
+    rec = _mixer_or_exit(name)
+    sd = mixers_mod.seeds(rec)
+    res = {"mixer": {"id": rec["id"], "name": rec["name"], "mixer": rec["mixer"]}, "seeds": sd["seeds"],
+           "notes": sd["notes"], "clusters": {}}
+    for ch in rec["mixer"].get("chains") or ["btc"]:
+        cid = store_mod.cluster_seeded(ch, cluster_mod.METHOD, rec["id"])
+        res["clusters"][ch] = cluster_mod.result(store_mod.cluster_load(cid), offline=chains_mod.OFFLINE) \
+            if cid is not None else None
+    if as_json:
+        for k in res["clusters"].values():
+            if k:
+                k["members"] = cluster_mod.with_labels(k["members"])
+        typer.echo(json.dumps(res, indent=2, ensure_ascii=False))
+        return
+    _print_mixer(res, max(show, 0), sources=True)
+
+
+@mixers_app.command("grow")
+def mixers_grow(
+    name: str = typer.Argument(..., help="Blender.io, Sinbad, ChipMixer or Bitcoin Fog (any spelling)"),
+    max_reads: Optional[int] = typer.Option(None, "--max-reads",
+                                            help="Histories to read this run, seeds first (default 25, at most 500)"),
+    max_addresses: Optional[int] = typer.Option(None, "--max-addresses",
+                                                help="Stop the cluster at this many addresses "
+                                                     "(default 2,000, at most 10,000)"),
+    show: int = typer.Option(50, "--show", help="How many members to list"),
+    as_json: bool = typer.Option(False, "--json", help="Print as JSON"),
+):
+    """Grow the mixer's common-input cluster from all its published addresses (heuristic).
+
+    Seeds are read first; the next run continues from what is not read yet. Offline it
+    shows the stored cluster."""
+    from chainrecon import mixers as mixers_mod, cluster as cluster_mod
+    rec = _mixer_or_exit(name)
+    try:
+        if as_json:
+            res = mixers_mod.grow(rec, max_reads, max_addresses)
+        else:
+            with console.status("Reading the mixer's histories, seeds first…") as st:
+                res = mixers_mod.grow(rec, max_reads, max_addresses,
+                                      progress=lambda r, n, size: st.update(
+                                          f"Reading the mixer's histories… {r}/{n} read, {size:,} addresses"))
+    except cluster_mod.ClusterError as e:
+        console.print(f"[red]Error:[/red] {untrusted.rich(str(e))}")
+        raise typer.Exit(1)
+    if chains_mod.OFFLINE:
+        res["notes"].append("offline — stored cluster only")
+    if as_json:
+        for k in res["clusters"].values():
+            if k:
+                k["members"] = cluster_mod.with_labels(k["members"])
+        typer.echo(json.dumps(res, indent=2, ensure_ascii=False))
+        return
+    _print_mixer(res, max(show, 0), sources=False)
 
 
 store_app = typer.Typer(help="Inspect and manage locally stored chain data.")
@@ -1246,7 +1400,11 @@ def store_clusters():
         t.add_column(col)
     for r in rows:
         state = "complete" if r["complete"] else "incomplete: " + untrusted.plain(r["stop_reason"] or "")
-        t.add_row(r["chain"], Text(untrusted.plain(r["seed"])), r["method"], f"{r['size']:,}",
+        seed = untrusted.plain(r["seed"])
+        if r.get("seed_entity"):
+            from chainrecon import mixers as mixers_mod
+            seed = f"{mixers_mod.name_of(r['seed_entity'])} mixer (published addresses; mixers show)"
+        t.add_row(r["chain"], Text(seed), r["method"], f"{r['size']:,}",
                   r["confidence"] or "", Text(state), render._day(r["updated_at"]))
     console.print(t)
 

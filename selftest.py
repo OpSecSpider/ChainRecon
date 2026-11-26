@@ -10529,6 +10529,65 @@ finally:
     labels._KNOWN.clear()
     store.clear()
 
+section("159. mixers list, show and grow; cluster and store clusters name a mixer's cluster (add-custodial-mixers 3.2)")
+bulk156.DB_PATH, bulk156.HIDDEN_PATH = dir156 / "bulk159.sqlite", dir156 / "hidden159.json"
+bulk156._reset()
+saved159 = (bitcoin.co_inputs, chains.OFFLINE)
+bitcoin.co_inputs = co156
+chains.OFFLINE = False
+try:
+    store.clear()
+    labels._KNOWN.clear()
+    labels._load()
+    ofac156([(seed156(1), BLH156), (seed156(2), BLH156)])
+    G156.clear()
+    G156[seed156(1)] = [{"txid": "t1", "inputs": ["bc1qm159"], "wide": False, "coinjoin": None}]
+    run159 = CliRunner()
+    r159 = run159.invoke(cli110.app, ["mixers", "list"], env={"COLUMNS": "200"})
+    check("mixers list: the four mixers, how they ended, seed counts, no stored cluster yet",
+          r159.exit_code == 0 and "Blender.io" in r159.output and "2022-05-06 (sanctioned)" in r159.output
+          and "2 from lists, 0 from documents" in r159.output and "Bitcoin Fog" in r159.output
+          and "no stored cluster" in r159.output, r159.output)
+    r159 = run159.invoke(cli110.app, ["mixers", "show", "helix"], env={"COLUMNS": "200"})
+    check("an unknown mixer exits with the catalogue names",
+          r159.exit_code == 1 and "Blender.io, Sinbad, ChipMixer, Bitcoin Fog" in r159.output, r159.output)
+    r159 = run159.invoke(cli110.app, ["mixers", "show", "chipmixer"], env={"COLUMNS": "200"})
+    check("ChipMixer: its sources, the documents checked, no published addresses found",
+          r159.exit_code == 0 and "2:23-mj-00528" in r159.output
+          and "no published addresses found in the documents checked above" in r159.output, r159.output)
+    READS156.clear()
+    r159 = run159.invoke(cli110.app, ["mixers", "grow", "blender"], env={"COLUMNS": "200"})
+    check("mixers grow: Blender.io mixer cluster, heuristic, seeds and the co-signer, the lead caveat",
+          r159.exit_code == 0 and "Blender.io mixer cluster — heuristic: common-input" in r159.output
+          and "grown from 2 published addresses (os-us_ofac_sdn)" in r159.output and "bc1qm159" in r159.output
+          and "heuristic: mixer-cluster" in r159.output and len(READS156) == 3, r159.output)
+    r159 = run159.invoke(cli110.app, ["mixers", "grow", "blender", "--max-reads", "501"])
+    check("a cap above the maximum is refused", r159.exit_code == 1 and "500" in r159.output, r159.output)
+    r159 = run159.invoke(cli110.app, ["mixers", "show", "blender", "--json"])
+    j159 = json.loads(r159.output)
+    check("mixers show --json: mixer, seeds, notes and the cluster with seeded_from and seeds",
+          j159["mixer"]["id"] == "cr:blender" and len(j159["seeds"]) == 2
+          and j159["clusters"]["btc"]["seeded_from"]["name"] == "Blender.io"
+          and len(j159["clusters"]["btc"]["seeds"]) == 2 and j159["clusters"]["btc"]["size"] == 3, r159.output[:300])
+    chains.OFFLINE = True
+    READS156.clear()
+    r159 = run159.invoke(cli110.app, ["--offline", "mixers", "grow", "blender"], env={"COLUMNS": "200"})
+    check("offline grow: the stored cluster, said offline, nothing read",
+          r159.exit_code == 0 and READS156 == [] and "offline" in r159.output and "bc1qm159" in r159.output, r159.output)
+    chains.OFFLINE = False
+    r159 = run159.invoke(cli110.app, ["store", "clusters"], env={"COLUMNS": "200"})
+    check("store clusters names the mixer's cluster", "Blender.io mixer" in r159.output, r159.output)
+    r159 = run159.invoke(cli110.app, ["cluster", "bc1qm159"], env={"COLUMNS": "200"})
+    check("cluster on a member of a mixer's cluster: an error naming the mixer and mixers show",
+          r159.exit_code == 1 and "Blender.io (mixer; heuristic cluster)" in r159.output and "mixers show" in r159.output,
+          r159.output)
+finally:
+    bitcoin.co_inputs, chains.OFFLINE = saved159
+    bulk156.DB_PATH, bulk156.HIDDEN_PATH = real156
+    bulk156._reset()
+    labels._KNOWN.clear()
+    store.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
