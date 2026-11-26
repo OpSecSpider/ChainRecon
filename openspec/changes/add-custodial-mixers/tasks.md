@@ -23,7 +23,7 @@
 
 - [x] 4.1 Live check (network, owner's machine): run `mixers grow blender` twice and `mixers grow sinbad` once, and record reads, requests, time, size, confidence, members cut and stop reasons. Run `--offline mixers show blender`, then a trace or `label` of one member. Verify: numbers in HANDOFF.md.
 - [x] 4.2 Docs: `openspec/docs/architecture.md` (`mixers.py`, the new columns, caps under Resource limits), `README.md` (custodial mixers: the catalogue, what a seed claims, what a mixer cluster claims, that leads are not labels; usage policy line), and `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: the docs name the caps, the sources and that a member is never labelled.
-- [ ] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-custodial-mixers --strict` and `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-custodial-mixers --strict` and `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
