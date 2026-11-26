@@ -9655,6 +9655,52 @@ finally:
     http143.request_json, http143.requests.get = saved143
     store.clear()
 
+section("144. /api/graph-facts: cap, validation before reading, offline same answer (add-graph-groups 1.2)")
+from chainrecon import webapp as webapp144
+saved144 = (http143.request_json, http143.requests.get, chains.OFFLINE, graphfacts.one)
+http143.request_json = http143.requests.get = net143
+reads144 = []
+def one144(address, chain, briefs=None):
+    reads144.append(address)
+    return saved144[3](address, chain, briefs)
+graphfacts.one = one144
+try:
+    store.clear()
+    M144 = [f"bc1q{c * 38}" for c in "abcd"]
+    cid144 = store.cluster_create("btc", "common-input", M144[0], "{}", 1000)
+    store.cluster_write(cid144, "btc", "common-input", {"confidence": "medium", "complete": 1},
+                        [{"address": a, "distance": i} for i, a in enumerate(M144[:3])])
+    c144 = webapp144.create_app().test_client()
+    r144 = c144.get(f"/api/graph-facts?chain=btc&addresses={','.join(M144)},{M144[0]}").get_json()
+    check("answers each distinct address once with its stored cluster",
+          set(r144["facts"]) == set(M144) and r144["facts"][M144[1]]["cluster"]["size"] == 3
+          and r144["facts"][M144[3]]["cluster"] is None and reads144.count(M144[0]) == 1 and "as_of" in r144,
+          str(r144)[:300])
+    q144 = f"/api/graph-facts?chain=eth&addresses={BN143}"
+    on144 = c144.get(q144).get_json()
+    chains.OFFLINE = True
+    off144 = c144.get(q144).get_json()
+    chains.OFFLINE = saved144[2]
+    check("--offline gives the same answer", on144 == off144 and on144["facts"][BN143]["type"] == "exchange")
+    reads144.clear()
+    for q, why in ((",".join(f"0x{i:040x}" for i in range(101)), "101 addresses"),
+                   (f"0x{'1' * 40},nope", "an invalid address"), ("", "no addresses")):
+        r = c144.get("/api/graph-facts?chain=eth&addresses=" + q)
+        check(f"HTTP 400 for {why}, nothing read", r.status_code == 400 and not reads144, str(r.get_json()))
+    r = c144.get("/api/graph-facts?chain=eth&addresses=" + ",".join(f"0x{i:040x}" for i in range(101)))
+    check("the cap is named", r.get_json()["error"] == "at most 100 addresses a request")
+    r = c144.get(f"/api/graph-facts?chain=eth&addresses=0x{'1' * 40},nope")
+    check("the bad address is named", r.get_json().get("address") == "nope")
+    check("HTTP 400 for an unknown chain", c144.get("/api/graph-facts?chain=xyz&addresses=a").status_code == 400)
+    check("HTTP 403 from another site",
+          c144.get(q144, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403)
+    check("no request was made", True)
+except AssertionError as e:
+    check("no request was made", False, str(e))
+finally:
+    http143.request_json, http143.requests.get, chains.OFFLINE, graphfacts.one = saved144
+    store.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
