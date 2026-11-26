@@ -16,6 +16,14 @@ Bounds (openspec/docs/architecture.md, "Resource limits"):
     reading on would pull in the exchange;
   * past PROBABLE_SERVICE members growth stops: that is a service's wallet.
 
+A custodial mixer's cluster is grown from all of its published addresses at once
+(`seeds`, `seed_entity`; add-custodial-mixers decision 4): the seeds start at
+distance 0 and are read first, the mixer's own members are expanded, the
+probable-service stop is off. An ordinary cluster never takes in a mixer's seed or
+a member of a mixer's cluster: it records the meeting in `meets` and stops there
+(decision 6); a mixer's cluster takes in an ordinary cluster it reaches, never
+another mixer's.
+
 Whatever stops growth is reported and the cluster is marked incomplete. The
 result is a heuristic: it never becomes a label and never sets risk.
 Largest structure in memory: the member map (≤ max_addresses entries) plus one
@@ -64,35 +72,99 @@ def _service(address: str) -> str:
     return ""
 
 
+def _mixer_at(chain: str, address: str, own: Optional[str]) -> Optional[dict]:
+    """{entity, name} when `address` belongs to a custodial mixer other than `own`:
+    a member of its stored seeded cluster, or one of its seeds. None otherwise."""
+    from chainrecon import mixers
+    ent = store.cluster_entity_of(chain, METHOD, address)
+    if ent is None:
+        rec = mixers.mixer_of(address)
+        ent = rec["id"] if rec else None
+    if ent is None or ent == own:
+        return None
+    return {"entity": ent, "name": mixers.name_of(ent)}
+
+
 def _order(m: dict):
     return (m.get("distance") or 0, -(m.get("links") or 0), m["address"])
 
 
+def _seed_list(stored: Optional[str], seeds: List[dict]) -> List[dict]:
+    """The stored seed list brought up to date: current seeds in order, then seeds no
+    longer in their source marked `gone` (they stay members; decision 5)."""
+    try:
+        old = json.loads(stored or "[]")
+    except ValueError:
+        old = []
+    now = {s["address"] for s in seeds}
+    out = [{"address": s["address"], "source": s.get("source") or "", "basis": s.get("basis") or ""}
+           for s in seeds]
+    out += [dict(o, gone=True) for o in old if isinstance(o, dict) and o.get("address") not in now]
+    return out
+
+
 def grow(address: str, chain: str = "btc", max_addresses: Optional[int] = None,
          max_reads: Optional[int] = None, fresh: Optional[bool] = None,
-         progress: Optional[Callable[[int, int, int], None]] = None) -> Optional[Dict]:
+         progress: Optional[Callable[[int, int, int], None]] = None,
+         seeds: Optional[List[dict]] = None, seed_entity: Optional[str] = None) -> Optional[Dict]:
     """Grow (or, offline, load) the cluster of `address`. None when offline and nothing
-    is stored. Raises ClusterError for a non-UTXO chain or a cap out of range."""
+    is stored. Raises ClusterError for a non-UTXO chain or a cap out of range.
+
+    With `seed_entity` and `seeds` ([{address, source, basis}], readable spellings
+    only) it grows that custodial mixer's one cluster on `chain` from all its seeds;
+    `address` is then only the seed named first when the cluster is created."""
     caps = check_caps(chain, max_addresses, max_reads)
     address = address.strip()
     fresh = chains.FORCE_FRESH if fresh is None else fresh
-    cid = store.cluster_id_of(chain, METHOD, address)
+    seeded = bool(seed_entity)
+    cid = store.cluster_seeded(chain, METHOD, seed_entity) if seeded else store.cluster_id_of(chain, METHOD, address)
     if chains.OFFLINE:
         if cid is None:
             return None
         return result(store.cluster_load(cid), offline=True)
+    if not seeded and _mixer_at(chain, address, None):
+        info = _mixer_at(chain, address, None)
+        raise ClusterError(f"{address} belongs to {info['name']} (mixer; heuristic cluster): "
+                           f"see `mixers show`, not grown as an ordinary cluster")
 
     now = int(time.time())
     new_cluster = cid is None
+    merged: List[dict] = []
+    meets: List[dict] = []
     if cid is None:
-        cid = store.cluster_create(chain, METHOD, address, json.dumps(caps), now)
-        store.cluster_write(cid, chain, METHOD, {}, [{"address": address, "distance": 0, "links": 0}])
+        cid = store.cluster_create(chain, METHOD, address, json.dumps(caps), now,
+                                   seed_entity=seed_entity if seeded else None)
+        if not seeded:
+            store.cluster_write(cid, chain, METHOD, {}, [{"address": address, "distance": 0, "links": 0}])
     k = store.cluster_load(cid)
+    try:
+        meets = json.loads(k.get("meets") or "[]")
+    except ValueError:
+        meets = []
+    if seeded:
+        # every seed at distance 0; a seed in an ordinary stored cluster takes that
+        # cluster in, a seed in another mixer's cluster is left there (decision 6)
+        have = {m["address"] for m in k["members"]}
+        add = []
+        for s_ in seeds or []:
+            a = s_["address"]
+            if a in have:
+                continue
+            other = store.cluster_id_of(chain, METHOD, a)
+            if other is not None and other != cid:
+                if store.cluster_brief(other).get("seed_entity"):
+                    meets.append({"address": a, "entity": store.cluster_brief(other)["seed_entity"],
+                                  "name": "", "via_tx": ""})
+                    continue
+                merged.append(store.cluster_absorb(cid, other, a, 0))
+            add.append({"address": a, "distance": 0, "links": 0})
+        store.cluster_write(cid, chain, METHOD, {"seeds": json.dumps(_seed_list(k.get("seeds"), seeds or []))}, add)
+        k = store.cluster_load(cid)
     members: Dict[str, dict] = {m["address"]: m for m in k["members"]}
     seed = k["seed"]
+    seed_set = {s_["address"] for s_ in seeds or []} if seeded else {seed}
     fields = {"coinjoins_skipped": k["coinjoins_skipped"] or 0, "wide_links": k["wide_links"] or 0,
               "params": json.dumps(caps)}
-    merged: List[dict] = []
     reads, full, stopped, error = 0, False, set(), ""
     seen_tx = set()
 
@@ -111,11 +183,11 @@ def grow(address: str, chain: str = "btc", max_addresses: Optional[int] = None,
             if reads >= caps["max_reads"]:
                 stopped.add("max-reads")
                 break
-            if len(members) > PROBABLE_SERVICE:
+            if not seeded and len(members) > PROBABLE_SERVICE:
                 stopped.add("probable-service")
                 break
             m = todo[0]
-            reason = _service(m["address"]) if m["address"] != seed else ""
+            reason = _service(m["address"]) if m["address"] not in seed_set else ""
             if reason:
                 m["not_expanded"] = reason
                 store.cluster_write(cid, chain, METHOD, {}, [m])
@@ -139,6 +211,15 @@ def grow(address: str, chain: str = "btc", max_addresses: Optional[int] = None,
                     if a in members:
                         members[a]["links"] = (members[a].get("links") or 0) + 1
                         changed[a] = members[a]
+                        continue
+                    met = _mixer_at(chain, a, seed_entity if seeded else None)
+                    if met:
+                        # never taken in: a mixer's wallet ends an ordinary cluster, and two
+                        # mixers' clusters stay apart (decision 6)
+                        if not any(x["address"] == a for x in meets):
+                            meets.append({"address": a, "entity": met["entity"], "name": met["name"],
+                                          "via_tx": link["txid"]})
+                            fields["meets"] = json.dumps(meets)
                         continue
                     other = store.cluster_id_of(chain, METHOD, a)
                     if other is not None and other != cid:
@@ -184,6 +265,8 @@ def grow(address: str, chain: str = "btc", max_addresses: Optional[int] = None,
         out = result({**k, "members": []}, error=error)
         out["seed"] = address
         return out
+    fields["meets"] = json.dumps(meets) if meets else None
+    k["meets"] = fields["meets"]
     status = _status(k, caps, stopped, error)
     fields.update(status["stored"], updated_at=int(time.time()))
     store.cluster_write(cid, chain, METHOD, fields, [])
@@ -217,9 +300,13 @@ def _status(k: dict, caps: dict, stopped: set, error: str) -> dict:
     if error:
         codes.append("error")
         texts.append(f"stopped: {error} — run again later to grow")
+    seeded = bool(k.get("seed_entity"))
+    unread_seeds = [m for m in unread if seeded and (m.get("distance") or 0) == 0]
     if unread and "max-reads" in stopped:
         codes.append("max-reads")
-        texts.append(f"stopped after {caps['max_reads']} histories read — {len(unread)} members not read yet; "
+        left = (f"{len(unread_seeds)} seed{'s' if len(unread_seeds) != 1 else ''} and "
+                f"{len(unread) - len(unread_seeds)} members" if unread_seeds else f"{len(unread)} members")
+        texts.append(f"stopped after {caps['max_reads']} histories read — {left} not read yet; "
                      "run again to grow")
     elif unread:
         codes.append("unread")
@@ -231,14 +318,42 @@ def _status(k: dict, caps: dict, stopped: set, error: str) -> dict:
         codes.append("service")
         if len(services) > 3:
             texts.append(f"{len(services) - 3} more service members not expanded")
+    try:
+        meets = json.loads(k.get("meets") or "[]")
+    except ValueError:
+        meets = []
+    for x in meets[:3]:
+        from chainrecon import mixers
+        name = x.get("name") or mixers.name_of(x.get("entity"))
+        texts.append(f"reaches {name} (mixer cluster) — not merged" if seeded
+                     else f"reaches {name} (mixer; heuristic cluster) — not expanded")
+    if meets:
+        codes.append("mixer")
+        if len(meets) > 3:
+            texts.append(f"{len(meets) - 3} more mixer addresses reached")
     if cut:
         codes.append("history-cut")
         texts.append(f"{len(cut)} member histor{'ies' if len(cut) != 1 else 'y'} longer than "
                      f"{caps['depth']} transactions — older co-spends not read")
     conf, why = _confidence(k["chain"], k["wide_links"] or 0)
+    if seeded:
+        why += "; seeds from " + (_seed_sources(k.get("seeds")) or "the mixer's published addresses")
     complete = not codes
     return {"codes": codes, "stored": {"complete": int(complete), "stop_reason": "; ".join(texts),
                                        "confidence": conf, "confidence_reason": why}}
+
+
+def _seed_sources(raw: Optional[str]) -> str:
+    try:
+        seeds = json.loads(raw or "[]")
+    except ValueError:
+        return ""
+    srcs = []
+    for s_ in seeds:
+        for x in str((s_ or {}).get("source") or "").split(", "):
+            if x and x not in srcs:
+                srcs.append(x)
+    return ", ".join(srcs)
 
 
 def stored(address: str, chain: str = "btc") -> Optional[Dict]:
@@ -265,7 +380,20 @@ def result(k: dict, offline: bool = False, reads: int = 0, stop_codes: Optional[
            "created_at": k.get("created_at"), "updated_at": k.get("updated_at"),
            "as_of": min(read) if read else None, "offline": offline, "merged_from": [],
            "description": heuristics.METHODS[METHOD],
-           "members": [{f: m.get(f) for f in store.MEMBER_FIELDS} for m in ms]}
+           "members": [{f: m.get(f) for f in store.MEMBER_FIELDS} for m in ms],
+           "seeded_from": None, "seeds": [], "meets": []}
+    try:
+        out["meets"] = json.loads(k.get("meets") or "[]")
+    except ValueError:
+        pass
+    if k.get("seed_entity"):
+        from chainrecon import mixers
+        try:
+            out["seeds"] = json.loads(k.get("seeds") or "[]")
+        except ValueError:
+            pass
+        out["seeded_from"] = {"entity": k["seed_entity"], "name": mixers.name_of(k["seed_entity"]),
+                              "source": _seed_sources(k.get("seeds"))}
     if error:
         out["error"] = error
     for m in out["members"]:

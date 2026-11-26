@@ -82,6 +82,18 @@ def deadend_finding(address, dead, symbol, price):
         "tx_count": len(dead["funding_txids"]) + len(dead["closing_txids"])}, m)
 
 
+def mixer_finding(ld, val, cnt, ctx):
+    """The heuristic finding for a member of a mixer's cluster: no label, no risk."""
+    from chainrecon import mixers
+    return heuristics.mark({
+        "value_reached": round(val, 6), "symbol": ctx.symbol, "usd_reached": prices.usd(val, ctx.price),
+        "address": ld["address"], "type": "mixer-cluster",
+        "label": f"funds reach a probable {ld['name']} wallet (heuristic)",
+        "text": mixers.lead_line(ld), "entity_id": ld["entity"], "mixer": ld["name"],
+        "distance": ld["distance"], "via_tx": ld["via_tx"], "confidence": ld["confidence"],
+        "seed_source": ld["seed_source"], "risk": 0, "tx_count": cnt}, mixers.METHOD)
+
+
 def history_cut(address, chain, asset=None):
     """The cut summary of an EVM or Tron history (native, or the traced token's)
     read past its page cap, or None (add-evm-history-paging decision 5,
@@ -113,6 +125,10 @@ def _edge_text(ctx, to, val, cnt):
 def _record_finding(findings, ctx, to, val, cnt, memos=()):
     if findings is None:
         return
+    from chainrecon import mixers
+    ld = mixers.lead(to, ctx.chain)
+    if ld:
+        findings.append(mixer_finding(ld, val, cnt, ctx))
     hit = labels.lookup(to)
     if not hit or hit["type"] in ("dex", "service"):
         return
@@ -153,6 +169,14 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
         node.add(Text("↳ bridge — funds leave this chain; run `chainrecon crosschain` "
                       "on the sender to find the destination chain", style="cyan"))
         return
+    # A member of a custodial mixer's stored cluster: said as a lead, the trace goes
+    # on as for any address of its type (add-custodial-mixers decision 7)
+    if not is_root:
+        from chainrecon import mixers
+        ld = mixers.lead(address, ctx.chain)
+        if ld:
+            node.add(Text(f"↳ funds reach a probable {ld['name']} wallet "
+                          f"[{heuristics.tag(mixers.METHOD)}, {ld['confidence']}]", style="magenta"))
     # Off-ramp heuristic: an unknown wallet that forwards most funds to an
     # exchange is a deposit address — the cash-out / KYC point. Checked in the
     # asset being traced, so the amount below is in the same units.

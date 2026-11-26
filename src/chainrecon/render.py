@@ -218,10 +218,21 @@ def cluster_report(res: dict, show: int = 50):
     from rich.console import Group
     parts = []
     head = Text()
-    head.append("Cluster of ", style="bold")
-    head.append(untrusted.plain(res["seed"]), style="bold")
+    mixer = res.get("seeded_from")
+    if mixer:
+        # a custodial mixer's cluster grown from its published addresses (add-custodial-mixers)
+        head.append(f"{untrusted.plain(mixer['name'])} mixer cluster", style="bold")
+    else:
+        head.append("Cluster of ", style="bold")
+        head.append(untrusted.plain(res["seed"]), style="bold")
     head.append(f" — heuristic: {res['method']} — confidence {res['confidence']}", style="bold")
     parts.append(head)
+    if mixer:
+        seeds = res.get("seeds") or []
+        gone = sum(1 for x in seeds if x.get("gone"))
+        parts.append(Text(f"  grown from {len(seeds) - gone} published address{'es' if len(seeds) - gone != 1 else ''}"
+                          f" ({untrusted.plain(mixer.get('source') or 'sources')})"
+                          + (f"; {gone} no longer listed (gone), kept as members" if gone else ""), style="dim"))
     parts.append(Text(f"  {untrusted.plain(res['confidence_reason'])}", style="dim"))
     as_of = f" · as of {_day(res['as_of'])}" if res.get("as_of") else ""
     parts.append(Text(f"  {res['size']:,} address{'es' if res['size'] != 1 else ''} · "
@@ -265,6 +276,8 @@ def cluster_report(res: dict, show: int = 50):
     for m in ms[:show]:
         if m.get("not_expanded"):
             hist = "not expanded (service)"
+        elif mixer and (m.get("distance") or 0) == 0 and not m.get("read_at"):
+            hist = "seed · not read yet"
         elif m.get("read_at"):
             hist = f"read {_day(m['read_at'])}" + (" · cut" if m.get("cut") else "")
         else:
@@ -280,6 +293,10 @@ def cluster_report(res: dict, show: int = 50):
                       "CoinJoin, a shared custodial wallet) joins two owners, so check the via transaction of a "
                       "surprising member. A strong lead, not proof; no address gets a label or risk from it.",
                       style="dim"))
+    if mixer:
+        parts.append(Text(f"Members other than the published addresses are leads (heuristic: mixer-cluster): "
+                          f"probably {untrusted.plain(mixer['name'])}'s wallets, which says who held the coins, "
+                          "not what their senders did.", style="dim"))
     return Group(*parts)
 
 

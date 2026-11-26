@@ -181,5 +181,118 @@
     "risk": "high-risk-exchange",
     "source": "Curated from the official action named in risk_source; no GraphSense ActorPack record (checked 2026-11-21)",
     "added": "2026-11-21"
+  },
+  "cr:blender": {
+    "name": "Blender.io",
+    "categories": [
+      "mixing_service"
+    ],
+    "jurisdictions": [],
+    "website": "blender.io",
+    "same_as": [
+      "os:NK-KufmBdWzVt6DBj8Ertkgoh",
+      "blenderio"
+    ],
+    "risk_source": "OFAC designation of 2022-05-06 under E.O. 13694 and E.O. 13722 (CYBER2): a Bitcoin mixer used by the DPRK's Lazarus Group to launder stolen virtual currency (https://home.treasury.gov/news/press-releases/jy0768)",
+    "risk": "mixer",
+    "source": "Curated from Treasury press release jy0768 (https://home.treasury.gov/news/press-releases/jy0768); OpenSanctions holder NK-KufmBdWzVt6DBj8Ertkgoh on the OFAC SDN list; GraphSense ActorPack id `blenderio` (checked 2026-11-25)",
+    "mixer": {
+      "custodial": true,
+      "chains": [
+        "btc"
+      ],
+      "ended": "2022-05-06",
+      "ended_how": "sanctioned",
+      "ended_source": "https://home.treasury.gov/news/press-releases/jy0768",
+      "checked": [
+        "https://home.treasury.gov/news/press-releases/jy0768 (2026-11-25): no address printed; the addresses are on the SDN list"
+      ]
+    },
+    "added": "2026-11-25"
+  },
+  "cr:sinbad": {
+    "name": "Sinbad",
+    "categories": [
+      "mixing_service"
+    ],
+    "jurisdictions": [],
+    "website": "sinbad.io",
+    "same_as": [
+      "os:NK-3vNcvaCkqnTczbAYtrBVqj",
+      "sinbadio"
+    ],
+    "risk_source": "OFAC designation of 2023-11-29 under E.O. 13694 and E.O. 13722 (CYBER2): a Bitcoin mixer used as a key money-laundering tool of the Lazarus Group (https://home.treasury.gov/news/press-releases/jy1933)",
+    "risk": "mixer",
+    "source": "Curated from Treasury press release jy1933 (https://home.treasury.gov/news/press-releases/jy1933), which reports that some industry experts believe Sinbad succeeded Blender.io (not treated as one entity); OpenSanctions holder NK-3vNcvaCkqnTczbAYtrBVqj on the OFAC SDN list; GraphSense ActorPack id `sinbadio` (checked 2026-11-25)",
+    "mixer": {
+      "custodial": true,
+      "chains": [
+        "btc"
+      ],
+      "ended": "2023-11-29",
+      "ended_how": "sanctioned",
+      "ended_source": "https://home.treasury.gov/news/press-releases/jy1933",
+      "checked": [
+        "https://home.treasury.gov/news/press-releases/jy1933 (2026-11-25): no address printed; the addresses are on the SDN list"
+      ]
+    },
+    "added": "2026-11-25"
+  },
+  "cr:chipmixer": {
+    "name": "ChipMixer",
+    "categories": [
+      "mixing_service"
+    ],
+    "jurisdictions": [],
+    "website": "chipmixer.com",
+    "same_as": [
+      "chipmixer"
+    ],
+    "risk_source": "Taken down on 2023-03-15 by US authorities and Germany's BKA, which seized its back-end servers (https://www.ice.gov/news/releases/hsi-arizona-investigation-leads-takedown-cryptocurrency-mixer-processed-over-3); the FBI affidavit in E.D. Pa. case 2:23-mj-00528 describes it as a darknet Bitcoin mixer laundering ransomware, darknet-market and theft proceeds (https://www.justice.gov/opa/press-release/file/1574581/dl)",
+    "risk": "mixer",
+    "source": "Curated from the FBI affidavit supporting the criminal complaint against its alleged operator, E.D. Pa. 2:23-mj-00528, Document 1, filed 2023-03-14 (https://www.justice.gov/opa/press-release/file/1574581/dl); GraphSense ActorPack id `chipmixer` (checked 2026-11-25)",
+    "mixer": {
+      "custodial": true,
+      "chains": [
+        "btc"
+      ],
+      "ended": "2023-03-15",
+      "ended_how": "seized",
+      "ended_source": "https://www.ice.gov/news/releases/hsi-arizona-investigation-leads-takedown-cryptocurrency-mixer-processed-over-3",
+      "checked": [
+        "https://www.justice.gov/opa/press-release/file/1574581/dl (2026-11-25): 14 Bitcoin addresses printed, all the defendant's own (payment, Binance and Remitano deposit addresses); ChipMixer's own addresses are not printed",
+        "https://www.ice.gov/news/releases/hsi-arizona-investigation-leads-takedown-cryptocurrency-mixer-processed-over-3 (2026-11-25): no address printed"
+      ]
+    },
+    "added": "2026-11-25"
+  },
+  "cr:bitcoin-fog": {
+    "name": "Bitcoin Fog",
+    "categories": [
+      "mixing_service"
+    ],
+    "jurisdictions": [],
+    "website": "",
+    "same_as": [
+      "bitcoinfog"
+    ],
+    "risk_source": "Criminal complaint in US v. Roman Sterlingov, D.D.C. 1:21-cr-00399 (2021-04-26): a darknet Bitcoin mixer operating since 2011, its largest senders darknet markets (https://media.complianceconcourse.willkie.com/uploads/2024/04/20240312-Sterlingov-Complaint.pdf)",
+    "risk": "mixer",
+    "source": "Curated from the criminal complaint and statement of facts in US v. Roman Sterlingov, D.D.C. 1:21-cr-00399 (https://media.complianceconcourse.willkie.com/uploads/2024/04/20240312-Sterlingov-Complaint.pdf); GraphSense ActorPack id `bitcoinfog` (checked 2026-11-25)",
+    "mixer": {
+      "custodial": true,
+      "chains": [
+        "btc"
+      ],
+      "ended": "2021-04-27",
+      "ended_how": "operator arrested",
+      "ended_source": "https://www.govinfo.gov/content/pkg/USCOURTS-dcd-1_21-cr-00399/pdf/USCOURTS-dcd-1_21-cr-00399-1.pdf",
+      "checked": [
+        "https://media.complianceconcourse.willkie.com/uploads/2024/04/20240312-Sterlingov-Complaint.pdf (2026-11-25): no address printed; undercover transactions are given by amount and date",
+        "https://www.govinfo.gov/content/pkg/USCOURTS-dcd-1_21-cr-00399/pdf/USCOURTS-dcd-1_21-cr-00399-1.pdf (2026-11-25): no address printed",
+        "https://media.cadc.uscourts.gov/opinions/docs/2026/09/24-3161-2194974.pdf: not read (the court's server answered HTTP 500 on 2026-11-25)"
+      ]
+    },
+    "added": "2026-11-25"
   }
 }

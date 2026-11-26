@@ -74,7 +74,7 @@ def _create(c: sqlite3.Connection) -> None:
     c.execute("CREATE TABLE IF NOT EXISTS imported (key TEXT NOT NULL, dataset TEXT NOT NULL, "
               "chain TEXT, name TEXT, type TEXT, category TEXT, upstream TEXT, licence TEXT, "
               "imported_at TEXT, lastmod TEXT, confidence TEXT, strength INTEGER, kind TEXT, "
-              "actor TEXT, sanction TEXT, entity_name TEXT, entity_how TEXT, "
+              "actor TEXT, sanction TEXT, entity_name TEXT, entity_how TEXT, spelled TEXT, "
               "PRIMARY KEY (key, dataset)) WITHOUT ROWID")
     c.execute("CREATE TABLE IF NOT EXISTS datasets (dataset TEXT PRIMARY KEY, title TEXT, "
               "source TEXT, source_kind TEXT, url TEXT, licence TEXT, count INTEGER, "
@@ -121,7 +121,9 @@ def _upgrade(c: sqlite3.Connection) -> None:
     with c:
         if _has_table(c, "imported"):
             cols = {r[1] for r in c.execute("PRAGMA table_info(imported)")}
-            for col in ("entity_name", "entity_how"):
+            # add-custodial-mixers decision 2: the source's spelling of a key whose
+            # chain is case-sensitive (base58), kept beside the lower-cased key
+            for col in ("entity_name", "entity_how", "spelled"):
                 if col not in cols:
                     c.execute(f"ALTER TABLE imported ADD COLUMN {col} TEXT")
             c.execute(_ACTOR_INDEX_SQL)
@@ -145,7 +147,7 @@ def _upgrade(c: sqlite3.Connection) -> None:
 # columns of an imported row, in table order
 IMPORTED_COLS = ("key", "dataset", "chain", "name", "type", "category", "upstream", "licence",
                  "imported_at", "lastmod", "confidence", "strength", "kind", "actor",
-                 "sanction", "entity_name", "entity_how")
+                 "sanction", "entity_name", "entity_how", "spelled")
 # columns of a stored entity, in table order (add-entity-model decision 2)
 ENTITY_COLS = ("id", "name", "categories", "jurisdictions", "website", "aliases", "source",
                "dataset", "lastmod", "imported_at", "schema", "topics", "sanctions")
@@ -226,10 +228,14 @@ def replace_dataset(meta: dict, rows: Iterable[dict],
     name = meta["dataset"]
     fresh: Dict[str, tuple] = {}
     for r in rows:
-        key = r["key"].strip().lower()
+        spelled = r["key"].strip()
+        key = spelled.lower()
+        # the source's spelling is kept only when lower-casing changed it, and only
+        # when it is a plain address (no control codes, spaces or markup)
+        spelled = spelled if spelled != key and re.fullmatch(r"[A-Za-z0-9]{20,100}", spelled) else ""
         # imported text is untrusted: control codes (terminal escapes) never reach the DB;
         # markup and formulas are neutralised by each output (design.md decision 9)
-        fresh[key] = tuple(key if col == "key" else name if col == "dataset"
+        fresh[key] = tuple(key if col == "key" else name if col == "dataset" else spelled if col == "spelled"
                            else _clean(r.get(col)) for col in IMPORTED_COLS)
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(DB_PATH)

@@ -38,7 +38,11 @@ def one(address: str, chain: str, briefs: Optional[Dict[int, dict]] = None) -> D
                 b = briefs[cid]
             if b:
                 cluster = {"id": b["id"], "size": b["size"], "confidence": b["confidence"],
-                           "complete": b["complete"], "method": CLUSTER_METHOD}
+                           "complete": b["complete"], "method": CLUSTER_METHOD, "seeded_from": None}
+                if b.get("seed_entity"):
+                    # a custodial mixer's cluster (add-custodial-mixers decision 7): a lead
+                    from chainrecon import mixers
+                    cluster["seeded_from"] = {"entity": b["seed_entity"], "name": mixers.name_of(b["seed_entity"])}
     return {"type": hit["type"] if hit else "unknown",
             "label": hit["name"] if hit else None,
             "entity": {"id": ent["id"], "name": ent["name"], "how": ent.get("how")} if ent else None,

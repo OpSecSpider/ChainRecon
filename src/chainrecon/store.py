@@ -86,7 +86,10 @@ def _conn() -> sqlite3.Connection:
             confidence        TEXT,
             confidence_reason TEXT,
             coinjoins_skipped INTEGER DEFAULT 0,
-            wide_links        INTEGER DEFAULT 0
+            wide_links        INTEGER DEFAULT 0,
+            seed_entity       TEXT,
+            seeds             TEXT,
+            meets             TEXT
         );
         CREATE TABLE IF NOT EXISTS cluster_members (
             chain        TEXT NOT NULL,
@@ -199,6 +202,16 @@ def _conn() -> sqlite3.Connection:
         # records its newest item. Old records keep NULL: read from the top when stale.
         _add_history_columns(c)
         c.execute("PRAGMA user_version=12")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 13:
+        # a custodial mixer's cluster grown from its published addresses
+        # (add-custodial-mixers decision 5): the mixer and its seeds; and where growth met
+        # a mixer's cluster it may not take in (decision 6). Old clusters keep NULL.
+        cols = [r[1] for r in c.execute("PRAGMA table_info(clusters)")]
+        for col in ("seed_entity", "seeds", "meets"):
+            if col not in cols:
+                c.execute(f"ALTER TABLE clusters ADD COLUMN {col} TEXT")
+        c.execute("PRAGMA user_version=13")
         c.commit()
     return c
 
@@ -472,7 +485,8 @@ def clear() -> None:
 # one cluster per chain and method; the engine (cluster.py) decides what joins.
 
 CLUSTER_FIELDS = ("seed", "created_at", "updated_at", "params", "complete", "stop_reason",
-                  "confidence", "confidence_reason", "coinjoins_skipped", "wide_links")
+                  "confidence", "confidence_reason", "coinjoins_skipped", "wide_links",
+                  "seed_entity", "seeds", "meets")
 MEMBER_FIELDS = ("address", "distance", "via_tx", "links", "wide", "read_at", "cut", "not_expanded")
 
 
@@ -509,23 +523,24 @@ def cluster_brief(cluster_id: int) -> Optional[Dict[str, Any]]:
     its member list (add-graph-groups decision 1): one row and one count, whatever its size."""
     c = _conn()
     try:
-        row = c.execute("SELECT id, chain, method, seed, confidence, complete FROM clusters WHERE id=?",
-                        (cluster_id,)).fetchone()
+        row = c.execute("SELECT id, chain, method, seed, confidence, complete, seed_entity FROM clusters "
+                        "WHERE id=?", (cluster_id,)).fetchone()
         if not row:
             return None
         size = c.execute("SELECT COUNT(*) FROM cluster_members WHERE cluster_id=?", (cluster_id,)).fetchone()[0]
     finally:
         c.close()
     return {"id": row[0], "chain": row[1], "method": row[2], "seed": row[3], "size": size,
-            "confidence": row[4], "complete": bool(row[5])}
+            "confidence": row[4], "complete": bool(row[5]), "seed_entity": row[6] or None}
 
 
-def cluster_create(chain: str, method: str, seed: str, params: str, now: int) -> int:
+def cluster_create(chain: str, method: str, seed: str, params: str, now: int,
+                   seed_entity: Optional[str] = None, seeds: Optional[str] = None) -> int:
     c = _conn()
     try:
         cur = c.execute("INSERT INTO clusters (chain, method, seed, created_at, updated_at, params, complete, "
-                        "coinjoins_skipped, wide_links) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0)",
-                        (chain, method, seed, now, now, params))
+                        "coinjoins_skipped, wide_links, seed_entity, seeds) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)",
+                        (chain, method, seed, now, now, params, seed_entity, seeds))
         c.commit()
         return cur.lastrowid
     finally:
@@ -577,6 +592,43 @@ def cluster_absorb(into: int, other: int, join: str, join_distance: int) -> Dict
     return {"seed": o[0], "size": size, "complete": bool(o[1])}
 
 
+def cluster_seeded(chain: str, method: str, seed_entity: str) -> Optional[int]:
+    """The stored cluster grown from a custodial mixer's seeds, or None
+    (add-custodial-mixers decision 5: one per mixer, chain and method)."""
+    c = _conn()
+    try:
+        row = c.execute("SELECT id FROM clusters WHERE chain=? AND method=? AND seed_entity=? ORDER BY id LIMIT 1",
+                        (chain, method, seed_entity)).fetchone()
+    finally:
+        c.close()
+    return row[0] if row else None
+
+
+def cluster_entity_of(chain: str, method: str, address: str) -> Optional[str]:
+    """The mixer whose seeded cluster holds the address, or None (one indexed lookup)."""
+    c = _conn()
+    try:
+        row = c.execute("SELECT k.seed_entity FROM cluster_members m JOIN clusters k ON k.id = m.cluster_id "
+                        "WHERE m.chain=? AND m.method=? AND m.address=?", (chain, method, address)).fetchone()
+    finally:
+        c.close()
+    return row[0] if row and row[0] else None
+
+
+def cluster_member(chain: str, method: str, address: str) -> Optional[Dict[str, Any]]:
+    """One member with its cluster's id, mixer, seeds and confidence, or None (one row)."""
+    c = _conn()
+    try:
+        row = c.execute("SELECT m.cluster_id, m.distance, m.via_tx, k.seed_entity, k.seeds, k.confidence, "
+                        "k.complete FROM cluster_members m JOIN clusters k ON k.id = m.cluster_id "
+                        "WHERE m.chain=? AND m.method=? AND m.address=?", (chain, method, address)).fetchone()
+    finally:
+        c.close()
+    if not row:
+        return None
+    return dict(zip(("cluster_id", "distance", "via_tx", "seed_entity", "seeds", "confidence", "complete"), row))
+
+
 def cluster_delete(cluster_id: int) -> None:
     c = _conn()
     try:
@@ -593,9 +645,9 @@ def cluster_list() -> List[Dict[str, Any]]:
     try:
         rows = c.execute(
             "SELECT k.id, k.chain, k.method, k.seed, k.updated_at, k.complete, k.stop_reason, k.confidence, "
-            "(SELECT COUNT(*) FROM cluster_members m WHERE m.cluster_id=k.id) "
+            "(SELECT COUNT(*) FROM cluster_members m WHERE m.cluster_id=k.id), k.seed_entity "
             "FROM clusters k ORDER BY k.updated_at DESC, k.id DESC").fetchall()
     finally:
         c.close()
     return [dict(zip(("id", "chain", "method", "seed", "updated_at", "complete", "stop_reason",
-                      "confidence", "size"), r)) for r in rows]
+                      "confidence", "size", "seed_entity"), r)) for r in rows]
