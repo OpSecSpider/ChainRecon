@@ -34,7 +34,7 @@ A sync run SHALL make at most `--max-requests` Etherscan calls (default 500, max
 - **THEN** pages 1–6 stay stored, the error is shown without the API key, and the next run starts after page 6
 
 ### Requirement: Deposits and withdrawals are linked by named methods
-`tornado link` SHALL return candidates scored by the methods `tornado-address-match` (high), `tornado-gas-price` (medium), `tornado-linked-addresses` (medium), `tornado-multi-denomination` (medium) and `tornado-fifo` (low). Each candidate SHALL carry `kind` heuristic, every matched method with its evidence, and a confidence. A candidate matched only by `tornado-fifo` SHALL be shown as having no linking evidence.
+`tornado link` SHALL return candidates scored by the methods `tornado-address-match` (high), `tornado-gas-price` (medium, blocks before London only), `tornado-linked-addresses` (medium with at least 3 transfers, low with fewer), `tornado-multi-denomination` (medium) and `tornado-fifo` (low). Each candidate SHALL carry `kind` heuristic, every matched method with its evidence, and a confidence. A candidate matched only by `tornado-fifo` SHALL be shown as having no linking evidence.
 
 #### Scenario: Address match
 - **WHEN** an address deposits into the 10 ETH pool and later the same address receives a withdrawal from it

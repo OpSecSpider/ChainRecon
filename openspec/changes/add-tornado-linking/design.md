@@ -54,17 +54,19 @@ Pages are read oldest first from `last_block + 1`. Each page is written in one t
 
 ### 4. Methods and confidence
 
-Each candidate is `heuristics.mark()`-ed with the strongest method that matched. All matched methods are listed with their evidence. Confidence is that of the strongest method:
+Each candidate is `heuristics.mark()`-ed with the strongest method that matched. All matched methods are listed with their evidence. Confidence is that of the strongest method. Rules are from Tutela (arXiv 2201.06811v1, section 6) and UZH (arXiv 2510.09433v1, section IV; v3 of that paper is withdrawn for reference errors, the rules cited are from v1). Where neither paper sets a parameter, the value below is ChainRecon's own and is named as such in the code and README:
 
-| Method | Rule | Confidence |
-|---|---|---|
-| `tornado-address-match` | deposit sender == withdrawal recipient, or the withdrawal's sender when there is no relayer | high |
-| `tornado-gas-price` | same gas price, unique among the pool's deposits and withdrawals in the window; withdrawal without relayer; pre-EIP-1559 rows or legacy-priced ones only | medium |
-| `tornado-linked-addresses` | a stored transfer between the deposit sender and the withdrawal recipient, either way, outside the pool | medium |
-| `tornado-multi-denomination` | one sender's deposits across pools in the window form a multiset of denominations, and one recipient's withdrawals after them form the same multiset (≥ 2 deposits) | medium |
-| `tornado-fifo` | among withdrawals after the deposit, in time order, the first one not already matched to an earlier unmatched deposit of the same pool | low |
+| Method | Rule | Source | Confidence |
+|---|---|---|---|
+| `tornado-address-match` | deposit sender == withdrawal recipient, same pool | Tutela 6.1, UZH IV-B | high |
+| `tornado-linked-addresses` | at least 3 stored transfers outside Tornado between the deposit sender and the withdrawal recipient, either way | Tutela 6.3 (≥ 3); UZH IV-C counts any one | medium; 1–2 transfers: low |
+| `tornado-multi-denomination` | one sender's deposits within 24 h span ≥ 2 pools and ≥ 3 deposits; one recipient's withdrawals within 24 h after them have exactly the same count per pool | Tutela 6.4 (24 h windows, ≥ 3 transactions, > 1 pool, exact match) | medium |
+| `tornado-gas-price` | deposit and withdrawal both before London (block 12,965,000), withdrawal without relayer, same gas price, and no other deposit or withdrawal of the pool within `--window` has that price | Tutela 6.2 (pre-EIP-1559 only, relayers removed); "unique" is ChainRecon's own definition | medium |
+| `tornado-fifo` | among the pool's withdrawals after the deposit, in block order, the first not already taken by an earlier unmatched deposit of the same pool (one-to-one, per pool, within `--window`) | UZH IV-D; one-to-one, per pool and the window are ChainRecon's own (the paper sets none) | low |
 
-The rules are re-read from the papers in task 1.1. Where the papers set a parameter (gas-price uniqueness window, multi-denomination window), the paper's value is used and cited in the code. `tornado-fifo` alone never makes a candidate `medium`. Two medium methods agreeing make the candidate `high` only if one of them is `tornado-address-match` or `tornado-linked-addresses`.
+Etherscan's log rows carry the effective gas price (checked 2026-11-25 against `eth_getTransactionReceipt`: equal for type-0 and type-2 transactions), so after London the price is base fee plus tip, not a price the user chose; the method therefore stops at London. TORN-mining (Tutela 6.5) is not used: it needs anonymity-point claims, which are out of scope.
+
+`tornado-fifo` alone never makes a candidate `medium`. Neither paper reports precision for these rules; README says so.
 
 Ranking: confidence, then number of methods, then time distance.
 
@@ -92,5 +94,5 @@ A candidate is "possible withdrawal of this deposit (heuristic: tornado-gas-pric
 
 - **Sender join can miss rows** (a deposit through a contract not in `ROUTERS`). Counted and shown, and such deposits link only by time.
 - **First sync size.** Unknown until measured in 1.1. Mitigated by the per-run cap and resume.
-- **Gas price after EIP-1559.** Wallets set similar fees, so uniqueness is rarer and weaker. The method skips type-2 transactions when the log row's gas price is the effective price, which task 1.1 checks.
+- **Gas price after EIP-1559.** The log row's price is the effective price (checked in 1.1), so the method covers only blocks before London. Later deposits are linked by the other methods only.
 - **False links hurt people.** Confidence, method and evidence are always shown. Nothing becomes a label or a risk category.
