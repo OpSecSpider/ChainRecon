@@ -72,7 +72,9 @@ def seeds(rec: dict) -> Dict[str, object]:
     notes: List[str] = []
     seen = set()
     lists = _official_lists()
-    ids = [x for x in rec.get("same_as") or [] if x]
+    # only sanctions-list holders (`os:` ids) name addresses on official lists; a
+    # GraphSense actor id in same_as names the entity, never a seed
+    ids = [x for x in rec.get("same_as") or [] if x.startswith("os:")]
     if ids:
         if not lists:
             notes.append(NO_LIST_HINT)

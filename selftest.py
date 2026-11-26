@@ -10067,10 +10067,10 @@ check("each says when and how it ended, with an http(s) source, and lists the do
           for i in MIX152))
 check("each carries risk mixer with a source",
       all(cur152[i]["risk"] == "mixer" and "https://" in cur152[i]["risk_source"] for i in MIX152))
-check("Blender.io and Sinbad are same_as their OpenSanctions holders; no mixer is same_as another",
-      cur152["cr:blender"]["same_as"] == ["os:NK-KufmBdWzVt6DBj8Ertkgoh"]
-      and cur152["cr:sinbad"]["same_as"] == ["os:NK-3vNcvaCkqnTczbAYtrBVqj"]
-      and cur152["cr:chipmixer"]["same_as"] == [] and cur152["cr:bitcoin-fog"]["same_as"] == [])
+check("Blender.io and Sinbad are same_as their OpenSanctions holders, all four their GraphSense actors; none another mixer",
+      cur152["cr:blender"]["same_as"] == ["os:NK-KufmBdWzVt6DBj8Ertkgoh", "blenderio"]
+      and cur152["cr:sinbad"]["same_as"] == ["os:NK-3vNcvaCkqnTczbAYtrBVqj", "sinbadio"]
+      and cur152["cr:chipmixer"]["same_as"] == ["chipmixer"] and cur152["cr:bitcoin-fog"]["same_as"] == ["bitcoinfog"])
 check("no known.json entry is a document seed: no court document read prints a mixer's own address",
       not any(isinstance(v, dict) and v.get("entity") in MIX152 for v in json.loads((pathlib152.Path(labels.__file__).parent / "known.json").read_text(encoding="utf-8")).values()))
 check("other curated records have no mixer block", cur152["cr:mexc"]["mixer"] is None)
