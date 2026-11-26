@@ -30,7 +30,7 @@ In every CSV ChainRecon writes, a text cell that starts with `=`, `+`, `-`, `@`,
 - **THEN** that label is written with a leading apostrophe
 
 ### Requirement: Graph edge list
-`chainrecon trace ADDRESS --export FILE.csv` and `/api/trace?...&format=csv` SHALL write one row per edge of the traced graph, UTF-8, with `\n` line endings and this header: `from, from_label, from_kind, to, to_label, to_kind, amount, symbol, usd, transfers, memo, chain, from_explorer, to_explorer, from_history_cut, to_history_cut, from_entity, from_cluster, from_risk, to_entity, to_cluster, to_risk`. The columns up to `to_history_cut` SHALL keep their order so existing imports still match. An unknown kind SHALL be written as `unknown`, an unknown USD value, a missing label, memo, entity or cluster as an empty cell.
+`chainrecon trace ADDRESS --export FILE.csv` and `/api/trace?...&format=csv` SHALL write one row per edge of the traced graph, UTF-8, with `\n` line endings and this header: `from, from_label, from_kind, to, to_label, to_kind, amount, symbol, usd, transfers, memo, chain, from_explorer, to_explorer, from_history_cut, to_history_cut, from_entity, from_cluster, from_risk, to_entity, to_cluster, to_risk`. Unknown kind: `unknown`; unknown or missing values: empty.
 
 #### Scenario: Importing into Maltego
 - **WHEN** the user exports a trace of an Ethereum address as CSV
@@ -42,7 +42,7 @@ In every CSV ChainRecon writes, a text cell that starts with `=`, `+`, `-`, `@`,
 
 #### Scenario: Existing columns unchanged
 - **WHEN** an analyst's import maps column 14 to `to_explorer`
-- **THEN** column 14 still holds `to_explorer` and the new columns follow `to_history_cut`
+- **THEN** column 14 still holds `to_explorer`: the columns up to `to_history_cut` keep their order and the new ones follow them
 
 
 ### Requirement: Summary rows and step graphs in the edge list
