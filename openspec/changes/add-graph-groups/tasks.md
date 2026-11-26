@@ -26,7 +26,7 @@
 
 - [x] 5.1 By hand (owner's machine, offline): a stored step graph with exchange counterparties grouped by entity in the web UI; a case with that graph exported to HTML and PDF and opened; GraphML opened in Gephi if available. Verify: notes in HANDOFF.md.
 - [x] 5.2 Docs: `openspec/docs/architecture.md` (route, `case export`, Resource limits: facts batch, transfer cap, PDF node cap), `openspec/docs/security.md` (output table: case HTML/PDF), `README.md` (Group by, case export, export attributes), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name the caps and that groups and facts are never stored.
-- [ ] 5.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-graph-groups --strict` and `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 5.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-graph-groups --strict` and `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
