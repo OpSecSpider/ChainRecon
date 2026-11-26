@@ -724,7 +724,9 @@ const factOf=a=>FACTS.get(graphChain()+':'+a)||null;
 const groupMode=()=>$('#groupBy').value;
 const factable=n=>!n.sum&&!n.group&&n.type!=='coinjoin'&&!n.deadend&&!String(n.id).startsWith('coinjoin:');
 function clusterText(k){
-  return `cluster ${k.id} (heuristic: ${k.method||'common-input'}) · ${k.size} addresses · ${k.confidence||'?'}`+(k.complete?'':' · incomplete');
+  // a custodial mixer's cluster says so (add-custodial-mixers): a lead, never a label
+  const head=k.seeded_from?`${k.seeded_from.name} mixer cluster (heuristic)`:`cluster ${k.id} (heuristic: ${k.method||'common-input'})`;
+  return `${head} · ${k.size} addresses · ${k.confidence||'?'}`+(k.complete?'':' · incomplete');
 }
 function factLine(a){
   const f=factOf(a); if(!f) return '';
@@ -739,7 +741,8 @@ function groupKeyOf(f,m,c){
 function groupLabel(kind,f,n){
   if(kind==='entity') return `${f.entity.name||f.entity.id} · ${n} addresses`;
   const k=f.cluster;
-  return `Cluster ${k.id} · ${k.method||'common-input'}, ${k.confidence||'?'} · ${n} of ${k.size} on graph`+(k.complete?'':' · incomplete')+' · heuristic';
+  const head=k.seeded_from?`${k.seeded_from.name} mixer cluster`:`Cluster ${k.id}`;
+  return `${head} · ${k.method||'common-input'}, ${k.confidence||'?'} · ${n} of ${k.size} on graph`+(k.complete?'':' · incomplete')+' · heuristic';
 }
 // g: a drawn graph; facts: Map address → facts; m: 'none'|'entity'|'cluster'; c: chain;
 // seed: never grouped; ungrouped: Set of keys the user split again
@@ -1072,6 +1075,7 @@ async function inspect(addr){
       ((p.sanctioned_by||[]).length?kv('sanctioned by',(p.sanctioned_by||[]).map(s=>`<span title="${esc(s.authority)}${s.program?' · '+esc(s.program):''}">${esc(s.list)}</span>`).join(', ')+(p.sanctioned_as?` — ${esc(p.sanctioned_as)}`:'')):'')+
       kv('risk',`${p.risk||0}/100`)+
       ((p.risk_categories||[]).length?kv('risk categories',riskChips(p.risk_categories)):'')+
+      leadsHtml(p.heuristics)+
       (p.screening?kv('sanctions screening',esc(screeningText(p.screening))):'')+
       basis+
       `<a class="btnlink" href="${safeUrl(addrUrl(addr))}" target="_blank" rel="noopener">Open on explorer ↗</a>`);
@@ -1118,11 +1122,17 @@ async function inspect(addr){
   }catch(e){ if(seq===inspectSeq) $('#sideOverview').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
 }
 
+// Leads beside the label (add-custodial-mixers): a member of a mixer's stored cluster.
+// Pure: hs the `heuristics` list of /api/profile; never changes label, type or risk.
+function leadsHtml(hs){
+  return (hs||[]).map(h=>kv('lead',`<span style="color:#c084fc">${esc(h.text||'')}</span> <span class="muted">— a lead, not a label</span>`)).join('');
+}
 // ---------- clusters (spec address-clusters) ----------
 const UTXO=['btc','ltc','doge'];
 // The Overview's cluster card as HTML. Pure: r the /api/cluster answer ({cluster}, or {error}).
 function clusterHtml(r){
-  const k=r&&r.cluster, title='Cluster (heuristic: common-input)';
+  const k=r&&r.cluster, mx=k&&k.seeded_from,
+        title=mx?`${esc(mx.name)} mixer cluster (heuristic: common-input)`:'Cluster (heuristic: common-input)';
   if(r&&r.error) return card(title,`<div class="err">${esc(r.error)}</div>`);
   if(!k) return card(title,`<div class="muted">${r&&r.note?esc(r.note):'No stored cluster. Each click reads up to 5 member histories (a busy one takes about a minute).'}</div>`+
     (r&&r.note?'':`<a class="btnlink" href="#" id="clusterGo">Find cluster</a>`));
@@ -1135,9 +1145,11 @@ function clusterHtml(r){
     (k.labelled?kv('labelled members',String(k.labelled)):'')+
     ((k.merged_from||[]).length?kv('merged',k.merged_from.map(m=>`${esc(short(m.seed))} (${Number(m.size)})`).join(', ')):'')+
     (k.as_of?kv('as of',fmtTs(k.as_of)):'')+
+    (mx?kv('grown from',`${Number((k.seeds||[]).filter(s=>!s.gone).length)} published addresses (${esc(mx.source||'')})`):'')+
     `<div class="muted">${esc(k.description)}. A lead, not an attribution: no address gets a label or risk from it.</div>`+
+    (mx?`<div class="muted">Members other than the published addresses are probably ${esc(mx.name)}'s wallets (heuristic: mixer-cluster). Grow it with <span class="mono">chainrecon mixers grow</span>.</div>`:'')+
     (k.can_grow?`<a class="btnlink" href="#" id="clusterGo">Grow cluster</a>`
-      :!k.complete&&!k.offline&&k.unread?`<div class="muted">At the web's ${Number(k.size).toLocaleString()}-address cap: grow it further with <span class="mono">chainrecon cluster --max-addresses N</span>.</div>`:''));
+      :!mx&&!k.complete&&!k.offline&&k.unread?`<div class="muted">At the web's ${Number(k.size).toLocaleString()}-address cap: grow it further with <span class="mono">chainrecon cluster --max-addresses N</span>.</div>`:''));
 }
 function bindCluster(addr,c,seq){
   const go=$('#clusterGo'); if(!go) return;

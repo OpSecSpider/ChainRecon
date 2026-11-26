@@ -10588,6 +10588,63 @@ finally:
     labels._KNOWN.clear()
     store.clear()
 
+section("160. Web: a mixer's cluster in /api/cluster and graph facts, never grown from the page; the card and lead escape (add-custodial-mixers 3.3)")
+bulk156.DB_PATH, bulk156.HIDDEN_PATH = dir156 / "bulk160.sqlite", dir156 / "hidden160.json"
+bulk156._reset()
+saved160 = (bitcoin.co_inputs, chains.OFFLINE)
+bitcoin.co_inputs = co156
+chains.OFFLINE = False
+SEED160, MEM160 = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+try:
+    store.clear()
+    labels._KNOWN.clear()
+    labels._load()
+    ofac156([(SEED160, BLH156)])
+    G156.clear()
+    G156[SEED160] = [{"txid": "t1", "inputs": [MEM160], "wide": False, "coinjoin": None}]
+    mixers156.grow(BL156, max_reads=1)
+    client160 = webapp158.create_app().test_client()
+    READS156.clear()
+    c160 = client160.get(f"/api/cluster?chain=btc&address={MEM160}&grow=1").get_json()["cluster"]
+    check("/api/cluster on a member: the stored mixer cluster with seeded_from, grow=1 reads nothing, no growth offered",
+          c160["seeded_from"]["name"] == "Blender.io" and READS156 == [] and c160["can_grow"] is False
+          and c160["size"] == 2 and c160["seeds"][0]["address"] == SEED160, str({k: c160.get(k) for k in ("seeded_from", "can_grow")}))
+    s160 = client160.get(f"/api/cluster?chain=btc&address={SEED160}&grow=1").get_json()["cluster"]
+    check("/api/cluster on a seed: the same, nothing read", s160["seeded_from"]["entity"] == "cr:blender" and READS156 == [])
+    f160 = client160.get(f"/api/graph-facts?chain=btc&addresses={MEM160}").get_json()["facts"][MEM160]
+    check("/api/graph-facts carries seeded_from", f160["cluster"]["seeded_from"] == {"entity": "cr:blender", "name": "Blender.io"})
+finally:
+    bitcoin.co_inputs, chains.OFFLINE = saved160
+    bulk156.DB_PATH, bulk156.HIDDEN_PATH = real156
+    bulk156._reset()
+    labels._KNOWN.clear()
+    store.clear()
+html160 = (pathlib137.Path(webapp158.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+defs160 = "\n".join(js_decl100(n) for n in ("esc", "short", "fmtTs", "card", "kv", "clusterHtml", "leadsHtml", "clusterText"))
+if node100 and "function leadsHtml(" in defs160:
+    k160 = {"size": 2, "read": 1, "confidence": "high", "confidence_reason": "x", "complete": False, "stop_reason": "s",
+            "labelled": 0, "unread": 1, "can_grow": False, "offline": False, "merged_from": [], "as_of": 1750000000,
+            "description": "addresses that co-sign inputs", "id": 7, "method": "common-input",
+            "seeded_from": {"entity": "cr:x", "name": EVIL142, "source": "os-us_ofac_sdn"},
+            "seeds": [{"address": "a"}, {"address": "b", "gone": True}]}
+    script160 = (defs160 + "\nprocess.stdout.write(JSON.stringify([clusterHtml({cluster:" + json100.dumps(k160) + "}),"
+                 " leadsHtml([{text:" + json100.dumps("probably a " + EVIL142 + " wallet") + "}]), leadsHtml(null),"
+                 " clusterText(" + json100.dumps(dict(k160, seeded_from={"name": "Blender.io"})) + ")]));")
+    out160 = sp100.run([node100, "-"], input=script160, capture_output=True, text=True, timeout=30)
+    card160, lead160, none160, text160 = json100.loads(out160.stdout) if out160.returncode == 0 else ["", "", "x", ""]
+    check("the mixer cluster card names the mixer escaped, counts current seeds, offers no Grow button",
+          card160 and "<img" not in card160 and "&lt;img src=x onerror=alert(1)&gt; mixer cluster" in card160
+          and "1 published addresses (os-us_ofac_sdn)" in card160 and "clusterGo" not in card160
+          and "chainrecon mixers grow" in card160, out160.stderr[:300] or card160[:300])
+    check("the Overview lead line escapes and says it is a lead; no leads, nothing",
+          "<img" not in lead160 and "&lt;img" in lead160 and "a lead, not a label" in lead160 and none160 == "")
+    check("graph tooltips name the mixer's cluster", text160.startswith("Blender.io mixer cluster (heuristic) · 2 addresses"),
+          text160)
+else:
+    check("the mixer card and lead line escape (node not found: source check only)",
+          "esc(mx.name)" in defs160 and "esc(h.text" in defs160)
+check("the Overview shows leads under the risk categories", "leadsHtml(p.heuristics)+" in html160)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

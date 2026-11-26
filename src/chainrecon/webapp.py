@@ -379,6 +379,11 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             res["note"] = "offline: nothing stored for this address"
         return jsonify(res)
 
+    def _mixer_address(addr, chain):
+        """A custodial mixer's seed or a member of its stored cluster (local lookups only)."""
+        from chainrecon import mixers, store as store_mod
+        return bool(store_mod.cluster_entity_of(chain, "common-input", addr) or mixers.mixer_of(addr))
+
     @app.route("/api/cluster")
     def api_cluster():
         """The heuristic common-input cluster of a UTXO address (spec address-clusters):
@@ -397,6 +402,8 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             bad = bad or "grow must be 0 or 1"
         if bad or bad_off:
             return jsonify({"error": bad or bad_off}), 400
+        if grow == "1" and _mixer_address(addr, chain):
+            grow = "0"          # a mixer's cluster is grown from the CLI only (add-custodial-mixers decision 8)
         try:
             res = cluster_mod.grow(addr, chain, max_reads=min(WEB_CLUSTER_READS, cluster_mod.DEFAULT_MAX_READS[chain])) \
                 if grow == "1" else cluster_mod.stored(addr, chain)
@@ -410,7 +417,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         members = res.pop("members")
         res["offline"] = bool(res.get("offline") or chains.OFFLINE)
         # one more run with the default caps can add something only below the address cap
-        res["can_grow"] = (not res["offline"] and res["unread"] > 0
+        res["can_grow"] = (not res["offline"] and res["unread"] > 0 and not res.get("seeded_from")
                            and res["size"] < cluster_mod.DEFAULT_MAX_ADDRESSES)
         res["offset"] = offset
         res["members"] = cluster_mod.with_labels(members[offset:offset + CLUSTER_PAGE])

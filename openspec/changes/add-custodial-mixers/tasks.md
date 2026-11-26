@@ -17,7 +17,7 @@
 
 - [x] 3.1 `heuristics.METHODS["mixer-cluster"]`, `mixers.lead()`, the lead in `label` / `profile` text and JSON (`heuristics`), the trace finding and `graphfacts` `seeded_from` (decision 7). Verify: selftest — an unlabelled member keeps type `unknown` with no category and gets the lead. A trace through it has the finding and the same followed edges as without the cluster. Graph facts for 100 addresses come with no fetcher called (stubs raise). A seed shows its own label and no lead.
 - [x] 3.2 CLI `mixers list|show|grow` with `--json` and `--show`; `cluster` and `store clusters` name the mixer of a seeded cluster; `render` output (decision 8). Verify: selftest — text and JSON of `list`/`show`, an unknown name, "no published addresses found" for a mixer without seeds, and the EVM `cluster` output unchanged.
-- [ ] 3.3 Web: `/api/cluster` and `/api/graph-facts` carry `seeded_from`. The side panel cluster line and graph tooltips say "<mixer> mixer cluster (heuristic)". No web route grows a seeded cluster. Verify: selftest — route JSON. The page's tooltip template runs under node with the curated name. By hand: offline on a stored seeded cluster.
+- [x] 3.3 Web: `/api/cluster` and `/api/graph-facts` carry `seeded_from`. The side panel cluster line and graph tooltips say "<mixer> mixer cluster (heuristic)". No web route grows a seeded cluster. Verify: selftest — route JSON. The page's tooltip template runs under node with the curated name. By hand: offline on a stored seeded cluster.
 
 ## 4. Checks and docs
 
