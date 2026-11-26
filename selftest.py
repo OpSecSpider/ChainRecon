@@ -6815,7 +6815,7 @@ check("Save downloads chainrecon-steps_<chain>_<seed[:12]>.json and the page has
       and 'id="openFile" type="file"' in html99)
 check("each address has a note in the panel, escaped, at most 2000 characters, shown in the node's tooltip",
       "esc(noteOf(addr))" in js_fn99("noteHtml") and 'maxlength="${NOTE_MAX}"' in js_fn99("noteHtml")
-      and "t.value.slice(0,NOTE_MAX)" in js_fn99("bindNote") and "noteOf(n.id)" in js_fn99("renderGraph")
+      and "t.value.slice(0,NOTE_MAX)" in js_fn99("bindNote") and "noteOf(n.id)" in js_fn99("nodeTitle") and "title:nodeTitle(n)" in js_fn99("renderGraph")
       and "noteHtml(addr)" in js_fn99("inspect"))
 check("the page warns before unload while steps or notes are unsaved",
       "window.addEventListener('beforeunload'" in html99 and "journal&&journal.dirty" in html99
@@ -7057,7 +7057,11 @@ try:
           "others" not in str(tree107) and "more" not in str(tree107).lower(), "")
     from chainrecon import export as export107
     gml107 = export107.render(g107, "eth", "graphml")
-    check("GraphML export unchanged by others (no such key)", "others" not in gml107, "")
+    # add-graph-groups decision 5: what branching left out is one summary node in exports
+    check("GraphML export: the 40 left out are one summary node \"+40 recipients\" joined to the seed",
+          f'<node id="others:{SEED107}:out">' in gml107 and "+40 recipients" in gml107
+          and '<data key="n_kind">summary</data>' in gml107 and '<data key="n_count">40</data>' in gml107
+          and f'source="{SEED107}" target="others:{SEED107}:out"' in gml107, "")
 finally:
     ch107.transfers, prices107.native_price = saved107
 
@@ -7465,7 +7469,7 @@ check("From a case… lists /api/cases and opens /api/case-graph through openInv
       and 'id="fromCase"' in html112 and "$('#fromCase').onclick=listCaseGraphs" in html112)
 check("clicking a summary node or its arrow opens its panel; a double-click opens no explorer",
       "sm?inspectSummary(sm)" in html112 and "if(sm){ inspectSummary(sm); return; }" in html112
-      and "if(!p.nodes.length||sumNode(p.nodes[0])) return;" in html112)
+      and "if(!p.nodes.length||sumNode(p.nodes[0])||groupNode(p.nodes[0])) return;" in html112)
 
 # ---------------------------------------------------------------- entity model
 section("113. Entity tables, columns and an older database upgraded in place (add-entity-model 1.1)")
@@ -8095,7 +8099,9 @@ try:
           and nodes121.get(ME121, {}).get("entity") is None, str(nodes121)[:300])
     from chainrecon import export as export121
     gml121 = export121.to_graphml(gr121, "eth") + export121.to_gexf(gr121, "eth")
-    check("GraphML and GEXF exports carry no entity attribute", "entity" not in gml121 and "Fix K 1" in gml121)
+    # add-graph-groups decision 5: exports carry each node's entity
+    check("GraphML and GEXF exports carry the entity attribute", '<data key="n_entity_id">fixk</data>' in gml121
+          and 'for="entity_id" value="fixk"' in gml121 and "Fix K 1" in gml121)
     html121 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
     check("the side panel shows the entity name as escaped text with its id as a tooltip",
           "(p.entity?kv('entity',`<span title=\"${esc(p.entity.id)} · ${esc(p.entity.how)}\">${esc(p.entity.name)}</span>`):'')" in html121)
@@ -9609,6 +9615,442 @@ if node100 and "function clusterHtml(" in defs142:
 else:
     check("the cluster card escapes its text (node not found: source check only)",
           "esc(k.stop_reason" in defs142 and "esc(r.error)" in defs142)
+
+# ---------------------------------------------------------------- graph facts
+section("143. Graph facts: label, entity, risk, stored cluster; local only (add-graph-groups 1.1)")
+from chainrecon import graphfacts
+from chainrecon.fetchers import http as http143
+saved143 = (http143.request_json, http143.requests.get)
+def net143(*a, **k):
+    raise AssertionError("network used")
+http143.request_json = net143
+http143.requests.get = net143
+BN143 = "0x28c6c06298d514db089934071355e5743bf21d60"
+try:
+    store.clear()
+    labels._KNOWN.clear()
+    labels._load()
+    cid143 = store.cluster_create("btc", "common-input", "S143", "{}", 1000)
+    store.cluster_write(cid143, "btc", "common-input", {"confidence": "high", "complete": 0},
+                        [{"address": f"M143_{i}", "distance": min(i, 1)} for i in range(10_000)])
+    f143 = graphfacts.facts("eth", [BN143.upper().replace("0X", "0x"), BN143, "0x" + "9" * 40])
+    fb143 = f143[BN143]
+    check("an exchange address: type, entity binance, risk, no cluster on EVM",
+          fb143["type"] == "exchange" and fb143["entity"]["id"] == "binance" and fb143["entity"]["how"] == "curated"
+          and fb143["risk"] == 20 and fb143["cluster"] is None, str(fb143))
+    check("a mixed-case EVM address is read in lower case and answered under its own spelling",
+          len(f143) == 3 and f143[BN143.upper().replace("0X", "0x")]["entity"]["id"] == "binance")
+    fu143 = f143["0x" + "9" * 40]
+    check("an unknown address: unknown, no label, no entity, risk 0",
+          fu143["type"] == "unknown" and fu143["label"] is None and fu143["entity"] is None and fu143["risk"] == 0,
+          str(fu143))
+    b143 = store.cluster_brief(cid143)
+    check("cluster_brief: size and confidence without loading the 10,000 members",
+          b143 == {"id": cid143, "chain": "btc", "method": "common-input", "seed": "S143", "size": 10_000,
+                   "confidence": "high", "complete": False}, str(b143))
+    fc143 = graphfacts.facts("btc", ["M143_5", "M143_6", "1NoClusterNoClusterNoCluster1"])
+    check("stored cluster members answer with the cluster; a non-member has none",
+          fc143["M143_5"]["cluster"] == {"id": cid143, "size": 10_000, "confidence": "high", "complete": False,
+                                         "method": "common-input"}
+          and fc143["M143_6"]["cluster"]["id"] == cid143 and fc143["1NoClusterNoClusterNoCluster1"]["cluster"] is None,
+          str(fc143))
+    check("no request was made", True)
+except AssertionError as e:
+    check("no request was made", False, str(e))
+finally:
+    http143.request_json, http143.requests.get = saved143
+    store.clear()
+
+section("144. /api/graph-facts: cap, validation before reading, offline same answer (add-graph-groups 1.2)")
+from chainrecon import webapp as webapp144
+saved144 = (http143.request_json, http143.requests.get, chains.OFFLINE, graphfacts.one)
+http143.request_json = http143.requests.get = net143
+reads144 = []
+def one144(address, chain, briefs=None):
+    reads144.append(address)
+    return saved144[3](address, chain, briefs)
+graphfacts.one = one144
+try:
+    store.clear()
+    M144 = [f"bc1q{c * 38}" for c in "abcd"]
+    cid144 = store.cluster_create("btc", "common-input", M144[0], "{}", 1000)
+    store.cluster_write(cid144, "btc", "common-input", {"confidence": "medium", "complete": 1},
+                        [{"address": a, "distance": i} for i, a in enumerate(M144[:3])])
+    c144 = webapp144.create_app().test_client()
+    r144 = c144.get(f"/api/graph-facts?chain=btc&addresses={','.join(M144)},{M144[0]}").get_json()
+    check("answers each distinct address once with its stored cluster",
+          set(r144["facts"]) == set(M144) and r144["facts"][M144[1]]["cluster"]["size"] == 3
+          and r144["facts"][M144[3]]["cluster"] is None and reads144.count(M144[0]) == 1 and "as_of" in r144,
+          str(r144)[:300])
+    q144 = f"/api/graph-facts?chain=eth&addresses={BN143}"
+    on144 = c144.get(q144).get_json()
+    chains.OFFLINE = True
+    off144 = c144.get(q144).get_json()
+    chains.OFFLINE = saved144[2]
+    check("--offline gives the same answer", on144 == off144 and on144["facts"][BN143]["type"] == "exchange")
+    reads144.clear()
+    for q, why in ((",".join(f"0x{i:040x}" for i in range(101)), "101 addresses"),
+                   (f"0x{'1' * 40},nope", "an invalid address"), ("", "no addresses")):
+        r = c144.get("/api/graph-facts?chain=eth&addresses=" + q)
+        check(f"HTTP 400 for {why}, nothing read", r.status_code == 400 and not reads144, str(r.get_json()))
+    r = c144.get("/api/graph-facts?chain=eth&addresses=" + ",".join(f"0x{i:040x}" for i in range(101)))
+    check("the cap is named", r.get_json()["error"] == "at most 100 addresses a request")
+    r = c144.get(f"/api/graph-facts?chain=eth&addresses=0x{'1' * 40},nope")
+    check("the bad address is named", r.get_json().get("address") == "nope")
+    check("HTTP 400 for an unknown chain", c144.get("/api/graph-facts?chain=xyz&addresses=a").status_code == 400)
+    check("HTTP 403 from another site",
+          c144.get(q144, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403)
+    check("no request was made", True)
+except AssertionError as e:
+    check("no request was made", False, str(e))
+finally:
+    http143.request_json, http143.requests.get, chains.OFFLINE, graphfacts.one = saved144
+    store.clear()
+
+section("145. Grouping drawn addresses by entity or cluster (add-graph-groups 1.3)")
+from chainrecon import steptrace as st145
+def g145():
+    nodes = [{"id": "S", "root": True, "level": 0, "type": "unknown"}]
+    nodes += [{"id": f"B{i}", "level": 1, "type": "exchange"} for i in range(7)]
+    nodes += [{"id": "K1", "level": 1, "type": "exchange"}, {"id": "C1", "level": 2}, {"id": "C2", "level": 2},
+              {"id": "summary:0:S:out:ETH", "sum": True, "type": "summary", "level": 1}]
+    edges = [{"from": "S", "to": f"B{i}", "symbol": "ETH", "value": 1.5, "tx": 2, "usd": None,
+              "rows": [{"key": f"r{i}a"}, {"key": f"r{i}b"}]} for i in range(7)]
+    edges += [{"from": "B0", "to": "B1", "symbol": "ETH", "value": 0.1, "tx": 1, "rows": [{"key": "int"}]},
+              {"from": "S", "to": "K1", "symbol": "ETH", "value": 3, "tx": 1, "rows": []},
+              {"from": "K1", "to": "C1", "symbol": "ETH", "value": 1, "tx": 1, "rows": []},
+              {"from": "S", "to": "summary:0:S:out:ETH", "symbol": "ETH", "value": 9, "tx": 9, "rows": []}]
+    return {"nodes": nodes, "edges": edges, "symbol": "", "direction": "out"}
+F145 = {f"B{i}": {"entity": {"id": "binance", "name": "Binance"}, "cluster": None} for i in range(7)}
+F145["K1"] = {"entity": {"id": "kraken", "name": "Kraken"}, "cluster": None}
+F145["S"] = {"entity": None, "cluster": {"id": 12, "size": 500, "confidence": "high", "complete": False,
+                                          "method": "common-input"}}
+for a in ("C1", "C2"):
+    F145[a] = {"entity": None, "cluster": dict(F145["S"]["cluster"])}
+F145["summary:0:S:out:ETH"] = {"entity": {"id": "binance", "name": "Binance"}}
+e145 = st145.group_graph(g145(), F145, "entity", "eth", "S")
+ids145 = [n["id"] for n in e145["nodes"]]
+grp145 = next(n for n in e145["nodes"] if n["id"] == "group:entity:binance")
+check("seven Binance addresses become one group node; Kraken alone and the summary stay",
+      ids145 == ["S", "group:entity:binance", "K1", "C1", "C2", "summary:0:S:out:ETH"]
+      and grp145["short"] == "Binance · 7 addresses" and grp145["group"]["members"] == [f"B{i}" for i in range(7)]
+      and grp145["type"] == "exchange", str(ids145))
+j145 = [e for e in e145["edges"] if e["to"] == "group:entity:binance"]
+check("the seven arrows join into one with the summed value, count and rows",
+      len(j145) == 1 and j145[0]["value"] == 10.5 and j145[0]["tx"] == 14 and len(j145[0]["rows"]) == 14
+      and j145[0]["joined"] == 7, str(j145))
+check("an arrow between members is not drawn and counts as internal",
+      grp145["group"]["internal_tx"] == 1 and not any(e["from"] == e["to"] for e in e145["edges"])
+      and len(e145["edges"]) == 4)
+c145 = st145.group_graph(g145(), F145, "cluster", "btc", "S")
+cg145 = next(n for n in c145["nodes"] if n.get("group"))
+check("the seed stays alone in its cluster; the other members group with a heuristic label",
+      "S" in [n["id"] for n in c145["nodes"]] and cg145["group"]["members"] == ["C1", "C2"]
+      and cg145["short"] == "Cluster 12 · common-input, high · 2 of 500 on graph · incomplete · heuristic"
+      and cg145["id"] == "group:cluster:btc:12", str(cg145))
+u145 = st145.group_graph(g145(), F145, "entity", "eth", "S", ungrouped={"entity:binance"})
+check("an ungrouped key is drawn separately", len(u145["nodes"]) == 12)
+check("mode none, or no key with two members, leaves the graph as it is",
+      st145.group_graph(g145(), F145, "none", "eth", "S") == g145()
+      and st145.group_graph(g145(), {"K1": F145["K1"]}, "entity", "eth", "S") == g145())
+
+section("146. Facts on nodes and Group by in the page: same groups as Python, text escaped, files unchanged (add-graph-groups 2.1, 2.2)")
+html146 = open(os.path.join("src", "chainrecon", "web", "index.html"), encoding="utf-8").read()
+html100 = html146
+defs146 = "\n".join(js_decl100(n) for n in ("esc", "short", "fmtVal", "card", "kv", "pill", "clusterText", "groupKeyOf",
+                                          "groupLabel", "groupGraph", "groupTitle", "groupHtml"))
+def cmp146(g):
+    return ([n["id"] for n in g["nodes"]], [n.get("short") for n in g["nodes"]],
+            [n["group"]["members"] for n in g["nodes"] if n.get("group")],
+            [n["group"]["internal_tx"] for n in g["nodes"] if n.get("group")],
+            sorted((e["from"], e["to"], e.get("symbol"), round(float(e.get("value") or 0), 8), int(e.get("tx") or 0),
+                    len(e.get("rows") or [])) for e in g["edges"]))
+EVIL146 = "<img src=x onerror=alert(1)>"
+if node100 and "function groupGraph(" in defs146:
+    cases146 = [("entity", "eth", []), ("cluster", "btc", []), ("entity", "eth", ["entity:binance"]), ("none", "eth", [])]
+    js146 = (defs146 + "\nconst G=" + json100.dumps(g145()) + ", F=new Map(Object.entries(" + json100.dumps(F145) + "));"
+             "\nconst out=" + json100.dumps(cases146) + ".map(([m,c,u])=>groupGraph(JSON.parse(JSON.stringify(G)),F,m,c,'S',new Set(u)));"
+             "\nconst ev={id:'group:entity:e',short:" + json100.dumps(EVIL146 + " · 2 addresses") + ",group:{key:'entity:e',kind:'entity',"
+             "members:['A1','A2'],internal_tx:1,internal:[],entity:{id:'e',name:" + json100.dumps(EVIL146) + "},cluster:null}};"
+             "\nconst raw={nodes:[{id:'A1',label:" + json100.dumps(EVIL146) + ",type:'exchange'},{id:'A2',type:'unknown'}],"
+             "edges:[{from:'A1',to:'A2',value:1,tx:1,symbol:" + json100.dumps(EVIL146) + "}],symbol:''};"
+             "\nprocess.stdout.write(JSON.stringify({out,html:groupHtml(ev,raw),title:groupTitle(ev)}));")
+    r146 = sp100.run([node100, "-"], input=js146, capture_output=True, text=True, timeout=30)
+    o146 = json100.loads(r146.stdout) if r146.returncode == 0 else {"out": [], "html": "", "title": ""}
+    py146 = [st145.group_graph(g145(), F145, m, c, "S", set(u)) for m, c, u in cases146]
+    check("the page's groupGraph gives the same groups, labels and joined arrows as steptrace.group_graph",
+          len(o146["out"]) == 4 and all(cmp146(a) == cmp146(b) for a, b in zip(o146["out"], py146)),
+          r146.stderr[:300] or str([cmp146(a) for a in o146["out"]])[:400])
+    check("the group panel shows a hostile entity name, label and symbol as text",
+          "<img" not in o146["html"] and o146["html"].count("&lt;img src=x onerror=alert(1)&gt;") >= 3
+          and 'id="ungroup">Ungroup' in o146["html"] and "1 transfers between these addresses" in o146["html"],
+          o146["html"][:400])
+    check("the group tooltip is plain text naming the entity and internal transfers",
+          o146["title"].startswith(EVIL146) and "1 transfers between them (not drawn)" in o146["title"])
+else:
+    check("the group panel escapes its text (node not found: source check only)",
+          "esc(gr.entity.name" in defs146 and "esc(n.short)" in defs146)
+show146, load146, save146 = js_decl100("showGraph"), js_decl100("loadFacts"), js_decl100("saveInvestigation")
+check("showGraph draws the grouped graph and keeps the raw one for lookups",
+      "renderGraph(groupGraph(g,facts,groupMode(),c,seed,UNGROUPED),g)" in show146
+      and "lastGraph=raw||g; drawnGraph=g;" in html146)
+check("facts are asked 100 a request from /api/graph-facts and kept in memory only",
+      "FACTS_BATCH=100" in html146 and "/api/graph-facts?chain=" in load146
+      and "FACTS" not in js_decl100("capRefusal") and "localStorage" not in load146)
+check("the caps are counted on the graph before grouping",
+      "journalGraph(J)" in js_decl100("capRefusal") and "groupGraph" not in js_decl100("capRefusal"))
+check("node tooltips carry the entity and cluster line", "${factLine(n.id)}" in js_decl100("nodeTitle"))
+check("a saved investigation holds no facts, groups or grouping mode",
+      all(w not in save146 for w in ("FACTS", "UNGROUPED", "groupBy", "group")) and save146 != "", save146[:200])
+check("the Group by control offers none, entity and cluster",
+      'id="groupBy"' in html146 and all(f'<option value="{v}">' in html146 for v in ("none", "entity", "cluster")))
+
+section("147. Exports carry entity, cluster, risk and summary nodes; CSV columns appended (add-graph-groups 3.1)")
+from chainrecon import export as export147
+import csv as csv147, io as io147
+S147 = "0x" + "5" * 40
+g147 = {"symbol": "ETH", "direction": "out", "nodes": [
+            {"id": S147, "root": True, "level": 0, "type": "unknown", "label": "",
+             "others": {"count": 17, "value": 12.5, "tx": 20, "usd": None}},
+            {"id": BN143, "level": 1, "type": "exchange", "label": "Binance 14 (hot wallet)"}],
+        "edges": [{"from": S147, "to": BN143, "value": 3.0, "tx": 2, "usd": None}]}
+labels._KNOWN.clear()
+labels._load()
+gexf147 = export147.render(g147, "eth", "gexf")
+check("GEXF: the Binance node has entity_id binance and risk 20",
+      'for="entity_id" value="binance"' in gexf147 and 'for="risk" value="20"' in gexf147, gexf147[:200])
+gml147 = export147.render(g147, "eth", "graphml")
+check("GraphML: a summary node \"+17 recipients\" of kind summary with count, value and transfers",
+      f'<node id="others:{S147}:out">' in gml147 and "+17 recipients" in gml147 and '<data key="n_count">17</data>' in gml147
+      and '<data key="n_value">12.5</data>' in gml147 and '<data key="n_transfers">20</data>' in gml147)
+rows147 = list(csv147.reader(io147.StringIO(export147.render(g147, "eth", "csv"))))
+check("CSV: the first 16 columns keep their order and the new ones follow to_history_cut",
+      rows147[0][:16] == ["from", "from_label", "from_kind", "to", "to_label", "to_kind", "amount", "symbol", "usd",
+                          "transfers", "memo", "chain", "from_explorer", "to_explorer", "from_history_cut",
+                          "to_history_cut"]
+      and rows147[0][16:] == ["from_entity", "from_cluster", "from_risk", "to_entity", "to_cluster", "to_risk"], str(rows147[0]))
+row147 = next(r for r in rows147[1:] if r[3] == BN143)
+check("CSV: the edge to Binance has to_entity and to_risk 20", row147[19] == "binance" and row147[21] == "20", str(row147))
+sum147 = next(r for r in rows147[1:] if r[5] == "summary")
+check("CSV: the summary is one row whose other end is kind summary, \"+17 recipients\" (leading + neutralised), no explorer link",
+      sum147[4] == "'+17 recipients" and sum147[13] == "" and sum147[9] == "20", str(sum147))
+EVILF147 = {"entity": {"id": "=x", "name": '=HYPERLINK("http://x")'}, "cluster": {"id": 3, "confidence": "<b>"},
+            "risk": 0, "risk_categories": [{"category": "scam"}]}
+p147 = export147.prepare(g147, "eth", facts={BN143: EVILF147, S147: {}})
+rows147 = list(csv147.reader(io147.StringIO(export147.to_csv(p147, "eth"))))
+check("CSV: a formula in an entity name is neutralised", any(r[19] == "'=HYPERLINK(\"http://x\")" for r in rows147[1:]),
+      str(rows147[1:]))
+x147 = export147.to_graphml(p147, "eth") + export147.to_gexf(p147, "eth")
+check("XML: entity name and cluster confidence escaped", "<b>" not in x147 and "&lt;b&gt;" in x147
+      and "'=HYPERLINK(\"http://x\")'" in x147, "")
+check("prepare is idempotent: a prepared graph gets no second summary",
+      len(export147.prepare(p147, "eth")["nodes"]) == 3)
+
+section("148. A saved step graph in the export shape: summaries, joined arrows, groups; same as the page (add-graph-groups 3.2)")
+S148 = "0x" + "a" * 40
+CPS148 = [f"0x{i:040x}" for i in range(1, 9)]
+def row148(i, cp, v, sym="ETH", out=True):
+    return {"key": f"k{i}", "hash": f"0x{i:064x}", "from": S148 if out else cp, "to": cp if out else S148,
+            "value": v, "symbol": sym, "timestamp": 1700000000 + i, "counterparty": cp,
+            "cp_type": "exchange" if i == 0 else "unknown", "cp_label": "Ex <b>" if i == 0 else None}
+rows148 = [row148(i, cp, 10 - i) for i, cp in enumerate(CPS148)] + [row148(8, CPS148[0], 0.5)]
+inv148 = {"chainrecon_steps": 2, "chain": "eth", "asset": "native", "seed": S148, "saved": "2026-11-25",
+          "fanout": 5, "steps": [{"address": S148, "keys": [r["key"] for r in rows148], "edges": rows148}], "notes": {}}
+f148 = st145.check_investigation(inv148)["file"]
+t148 = st145.to_graph(f148)
+ids148 = {n["id"] for n in t148["nodes"]}
+sm148 = next(n for n in t148["nodes"] if n.get("sum"))
+check("format 2: five counterparties drawn, three in one summary node with members, count, value",
+      ids148 == {S148, *CPS148[:5], sm148["id"]} and sm148["members"] == sorted(CPS148[5:])
+      and sm148["summary"]["count"] == 3 and sm148["summary"]["value"] == 12.0 and sm148["type"] == "summary",
+      str(sorted(ids148)))
+a148 = next(e for e in t148["edges"] if e["to"] == CPS148[0])
+check("two transfers to one counterparty are one arrow with both rows; the row's label is used",
+      a148["tx"] == 2 and a148["value"] == 10.5 and len(a148["rows"]) == 2
+      and next(n for n in t148["nodes"] if n["id"] == CPS148[0])["label"] == "Ex <b>")
+check("levels: the seed 0, its recipients 1", {n["id"]: n["level"] for n in t148["nodes"]}[CPS148[1]] == 1
+      and next(n for n in t148["nodes"] if n["root"])["id"] == S148)
+inv148b = dict(inv148, chainrecon_steps=1)
+inv148b.pop("fanout")
+t148b = st145.to_graph(st145.check_investigation(inv148b)["file"])
+check("format 1 (fanout 20): all eight drawn, no summary", not any(n.get("sum") for n in t148b["nodes"])
+      and len(t148b["nodes"]) == 9)
+fx148 = {a: {"entity": {"id": "ex", "name": "Ex"}, "cluster": None, "type": "exchange", "label": "Ex"} for a in CPS148[:3]}
+gr148 = st145.to_graph(f148, fx148, "entity")
+check("grouped by entity: three members become one group node in the export shape",
+      sum(1 for n in gr148["nodes"] if n.get("group")) == 1 and len(gr148["nodes"]) == len(t148["nodes"]) - 2)
+x148 = export147.render(gr148, "eth", "graphml")
+check("the exporters take it: summary members and group members as attributes",
+      '<data key="n_members">' in x148 and '<data key="n_kind">summary</data>' in x148 and "Ex · 3 addresses" in x148)
+if node100:
+    defs148 = "\n".join(js_decl100(n) for n in ("short", "drawnSet", "autoSummaries", "journalGraph"))
+    js148 = (defs148 + "\nconst LIMITS={nodes:300,transfers:3000,fanout:20};\nconst g=journalGraph(" + json100.dumps(dict(f148, notes={}))
+             + ");\nprocess.stdout.write(JSON.stringify({n:g.nodes.map(x=>[x.id,x.level]),e:g.edges.map(x=>[x.from,x.to,x.symbol,x.value,x.tx])}));")
+    r148 = sp100.run([node100, "-"], input=js148, capture_output=True, text=True, timeout=30)
+    o148 = json100.loads(r148.stdout) if r148.returncode == 0 else {"n": [], "e": []}
+    check("the page's journalGraph and steptrace.to_graph draw the same nodes, levels and arrows",
+          sorted(map(tuple, o148["n"])) == sorted((n["id"], n["level"]) for n in t148["nodes"])
+          and sorted(map(tuple, o148["e"])) == sorted((e["from"], e["to"], e["symbol"], e["value"], e["tx"])
+                                                      for e in t148["edges"]), r148.stderr[:300] or str(o148)[:300])
+
+section("149. case export: HTML and JSON with the step graphs, escaped, capped, offline, nothing written on error (add-graph-groups 4.1)")
+from chainrecon import casefile as cf149
+import re as re149
+tmp149 = Path110(tempfile110.mkdtemp(prefix="cr149-"))
+saved149 = (case110.CASES_DIR, http143.request_json, http143.requests.get, chains.OFFLINE)
+EVIL149 = "<script>alert(1)</script>"
+try:
+    case110.CASES_DIR = tmp149 / "cases"
+    http143.request_json = http143.requests.get = net143
+    case110.new("theft", note="victim says " + EVIL149)
+    case110.add("theft", BN143, "eth", role="exchange", note=EVIL149)
+    inv149 = json100.loads(json100.dumps(inv148))
+    inv149["notes"] = {CPS148[1]: EVIL149}
+    inv149["steps"][0]["edges"][2]["symbol"] = inv149["steps"][0]["edges"][3]["symbol"] = "ETH"
+    (tmp149 / "g1.json").write_text(json100.dumps(inv149), encoding="utf-8")
+    big149 = [row148(i, f"0x{(i % 40) + 100:040x}", 1.0) for i in range(2500)]
+    for i, r in enumerate(big149):
+        r["key"] = f"b{i}"
+    inv149b = dict(inv148, fanout=20, steps=[{"address": S148, "keys": [r["key"] for r in big149], "edges": big149}])
+    (tmp149 / "g2.json").write_text(json100.dumps(inv149b), encoding="utf-8")
+    case110.add_graph("theft", str(tmp149 / "g1.json"), title="first hop " + EVIL149)
+    case110.add_graph("theft", str(tmp149 / "g2.json"))
+    out149 = tmp149 / "out"
+    r149 = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--out", str(out149)])
+    html149 = (out149 / "theft-case.html").read_text(encoding="utf-8") if (out149 / "theft-case.html").exists() else ""
+    js149 = json100.loads((out149 / "theft-case.json").read_text(encoding="utf-8")) if html149 else {}
+    check("case export writes theft-case.html and theft-case.json and prints the paths",
+          r149.exit_code == 0 and html149 and "theft-case.html" in "".join(r149.output.split())
+          and "theft-case.json" in "".join(r149.output.split()),
+          r149.output[-400:])
+    check("both graphs are in the file: drawings, a summary, the transfers",
+          html149.count("<svg") == 2 and "Graph 1" in html149 and "Graph 2" in html149
+          and "+3 addresses" in html149 and len(js149.get("graphs", [])) == 2, "")
+    check("the case's addresses carry label, entity and risk", "Binance 14 (hot wallet)" in html149
+          and ">binance<" in html149 and js149["case"]["addresses"][0]["facts"]["risk"] == 20)
+    body149 = html149[:html149.rfind("<script type='application/json'")]
+    check("hostile notes and titles are text; no script but the inert JSON block",
+          "<script" not in body149 and "&lt;script&gt;alert(1)&lt;/script&gt;" in body149
+          and html149.count("<script") == 1 and "Content-Security-Policy" in html149)
+    check("2500 transfers: 1000 listed, the rest named in the JSON",
+          "1500 more transfers in theft-case.json" in html149 and len(js149["graphs"][1]["rows"]) == 2500)
+    digest149 = re149.search(r"SHA-256 of the JSON: <span class='mono'>([0-9a-f]{64})", html149)
+    check("the HTML prints the SHA-256 of the JSON file next to it",
+          bool(digest149) and digest149.group(1) == __import__("hashlib").sha256(
+              (out149 / "theft-case.json").read_bytes()).hexdigest())
+    check("the file states the date of the labels and that nothing was fetched",
+          "labels, entities and clusters as on this machine on" in html149 and "Nothing was fetched" in html149)
+    chains.OFFLINE = True
+    off149 = tmp149 / "off"
+    r149o = CliRunner().invoke(cli110.app, ["--offline", "case", "export", "theft", "--out", str(off149)])
+    chains.OFFLINE = saved149[3]
+    j1, j2 = (json100.loads(p.read_text(encoding="utf-8")) for p in (out149 / "theft-case.json", off149 / "theft-case.json"))
+    j1.pop("generated"); j2.pop("generated")
+    check("--offline writes the same file", r149o.exit_code == 0 and j1 == j2, r149o.output[-200:])
+    r149g = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--graph", "7", "--out", str(tmp149 / "none")])
+    check("an unknown graph number fails naming it and writes nothing",
+          r149g.exit_code == 1 and "graph 7" in r149g.output and not (tmp149 / "none").exists(), r149g.output)
+    c149 = case110.load("theft")
+    c149["graphs"][0]["graph"]["steps"][0]["edges"] = [dict(c149["graphs"][0]["graph"]["steps"][0]["edges"][0])
+                                                      for _ in range(3)]
+    case110.save(c149)
+    r149b = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--out", str(tmp149 / "bad")])
+    check("a stored graph edited by hand fails the checks again and nothing is written",
+          r149b.exit_code == 1 and "graph 1" in r149b.output and not (tmp149 / "bad").exists(), r149b.output)
+    g149 = cf149.collect("theft", [2], "none")["graphs"][0]
+    check("graph 2 alone: the seed and its 40 counterparties drawn (fanout 20 per step: 20 and one summary)",
+          len([n for n in g149["drawn"]["nodes"] if not n.get("sum")]) == 21
+          and sum(1 for n in g149["drawn"]["nodes"] if n.get("sum")) == 1, str(len(g149["drawn"]["nodes"])))
+    check("no request was made", True)
+except AssertionError as e:
+    check("no request was made", False, str(e))
+finally:
+    case110.CASES_DIR, http143.request_json, http143.requests.get, chains.OFFLINE = saved149
+
+section("150. case export PDF: text and shapes, large graphs listed, a missing extra said (add-graph-groups 4.2)")
+from chainrecon import pdf as pdf150
+tmp150 = Path110(tempfile110.mkdtemp(prefix="cr150-"))
+saved150 = (case110.CASES_DIR, pdf150.document, pdf150.available, cf149._pdf_graph)
+LOG150, DRAWN150 = [], []
+def doc150(title):
+    p = saved150[1](title)
+    orig = p.multi_cell
+    def mc(w, h, text="", *a, **k):
+        LOG150.append(str(text) + (" [markdown]" if k.get("markdown") else ""))
+        return orig(w, h, text, *a, **k)
+    p.multi_cell = mc
+    return p
+try:
+    case110.CASES_DIR = tmp150 / "cases"
+    case110.new("big")
+    rows150 = []
+    for j, sym in enumerate(("ETH", "USDT", "USDC", "DAI")):
+        for i in range(100):
+            r = row148(j * 100 + i, f"0x{j * 1000 + i + 1:040x}", 1.0 + i, sym)
+            r["key"] = f"p{j}_{i}"
+            rows150.append(r)
+    inv150 = dict(inv148, fanout=100, steps=[{"address": S148, "keys": [r["key"] for r in rows150], "edges": rows150}])
+    (tmp150 / "big.json").write_text(json100.dumps(inv150), encoding="utf-8")
+    case110.add_graph("big", str(tmp150 / "big.json"))
+    (tmp150 / "small.json").write_text(json100.dumps(inv148), encoding="utf-8")
+    case110.add_graph("big", str(tmp150 / "small.json"))
+    if pdf150.available():
+        pdf150.document = doc150
+        cf149._pdf_graph = lambda p, g: (DRAWN150.append(len(g["nodes"])), saved150[3](p, g))
+        r150 = cf149.write("big", tmp150 / "out")
+        pdf_p150 = tmp150 / "out" / "big-case.pdf"
+        check("the PDF is written next to the HTML and JSON",
+              pdf_p150.exists() and pdf_p150.read_bytes()[:5] == b"%PDF-" and r150["pdf_note"] == "", r150["pdf_note"])
+        check("a 401-node graph is listed with the note; the 7-node graph is drawn",
+              any("graph too large to draw in the PDF (401 nodes); see the HTML" in t for t in LOG150)
+              and DRAWN150 == [7], str(DRAWN150))
+        check("no markup reaches the PDF: a label \"Ex <b>\" is written literally, never as markdown",
+              any("Ex <b>" in t for t in LOG150) and not any(t.endswith("[markdown]") for t in LOG150))
+    else:
+        check("PDF tests need fpdf2 (not installed): skipped", True)
+    pdf150.document, pdf150.available = saved150[1], (lambda: False)
+    def nofpdf(title):
+        raise pdf150.PdfError(pdf150.INSTALL_HINT)
+    pdf150.document = nofpdf
+    r150n = CliRunner().invoke(cli110.app, ["case", "export", "big", "--out", str(tmp150 / "nopdf")])
+    html150 = (tmp150 / "nopdf" / "big-case.html").read_text(encoding="utf-8")
+    check("without the pdf extra: no PDF, and the terminal and the HTML say so",
+          r150n.exit_code == 0 and not (tmp150 / "nopdf" / "big-case.pdf").exists()
+          and "no PDF: install the pdf extra" in r150n.output and "no PDF: install the pdf extra" in html150,
+          r150n.output[-300:])
+finally:
+    case110.CASES_DIR, pdf150.document, pdf150.available, cf149._pdf_graph = saved150
+
+section("151. case export --format graphml|gexf|csv: one step graph through the exporters (add-graph-groups 4.3)")
+tmp151 = Path110(tempfile110.mkdtemp(prefix="cr151-"))
+saved151 = case110.CASES_DIR
+try:
+    case110.CASES_DIR = tmp151 / "cases"
+    case110.new("theft")
+    (tmp151 / "g.json").write_text(json100.dumps(inv148), encoding="utf-8")
+    case110.add_graph("theft", str(tmp151 / "g.json"))
+    case110.add_graph("theft", str(tmp151 / "g.json"))
+    outs151 = {}
+    for fmt in ("graphml", "gexf", "csv"):
+        r = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--graph", "1", "--format", fmt,
+                                            "--out", str(tmp151 / "out")])
+        p = tmp151 / "out" / f"theft-graph1.{fmt}"
+        outs151[fmt] = p.read_text(encoding="utf-8") if p.exists() else ""
+        check(f"--format {fmt} writes theft-graph1.{fmt}", r.exit_code == 0 and outs151[fmt], r.output[-200:])
+    check("GraphML: one node per drawn address and the summary, with entity and risk attributes",
+          outs151["graphml"].count("<node ") == 7 and '<data key="n_kind">summary</data>' in outs151["graphml"]
+          and 'attr.name="entity_id"' in outs151["graphml"] and '<data key="n_risk">0</data>' in outs151["graphml"])
+    rows151 = list(csv147.reader(io147.StringIO(outs151["csv"])))
+    check("CSV: the same header as trace --export, one row per arrow",
+          rows151[0] == export147.CSV_HEAD and len(rows151) == 7, str(len(rows151)))
+    r151 = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--graph", "1", "--graph", "2", "--format", "csv",
+                                           "--out", str(tmp151 / "two")])
+    check("two graphs with a link-analysis format are refused and nothing is written",
+          r151.exit_code == 1 and "--format csv takes exactly one --graph" in r151.output and not (tmp151 / "two").exists())
+    r151 = CliRunner().invoke(cli110.app, ["case", "export", "theft", "--format", "pdf"])
+    check("an unknown format is refused", r151.exit_code == 1 and "--format must be" in r151.output)
+finally:
+    case110.CASES_DIR = saved151
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

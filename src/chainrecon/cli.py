@@ -9,7 +9,7 @@ import sys
 import zipfile
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 import requests
 import typer
@@ -1533,6 +1533,34 @@ def case_add_graph(name: str = CASE_ARG,
     g = _case_call(case_mod.add_graph, name, file, title)
     console.print(f"[green]✓ Graph {g['n']} added[/green]  {_t(g['chain'])} · {_t(g['seed'])} · "
                   f"{g['addresses']} addresses · {g['transfers']} transfers")
+
+
+@case_app.command("export")
+def case_export(name: str = CASE_ARG,
+                out: Path = typer.Option(Path.home() / "chainrecon-reports", "--out", "-o", help="Folder to save into"),
+                graph: List[int] = typer.Option([], "--graph", "-g", help="Graph number (repeat; default: all)"),
+                group: str = typer.Option("none", "--group", help="none, entity or cluster"),
+                fmt: str = typer.Option("html", "--format", "-f",
+                                        help="html (HTML + JSON + PDF) or graphml, gexf, csv for one --graph")):
+    """Write the case as a file to hand over — its addresses, notes and step graphs.
+    Nothing is fetched: labels, entities and clusters are this machine's."""
+    from chainrecon import casefile
+    if fmt not in ("html",) + tuple(casefile.LINK_FORMATS):
+        console.print(f"[red]Error:[/red] --format must be html, {', '.join(casefile.LINK_FORMATS)}")
+        raise typer.Exit(1)
+    if fmt != "html":
+        if len(graph) != 1:
+            console.print(f"[red]Error:[/red] --format {fmt} takes exactly one --graph")
+            raise typer.Exit(1)
+        p = _case_call(casefile.write_graph, name, graph[0], fmt, out, group)
+        console.print(f"[green]✓ Graph {graph[0]} written[/green]  {p}")
+        return
+    r = _case_call(casefile.write, name, out, graph or None, group)
+    for p in r["paths"]:
+        console.print(f"[green]✓ Saved[/green] {p}")
+    if r["pdf_note"]:
+        console.print(f"[yellow]{_t(r['pdf_note'])}[/yellow]")
+    console.print(f"[dim]SHA-256 of the JSON: {r['digest']} · nothing was fetched[/dim]")
 
 
 @case_app.command("drop-graph")

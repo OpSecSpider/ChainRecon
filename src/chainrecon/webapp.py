@@ -222,6 +222,25 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "screening": risk_mod.screening(),
         })
 
+    @app.route("/api/graph-facts")
+    def api_graph_facts():
+        """Label, entity, risk and stored cluster of drawn addresses (add-graph-groups
+        decision 1): local databases only, at most 100 addresses, checked before any read."""
+        from chainrecon import graphfacts
+        chain = request.args.get("chain", "")
+        if chain not in chains.ALL_CHAINS:
+            return jsonify({"error": "unknown chain"}), 400
+        addrs = graphfacts.split(request.args.get("addresses", ""))
+        if not addrs:
+            return jsonify({"error": "no addresses"}), 400
+        if len(addrs) > graphfacts.MAX_ADDRESSES:
+            return jsonify({"error": f"at most {graphfacts.MAX_ADDRESSES} addresses a request"}), 400
+        for a in addrs:
+            bad = validate(a, chain)
+            if bad:
+                return jsonify({"error": bad, "address": a}), 400
+        return jsonify({"chain": chain, "facts": graphfacts.facts(chain, addrs), "as_of": graphfacts.as_of()})
+
     @app.route("/api/entity")
     def api_entity():
         """An entity and the addresses known locally for it (add-entity-model

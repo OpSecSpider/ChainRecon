@@ -452,3 +452,173 @@ def check_investigation(f, limits: Optional[Dict] = None, chain_names=None) -> D
         out["saved"] = f["saved"]
     return {"chain": f["chain"], "seed": f["seed"], "asset": f["asset"], "saved": f.get("saved", ""),
             "fanout": fanout, "steps": len(steps), "addresses": n_nodes, "transfers": n_tx, "file": out}
+
+
+# ---------------------------------------------------------------- groups
+# Drawn addresses with one entity, or in one stored common-input cluster, drawn as one
+# node (add-graph-groups decision 2). Derived at draw time from the drawn graph and the
+# facts (`graphfacts.facts`), never stored; the page's `groupGraph` applies the same rule
+# and the selftest compares the two. Caps are counted on the graph before grouping.
+GROUP_MODES = ("none", "entity", "cluster")
+
+
+def group_key(fact: Optional[Dict], mode: str, chain: str) -> Optional[str]:
+    if not fact:
+        return None
+    if mode == "entity" and fact.get("entity") and fact["entity"].get("id"):
+        return "entity:" + str(fact["entity"]["id"])
+    if mode == "cluster" and fact.get("cluster") and fact["cluster"].get("id") is not None:
+        return f"cluster:{chain}:{fact['cluster']['id']}"
+    return None
+
+
+def group_label(kind: str, fact: Dict, n: int) -> str:
+    if kind == "entity":
+        return f"{fact['entity'].get('name') or fact['entity']['id']} · {n} addresses"
+    k = fact["cluster"]
+    return (f"Cluster {k['id']} · {k.get('method') or 'common-input'}, {k.get('confidence') or '?'} · "
+            f"{n} of {k.get('size')} on graph" + ("" if k.get("complete") else " · incomplete") + " · heuristic")
+
+
+def group_graph(graph: Dict, facts: Dict[str, Dict], mode: str, chain: str, seed: str,
+           ungrouped: Iterable[str] = ()) -> Dict:
+    """The graph `{nodes, edges, …}` with grouped members replaced by group nodes.
+
+    Members: drawn addresses that are not the seed and not summary nodes, whose fact
+    gives a key for the mode; a key with at least two members (and not ungrouped)
+    becomes the node `group:<key>`. Arrows are re-pointed at groups and joined per
+    (from, to, symbol); an arrow inside one group is dropped and counted as internal."""
+    if mode not in ("entity", "cluster"):
+        return graph
+    skip = set(ungrouped)
+    by_key: Dict[str, List[str]] = {}
+    for n in graph["nodes"]:
+        if n["id"] == seed or n.get("sum") or n.get("type") == "summary":
+            continue
+        k = group_key(facts.get(n["id"]), mode, chain)
+        if k and k not in skip:
+            by_key.setdefault(k, []).append(n["id"])
+    by_key = {k: v for k, v in by_key.items() if len(v) >= 2}
+    if not by_key:
+        return graph
+    gid = {a: "group:" + k for k, ms in by_key.items() for a in ms}
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    out_nodes, made = [], {}
+    for n in graph["nodes"]:
+        g = gid.get(n["id"])
+        if not g:
+            out_nodes.append(n)
+            continue
+        if g in made:
+            continue
+        k = g[len("group:"):]
+        ms = by_key[k]
+        first = facts[ms[0]]
+        kind = mode
+        made[g] = {"id": g, "group": {"key": k, "kind": kind, "members": list(ms), "internal_tx": 0,
+                                      "internal": [], "entity": first.get("entity") if kind == "entity" else None,
+                                      "cluster": first.get("cluster") if kind == "cluster" else None},
+                   "short": group_label(kind, first, len(ms)), "label": None,
+                   "type": (nodes[ms[0]].get("type") or "unknown") if kind == "entity" else "cluster",
+                   "root": False, "level": min(nodes[a].get("level", 0) for a in ms)}
+        out_nodes.append(made[g])
+    arrows: Dict[tuple, Dict] = {}
+    for e in graph["edges"]:
+        f, t = gid.get(e["from"], e["from"]), gid.get(e["to"], e["to"])
+        if f == t and f in made:
+            made[f]["group"]["internal_tx"] += int(e.get("tx") or 0)
+            made[f]["group"]["internal"].append(e)
+            continue
+        key = (f, t, e.get("symbol"))
+        a = arrows.get(key)
+        if a is None:
+            arrows[key] = (e if f == e["from"] and t == e["to"] else
+                           dict(e, **{"from": f, "to": t, "rows": list(e.get("rows") or []), "joined": 1}))
+            continue
+        a["value"] = round((a.get("value") or 0) + (e.get("value") or 0), 8)
+        a["tx"] = int(a.get("tx") or 0) + int(e.get("tx") or 0)
+        a["usd"] = (a["usd"] + e["usd"]) if a.get("usd") is not None and e.get("usd") is not None else None
+        a["rows"] = a["rows"] + list(e.get("rows") or [])
+        a["auto"] = bool(a.get("auto")) and bool(e.get("auto"))
+        a["left"] = bool(a.get("left")) and bool(e.get("left"))
+        a["joined"] += 1
+    return dict(graph, nodes=out_nodes, edges=list(arrows.values()))
+
+
+def to_graph(f: Dict, facts: Optional[Dict[str, Dict]] = None, group: str = "none") -> Dict:
+    """A checked investigation file (`check_investigation(...)["file"]`) as the graph
+    the exporters and the case file take: the page's `journalGraph` in Python — drawn
+    addresses, summaries as `summary` nodes with their members, one arrow per (from, to,
+    symbol) with its rows, levels by hop from the seed — then grouped when asked
+    (add-graph-groups decision 5). Labels and types come from `facts`, else the rows."""
+    facts = facts or {}
+    seed, steps = f["seed"], f.get("steps") or []
+    fanout = f.get("fanout") or LIMITS["fanout"]
+    d = drawn(seed, steps, fanout)
+    base = steps[0]["graph"] if steps and steps[0].get("auto") else None
+    nodes: Dict[str, Dict] = {}
+    arrows: Dict[tuple, Dict] = {}
+
+    def node(a: str) -> Dict:
+        if a not in nodes:
+            nodes[a] = {"id": a, "short": a[:10] + "…" + a[-6:] if len(a) > 18 else a, "type": "unknown", "label": ""}
+        return nodes[a]
+    if base:
+        for n in base["nodes"]:
+            nodes[n["id"]] = dict(n)
+        for e in base["edges"]:
+            arrows[(e["from"], e["to"], base.get("symbol"))] = dict(e, symbol=base.get("symbol"), auto=True, rows=[])
+    for a in sorted(d["addresses"]):
+        node(a)
+    where = {}
+    for sid, s in d["summaries"].items():
+        step_i = int(sid.split(":")[1])
+        for m in s["members"]:
+            where[(step_i, s["direction"], s["symbol"], m)] = sid
+        value = round(sum(v[0] for v in s["members"].values()), 8)
+        tx = sum(v[1] for v in s["members"].values())
+        n = len(s["members"])
+        nodes[sid] = {"id": sid, "sum": True, "type": "summary", "short": f"+{n} addresses",
+                      "label": f"+{n} addresses", "members": sorted(s["members"]),
+                      "summary": {"count": n, "value": value, "transfers": tx, "address": s["address"],
+                                  "direction": s["direction"], "symbol": s["symbol"]}}
+    for i, s in enumerate(steps):
+        if s.get("auto") or "expand" in s:
+            continue
+        for r in s["edges"]:
+            out = r["from"] == s["address"]
+            cp = r["to"] if out else r["from"]
+            sid = where.get((i, "out" if out else "in", r["symbol"], cp))
+            frm = sid if sid and not out else r["from"]
+            to = sid if sid and out else r["to"]
+            if not sid and cp in nodes:
+                c = nodes[cp]
+                if c.get("type") in (None, "unknown") and not c.get("label") and r.get("cp_type"):
+                    c["type"], c["label"] = r["cp_type"], r.get("cp_label") or ""
+            a = arrows.setdefault((frm, to, r["symbol"]), {"from": frm, "to": to, "symbol": r["symbol"], "value": 0,
+                                                           "tx": 0, "usd": None, "rows": [], "summary": bool(sid)})
+            a["rows"].append(r)
+    for a in arrows.values():
+        if not a.get("auto"):
+            a["tx"] = len(a["rows"])
+            a["value"] = round(sum(float(r.get("value") or 0) for r in a["rows"]), 8)
+    for a, n in nodes.items():
+        fa = facts.get(a)
+        if fa and not n.get("sum") and fa.get("label"):
+            n["type"], n["label"] = fa.get("type") or n.get("type"), fa["label"]
+    # hop distance from the seed over the arrows: receivers right, senders left
+    adj: Dict[str, List[tuple]] = {}
+    for a in arrows.values():
+        adj.setdefault(a["from"], []).append((a["to"], 1))
+        adj.setdefault(a["to"], []).append((a["from"], -1))
+    lv, queue = {seed: 0}, [seed]
+    for x in queue:
+        for y, dd in adj.get(x, []):
+            if y not in lv:
+                lv[y] = lv[x] + dd
+                queue.append(y)
+    node(seed)
+    out_nodes = [dict(n, root=n["id"] == seed, level=lv.get(n["id"], 0)) for n in nodes.values()]
+    g = {"nodes": out_nodes, "edges": list(arrows.values()), "symbol": base.get("symbol", "") if base else "",
+         "direction": "out", "history_cut": (base or {}).get("history_cut") or []}
+    return group_graph(g, facts, group, f["chain"], seed) if group in ("entity", "cluster") else g

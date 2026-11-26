@@ -258,6 +258,11 @@
     <option value="in">← where funds came from</option>
   </select>
   <select id="depth" title="Depth"><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+  <select id="groupBy" title="Draw addresses of one entity, or of one stored common-input cluster (heuristic), as one node; facts come from this machine's databases, nothing is fetched">
+    <option value="none">No groups</option>
+    <option value="entity">Group by entity</option>
+    <option value="cluster">Group by cluster</option>
+  </select>
   <button id="go">Investigate</button>
   <button id="undo" class="ghost" title="Remove the last step added to the graph" disabled>Undo</button>
   <button id="fit" class="ghost" title="Fit graph to view">Fit</button>
@@ -279,6 +284,7 @@
   <span class="chip"><span class="dot" style="color:var(--cyan);background:var(--cyan)"></span>bridge</span>
   <span class="chip"><span class="dot" style="color:var(--dim);background:var(--dim)"></span>unknown</span>
   <span class="chip"><span class="dot" style="color:#ffc857;background:transparent;border:1px dashed #ffc857"></span>summary (+N, click to expand)</span>
+  <span class="chip"><span class="dot" style="color:#4d9dff;background:transparent;border:1px dashed #4d9dff"></span>group (entity, or cluster: heuristic)</span>
   <span class="status" id="status"></span>
 </div>
 
@@ -341,7 +347,7 @@ const NON_EVM={btc:a=>`https://mempool.space/address/${a}`,
                sol:a=>`https://solscan.io/account/${a}`,
                ton:a=>`https://tonviewer.com/${a}`};
 const $=s=>document.querySelector(s);
-let network=null, lastGraph=null, rootId=null;
+let network=null, lastGraph=null, drawnGraph=null, rootId=null;
 
 // The hierarchical layout places the hops left to right, but while it is on a node
 // moves only across the flow, so an arrow can be neither stretched nor shortened.
@@ -449,13 +455,32 @@ function renderCutBanner(g){
     +(cuts.length>3?`<div>… and ${esc(cuts.length-3)} more</div>`:''):'';
 }
 
-function renderGraph(g){
-  lastGraph=g;
+// A node's tooltip (plain text: vis-network writes a string title as text, never as markup)
+function nodeTitle(n){
+  if(n.group) return groupTitle(n);
+  if(n.sum) return n.title||n.short;
+  return n.type==='coinjoin'
+    ?`${n.label}\ntrail obscured, not followed — heuristic: coinjoin, confidence ${n.confidence}\n(click for the round transactions)`
+    :n.deadend
+    ?`${n.note}\n${n.id}\n(click for the transactions · double-click opens explorer)`
+    :`${n.label||n.type}\n${n.id}${factLine(n.id)}${n.history_cut?'\n⚠ '+n.history_cut.note:''}${noteOf(n.id)?'\n✎ '+noteOf(n.id):''}\n(click to inspect · double-click opens explorer)`;
+}
+// g: what is drawn (groups applied); raw: the same graph before grouping, which every
+// lookup by address (sumNode, graphNode, notes) keeps reading (add-graph-groups decision 2)
+function renderGraph(g,raw){
+  lastGraph=raw||g; drawnGraph=g;
   renderCutBanner(g);
   const nodes=g.nodes.map(n=>{
+    if(n.group){
+      const cl=n.group.kind==='cluster', c=cl?'#4d9dff':(COLORS[n.type]||COLORS.unknown);
+      return {id:n.id, label:n.short, shape:'box', level:n.level, margin:9, borderWidth:2, title:nodeTitle(n),
+        shapeProperties:{borderDashes:cl?[6,4]:false},
+        color:{background:c+'22',border:c,highlight:{background:c+'44',border:'#ffffff'},hover:{background:c+'44',border:'#ffffff'}},
+        font:{color:'#e8eef7',size:12,face:'-apple-system, Segoe UI, sans-serif'}};
+    }
     if(n.sum) return {
       id:n.id, label:n.short, shape:'box', level:n.level, margin:8, borderWidth:1.5,
-      title:n.title||n.short,
+      title:nodeTitle(n),
       shapeProperties:{borderDashes:[5,4]},
       color:{background:'rgba(255,200,87,.10)',border:COLORS.summary,
              highlight:{background:'rgba(255,200,87,.22)',border:'#ffffff'},hover:{background:'rgba(255,200,87,.22)',border:'#ffffff'}},
@@ -465,11 +490,7 @@ function renderGraph(g){
     return {
       id:n.id,
       label:(n.label?n.label+'\n':'')+n.short,
-      title:n.type==='coinjoin'
-        ?`${n.label}\ntrail obscured, not followed — heuristic: coinjoin, confidence ${n.confidence}\n(click for the round transactions)`
-        :n.deadend
-        ?`${n.note}\n${n.id}\n(click for the transactions · double-click opens explorer)`
-        :`${n.label||n.type}\n${n.id}${n.history_cut?'\n⚠ '+n.history_cut.note:''}${noteOf(n.id)?'\n✎ '+noteOf(n.id):''}\n(click to inspect · double-click opens explorer)`,
+      title:nodeTitle(n),
       shape:'dot', size:n.root?26:(n.terminal?18:14),
       color:{background:c,border:n.root?'#ffffff':c,
              highlight:{background:c,border:'#ffffff'},hover:{background:c,border:'#ffffff'}},
@@ -520,12 +541,14 @@ function renderGraph(g){
 
   network.on('click',p=>{
     if(p.nodes.length){
-      const id=p.nodes[0], sm=sumNode(id), cj=cjNode(id), de=deNode(id);
-      sm?inspectSummary(sm):cj?inspectCoinjoin(cj):de?inspectDeadend(de):inspect(id); return;
+      const id=p.nodes[0], gr=groupNode(id), sm=sumNode(id), cj=cjNode(id), de=deNode(id);
+      gr?inspectGroup(gr):sm?inspectSummary(sm):cj?inspectCoinjoin(cj):de?inspectDeadend(de):inspect(id); return;
     }
     if(p.edges.length){                       // one transaction → explorer; several → listed in the panel
       const e=g.edges[Number(String(p.edges[0]).slice(1))];
       if(!e) return;
+      const gr=groupNode(e.to)||groupNode(e.from);     // a joined arrow: the group lists its members' transfers
+      if(gr){ inspectGroup(gr); return; }
       const sm=sumNode(e.to)||sumNode(e.from);
       if(sm){ inspectSummary(sm); return; }
       const cj=cjNode(e.to)||cjNode(e.from);
@@ -536,7 +559,7 @@ function renderGraph(g){
     }
   });
   network.on('doubleClick',p=>{
-    if(!p.nodes.length||sumNode(p.nodes[0])) return;
+    if(!p.nodes.length||sumNode(p.nodes[0])||groupNode(p.nodes[0])) return;
     const cj=cjNode(p.nodes[0]);
     window.open(cj?btcTx(cj.txids[0]):addrUrl(p.nodes[0]),'_blank','noopener');
   });
@@ -688,6 +711,158 @@ function withAutoSummaries(g){
 // transfers on a graph: every arrow's count but what the auto trace left out
 const txCount=g=>g.edges.reduce((t,e)=>t+(e.left?0:(Number(e.tx)||0)),0);
 
+// ---------- entity and cluster facts, groups (add-graph-groups) ----------
+// Facts (label, entity, risk, stored cluster) come from /api/graph-facts, which reads only
+// this machine's databases. They are kept here until reload, never in the journal or a
+// saved file. Groups are drawn from the graph and the facts each time (decision 2);
+// steptrace.group_graph applies the same rule in Python and the selftest compares the two.
+// Caps are counted on the graph before grouping (capRefusal reads journalGraph).
+const FACTS=new Map(), FACTS_FAILED=new Set(), FACTS_BATCH=100, UNGROUPED=new Set();
+let rawGraph=null;
+const graphChain=()=>journal?journal.chain:chain();
+const factOf=a=>FACTS.get(graphChain()+':'+a)||null;
+const groupMode=()=>$('#groupBy').value;
+const factable=n=>!n.sum&&!n.group&&n.type!=='coinjoin'&&!n.deadend&&!String(n.id).startsWith('coinjoin:');
+function clusterText(k){
+  return `cluster ${k.id} (heuristic: ${k.method||'common-input'}) · ${k.size} addresses · ${k.confidence||'?'}`+(k.complete?'':' · incomplete');
+}
+function factLine(a){
+  const f=factOf(a); if(!f) return '';
+  return (f.entity?`\nentity: ${f.entity.name||f.entity.id}`:'')+(f.cluster?'\n'+clusterText(f.cluster):'');
+}
+function groupKeyOf(f,m,c){
+  if(!f) return null;
+  if(m==='entity'&&f.entity&&f.entity.id) return 'entity:'+f.entity.id;
+  if(m==='cluster'&&f.cluster&&f.cluster.id!=null) return `cluster:${c}:${f.cluster.id}`;
+  return null;
+}
+function groupLabel(kind,f,n){
+  if(kind==='entity') return `${f.entity.name||f.entity.id} · ${n} addresses`;
+  const k=f.cluster;
+  return `Cluster ${k.id} · ${k.method||'common-input'}, ${k.confidence||'?'} · ${n} of ${k.size} on graph`+(k.complete?'':' · incomplete')+' · heuristic';
+}
+// g: a drawn graph; facts: Map address → facts; m: 'none'|'entity'|'cluster'; c: chain;
+// seed: never grouped; ungrouped: Set of keys the user split again
+function groupGraph(g,facts,m,c,seed,ungrouped){
+  if(m!=='entity'&&m!=='cluster') return g;
+  const byKey=new Map();
+  for(const n of g.nodes){
+    if(n.id===seed||n.sum||n.type==='summary') continue;
+    const k=groupKeyOf(facts.get(n.id),m,c);
+    if(k&&!ungrouped.has(k)){ if(!byKey.has(k)) byKey.set(k,[]); byKey.get(k).push(n.id); }
+  }
+  for(const [k,v] of [...byKey]) if(v.length<2) byKey.delete(k);
+  if(!byKey.size) return g;
+  const gid=new Map();
+  for(const [k,ms] of byKey) for(const a of ms) gid.set(a,'group:'+k);
+  const byId=new Map(g.nodes.map(n=>[n.id,n])), made=new Map(), nodes=[];
+  for(const n of g.nodes){
+    const id=gid.get(n.id);
+    if(!id){ nodes.push(n); continue; }
+    if(made.has(id)) continue;
+    const k=id.slice(6), ms=byKey.get(k), f=facts.get(ms[0]);
+    const x={id,group:{key:k,kind:m,members:[...ms],internal_tx:0,internal:[],
+                       entity:m==='entity'?f.entity:null,cluster:m==='cluster'?f.cluster:null},
+             short:groupLabel(m,f,ms.length),label:null,type:m==='entity'?(byId.get(ms[0]).type||'unknown'):'cluster',
+             root:false,level:Math.min(...ms.map(a=>byId.get(a).level||0))};
+    made.set(id,x); nodes.push(x);
+  }
+  const arrows=new Map();
+  for(const e of g.edges){
+    const f=gid.get(e.from)||e.from, t=gid.get(e.to)||e.to;
+    if(f===t&&made.has(f)){ const gr=made.get(f).group; gr.internal_tx+=Number(e.tx)||0; gr.internal.push(e); continue; }
+    const key=`${f}|${t}|${e.symbol}`, a=arrows.get(key);
+    if(!a){ arrows.set(key,f===e.from&&t===e.to?e:{...e,from:f,to:t,rows:[...(e.rows||[])],joined:1}); continue; }
+    a.value=Number(((Number(a.value)||0)+(Number(e.value)||0)).toFixed(8));
+    a.tx=(Number(a.tx)||0)+(Number(e.tx)||0);
+    a.usd=a.usd!=null&&e.usd!=null?a.usd+e.usd:null;
+    a.rows=[...a.rows,...(e.rows||[])]; a.auto=!!a.auto&&!!e.auto; a.left=!!a.left&&!!e.left; a.joined++;
+  }
+  return {...g,nodes,edges:[...arrows.values()]};
+}
+const groupNode=id=>String(id).startsWith('group:')?((drawnGraph&&drawnGraph.nodes)||[]).find(n=>n.id===id)||null:null;
+function groupTitle(n){
+  const gr=n.group;
+  return `${n.short}\n`+(gr.kind==='cluster'
+    ?`${clusterText(gr.cluster)}\naddresses that co-signed inputs — one wallet is likely, not certain`
+    :`entity named by each address's label`)+
+    (gr.internal_tx?`\n${gr.internal_tx} transfers between them (not drawn)`:'')+'\n(click to list the addresses · Ungroup)';
+}
+// Draw a graph with the groups of the current mode, then fetch facts it lacks; when new
+// facts arrive the tooltips are updated, or the groups drawn again.
+function showGraph(g){
+  rawGraph=g;
+  const c=graphChain(), seed=journal?journal.seed:(g.nodes.find(x=>x.root)||{}).id;
+  const facts=new Map();
+  for(const n of g.nodes){ const f=FACTS.get(c+':'+n.id); if(f) facts.set(n.id,f); }
+  renderGraph(groupGraph(g,facts,groupMode(),c,seed,UNGROUPED),g);
+  loadFacts(c,g).then(got=>{
+    if(!got||rawGraph!==g||!network) return;
+    if(groupMode()==='none') network.body.data.nodes.update(drawnGraph.nodes.map(n=>({id:n.id,title:nodeTitle(n)})));
+    else showGraph(g);
+  });
+}
+// Facts for drawn addresses not asked yet, 100 a request. An address the server refuses
+// is left out and the rest asked again; a failed request leaves its addresses ungrouped.
+async function loadFacts(c,g){
+  const want=[...new Set(g.nodes.filter(factable).map(n=>n.id))]
+    .filter(a=>!FACTS.has(c+':'+a)&&!FACTS_FAILED.has(c+':'+a));
+  let got=0;
+  for(let i=0;i<want.length;i+=FACTS_BATCH){
+    let b=want.slice(i,i+FACTS_BATCH);
+    while(b.length){
+      const r=await fetch(`/api/graph-facts?chain=${q(c)}&addresses=${q(b.join(','))}`).then(x=>x.json().then(j=>({ok:x.ok,j})))
+        .catch(e=>({ok:false,j:{error:e.message}}));
+      if(r.ok&&r.j.facts){ for(const a of b) if(r.j.facts[a]){ FACTS.set(c+':'+a,r.j.facts[a]); got++; } break; }
+      if(r.j&&r.j.address&&b.includes(r.j.address)){ FACTS_FAILED.add(c+':'+r.j.address); b=b.filter(a=>a!==r.j.address); continue; }
+      b.forEach(a=>FACTS_FAILED.add(c+':'+a));
+      setStatus(`entity and cluster facts could not be read for ${b.length} address${b.length===1?'':'es'} (${(r.j&&r.j.error)||'error'}); they stay ungrouped`,true);
+      break;
+    }
+  }
+  return got;
+}
+// The group's panel: its members (each opens its own panel), totals on the graph and
+// the transfers between them. Pure: n the group node, g the graph before grouping.
+function groupHtml(n,g){
+  const gr=n.group, on=new Set(gr.members), tot=new Map();
+  for(const a of gr.members) tot.set(a,{in:0,out:0,tx:0,sym:''});
+  for(const e of g.edges){
+    for(const [a,dir] of [[e.from,'out'],[e.to,'in']]){
+      if(!on.has(a)) continue;
+      const t=tot.get(a); t[dir]+=Number(e.value)||0; t.tx+=Number(e.tx)||0; t.sym=t.sym||e.symbol||g.symbol||'';
+    }
+  }
+  const byId=new Map(g.nodes.map(x=>[x.id,x]));
+  const head=gr.kind==='cluster'
+    ?kv('method',`${esc(gr.cluster.method||'common-input')} (heuristic)`)+kv('confidence',esc(gr.cluster.confidence))+
+     kv('cluster size',`${esc(gr.cluster.size)} addresses${gr.cluster.complete?'':' · incomplete'}`)+
+     `<div class="muted">Addresses that co-signed inputs are likely one wallet, not certainly. Grouping never changes a label or risk.</div>`
+    :kv('entity',`<span title="${esc(gr.entity.id)}">${esc(gr.entity.name||gr.entity.id)}</span>`)+
+     `<div class="muted">The entity each address's own label names.</div>`;
+  const rows=gr.members.map(a=>{
+    const x=byId.get(a)||{}, t=tot.get(a);
+    return `<tr><td><a href="#" class="mono grpmember" data-a="${esc(a)}" title="${esc(a)}">${esc(short(a))}</a></td>`+
+      `<td>${x.label?pill(x.type,x.label):pill(x.type||'unknown')}</td>`+
+      `<td class="num">${esc(fmtVal(t.in))} in · ${esc(fmtVal(t.out))} out <span class="muted">${esc(t.sym)} · ${esc(t.tx)} tx</span></td></tr>`;
+  }).join('');
+  return card(esc(n.short),head+
+    `<table class="grid"><tr><th>address</th><th>label</th><th class="num">on the graph</th></tr>${rows}</table>`+
+    (gr.internal_tx?`<div class="muted">${esc(gr.internal_tx)} transfers between these addresses are not drawn.</div>`:'')+
+    `<a class="btnlink" href="#" id="ungroup">Ungroup</a>`);
+}
+function inspectGroup(n){
+  arrowSeq++; inspectSeq++; txs=null;
+  $('#side').innerHTML=groupHtml(n,lastGraph);
+  document.querySelectorAll('#side a.grpmember').forEach(x=>x.onclick=e=>{ e.preventDefault(); inspect(x.dataset.a); });
+  $('#ungroup').onclick=e=>{
+    e.preventDefault(); UNGROUPED.add(n.group.key);
+    if(rawGraph) showGraph(rawGraph);
+    $('#side').innerHTML=card('Ungrouped',`<div class="muted">${esc(n.group.members.length)} addresses drawn separately until reload or a new grouping.</div>`);
+  };
+}
+$('#groupBy').addEventListener('change',()=>{ UNGROUPED.clear(); if(rawGraph) showGraph(rawGraph); });
+
 function journalGraph(J){
   const base=J.steps[0]&&J.steps[0].auto?J.steps[0].graph:null;
   const fanout=J.fanout||LIMITS.fanout;
@@ -753,7 +928,7 @@ function redraw(){
   if(!journal) return;
   const only=journal.steps.length===1&&journal.steps[0].auto;
   const g=only?withAutoSummaries(journal.steps[0].graph):journalGraph(journal);   // an untouched auto trace draws as before
-  renderGraph(g); syncUndo();
+  showGraph(g); syncUndo();
   const tx=txCount(g), n=journal.steps.length-journalBase(), sums=g.nodes.filter(x=>x.sum).length;
   setStatus(`${g.nodes.length} address${g.nodes.length===1?'':'es'}`+(sums?` (${sums} summar${sums===1?'y':'ies'})`:'')+` · ${tx} transfers`+
             (n?` · ${n} step${n===1?'':'s'} added`:'')+(mode()==='step'&&!journal.steps.length?' · step by step: the address alone':''));
@@ -1357,12 +1532,13 @@ async function run(){
   loaded={};                       // new address -> other views must reload
   $('#v-timeline').innerHTML=''; $('#v-victims').innerHTML=''; $('#v-assess').innerHTML=''; $('#v-poison').innerHTML='';
   journal=null; syncUndo();        // a new investigation starts a new journal
+  UNGROUPED.clear();
   if(mode()==='step'){ startSteps(a); return; }
   setStatus('tracing the chain…',false,true); loader(35);
   try{
     const dir=$('#direction').value;
     const g=await api(`/api/trace?address=${q(a)}&chain=${chain()}&depth=${$('#depth').value}&asset=${q($('#asset').value)}&direction=${dir}`);
-    loader(80); renderGraph(withAutoSummaries(g));
+    loader(80); showGraph(withAutoSummaries(g));
     setStatus(`${g.nodes.length} addresses · ${g.edges.length} transfers`);
     // the auto trace is step 0 of a journal, so it can be continued and undone back to
     const seed=(g.nodes.find(x=>x.root)||{}).id||(NON_EVM[chain()]?a:a.toLowerCase());
