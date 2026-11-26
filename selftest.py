@@ -10130,6 +10130,8 @@ try:
     check("an OFAC Blender.io address: sanctions (100) and mixer (90) with basis naming cr:blender",
           [(e["category"], e["weight"]) for e in c153] == [("sanctions", 100), ("mixer", 90)]
           and c153[1]["basis"].startswith("cr:blender — OFAC designation of 2022-05-06"), str(c153))
+    check("given the looked-up label (as the label command does), the categories keep mixer",
+          [e["category"] for e in labels.risk_categories(BL153, labels.lookup(BL153))] == ["sanctions", "mixer"])
     check("its score is 100 and its type stays sanctioned",
           labels.risk_score(BL153) == 100 and labels.type_of(BL153) == "sanctioned")
     check("Sinbad's OFAC address gets mixer too",

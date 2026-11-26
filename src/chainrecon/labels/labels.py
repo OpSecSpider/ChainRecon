@@ -1505,8 +1505,10 @@ def risk_categories(address: str, hit: Optional[dict] = None) -> List[dict]:
         return []
     if hit is None:
         hit = lookup(address)
-        if hit and hit.get("risk_categories") is not None:
-            return hit["risk_categories"]
+    # a looked-up label already carries its categories, computed with its curated
+    # entity record (high-risk-exchange, mixer); recomputing without it lost them
+    if hit and hit.get("risk_categories") is not None:
+        return hit["risk_categories"]
     return risk.categories(address, hit)
 
 
