@@ -1,3 +1,20 @@
+## ADDED Requirements
+
+### Requirement: The start of a history is read in pages
+When the first transfers of an EVM address are asked for (oldest first), ChainRecon SHALL read each list from its start in pages of at most 1,000 rows, each from the highest block of the last page, until `--limit` entries, a page that is not full, or `--history-pages` pages. A full page's highest block SHALL be read again whole from the next page. A read that stops on a full page before `--limit` entries SHALL be marked cut.
+
+#### Scenario: The first 2,500 transfers
+- **WHEN** an address has 2,600 normal transactions, three to a block, and its first 2,500 are asked for
+- **THEN** ChainRecon reads three `txlist` pages oldest first and returns exactly the first 2,500, none twice
+
+#### Scenario: A full page in one block
+- **WHEN** the first 1,000 entries of a list are all in one block and more follow
+- **THEN** ChainRecon returns those 1,000 and marks the read cut
+
+#### Scenario: A small limit costs one request
+- **WHEN** `funder` asks for the first 200 transfers
+- **THEN** ChainRecon makes one `txlist` and one `txlistinternal` request
+
 ## MODIFIED Requirements
 
 ### Requirement: History is read in pages
@@ -16,8 +33,8 @@ ChainRecon SHALL read an EVM address's normal and internal transactions, each li
 - **THEN** ChainRecon reads three `txlist` pages, the history holds 2,500 rows and it is not marked cut
 
 #### Scenario: A limit above the page cap
-- **WHEN** the same address is read with `--limit 2500` and `--history-pages 2`
-- **THEN** ChainRecon reads two pages, the history holds 2,000 rows and it is marked cut
+- **WHEN** the same address, one transaction per block, is read with `--limit 2500` and `--history-pages 2`
+- **THEN** ChainRecon reads two pages, the history holds 1,999 rows (the boundary block is read twice and kept once) and it is marked cut
 
 ### Requirement: Token history is read in pages
 ChainRecon SHALL read an EVM address's ERC-20 history newest first in pages of `--limit` rows (at most 1,000 per page, the most Etherscan returns in one call). It SHALL read an older page only while the last page was full and fewer than `--limit` counting rows have been read, and at most `--history-pages` pages per address and asset.
