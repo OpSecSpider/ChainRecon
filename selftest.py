@@ -51,6 +51,30 @@ except Exception as e:  # pragma: no cover
     traceback.print_exc()
     sys.exit(1)
 
+# Etherscan returns at most 1,000 rows a call (fix-etherscan-page-size): every account-list
+# request any section makes — through the real client or a section's stub fetcher — is
+# watched for a page larger than that; section 161 checks that none was asked.
+from chainrecon.fetchers import etherscan as _es_guard
+OVERSIZED = []
+_real_es_call, _real_evm_list = _es_guard._call, chains._evm_list
+
+
+def _guarded_call(chain, params, *a, **k):
+    if "offset" in params and int(params["offset"]) > 1000:
+        OVERSIZED.append(("request", params.get("action"), params["offset"]))
+    return _real_es_call(chain, params, *a, **k)
+
+
+def _guarded_evm_list(fetch, *a, **k):
+    def asked(address, chain, limit=1000, **kw):
+        if int(limit) > 1000:
+            OVERSIZED.append(("fetcher", getattr(fetch, "__name__", "?"), limit))
+        return fetch(address, chain, limit=limit, **kw)
+    return _real_evm_list(asked, *a, **k)
+
+
+_es_guard._call, chains._evm_list = _guarded_call, _guarded_evm_list
+
 
 # ---------------------------------------------------------------- addresses
 section("2. Address validation (checksums, no network)")
@@ -4870,7 +4894,7 @@ try:
           str(sent72))
     del sent72[:]
     es72.get_txs(A72, "eth", 50000)
-    check("offset is clamped to Etherscan's 10,000", sent72[0]["offset"] == "10000", str(sent72))
+    check("offset is clamped to Etherscan's 1,000-row page", sent72[0]["offset"] == "1000", str(sent72))
     try:
         es72.get_txs(A72, "eth", 1000, "desc", 5)
         positional72 = False
@@ -10644,6 +10668,191 @@ else:
     check("the mixer card and lead line escape (node not found: source check only)",
           "esc(mx.name)" in defs160 and "esc(h.text" in defs160)
 check("the Overview shows leads under the risk categories", "leadsHtml(p.heuristics)+" in html160)
+
+section("161. Etherscan pages hold 1,000 rows: a larger --limit pages on to it (fix-etherscan-page-size 1.1)")
+from chainrecon.fetchers import etherscan as es161
+check("Etherscan's page is 1,000 rows", es161.MAX_OFFSET == 1000, str(es161.MAX_OFFSET))
+check("no account-list request or stub fetcher in sections 1-160 asked for more than 1,000 rows",
+      OVERSIZED == [], str(OVERSIZED[:5]))
+SENDS161 = [raw73(i, SEED73, PAYEES73[i % 40], WEI73, 10_000 - i) for i in range(2500)]   # all count
+REQ161 = []
+
+
+def etherscan161(history, name):
+    """A list that answers as Etherscan does: at most 1,000 rows a call, endblock inclusive."""
+    def get(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+        REQ161.append((name, limit, endblock))
+        if int(limit) > 1000:
+            raise AssertionError(f"{name} asked for {limit} rows")
+        rows = [t for t in history if endblock is None or int(t["blockNumber"]) <= endblock]
+        rows.sort(key=lambda t: int(t["blockNumber"]), reverse=True)
+        return rows[:min(int(limit), 1000)]
+    return get
+
+
+saved161 = (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES,
+            prices73.native_price, dict(chains._READS))
+try:
+    chains.USE_STORE, chains.HISTORY_PAGES = False, 5
+    prices73.native_price = lambda chain="eth": None
+    es161.get_txs, es161.get_internal_txs = etherscan161(SENDS161, "txlist"), etherscan161([], "internal")
+    rows161, hist161 = chains._evm_native(SEED73, "eth", 2500)
+    tx161 = [r for r in REQ161 if r[0] == "txlist"]
+    check("--limit 2500 newest first: 3 txlist requests of 1,000, each below the last page's lowest block",
+          [(l, e) for _, l, e in tx161] == [(1000, None), (1000, 9001), (1000, 8002)], str(tx161))
+    check("--limit 2500: all 2,500 rows once, the history complete and not cut",
+          hist161.rows == 2500 and len({r["hash"] for r in rows161}) == 2500 and hist161.complete
+          and not hist161.cut and hist161.pages == 3, str(hist161))
+    del REQ161[:]
+    rows161b, hist161b = chains._evm_native(SEED73, "eth", 1000)
+    check("the default --limit 1000 still makes one request and stops there",
+          len([r for r in REQ161 if r[0] == "txlist"]) == 1 and hist161b.rows == 1000 and not hist161b.cut,
+          str(REQ161))
+    del REQ161[:]
+    chains.HISTORY_PAGES = 2
+    chains._READS.clear()
+    rows161c = chains.transfers(SEED73, "eth", 2500)
+    cut161 = trace73.history_cut(SEED73, "eth")
+    check("--history-pages 2: two requests, 1,999 rows (the boundary block once), the read is cut",
+          len([r for r in REQ161 if r[0] == "txlist"]) == 2 and len(rows161c) == 1999, str(REQ161))
+    check("the trace says the history was cut: 2 pages, 1,999 rows, a note",
+          cut161 is not None and cut161["pages"] == 2 and cut161["rows"] == 1999 and cut161["note"], str(cut161))
+finally:
+    (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES,
+     prices73.native_price, reads161) = saved161
+    chains._READS.clear()
+    chains._READS.update(reads161)
+
+section("162. Oldest first pages forward over whole blocks to --limit (fix-etherscan-page-size 1.2)")
+FUNDER162 = "0x" + "f1" * 20
+# 2,600 entries, three to a block (blocks 100-966): page edges fall inside a block
+ASC162 = [raw73(i, FUNDER162 if i == 0 else SPAM73, SEED73, WEI73, 100 + i // 3) for i in range(2600)]
+REQ162 = []
+
+
+def forward162(history, name):
+    """Etherscan's sort=asc: at most 1,000 rows from startblock (inclusive), oldest first."""
+    def get(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+        REQ162.append((name, limit, sort, startblock))
+        if int(limit) > 1000:
+            raise AssertionError(f"{name} asked for {limit} rows")
+        rows = [t for t in history if startblock is None or int(t["blockNumber"]) >= startblock]
+        rows.sort(key=lambda t: int(t["blockNumber"]), reverse=(sort != "asc"))
+        return rows[:min(int(limit), 1000)]
+    return get
+
+
+saved162 = (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price)
+try:
+    chains.USE_STORE, chains.HISTORY_PAGES = False, 5
+    prices73.native_price = lambda chain="eth": None
+    es161.get_txs, es161.get_internal_txs = forward162(ASC162, "txlist"), forward162([], "internal")
+    rows162, hist162 = chains._evm_native(SEED73, "eth", 2500, oldest=True)
+    tx162 = [r for r in REQ162 if r[0] == "txlist"]
+    check("the first 2,500 oldest first in 3 asc pages, each from the last page's highest block",
+          [(l, srt, b) for _, l, srt, b in tx162] == [(1000, "asc", None), (1000, "asc", 433), (1000, "asc", 766)],
+          str(tx162))
+    check("exactly the first 2,500 entries: none twice, none lost at a block edge, not cut",
+          [r["hash"] for r in rows162] == [t["hash"] for t in ASC162[:2500]] and not hist162.cut
+          and hist162.pages == 3, f"{len(rows162)} {hist162}")
+    del REQ162[:]
+    chains.HISTORY_PAGES = 2
+    rows162b, hist162b = chains._evm_native(SEED73, "eth", 2500, oldest=True)
+    check("at the page cap (2) the read stops, keeps its first rows in order, and is cut",
+          len([r for r in REQ162 if r[0] == "txlist"]) == 2 and hist162b.cut
+          and [r["hash"] for r in rows162b] == [t["hash"] for t in ASC162[:len(rows162b)]], str(hist162b))
+    chains.HISTORY_PAGES = 5
+    del REQ162[:]
+    ONE162 = [raw73(i, SPAM73, SEED73, WEI73, 500) for i in range(1000)] + [raw73(5000, SPAM73, SEED73, WEI73, 501)]
+    es161.get_txs = forward162(ONE162, "txlist")
+    rows162c, hist162c = chains._evm_native(SEED73, "eth", 2500, oldest=True)
+    check("a full page all in one block cannot be paged: one request, 1,000 rows, cut",
+          len([r for r in REQ162 if r[0] == "txlist"]) == 1 and len(rows162c) == 1000 and hist162c.cut,
+          f"{REQ162} {hist162c}")
+    del REQ162[:]
+    es161.get_txs = forward162(ASC162, "txlist")
+    f162 = funder23.first_funder(SEED73, "eth")
+    check("funder (limit 200) still makes one request per list, and finds the first sender",
+          [(n, l) for n, l, _, _ in REQ162] == [("txlist", 200), ("internal", 200)]
+          and f162 and f162.get("funder", f162.get("address")) == FUNDER162, f"{REQ162} {f162}")
+finally:
+    (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price) = saved162
+
+section("163. A page a few rows short is read on from: Etherscan leaves rows out (fix-etherscan-page-size 1.3)")
+check("maybe_full: 998 and 900 of 1,000 may go on, 899 and 300 end; 1 of 1 is full",
+      es161.maybe_full(998, 1000) and es161.maybe_full(900, 1000) and not es161.maybe_full(899, 1000)
+      and not es161.maybe_full(300, 1000) and es161.maybe_full(1, 1) and not es161.maybe_full(0, 1))
+REQ163 = []
+
+
+def leaky163(history, name, sort_default="desc"):
+    """Etherscan as seen live: a page with more after it comes back 2 rows short (its
+    last two, which are in the next page again: the cursor block is inclusive)."""
+    def get(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+        REQ163.append((name, sort, startblock, endblock))
+        rows = [t for t in history if (endblock is None or int(t["blockNumber"]) <= endblock)
+                and (startblock is None or int(t["blockNumber"]) >= startblock)]
+        rows.sort(key=lambda t: int(t["blockNumber"]), reverse=(sort != "asc"))
+        page = rows[:min(int(limit), 1000)]
+        return page[:-2] if len(rows) > len(page) else page
+    return get
+
+
+def n163(name):
+    return len([r for r in REQ163 if r[0] == name])
+
+
+DESC163 = [raw73(i, SEED73, PAYEES73[i % 40], WEI73, 10_000 - i) for i in range(2500)]
+ASC163 = [raw73(i, SEED73, PAYEES73[i % 40], WEI73, 100 + i) for i in range(2500)]
+saved163 = (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price)
+try:
+    chains.USE_STORE, chains.HISTORY_PAGES = False, 5
+    prices73.native_price = lambda chain="eth": None
+    es161.get_internal_txs = leaky163([], "internal")
+    es161.get_txs = leaky163(DESC163, "txlist")
+    rows163, hist163 = chains._evm_native(SEED73, "eth", 2500)
+    check("998-row pages newest first: read on, all 2,500 rows once, complete",
+          len({r["hash"] for r in rows163}) == 2500 and hist163.rows == 2500 and hist163.complete
+          and not hist163.cut and n163("txlist") == 3, f"{n163('txlist')} {hist163}")
+    del REQ163[:]
+    rows163b, hist163b = chains._evm_native(SEED73, "eth", 2500, oldest=True)
+    check("998-row pages oldest first: exactly the first 2,500, in order",
+          [r["hash"] for r in rows163b] == [t["hash"] for t in DESC163[::-1][:2500]], f"{len(rows163b)} {REQ163[:4]}")
+    del REQ163[:]
+    es161.get_txs = leaky163(DESC163[:950], "txlist")
+    rows163c, hist163c = chains._evm_native(SEED73, "eth", 1000)
+    check("a 950-row history: a second request confirms the end, complete with 950 rows",
+          n163("txlist") == 2 and hist163c.rows == 950 and hist163c.complete and not hist163c.cut,
+          f"{REQ163} {hist163c}")
+    del REQ163[:]
+    es161.get_txs = leaky163(DESC163[:300], "txlist")
+    rows163d, hist163d = chains._evm_native(SEED73, "eth", 1000)
+    check("a 300-row history still costs one request per list", n163("txlist") == 1 and n163("internal") == 1
+          and hist163d.complete, str(REQ163))
+    del REQ163[:]
+    es161.get_txs = leaky163(DESC163, "txlist")
+    chains.HISTORY_PAGES = 1
+    rows163e, hist163e = chains._evm_native(SEED73, "eth", 2500)
+    check("a nearly full page at the page cap is cut, not complete", hist163e.cut and not hist163e.complete,
+          str(hist163e))
+finally:
+    (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price) = saved163
+
+
+def leaky_call163(history):
+    def call(params):
+        lo, hi = int(params["startblock"]), int(params["endblock"])
+        rows = sorted((t for t in history if lo <= int(t["blockNumber"]) <= hi),
+                      key=lambda t: int(t["blockNumber"]), reverse=True)
+        page = rows[:int(params["offset"])]
+        return {"status": "1", "result": page[:-2] if len(rows) > len(page) else page}
+    return call
+
+
+frozen163, cut163 = rr104.eth_list(leaky_call163(DESC163[:1500]), "txlist", SEED73, 0, 99_999_999)
+check("the freezer reads on past a 998-row page: all 1,500 rows once, not cut",
+      len(frozen163) == 1500 and len({t["hash"] for t in frozen163}) == 1500 and not cut163,
+      f"{len(frozen163)} {cut163}")
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

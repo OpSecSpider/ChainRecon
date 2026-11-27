@@ -75,9 +75,11 @@ def eth_list(call, action: str, address: str, first, last, page_cap: int = None)
     A full page's lowest block may go on below it, so its rows are dropped and the
     next page asks `endblock` = that block, which returns the block whole: no row
     is read twice and none is lost (two equal internal transfers of one
-    transaction stay two). A short page ends the list. The list is cut when
-    `page_cap` pages were full, or a full page is all one block or has a row
+    transaction stay two). A short page ends the list; one a few rows short
+    (`etherscan.maybe_full`) is read on from, as Etherscan can leave rows out.
+    The list is cut when `page_cap` pages were full, or a full page is all one block or has a row
     without a block number (the cursor cannot move); the cut page is kept whole."""
+    from chainrecon.fetchers import etherscan
     page_cap = PAGE_CAP if page_cap is None else page_cap
     rows, endblock, pages = [], int(last), 0
     while True:
@@ -86,7 +88,7 @@ def eth_list(call, action: str, address: str, first, last, page_cap: int = None)
                   "page": "1", "offset": str(ITEM_CAP), "sort": "desc"})
         page = d.get("result") if isinstance(d.get("result"), list) else []
         pages += 1
-        if len(page) < ITEM_CAP:
+        if not etherscan.maybe_full(len(page), ITEM_CAP):     # a few rows short may go on
             return rows + page, False
         blocks = [t.get("blockNumber") for t in page]
         if any(b in (None, "") for b in blocks) or pages >= page_cap:

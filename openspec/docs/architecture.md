@@ -317,12 +317,17 @@ the event (address poisoning, airdrop spam) can fill the first page and hide the
 transfers that matter. `chains._evm_native` therefore pages `txlist` and
 `txlistinternal` back by block cursor (`endblock` = lowest block of the previous
 page, boundary rows de-duplicated) while a page came back full and the rows that
-count are fewer than `--limit`. A row counts when the address sent it or its value
+count are fewer than `--limit`. A page is at most 1,000 rows (`etherscan.MAX_OFFSET`):
+Etherscan returns no more for any `offset` (checked 2026-11-27, `fix-etherscan-page-size`),
+so `--limit 2500` reads up to three pages per list. Etherscan can also return a few rows fewer than asked on a page with more below it (998 of 1,000, Binance 14), so a page with at least 90 % of the rows asked counts as full (`etherscan.maybe_full`); only a clearly short page ends a list, at the cost of one more request for a list ending with 900–999 rows. Oldest-first reads (`funder`,
+`gascluster`) page forward the same way (`chains._evm_forward`: `sort=asc`,
+`startblock` = the highest block of the last page, that block read again whole) until
+`--limit` entries, a short page or the cap. A row counts when the address sent it or its value
 is at least `spam.dust_threshold(chain)`; every row read, dust included, is still
 returned and stored. The page cap is the global `--history-pages` (default 5,
 accepted 1–20; web parameter `pages` on `/api/trace` and `/api/report`, 400 outside
 1–20), held in `chains.HISTORY_PAGES` (`chains.pages_cap` per web request). Worst
-case per address: 2 × pages requests and 2 × pages × limit rows in memory. A list
+case per address: 2 × pages requests and 2 × pages × min(limit, 1,000) rows in memory. A list
 that stops at the cap with a full last page is **cut**: `chains.history_cut()`
 returns its record (pages, rows, dust, oldest block and date), and the tree prints
 "history cut: read 5 pages (5000 transactions, 4982 of them dust) back to
@@ -534,7 +539,8 @@ window) and `expected.json`, the trace output the owner accepted (tree text,
 findings, graph). `tools/reference_cases.py` replays a case with the fetchers
 stubbed, every request failing and only the shipped labels. The Etherscan stubs
 page like Etherscan: they take `startblock`/`endblock` (inclusive), sort by block
-then time and return at most `min(limit, etherscan.MAX_OFFSET)` rows, so a frozen
+then time and return at most `min(limit, etherscan.MAX_OFFSET)` rows (1,000, as
+live Etherscan), so a frozen
 list longer than one page is read through the same `endblock` paging as a live
 trace. In `bybit-2025` the seed's newest rows in the window are thousands of dust
 transfers from 2025-02-22 on; its 40 payouts of 10,000 ETH are only reached by

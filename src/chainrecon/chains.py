@@ -223,7 +223,8 @@ def _evm_list(fetch, address: str, chain: str, limit: int, max_pages: int,
     ChainRecon always made; page k+1 passes `endblock` = the lowest block of page
     k. That boundary block comes back again, so entries are de-duplicated; a page
     with nothing new ends the list as cut (it is also what a fetcher that ignores
-    `endblock` gives).
+    `endblock` gives). A page a few rows short of full counts as full
+    (`etherscan.maybe_full`): Etherscan can leave rows out of a page.
 
     `since` (a stored newest block) reads only blocks from there on, every page
     passing `startblock`: the list then goes on until a page is short — the stored
@@ -242,9 +243,9 @@ def _evm_list(fetch, address: str, chain: str, limit: int, max_pages: int,
             kw["startblock"] = since
         if contract:
             kw["contract"] = contract
-        raw = fetch(address, chain, limit=limit, **kw)
+        raw = fetch(address, chain, limit=page_size, **kw)     # what one request asks
         info["pages"] += 1
-        full = len(raw) >= page_size
+        full = etherscan.maybe_full(len(raw), page_size)     # a few rows short may go on
         new = 0
         lowest = None
         unpageable = False
@@ -287,23 +288,68 @@ def _evm_list(fetch, address: str, chain: str, limit: int, max_pages: int,
     return rows, info
 
 
+def _evm_forward(fetch, address: str, chain: str, limit: int, max_pages: int, *,
+                 build, key) -> Tuple[List[Dict], Dict]:
+    """The first `limit` entries of one Etherscan list, oldest first, page by page
+    (fix-etherscan-page-size decision 2).
+
+    Each page asks `sort=asc` from `startblock` = the highest block of the last page.
+    A full page's highest block is dropped and read again whole from the next page,
+    so no block is split. The read ends when `limit` entries are in, on a short page
+    (the list's end), or at `max_pages` — then it is cut, as it is when a full page
+    sits in one block (or has no block numbers) and the cursor cannot move. A page a
+    few rows short of full counts as full (`etherscan.maybe_full`)."""
+    page_size = max(1, min(int(limit), etherscan.MAX_OFFSET))
+    seen = set()
+    entries: List[dict] = []
+    info = {"pages": 0, "cut": False}
+    startblock = None
+    while True:
+        kw = {} if startblock is None else {"startblock": startblock}
+        raw = fetch(address, chain, limit=page_size, sort="asc", **kw)
+        info["pages"] += 1
+        full = etherscan.maybe_full(len(raw), page_size)
+        fresh = [tx for tx in raw if key(tx) not in seen]
+        blocks = [_block(tx) for tx in fresh]
+        top = max((b for b in blocks if b is not None), default=None)
+        stop = (not full or len(entries) + len(fresh) >= limit or info["pages"] >= max_pages
+                or top is None or None in blocks or min(blocks) == top)
+        if not stop:
+            fresh = [tx for tx, b in zip(fresh, blocks) if b < top]     # read again from `top`
+        for tx in fresh:
+            seen.add(key(tx))
+        entries += fresh
+        raw = fresh = None
+        if stop:
+            info["cut"] = full and len(entries) < limit
+            break
+        startblock = top
+    rows = [r for r in (build(tx) for tx in entries[:limit]) if r]
+    return rows, info
+
+
 def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
                 since: Optional[int] = None) -> Tuple[List[Dict], History]:
     """The native coin moved: normal transactions plus internal ones (sent by contracts —
     withdrawals from mixers and exchanges, ETH back from swaps). Failed calls moved nothing.
 
     Newest first, each list pages back past dust up to HISTORY_PAGES (see `_evm_list`);
-    the History says how far the read got. `oldest` reads one page from the start of the
-    history instead — dust arrives after the first funding, so one page holds it.
+    the History says how far the read got. `oldest` reads the first `limit` entries of
+    each list from the start of the history instead, paging forward (`_evm_forward`).
     `since` reads only from that block on (see `_evm_list`); the History then covers
     that increment, `complete` meaning it reached `since`."""
     hist = History()
     if oldest:
         rows = []
+        pages = history_pages()
         for fetch, internal in ((etherscan.get_txs, False), (etherscan.get_internal_txs, True)):
-            raw = fetch(address, chain, limit=limit, sort="asc")
-            rows += [r for r in (_evm_row(tx, chain, internal) for tx in raw) if r]
-        hist.pages = 1
+            got, info = _evm_forward(fetch, address, chain, limit, pages,
+                                     build=lambda tx, i=internal: _evm_row(tx, chain, i),
+                                     key=lambda tx, i=internal: _tx_key(tx, i))
+            rows += got
+            hist.pages = max(hist.pages, info["pages"])
+            hist.cut = hist.cut or info["cut"]
+        hist.complete = False           # a start-of-history slice, never the whole of it
     else:
         pages = history_pages()
         me, threshold = address.lower(), _spam.dust_threshold(chain)

@@ -123,7 +123,20 @@ def get_balance(address: str, chain: str = "eth") -> float:
         return 0.0
 
 
-MAX_OFFSET = 10_000         # Etherscan's largest page (page × offset ≤ 10,000)
+# Etherscan's largest page: txlist and tokentx return at most 1,000 rows a call
+# whatever `offset` asks (checked live 2026-11-27 with offset=10000), so a page of
+# 1,000 rows is full and paging goes on (fix-etherscan-page-size decision 1).
+MAX_OFFSET = 1_000
+
+
+def maybe_full(n: int, asked: int) -> bool:
+    """Whether a page of `n` rows, `asked` for, may have more after it. Etherscan can
+    return a few rows fewer than asked although the list goes on (998 of 1,000 for
+    Binance 14's txlist, 2026-11-27), so a page with at least 90 % of the rows asked
+    is read on from; only a clearly short page ends a list (fix-etherscan-page-size
+    decision 5)."""
+    asked = max(1, int(asked))
+    return n >= asked or n * 10 >= asked * 9
 
 
 def _history(action: str, address: str, chain: str, limit: int, sort: str,
