@@ -76,7 +76,7 @@ A deposit's candidate withdrawals are those of the same pool after it within `--
 
 ### 6. Linked addresses read only stored histories
 
-`tornado-linked-addresses` looks only at `transfers.sqlite`. It fetches nothing, because one deposit has up to 1,000 candidates. `link --read-histories N` (default 0, maximum 25) fetches the histories of the top N candidate recipients through the existing EVM history path before scoring, within the usual caps. The output says how many recipients had stored histories.
+`tornado-linked-addresses` looks only at `transfers.sqlite`. It fetches nothing, because one deposit has up to 1,000 candidates. `link --read-histories N` (default 0, maximum 25) first scores from what is stored, then reads the native-coin history of the queried address and of the best N other-side addresses (candidate recipients, or candidate depositors) through the existing EVM history path (`chains.transfers`, its caps and store), and scores again. The output lists the histories read and any that failed. With `--offline` nothing is read and it says so.
 
 ### 7. Trace and profile
 
