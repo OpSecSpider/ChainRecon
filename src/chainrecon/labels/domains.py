@@ -269,6 +269,7 @@ def _load() -> Optional[dict]:
         except sqlite3.Error:
             meta = None
         if not meta:
+            _cache = {}             # no list: remembered until the next store()
             return None
         lists = {k: set() for k in LISTS}
         c = sqlite3.connect(bulk.DB_PATH)
@@ -285,7 +286,7 @@ def _load() -> Optional[dict]:
             tol = int(m.group(1))
         _cache = {"meta": meta, "tolerance": tol,
                   "fuzzy": [(t, _fuzzy_form(t)) for t in sorted(lists.pop("fuzzy"))], **lists}
-    return _cache
+    return _cache or None
 
 
 def available() -> bool:
@@ -447,12 +448,25 @@ def find_domains(text: str, limit: int = MAX_TEXT_DOMAINS) -> List[str]:
     return list(found)
 
 
-def flagged_in(text: str) -> Optional[dict]:
-    """The first blocked domain or page in a piece of text, or None (no list: None)."""
+def flagged_in(text: str, lookalikes: bool = False) -> Optional[dict]:
+    """The first blocked domain or page in a piece of text (then, with
+    `lookalikes`, the first look-alike), or None; None without a list."""
     if not text or not available():
         return None
-    for d in find_domains(text):
-        r = check(d)
-        if r["verdict"] in ("blocked", "blocked-page"):
-            return r
+    seen = [check(d) for d in find_domains(text)]
+    for want in ("blocked", "blocked-page") + (("lookalike",) if lookalikes else ()):
+        for r in seen:
+            if r["verdict"] == want:
+                return r
     return None
+
+
+def short(r: dict) -> str:
+    """A verdict in a few words for a line that names the domain already."""
+    if r["verdict"] == "blocked":
+        return f"known phishing domain ({TITLE})"
+    if r["verdict"] == "blocked-page":
+        return f"known phishing page ({TITLE})"
+    if r["verdict"] == "lookalike":
+        return f"looks like {r['matched']} (possible impersonation; not on the list)"
+    return r["text"]

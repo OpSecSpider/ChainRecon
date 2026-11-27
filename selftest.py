@@ -11801,6 +11801,40 @@ try:
 finally:
     dom173.requests.get, dom173.requests.sessions.Session.request = real_get176, real_sess176
 
+section("177. Domains in token names: link bait to a blocked domain says so; a blocked .dev domain is junk; without a list nothing changes (add-phishing-domains 3.1)")
+from chainrecon import spam as spam177
+dom173.store(dom173.parse(cfg173(["usdtunlock.com", "xyz-airdrop.dev", "sites.google.com/view/abc"],
+                                 allow=["opensea.io"], fuzzy=["opensea.io"])), "2026-11-27")
+J177 = "0x" + "77" * 20
+check("link bait to a blocked domain names the list",
+      spam177.verdict("eth", J177, "USDT - usdtunlock.com") ==
+      "link in its name (usdtunlock.com) — known phishing domain (MetaMask eth-phishing-detect)",
+      str(spam177.verdict("eth", J177, "USDT - usdtunlock.com")))
+check("a blocked domain whose TLD the link pattern misses is junk, named",
+      spam177.verdict("eth", J177, "claim at xyz-airdrop.dev") ==
+      "link to a known phishing domain in its name (xyz-airdrop.dev, MetaMask eth-phishing-detect)",
+      str(spam177.verdict("eth", J177, "claim at xyz-airdrop.dev")))
+check("an unlisted domain with such a TLD is not junk by itself",
+      spam177.verdict("eth", J177, "WAGMI", "wagmi-docs.dev") is None)
+check("a look-alike link says what it looks like",
+      spam177.verdict("eth", J177, "opensea.xyz") == "link in its name (opensea.xyz) — looks like opensea.io "
+      "(possible impersonation; not on the list)", str(spam177.verdict("eth", J177, "opensea.xyz")))
+check("a blocked page in a token name is junk, named",
+      "known phishing page" in (spam177.verdict("eth", J177, "AIR", "sites.google.com/view/abc") or ""),
+      str(spam177.verdict("eth", J177, "AIR", "sites.google.com/view/abc")))
+check("a real token is never junk, whatever its name",
+      spam177.verdict("eth", "0xdac17f958d2ee523a2206206994597c13d831ec7", "USDT", "usdtunlock.com") is None)
+check("tokens reach the reason through chains.tokens' spam field",
+      spam177.verdict("tron", "T" + "x" * 33, "usdtunlock.com") is not None)
+c177 = sqlite173.connect(bulk173.DB_PATH)
+c177.execute("DROP TABLE phishing_domains"); c177.execute("DROP TABLE phishing_sources"); c177.commit(); c177.close()
+dom173._reset()
+check("without a list: link bait keeps its old reason",
+      spam177.verdict("eth", J177, "USDT - usdtunlock.com") == "link in its name (usdtunlock.com)")
+check("without a list: a .dev name with a bait word gives the bait reason as before",
+      spam177.verdict("eth", J177, "claim at xyz-airdrop.dev") == "bait word in its name (claim)")
+check("without a list: a .dev name alone is not junk", spam177.verdict("eth", J177, "AIR", "xyz-swap.dev") is None)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -86,8 +86,8 @@ Refused, keeping the previous copy, when: HTTP error; body over 50 MB; not JSON;
 `find_domains(text)` returns host-like strings from free text with a general pattern (`label(.label)+` with a letter TLD of 2–24 chars, or an IPv4 address, after `spam.plain()`), at most 20 per text. `spam.verdict()`:
 
 - keeps its current order and reasons;
-- when it returns "link in its name (X)", appends the verdict for X if it is `blocked` or `lookalike`;
-- when it would return None, but `find_domains` finds a `blocked` domain in the name, returns "link to a known phishing domain in its name (X, MetaMask eth-phishing-detect)". This is the only new junk rule; a merely `unlisted` domain that `_URL` misses still does not make a token junk.
+- when it returns "link in its name (X)", appends the verdict for X if it is `blocked`, `blocked-page` or `lookalike` (a blocked domain elsewhere in the name is appended with its host);
+- when `_URL` finds no link but `find_domains` finds a `blocked` domain or page in the name, returns, before the bait-word and counterfeit rules, "link to a known phishing domain in its name (X, MetaMask eth-phishing-detect)". This is the only new junk rule; a merely `unlisted` domain that `_URL` misses still does not make a token junk.
 
 `verdict()` reads the table through a cached in-memory set loaded once per process (decision 2's rows, about 121k strings); without a list it behaves as today.
 
