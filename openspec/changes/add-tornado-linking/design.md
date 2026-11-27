@@ -64,6 +64,8 @@ Each candidate is `heuristics.mark()`-ed with the strongest method that matched.
 
 Etherscan's log rows carry the effective gas price (checked 2026-11-25 against `eth_getTransactionReceipt`: equal for type-0 and type-2 transactions), so after London the price is base fee plus tip, not a price the user chose; the method therefore stops at London. TORN-mining (Tutela 6.5) is not used: it needs anonymity-point claims, which are out of scope.
 
+How ChainRecon applies the two rules the papers leave open (implemented in 2.1): multi-denomination takes the sender's deposits within 24 h either side of the deposit and the recipient's withdrawals within 24 h either side of the withdrawal, all later than the last of those deposits, and compares the count per pool. FIFO replays the pool's events from one window before the deposit to one window after it, with an empty queue at the start, each withdrawal taking the oldest deposit not yet taken.
+
 `tornado-fifo` alone never makes a candidate `medium`. Neither paper reports precision for these rules; README says so.
 
 Ranking: confidence, then number of methods, then time distance.

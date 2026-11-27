@@ -217,3 +217,223 @@ def stop_text(rep: Dict) -> str:
     if rep["stopped"] == "interrupted":
         return f"interrupted at {where}; what was stored is kept, run again to continue"
     return f"stopped by an error at {where}: {rep['stopped'][7:]}; what was stored is kept, run again to continue"
+
+
+# ---------------------------------------------------------------- linking
+# Decisions 4–6. Everything reads the local table (and stored transfers); nothing
+# here makes a request.
+
+DAY = 86_400
+WINDOW_DAYS = 30            # default --window
+WINDOW_DAYS_LIMIT = 365
+MAX_CANDIDATES = 10         # default --max-candidates
+MAX_CANDIDATES_LIMIT = 50
+SCORED_LIMIT = 1000         # candidates scored per deposit or withdrawal
+LINKED_MIN = 3              # Tutela §6.3: at least 3 transfers outside Tornado
+MULTI_MIN_DEPOSITS = 3      # Tutela §6.4: ≥ 3 transactions, > 1 pool, 24 h windows
+MULTI_WINDOW = DAY
+READ_HISTORIES_LIMIT = 25
+
+RANK = {"high": 3, "medium": 2, "low": 1}
+NO_EVIDENCE = "no linking evidence; nearest withdrawals by time order"
+NO_EVIDENCE_DEPOSITS = "no linking evidence; nearest deposits by time order"
+
+
+def _pool_name(address: str) -> str:
+    p = pool(address)
+    return p["name"] if p else address
+
+
+def _excluded() -> tuple:
+    return tuple(p["address"] for p in POOLS) + tuple(r["address"] for r in ROUTERS)
+
+
+def _gas_price(d: dict, w: dict, window: int, chain: str) -> Optional[dict]:
+    from chainrecon import store
+    if d["block"] >= LONDON_BLOCK or w["block"] >= LONDON_BLOCK or w.get("relayer"):
+        return None
+    if not d.get("gas_price") or d["gas_price"] != w.get("gas_price"):
+        return None
+    users = store.tornado_gas_users(chain, d["pool"], d["gas_price"], d["time"] - window, w["time"] + window)
+    if users != 2:
+        return None
+    gwei = int(d["gas_price"]) / 1e9
+    return {"method": "tornado-gas-price", "confidence": "medium",
+            "evidence": f"both paid {gwei:g} gwei; no other transaction of the pool within the window did"}
+
+
+def _address_match(d: dict, w: dict) -> Optional[dict]:
+    s = d.get("sender")
+    if not s:
+        return None
+    if w.get("recipient") == s:
+        return {"method": "tornado-address-match", "confidence": "high",
+                "evidence": f"{s} deposited and received the withdrawal"}
+    if not w.get("relayer") and w.get("sender") == s:
+        return {"method": "tornado-address-match", "confidence": "high",
+                "evidence": f"{s} deposited and sent the withdrawal itself"}
+    return None
+
+
+def _linked(d: dict, w: dict, chain: str, cache: dict) -> Optional[dict]:
+    from chainrecon import store
+    s, r = d.get("sender"), w.get("recipient")
+    if not s or not r or s == r:
+        return None
+    key = (s, r)
+    if key not in cache:
+        cache[key] = store.transfers_between(chain, s, r, _excluded())
+    rows = cache[key]
+    if not rows:
+        return None
+    n = len(rows)
+    return {"method": "tornado-linked-addresses", "confidence": "medium" if n >= LINKED_MIN else "low",
+            "evidence": f"{n} stored transfer{'s' if n != 1 else ''} between {s} and {r} outside Tornado Cash"
+                        + ("" if n >= LINKED_MIN else f" (fewer than {LINKED_MIN})"),
+            "transfers": [x["hash"] for x in rows[:5]]}
+
+
+def _mix(events: List[dict]) -> Dict[str, int]:
+    out: Dict[str, int] = {}
+    for e in events:
+        out[e["pool"]] = out.get(e["pool"], 0) + 1
+    return out
+
+
+def _multi(d: dict, w: dict, chain: str, cache: dict) -> Optional[dict]:
+    """Tutela §6.4 as ChainRecon reads it: the sender's deposits within 24 h of D and
+    the recipient's withdrawals within 24 h of W (all after those deposits) form the
+    same count per pool, with ≥ 3 deposits over ≥ 2 pools."""
+    from chainrecon import store
+    s, r = d.get("sender"), w.get("recipient")
+    if not s or not r:
+        return None
+    if ("d", s) not in cache:
+        cache[("d", s)] = store.tornado_events_by(chain, sender=s)
+    if ("w", r) not in cache:
+        cache[("w", r)] = store.tornado_events_by(chain, recipient=r)
+    deps = [e for e in cache[("d", s)] if abs(e["time"] - d["time"]) < MULTI_WINDOW]
+    if len(deps) < MULTI_MIN_DEPOSITS:
+        return None
+    mix = _mix(deps)
+    if len(mix) < 2:
+        return None
+    last = max(e["time"] for e in deps)
+    wds = [e for e in cache[("w", r)] if abs(e["time"] - w["time"]) < MULTI_WINDOW and e["time"] > last]
+    if _mix(wds) != mix:
+        return None
+    shown = ", ".join(f"{n} × {_pool_name(p)}" for p, n in sorted(mix.items(), key=lambda kv: pool(kv[0])["denomination"]
+                                                                if pool(kv[0]) else 0))
+    return {"method": "tornado-multi-denomination", "confidence": "medium",
+            "evidence": f"deposits and withdrawals within a day each: {shown}"}
+
+
+def _fifo_pairs(chain: str, pool_address: str, t_from: int, t_to: int) -> Dict[tuple, tuple]:
+    """One-to-one first-in, first-out matching of the pool's events between t_from and
+    t_to (ChainRecon's reading of UZH §IV-D, which sets no window or tie rule):
+    each withdrawal takes the oldest deposit not yet taken. deposit key → withdrawal key."""
+    from chainrecon import store
+    rows = store.tornado_window(chain, pool_address, None, t_from, t_to)["rows"]
+    queue: List[tuple] = []
+    pairs: Dict[tuple, tuple] = {}
+    for e in rows:
+        k = (e["tx"], e["log_index"])
+        if e["kind"] == "deposit":
+            queue.append(k)
+        elif queue:
+            pairs[queue.pop(0)] = k
+    return pairs
+
+
+def _key(e: dict) -> tuple:
+    return (e["tx"], e["log_index"])
+
+
+def _public(e: dict) -> dict:
+    out = {k: e.get(k) for k in ("kind", "block", "time", "tx", "log_index", "sender", "recipient", "relayer",
+                                 "fee", "gas_price")}
+    out["pool"] = e["pool"]
+    out["pool_name"] = _pool_name(e["pool"])
+    p = pool(e["pool"])
+    out["amount"] = p["denomination"] / WEI if p else None
+    out["asset"] = p["asset"] if p else None
+    return {k: v for k, v in out.items() if v not in (None, "")}
+
+
+def _candidates(subject: dict, chain: str, window: int, max_candidates: int) -> dict:
+    """Score the other side of SUBJECT (a deposit or a withdrawal) and rank it."""
+    from chainrecon import heuristics, store
+    is_dep = subject["kind"] == "deposit"
+    if is_dep:
+        win = store.tornado_window(chain, subject["pool"], "withdrawal", subject["time"], subject["time"] + window,
+                                   limit=SCORED_LIMIT)
+        others = [w for w in win["rows"] if (w["block"], w["log_index"]) > (subject["block"], subject["log_index"])]
+        fifo = _fifo_pairs(chain, subject["pool"], subject["time"] - window, subject["time"] + window)
+        fifo_mine = fifo.get(_key(subject))
+    else:
+        win = store.tornado_window(chain, subject["pool"], "deposit", subject["time"] - window, subject["time"],
+                                   limit=SCORED_LIMIT, newest_first=True)
+        others = [d for d in win["rows"] if (d["block"], d["log_index"]) < (subject["block"], subject["log_index"])]
+        fifo = _fifo_pairs(chain, subject["pool"], subject["time"] - 2 * window, subject["time"])
+        fifo_mine = next((dk for dk, wk in fifo.items() if wk == _key(subject)), None)
+    cache: dict = {}
+    scored = []
+    for o in others:
+        d, w = (subject, o) if is_dep else (o, subject)
+        found = [m for m in (_address_match(d, w), _gas_price(d, w, window, chain), _linked(d, w, chain, cache),
+                             _multi(d, w, chain, cache)) if m]
+        if fifo_mine is not None and _key(o) == fifo_mine:
+            found.append({"method": "tornado-fifo", "confidence": "low",
+                          "evidence": "first-in, first-out pair within the pool"})
+        scored.append((o, found))
+    evidence = [(o, f) for o, f in scored if any(m["method"] != "tornado-fifo" for m in f)]
+    out = {"window_days": window // DAY, "scored": len(others), "not_scored": max(0, win["total"] - SCORED_LIMIT)}
+    if evidence:
+        evidence.sort(key=lambda of: (-max(RANK[m["confidence"]] for m in of[1]), -len(of[1]),
+                                      abs(of[0]["time"] - subject["time"])))
+        picked, out["note"] = evidence, None
+    else:
+        near = sorted(scored, key=lambda of: (0 if of[1] else 1, abs(of[0]["time"] - subject["time"])))
+        picked, out["note"] = near, (NO_EVIDENCE if is_dep else NO_EVIDENCE_DEPOSITS)
+    cands = []
+    for o, found in picked[:max_candidates]:
+        found = sorted(found, key=lambda m: -RANK[m["confidence"]])
+        conf = found[0]["confidence"] if found else "low"
+        c = {"other": _public(o), "confidence": conf, "methods": found,
+             "delay_seconds": abs(o["time"] - subject["time"])}
+        heuristics.mark(c, found[0]["method"] if found else "tornado-fifo")
+        cands.append(c)
+    out["candidates"] = cands
+    return out
+
+
+def link(query: str, chain: str = "eth", window_days: int = WINDOW_DAYS,
+         max_candidates: int = MAX_CANDIDATES) -> Dict:
+    """Candidates for every pool deposit and withdrawal of QUERY (an address or a
+    transaction hash), from the local table only. Raises ValueError for bad limits."""
+    from chainrecon import store
+    if not 1 <= int(window_days) <= WINDOW_DAYS_LIMIT:
+        raise ValueError(f"--window must be 1–{WINDOW_DAYS_LIMIT} days (got {window_days})")
+    if not 1 <= int(max_candidates) <= MAX_CANDIDATES_LIMIT:
+        raise ValueError(f"--max-candidates must be 1–{MAX_CANDIDATES_LIMIT} (got {max_candidates})")
+    q = (query or "").strip().lower()
+    st = store.tornado_status(chain)
+    synced = {p: v for p, v in st["pools"].items() if v.get("deposits") or v.get("withdrawals")}
+    res = {"query": q, "chain": chain, "synced": bool(synced), "deposits": [], "withdrawals": [],
+           "last_block": min((st["cursors"].get((p["address"], "events"), {}).get("last_block") or 0)
+                             for p in POOLS if p["chain"] == chain) if synced else None}
+    if not synced:
+        res["note"] = NOT_SYNCED
+        return res
+    if len(q) == 66:
+        events = store.tornado_events_by(chain, tx=q)
+    else:
+        events = store.tornado_events_by(chain, sender=q) + store.tornado_events_by(chain, recipient=q)
+    window = int(window_days) * DAY
+    for e in events:
+        item = {"event": _public(e), **_candidates(e, chain, window, int(max_candidates))}
+        res["deposits" if e["kind"] == "deposit" else "withdrawals"].append(item)
+    if not events:
+        res["note"] = "no stored Tornado Cash deposit or withdrawal for this " + \
+                      ("transaction" if len(q) == 66 else "address")
+    return res

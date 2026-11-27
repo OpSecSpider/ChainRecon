@@ -764,3 +764,81 @@ def tornado_status(chain: str = "eth") -> Dict[str, Any]:
     finally:
         c.close()
     return {"pools": pools, "cursors": cursors, "senders": senders}
+
+
+_TORNADO_SELECT = ("SELECT e.pool, e.kind, e.block, e.time, e.tx, e.log_index, e.note, e.recipient, e.relayer, "
+                   "e.fee, e.gas_price, s.sender FROM tornado_events e LEFT JOIN tornado_senders s "
+                   "ON s.chain=e.chain AND s.tx=e.tx ")
+
+
+def _tornado_rows(c, sql: str, args) -> List[Dict[str, Any]]:
+    keys = TORNADO_EVENT_FIELDS + ("sender",)
+    return [dict(zip(keys, r)) for r in c.execute(sql, args).fetchall()]
+
+
+def tornado_events_by(chain: str, *, tx: str = "", sender: str = "", recipient: str = "") -> List[Dict[str, Any]]:
+    """Stored events of one transaction, or deposits SENDER made, or withdrawals paid to RECIPIENT."""
+    c = _conn()
+    try:
+        if tx:
+            return _tornado_rows(c, _TORNADO_SELECT + "WHERE e.chain=? AND e.tx=? ORDER BY e.log_index", (chain, tx))
+        if sender:
+            return _tornado_rows(c, _TORNADO_SELECT + "WHERE e.chain=? AND s.sender=? AND e.kind='deposit' "
+                                 "ORDER BY e.block, e.log_index", (chain, sender))
+        return _tornado_rows(c, _TORNADO_SELECT + "WHERE e.chain=? AND e.recipient=? AND e.kind='withdrawal' "
+                             "ORDER BY e.block, e.log_index", (chain, recipient))
+    finally:
+        c.close()
+
+
+def tornado_window(chain: str, pool: Optional[str], kind: Optional[str], t_from: int, t_to: int,
+                   limit: Optional[int] = None, newest_first: bool = False) -> Dict[str, Any]:
+    """Events with t_from ≤ time ≤ t_to (of POOL and KIND when given) in time order,
+    at most LIMIT of them nearest to t_from (or to t_to with newest_first), and how many there are."""
+    where = "WHERE e.chain=? AND e.time BETWEEN ? AND ?"
+    args: List[Any] = [chain, int(t_from), int(t_to)]
+    if pool:
+        where += " AND e.pool=?"; args.append(pool)
+    if kind:
+        where += " AND e.kind=?"; args.append(kind)
+    order = " ORDER BY e.time DESC, e.block DESC, e.log_index DESC" if newest_first else \
+        " ORDER BY e.time, e.block, e.log_index"
+    c = _conn()
+    try:
+        total = c.execute("SELECT COUNT(*) FROM tornado_events e " + where, args).fetchone()[0]
+        rows = _tornado_rows(c, _TORNADO_SELECT + where + order + (f" LIMIT {int(limit)}" if limit else ""), args)
+    finally:
+        c.close()
+    if newest_first:
+        rows.reverse()
+    return {"rows": rows, "total": total}
+
+
+def tornado_gas_users(chain: str, pool: str, gas_price: str, t_from: int, t_to: int) -> int:
+    """How many of POOL's events between t_from and t_to paid exactly GAS_PRICE."""
+    c = _conn()
+    try:
+        return c.execute("SELECT COUNT(*) FROM tornado_events WHERE chain=? AND pool=? AND gas_price=? "
+                         "AND time BETWEEN ? AND ?", (chain, pool, gas_price, int(t_from), int(t_to))).fetchone()[0]
+    finally:
+        c.close()
+
+
+def transfers_between(chain: str, a: str, b: str, exclude: tuple = ()) -> List[Dict[str, Any]]:
+    """Stored transfers from A to B or B to A (any asset), oldest first, skipping
+    transactions that touch an address in EXCLUDE (as sender or receiver of another row)."""
+    c = _conn()
+    try:
+        rows = c.execute("SELECT DISTINCT tx_hash, from_addr, to_addr, value, symbol, ts FROM transfers "
+                         "WHERE chain=? AND ((from_addr=? AND to_addr=?) OR (from_addr=? AND to_addr=?)) ORDER BY ts",
+                         (chain, a, b, b, a)).fetchall()
+        if exclude and rows:
+            marks = ",".join("?" * len(exclude))
+            bad = {h for (h,) in c.execute(
+                f"SELECT DISTINCT tx_hash FROM transfers WHERE chain=? AND tx_hash IN ({','.join('?' * len(rows))}) "
+                f"AND (from_addr IN ({marks}) OR to_addr IN ({marks}))",
+                (chain, *[r[0] for r in rows], *exclude, *exclude)).fetchall()}
+            rows = [r for r in rows if r[0] not in bad]
+    finally:
+        c.close()
+    return [{"hash": h, "from": f, "to": t, "value": v, "symbol": s, "timestamp": ts} for h, f, t, v, s, ts in rows]

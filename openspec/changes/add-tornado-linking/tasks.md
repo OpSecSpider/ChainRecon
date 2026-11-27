@@ -9,7 +9,7 @@
 
 ## 2. Linking
 
-- [ ] 2.1 `heuristics.METHODS` gains the five methods. `tornado.link()` scores and ranks candidates per decisions 4–6. Verify: selftest on a fixture table — each method fires on its case and not on a near miss; ranking; window and candidate caps; 1,001 candidates scored as 1,000 with the note; only-FIFO wording.
+- [x] 2.1 `heuristics.METHODS` gains the five methods. `tornado.link()` scores and ranks candidates per decisions 4–6. Verify: selftest on a fixture table — each method fires on its case and not on a near miss; ranking; window and candidate caps; 1,001 candidates scored as 1,000 with the note; only-FIFO wording.
 - [ ] 2.2 `link --read-histories N` (decision 6). Verify: selftest — default fetches nothing (stubs raise); N=2 reads two histories and finds a linked-addresses match.
 
 ## 3. Output

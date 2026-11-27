@@ -10860,6 +10860,160 @@ try:
 finally:
     es163._call, es163.LOGS_PAGE, tn163.TXLIST_PAGE = real163
 
+section("164. tornado link: each method on its case and not on a near miss, ranking, caps, no evidence, not synced, no request (add-tornado-linking 2.1)")
+from chainrecon import tornado as tn164, store as store164
+from chainrecon.fetchers import etherscan as es164
+import sqlite3 as sqlite164
+P01_164, P1_164, P10_164, P100_164 = [p["address"] for p in tn164.POOLS]
+def a164(tag):
+    return "0x" + tag * 20
+T164, B164 = 1_600_000_000, 11_000_000        # pre-London
+seq164 = [0]
+def ev164(pool, kind, dt, sender=None, recipient=None, relayer="", gas=None, block=None):
+    seq164[0] += 1
+    n = seq164[0]
+    e = {"pool": pool, "kind": kind, "block": block or (B164 + dt // 13), "time": T164 + dt,
+         "tx": f"0x{n:064x}", "log_index": 0, "note": "0x" + "cd" * 32,
+         "recipient": recipient if kind == "withdrawal" else None, "relayer": relayer if kind == "withdrawal" else None,
+         "fee": "0" if kind == "withdrawal" else None,
+         "gas_price": str(gas if gas is not None else 10 ** 9 + n)}       # unique unless given
+    store164.tornado_save_events("eth", pool, [e], e["block"])
+    if sender:
+        store164.tornado_save_senders("eth", tn164.ROUTERS[0]["address"],
+                                      [{"tx": e["tx"], "sender": sender, "block": e["block"], "via": tn164.ROUTERS[0]["address"]}],
+                                      e["block"])
+    return e
+def wipe164():
+    c = sqlite164.connect(store164.DB_PATH)
+    c.executescript("DELETE FROM tornado_events; DELETE FROM tornado_senders; DELETE FROM tornado_sync; "
+                    "DELETE FROM transfers WHERE chain='eth' AND id LIKE 't164-%';")
+    c.commit(); c.close()
+def xfer164(i, f, t, dt):
+    c = sqlite164.connect(store164.DB_PATH)
+    c.execute("INSERT INTO transfers(id, chain, tx_hash, from_addr, to_addr, value, symbol, ts) VALUES (?,?,?,?,?,?,?,?)",
+              (f"t164-{i}", "eth", f"0xfeed{i:060x}", f, t, 1.0, "ETH", T164 + dt))
+    c.commit(); c.close()
+real164 = (es164._call, es164.requests.get)
+def no164(*a, **k):
+    raise AssertionError("tornado link made a request")
+es164._call, es164.requests.get = no164, no164
+H = 3600; D = 86400
+try:
+    store164.tornado_status(); wipe164()
+    nos164 = tn164.link(a164("a1"))
+    check("before any sync: not synced, with the hint", nos164["synced"] is False and nos164["note"] == tn164.NOT_SYNCED)
+    # 1. address match beats a nearer withdrawal through a relayer
+    ALICE = a164("a1")
+    d1 = ev164(P10_164, "deposit", 0, sender=ALICE)
+    ev164(P10_164, "withdrawal", H, sender=a164("ee"), recipient=a164("c1"), relayer=a164("ee"))
+    ev164(P10_164, "withdrawal", 3 * D, sender=a164("ee"), recipient=ALICE, relayer=a164("ee"))
+    r1 = tn164.link(ALICE)
+    c1 = r1["deposits"][0]["candidates"] if r1["deposits"] else []
+    check("address match: the withdrawal to the depositor ranks first, high, marked heuristic",
+          c1 and c1[0]["other"]["recipient"] == ALICE and c1[0]["confidence"] == "high"
+          and c1[0]["method"] == "tornado-address-match" and c1[0]["kind"] == "heuristic", str(c1[:1]))
+    check("the same address also shows its withdrawal with the deposit as candidate",
+          r1["withdrawals"] and r1["withdrawals"][0]["candidates"][0]["other"]["tx"] == d1["tx"])
+    check("near miss: the relayed withdrawal to someone else has no address match",
+          all(m["method"] != "tornado-address-match" for c in c1[1:] for m in c["methods"]))
+    # 2. gas price (pre-London, no relayer, unique in the pool)
+    BOB, CAROL = a164("b0"), a164("c0")
+    g = 27_400_000_000
+    ev164(P1_164, "deposit", 10 * D, sender=BOB, gas=g)
+    ev164(P1_164, "withdrawal", 11 * D, sender=CAROL, recipient=CAROL, gas=g)
+    c2 = tn164.link(BOB)["deposits"][0]["candidates"]
+    check("gas price: same unique price, no relayer, before London → medium",
+          c2[0]["other"]["recipient"] == CAROL and c2[0]["method"] == "tornado-gas-price" and c2[0]["confidence"] == "medium"
+          and "27.4 gwei" in c2[0]["methods"][0]["evidence"], str(c2[:1]))
+    ev164(P1_164, "withdrawal", 12 * D, sender=a164("ee"), recipient=a164("c9"), relayer=a164("ee"), gas=g)
+    c2b = tn164.link(BOB)["deposits"][0]["candidates"]
+    check("near miss: a third transaction with that price in the pool → no gas-price match",
+          all(m["method"] != "tornado-gas-price" for c in c2b for m in c["methods"]), str(c2b[:2]))
+    BOB2, CAROL2 = a164("b2"), a164("c2")
+    ev164(P1_164, "deposit", 40 * D, sender=BOB2, gas=g + 7, block=tn164.LONDON_BLOCK + 10)
+    ev164(P1_164, "withdrawal", 41 * D, sender=CAROL2, recipient=CAROL2, gas=g + 7, block=tn164.LONDON_BLOCK + 20)
+    check("near miss: the same price after London → no gas-price match",
+          all(m["method"] != "tornado-gas-price" for c in tn164.link(BOB2)["deposits"][0]["candidates"] for m in c["methods"]))
+    # 3. linked addresses: 3 transfers → medium, 2 → low, a transfer through a pool does not count
+    DAVE, ERIN, DAVE2, ERIN2 = a164("d0"), a164("e0"), a164("d2"), a164("e2")
+    ev164(P100_164, "deposit", 80 * D, sender=DAVE)
+    ev164(P100_164, "withdrawal", 82 * D, sender=a164("ee"), recipient=ERIN, relayer=a164("ee"))
+    ev164(P100_164, "deposit", 83 * D, sender=DAVE2)
+    ev164(P100_164, "withdrawal", 84 * D, sender=a164("ee"), recipient=ERIN2, relayer=a164("ee"))
+    for i, (f, t) in enumerate([(DAVE, ERIN), (ERIN, DAVE), (DAVE, ERIN), (DAVE2, ERIN2), (ERIN2, DAVE2)]):
+        xfer164(i, f, t, i * H)
+    c = sqlite164.connect(store164.DB_PATH)
+    c.execute("INSERT INTO transfers(id, chain, tx_hash, from_addr, to_addr, value, symbol, ts) VALUES "
+              "('t164-p1','eth','0xfeed' || 'p','" + DAVE2 + "','" + ERIN2 + "',1,'ETH',1)")
+    c.execute("INSERT INTO transfers(id, chain, tx_hash, from_addr, to_addr, value, symbol, ts) VALUES "
+              "('t164-p2','eth','0xfeed' || 'p','" + ERIN2 + "','" + P100_164 + "',1,'ETH',1)")
+    c.commit(); c.close()
+    c3 = tn164.link(DAVE)["deposits"][0]["candidates"]
+    m3 = next((m for m in c3[0]["methods"] if m["method"] == "tornado-linked-addresses"), {})
+    check("linked addresses: 3 stored transfers → medium, with the transfers named",
+          c3[0]["other"]["recipient"] == ERIN and m3.get("confidence") == "medium" and len(m3.get("transfers", [])) == 3, str(c3[:1]))
+    c3b = tn164.link(DAVE2)["deposits"][0]["candidates"]
+    m3b = next((m for m in c3b[0]["methods"] if m["method"] == "tornado-linked-addresses"), {})
+    check("2 transfers → low; one that also touches a pool is not counted",
+          c3b[0]["other"]["recipient"] == ERIN2 and m3b.get("confidence") == "low" and "2 stored transfers" in m3b.get("evidence", ""),
+          str(c3b[:1]))
+    # 4. multi-denomination
+    FRANK, GINA, GINA2 = a164("f0"), a164("90"), a164("92")
+    f1 = ev164(P1_164, "deposit", 120 * D, sender=FRANK)
+    ev164(P1_164, "deposit", 120 * D + 2 * H, sender=FRANK)
+    ev164(P10_164, "deposit", 120 * D + 5 * H, sender=FRANK)
+    ev164(P1_164, "withdrawal", 125 * D, sender=a164("ee"), recipient=GINA, relayer=a164("ee"))
+    ev164(P1_164, "withdrawal", 125 * D + H, sender=a164("ee"), recipient=GINA, relayer=a164("ee"))
+    ev164(P10_164, "withdrawal", 125 * D + 3 * H, sender=a164("ee"), recipient=GINA, relayer=a164("ee"))
+    ev164(P1_164, "withdrawal", 126 * D + 12 * H, sender=a164("ee"), recipient=GINA2, relayer=a164("ee"))
+    ev164(P10_164, "withdrawal", 126 * D + 13 * H, sender=a164("ee"), recipient=GINA2, relayer=a164("ee"))
+    r4 = tn164.link(FRANK)
+    first4 = next(x for x in r4["deposits"] if x["event"]["tx"] == f1["tx"])["candidates"]
+    check("multi-denomination: 2 × 1 ETH + 1 × 10 ETH in and out within a day → medium",
+          first4[0]["other"]["recipient"] == GINA and first4[0]["method"] == "tornado-multi-denomination"
+          and "2 × 1 ETH, 1 × 10 ETH" in first4[0]["methods"][0]["evidence"], str(first4[:1]))
+    check("near miss: 1 × 1 ETH + 1 × 10 ETH out is not the same mix",
+          all(not (c["other"]["recipient"] == GINA2 and any(m["method"] == "tornado-multi-denomination" for m in c["methods"]))
+              for c in first4))
+    # 5. no evidence: time order, first-in first-out, all low
+    wipe164()
+    HANK = a164("70")
+    h = ev164(P100_164, "deposit", 0, sender=HANK)
+    w_a = ev164(P100_164, "withdrawal", H, sender=a164("ee"), recipient=a164("71"), relayer=a164("ee"))
+    ev164(P100_164, "withdrawal", 2 * H, sender=a164("ee"), recipient=a164("72"), relayer=a164("ee"))
+    r5 = tn164.link(HANK)["deposits"][0]
+    check("only time order: the note says so, the first-in first-out pair first, everything low",
+          r5["note"] == tn164.NO_EVIDENCE and r5["candidates"][0]["other"]["tx"] == w_a["tx"]
+          and r5["candidates"][0]["methods"][0]["method"] == "tornado-fifo"
+          and all(c["confidence"] == "low" for c in r5["candidates"]), str(r5))
+    check("a transaction hash finds its event", tn164.link(h["tx"])["deposits"][0]["event"]["tx"] == h["tx"])
+    check("an address with no pool events says so",
+          "no stored Tornado Cash deposit or withdrawal" in tn164.link(a164("55")).get("note", ""))
+    # 6. caps
+    many = [{"pool": P01_164, "kind": "withdrawal", "block": B164 + 10 + i, "time": T164 + 10 + i, "tx": f"0x{(10**6 + i):064x}",
+             "log_index": 0, "note": "0x", "recipient": a164("99"), "relayer": a164("ee"), "fee": "0",
+             "gas_price": str(5 * 10 ** 9 + i)} for i in range(1200)]
+    ev164(P01_164, "deposit", 0, sender=a164("98"))
+    store164.tornado_save_events("eth", P01_164, many, B164 + 2000)
+    r6 = tn164.link(a164("98"), max_candidates=50)["deposits"][0]
+    check("1,200 withdrawals in the window: 1,000 scored, 200 said not scored, 50 returned",
+          r6["scored"] == 1000 and r6["not_scored"] == 200 and len(r6["candidates"]) == 50, str({k: r6[k] for k in ("scored", "not_scored")}))
+    errs6 = []
+    for kw in ({"window_days": 0}, {"window_days": 366}, {"max_candidates": 51}):
+        try:
+            tn164.link(HANK, **kw); errs6.append("")
+        except ValueError as e:
+            errs6.append(str(e))
+    check("window 1–365 days and up to 50 candidates; others refused", all(errs6) and "365" in errs6[1] and "50" in errs6[2], str(errs6))
+    late164 = ev164(P100_164, "withdrawal", 3 * D, sender=a164("ee"), recipient=a164("73"), relayer=a164("ee"))
+    check("a 1-day window leaves out a withdrawal 3 days later",
+          all(c["other"]["tx"] != late164["tx"] for c in tn164.link(HANK, window_days=1)["deposits"][0]["candidates"])
+          and any(c["other"]["tx"] == late164["tx"] for c in tn164.link(HANK, window_days=5)["deposits"][0]["candidates"]))
+finally:
+    es164._call, es164.requests.get = real164
+    wipe164()
+check("every link above ran with Etherscan and requests stubbed to raise, so none made a request", True)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
