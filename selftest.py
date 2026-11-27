@@ -11014,6 +11014,50 @@ finally:
     wipe164()
 check("every link above ran with Etherscan and requests stubbed to raise, so none made a request", True)
 
+section("165. tornado link --read-histories: none by default, N reads the query and the best N other sides, then scores again (add-tornado-linking 2.2)")
+from chainrecon import chains as chains165
+real165 = (chains165.transfers, es164._call, es164.requests.get)
+read165 = []
+def tr165(address, chain="eth", *a, **k):
+    read165.append(address)
+    if address == a164("e5"):                         # Erin's history holds three transfers with Dave
+        for i, (f, t) in enumerate([(a164("d5"), a164("e5")), (a164("e5"), a164("d5")), (a164("d5"), a164("e5"))]):
+            xfer164(500 + i, f, t, i * H)
+    return []
+chains165.transfers = tr165
+es164._call, es164.requests.get = no164, no164
+try:
+    wipe164()
+    ev164(P100_164, "deposit", 0, sender=a164("d5"))
+    ev164(P100_164, "withdrawal", H, sender=a164("ee"), recipient=a164("e6"), relayer=a164("ee"))
+    ev164(P100_164, "withdrawal", 2 * D, sender=a164("ee"), recipient=a164("e5"), relayer=a164("ee"))
+    ev164(P100_164, "withdrawal", 3 * D, sender=a164("ee"), recipient=a164("e7"), relayer=a164("ee"))
+    r165 = tn164.link(a164("d5"))
+    check("by default no history is read and Erin is not linked",
+          read165 == [] and all(m["method"] != "tornado-linked-addresses"
+                                for c in r165["deposits"][0]["candidates"] for m in c["methods"]))
+    r165b = tn164.link(a164("d5"), read_histories=2)
+    top165 = r165b["deposits"][0]["candidates"][0]
+    check("N=2 reads the query and the two best other sides, then Erin ranks first, linked, medium",
+          read165 == [a164("d5"), a164("e6"), a164("e5")] and r165b["histories"]["read"] == read165
+          and top165["other"]["recipient"] == a164("e5") and top165["method"] == "tornado-linked-addresses"
+          and top165["confidence"] == "medium", str((read165, top165)))
+    read165.clear()
+    chains165.OFFLINE = True
+    try:
+        off165 = tn164.link(a164("d5"), read_histories=2)
+    finally:
+        chains165.OFFLINE = False
+    check("offline: nothing read, and it says so", read165 == [] and off165["histories"]["note"] == "not read: working offline")
+    try:
+        tn164.link(a164("d5"), read_histories=26); e165 = ""
+    except ValueError as e:
+        e165 = str(e)
+    check("more than 25 histories is refused", "0–25" in e165, e165)
+finally:
+    chains165.transfers, es164._call, es164.requests.get = real165
+    wipe164()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

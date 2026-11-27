@@ -407,15 +407,53 @@ def _candidates(subject: dict, chain: str, window: int, max_candidates: int) -> 
     return out
 
 
+def _counterparties(res: Dict) -> List[str]:
+    """The other side's addresses of every item's candidates, best first, once each:
+    recipients of candidate withdrawals, senders of candidate deposits."""
+    skip = set(_excluded()) | {res["query"]}
+    out: List[str] = []
+    for kind in ("deposits", "withdrawals"):
+        for item in res[kind]:
+            for c in item["candidates"]:
+                a = c["other"].get("recipient") if kind == "deposits" else c["other"].get("sender")
+                if a and a not in skip and a not in out:
+                    out.append(a)
+    return out
+
+
 def link(query: str, chain: str = "eth", window_days: int = WINDOW_DAYS,
-         max_candidates: int = MAX_CANDIDATES) -> Dict:
+         max_candidates: int = MAX_CANDIDATES, read_histories: int = 0) -> Dict:
     """Candidates for every pool deposit and withdrawal of QUERY (an address or a
-    transaction hash), from the local table only. Raises ValueError for bad limits."""
-    from chainrecon import store
+    transaction hash), from the local table and stored transfers only.
+
+    read_histories=N (decision 6, at most 25) first reads the histories of QUERY and
+    of the best N other-side addresses through the usual EVM history path, so
+    tornado-linked-addresses can see their transfers, then scores again. Raises
+    ValueError for bad limits."""
+    from chainrecon import chains, store
     if not 1 <= int(window_days) <= WINDOW_DAYS_LIMIT:
         raise ValueError(f"--window must be 1–{WINDOW_DAYS_LIMIT} days (got {window_days})")
     if not 1 <= int(max_candidates) <= MAX_CANDIDATES_LIMIT:
         raise ValueError(f"--max-candidates must be 1–{MAX_CANDIDATES_LIMIT} (got {max_candidates})")
+    if not 0 <= int(read_histories) <= READ_HISTORIES_LIMIT:
+        raise ValueError(f"--read-histories must be 0–{READ_HISTORIES_LIMIT} (got {read_histories})")
+    if read_histories:
+        first = link(query, chain, window_days, max_candidates)
+        if not first["synced"] or chains.OFFLINE:
+            first["histories"] = {"read": [], "note": "not read: working offline" if chains.OFFLINE else first.get("note")}
+            return first
+        who = ([first["query"]] if len(first["query"]) == 42 else []) + _counterparties(first)[:int(read_histories)]
+        read, failed = [], []
+        for a in who:
+            try:
+                chains.transfers(a, chain)
+                read.append(a)
+            except Exception as e:           # one failed history does not stop the others
+                from chainrecon import config
+                failed.append({"address": a, "error": config.redact(str(e))[:200]})
+        again = link(query, chain, window_days, max_candidates)
+        again["histories"] = {"read": read, "failed": failed}
+        return again
     q = (query or "").strip().lower()
     st = store.tornado_status(chain)
     synced = {p: v for p, v in st["pools"].items() if v.get("deposits") or v.get("withdrawals")}
