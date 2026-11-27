@@ -6515,7 +6515,7 @@ graph99 = js_fn99("journalGraph")
 check("the drawn graph is recomputed from the seed and the steps: arrows per (from, to, symbol), levels from the seed",
       "${from}|${to}|${r.symbol}" in graph99 and "new Map([[J.seed,0]])" in graph99
       and "link(a.from,a.to,1); link(a.to,a.from,-1)" in graph99, graph99[:120])
-check("an auto-trace arrow is not counted twice by rows added on top of it", "if(a.auto) continue;" in graph99)
+check("an auto-trace arrow is not counted twice by rows added on top of it", "if(a.auto||a.heuristic) continue;" in graph99)
 undo99, add99 = js_fn99("undoStep"), js_fn99("addStep")
 check("Undo pops exactly the last step and redraws; it never removes step 0",
       "journal.steps.pop()" in undo99 and "redraw()" in undo99 and "if(!canUndo()) return;" in undo99
@@ -11196,6 +11196,97 @@ finally:
      es164._call, es164.requests.get) = saved167
     labels._KNOWN.clear(); labels._KNOWN.update(known167)
     wipe164()
+
+section("168. Web: /api/tornado-links from the local table; a candidate added as a dashed heuristic arrow, kept by the saved file in the page and in Python; the card escapes (add-tornado-linking 3.3)")
+from chainrecon import steptrace as st168, webapp as webapp168
+real168 = (es164._call, es164.requests.get)
+es164._call, es164.requests.get = no164, no164
+try:
+    wipe164()
+    client168 = webapp168.create_app().test_client()
+    nos168 = client168.get(f"/api/tornado-links?address={a164('a1')}").get_json()
+    ev164(P10_164, "deposit", 0, sender=a164("a1"))
+    ev164(P10_164, "withdrawal", 3 * D, sender=a164("ee"), recipient=a164("a1"), relayer=a164("ee"))
+    r168 = client168.get(f"/api/tornado-links?address={a164('a1')}&chain=eth").get_json()
+    bad168 = [client168.get(u).status_code for u in (f"/api/tornado-links?address={a164('a1')}&chain=btc",
+                                                       "/api/tornado-links?address=nope", "/api/tornado-links")]
+    check("/api/tornado-links: the not-synced hint, then link()'s answer from the table; bad input 400; no request",
+          nos168["note"] == tn164.NOT_SYNCED and r168 == json.loads(json.dumps(tn164.link(a164("a1"))))
+          and r168["deposits"][0]["candidates"][0]["method"] == "tornado-address-match" and bad168 == [400, 400, 400],
+          str((nos168, bad168)))
+finally:
+    es164._call, es164.requests.get = real168
+    wipe164()
+H168 = {"method": "tornado-address-match", "confidence": "high", "from": a164("a1"), "to": a164("b1"), "pool": P10_164,
+        "deposit_tx": "0x" + "d" * 64, "withdrawal_tx": "0x" + "e" * 64, "value": 10, "symbol": "ETH"}
+F168 = {"chainrecon_steps": 2, "chain": "eth", "asset": "native", "seed": a164("a1"), "fanout": 20,
+        "steps": [{"address": a164("a1"), "keys": ["k1"], "edges": [{"key": "k1", "hash": "0x" + "1" * 64, "from": a164("a1"),
+                   "to": P10_164, "value": 10, "symbol": "ETH", "timestamp": 1, "counterparty": P10_164,
+                   "cp_type": "mixer", "cp_label": "Tornado Cash: 10 ETH"}]},
+                  {"heuristic": H168}], "notes": {a164("b1"): "possible recipient"}}
+c168 = st168.check_investigation(json.loads(json.dumps(F168)))
+g168 = st168.to_graph(c168["file"])
+ha168 = [e for e in g168["edges"] if e.get("heuristic")]
+check("Python accepts a heuristic step: both ends drawn, one heuristic arrow with method and confidence, no transfer counted",
+      c168["transfers"] == 1 and c168["addresses"] == 3 and len(ha168) == 1 and ha168[0]["kind"] == "heuristic"
+      and ha168[0]["method"] == "tornado-address-match" and ha168[0]["tx"] == 0 and ha168[0]["from"] == a164("a1")
+      and ha168[0]["to"] == a164("b1") and c168["file"]["steps"][1] == {"heuristic": H168}, str((c168["addresses"], ha168)))
+errs168 = []
+for bad in (dict(H168, method="common-input"), dict(H168, confidence="certain"), dict(H168, to=H168["from"]),
+            {k: v for k, v in H168.items() if k != "withdrawal_tx"}):
+    try:
+        st168.check_investigation(json.loads(json.dumps(dict(F168, steps=[F168["steps"][0], {"heuristic": bad}]))))
+        errs168.append("")
+    except st168.InvestigationError as e:
+        errs168.append(str(e))
+try:
+    st168.check_investigation(json.loads(json.dumps(dict(F168, chainrecon_steps=1, steps=[F168["steps"][0], {"heuristic": H168}]))))
+    fmt1_168 = ""
+except st168.InvestigationError as e:
+    fmt1_168 = str(e)
+check("a bad method, confidence, a loop or a missing field is refused; format 1 has no heuristic steps",
+      all(errs168) and "heuristic link" in errs168[0] and fmt1_168, str((errs168, fmt1_168)))
+defs168 = defs103 + "\n" + "\n".join(js_decl100(n) for n in ("fmtTs", "HEUR_FIELDS", "heuristicStep", "tornadoHtml", "tornadoStep"))
+if node103 and "function tornadoHtml(" in defs168 and "function heuristicStep(" in defs168:
+    item168 = {"event": {"kind": "deposit", "pool": P10_164, "pool_name": EVIL100, "amount": 10, "asset": "ETH", "time": 1600000000,
+                         "tx": "0x" + "d" * 64},
+               "candidates": [{"other": {"kind": "withdrawal", "recipient": a164("b1"), "tx": "0x" + "e" * 64},
+                               "confidence": "high", "method": "tornado-address-match",
+                               "methods": [{"method": "tornado-address-match", "confidence": "high", "evidence": EVIL100}]}],
+               "note": None}
+    script168 = defs168 + "\nconst F=" + json.dumps(F168) + ", IT=" + json.dumps(item168) + r""";
+const out={};
+const step=tornadoStep(F.seed,IT,IT.candidates[0]);
+out.step=step;
+const J={seed:F.seed,chain:'eth',asset:'native',fanout:20,notes:Object.create(null),dirty:true,
+  steps:[F.steps[0],step]};
+const g=journalGraph(J);
+out.arrow=g.edges.filter(e=>e.heuristic).map(e=>({from:e.from,to:e.to,tx:e.tx,left:!!e.left,method:e.method}));
+out.tx=txCount(g); out.nodes=g.nodes.length;
+const back=readInvestigation(JSON.stringify(investigationFile(J))).journal;
+out.back=back.steps[1];
+out.same=JSON.stringify(journalGraph(back).edges)===JSON.stringify(g.edges);
+out.card=tornadoHtml({deposits:[IT],withdrawals:[]},true);
+out.cardRO=tornadoHtml({deposits:[IT],withdrawals:[]},false);
+out.none=tornadoHtml({deposits:[],withdrawals:[],synced:true},true);
+let bad=''; try{ heuristicStep({...step.heuristic,method:'gas-funding'}); }catch(e){ bad=e.message; }
+out.bad=bad;
+process.stdout.write(JSON.stringify(out));"""
+    o168 = sp100.run([node100, "-"], input=script168, capture_output=True, text=True, timeout=30)
+    j168 = json.loads(o168.stdout) if o168.returncode == 0 else {}
+    check("the page's step for a candidate is the Python step; its arrow is a heuristic lead, not a transfer",
+          j168.get("step") == {"heuristic": H168} and j168.get("arrow") == [{"from": a164("a1"), "to": a164("b1"), "tx": 0,
+                                                                              "left": True, "method": "tornado-address-match"}]
+          and j168.get("tx") == 1 and j168.get("nodes") == 3, o168.stderr[:400] or str(j168)[:400])
+    check("saved and loaded in the page, the heuristic step and its arrow are unchanged",
+          j168.get("back") == {"heuristic": H168} and j168.get("same") is True)
+    check("the card escapes the pool name and evidence, offers Add to graph only with a step graph, shows nothing without events",
+          "<img" not in j168.get("card", "<img") and "&lt;img" in j168["card"] and "tlAdd" in j168["card"]
+          and "tlAdd" not in j168["cardRO"] and j168["none"] == "" and "not proof" in j168["card"]
+          and j168["bad"] == "a heuristic link has a bad method, confidence or ends", j168.get("card", "")[:300])
+else:
+    check("the Tornado card and the heuristic step exist in the page (node not found: source check only)",
+          "function tornadoHtml(" in defs168 and "function heuristicStep(" in defs168)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

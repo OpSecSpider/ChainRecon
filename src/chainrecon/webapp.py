@@ -424,6 +424,21 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         res["labelled"] = sum(1 for m in members if labels.attribution(m["address"]))
         return jsonify({"cluster": res})
 
+    @app.route("/api/tornado-links")
+    def api_tornado_links():
+        """Possible Tornado Cash pairings of an Ethereum address or transaction (spec
+        tornado-linking): the local table only, the default caps; nothing is synced or
+        fetched from here."""
+        from chainrecon import tornado as tornado_mod
+        args = request.args
+        q = (args.get("address") or args.get("tx") or "").strip()
+        if args.get("chain", "eth") != "eth":
+            return jsonify({"error": "Tornado Cash pairings are for Ethereum only"}), 400
+        import re as re_
+        if not re_.fullmatch(r"0x[0-9a-fA-F]{40}|0x[0-9a-fA-F]{64}", q):
+            return jsonify({"error": "address must be an Ethereum address or a transaction hash"}), 400
+        return jsonify(tornado_mod.link(q, "eth"))
+
     @app.route("/api/assess")
     def api_assess():
         """The stated conclusion and the evidence it rests on."""
