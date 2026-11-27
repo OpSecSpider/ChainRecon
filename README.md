@@ -341,6 +341,10 @@ chainrecon offramp 0xADDRESS
 chainrecon cluster bc1qADDRESS
 chainrecon mixers show blender          # a custodial mixer's published addresses and cluster
 
+# Tornado Cash: possible withdrawals of an address's deposits (heuristic; sync the pools once first)
+chainrecon tornado sync
+chainrecon tornado link 0xADDRESS
+
 # Who fed this wallet? In a mass theft, that's the victim list → CSV
 chainrecon victims bc1qADDRESS --chain btc --depth 1 -o victims.csv
 
@@ -699,6 +703,65 @@ chainrecon mixers grow blender --max-reads 100 --max-addresses 5000
   wallet: it says "reaches Blender.io (mixer; heuristic cluster) — not expanded".
 - **What it claims.** That an address probably held the mixer's coins — not that
   anyone who sent to it did something wrong.
+
+### Tornado Cash: possible deposit ↔ withdrawal pairings (heuristic)
+
+Tornado Cash breaks the on-chain link between a deposit and a withdrawal, so a
+trail that reaches a pool ends there. Users often leak the link anyway, and
+ChainRecon can list the withdrawals that probably pay out a deposit, or the
+deposits a withdrawal probably came from. Ethereum's 0.1, 1, 10 and 100 ETH
+pools only.
+
+```bash
+chainrecon tornado sync                    # read the pools' events into the local store (resumable)
+chainrecon tornado status                  # what is stored per pool
+chainrecon tornado link 0xADDRESS          # its deposits and withdrawals with candidates
+chainrecon tornado link 0xTXHASH --window 7 --max-candidates 20
+chainrecon tornado link 0xADDRESS --read-histories 5   # read 5 recipients' histories first
+```
+
+- **Sync once, then extend.** `tornado sync` reads every pool's `Deposit` and
+  `Withdrawal` events with your Etherscan key (`getLogs`), and the depositors from
+  the routers' `EncryptedNote` events, into `transfers.sqlite`. About 600,000 events
+  (November 2026); Etherscan answers these pages slowly (about 1.7 s each), so the
+  first download is about a thousand requests and half an hour. A run makes at
+  most 500 requests (`--max-requests`, up to 5,000), prints where it stopped and the
+  next run continues; Ctrl-C keeps what was stored. Later runs read only new blocks.
+  Nothing else — `trace`, `profile`, `link`, the web — reads pool events from the network.
+- **Methods.** Each candidate names the methods that matched, with their evidence,
+  and a confidence:
+  - `tornado-address-match` (high): the depositor received the withdrawal
+    (Tutela §6.1).
+  - `tornado-gas-price` (medium): the deposit and the withdrawal (no relayer) paid
+    the same gas price and nothing else in the pool near them did; before London
+    (block 12,965,000) only, because after it Etherscan logs the effective price,
+    not one the user chose (Tutela §6.2).
+  - `tornado-linked-addresses` (medium with 3+ transfers, low with 1–2): the depositor
+    and the recipient moved funds between each other outside Tornado, in stored
+    histories (Tutela §6.3, UZH IV-C).
+  - `tornado-multi-denomination` (medium): one address made 3+ deposits over 2+ pools
+    within a day, and one address withdrew exactly the same mix within a day after
+    them (Tutela §6.4).
+  - `tornado-fifo` (low): first-in, first-out order in the pool (UZH IV-D); it only
+    ranks. With nothing else, the output says "no linking evidence".
+  Where the papers set no parameter (what counts as a unique gas price, the FIFO
+  window), ChainRecon's own choice is named. Neither paper reports precision.
+- **Caps.** Up to 10 candidates per deposit or withdrawal (`--max-candidates`, up
+  to 50), within 30 days (`--window`, up to 365), at most 1,000 events scored each
+  (the output says how many were left out). `link` makes no request unless
+  `--read-histories N` (up to 25) asks it to read the address's and the best N
+  other sides' histories first.
+- **Where you see them.** A trace that pays into a pool shows "deposited 10 ETH into
+  Tornado Cash: 10 ETH; 1 candidate withdrawal (heuristic)" with up to three
+  candidates, and still stops at the pool. `profile` lists the address's deposits
+  and withdrawals. In the web panel, an Ethereum address with pool events gets a
+  *Tornado Cash (heuristic)* card; *Add to graph* draws a candidate on a step
+  graph as a dashed purple arrow, kept in the saved investigation file.
+- **What it claims.** That a withdrawal possibly pays out a deposit — not that one
+  person made both, and nothing about why. A candidate never becomes a label, a
+  type or risk points. Linking is a guess about someone's privacy: check it, and
+  do not publish it as a fact. Tornado Cash was removed from the OFAC SDN list on
+  2025-03-21; its pools are labelled `mixer`.
 
 ### EVM clustering (gas funding)
 
@@ -1101,7 +1164,9 @@ hot wallet". It is not a finding that the owner did anything wrong, and
 ChainRecon never calls an address "criminal". Labels come with their source,
 licence, dates and strength (`chainrecon labels why ADDRESS`); weak ones are
 marked. Check the source before you act on a label — a wrong label can get
-someone's withdrawal frozen.
+someone's withdrawal frozen. Heuristic leads — clusters, off-ramps, Tornado Cash
+pairings — are not labels at all: each names its method and confidence, and none
+is evidence on its own.
 
 **If a label is wrong**, open a
 [Wrong label issue](../../issues/new?template=wrong-label.yml) with the address,

@@ -28,6 +28,10 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
               curated records in labels/entities.json (`mixer` block), their seeds
               (official-list holders, cited known.json entries), `mixers grow` and
               the mixer-cluster lead of a member (heuristic: mixer-cluster)
+  tornado.py — Tornado Cash ETH pools on Ethereum: the pool and router catalogue,
+               `tornado sync` (pool events and depositors from Etherscan into
+               transfers.sqlite) and `tornado link` (candidate pairings from the
+               local table; heuristic: tornado-*)
   deadend.py — recognises Lightning channels and Monero swap locks on Bitcoin
                (heuristics: lightning-channel, xmr-atomic-swap)
   untrusted.py  — per-format escaping of text ChainRecon did not write
@@ -275,6 +279,11 @@ Other hosts: api.coingecko.com (prices), tonapi.io and apilist.tronscanapi.com
 or `CHAINRECON_ETH_RPC` (stablecoin freeze checks), api.telegram.org
 (`watch run --telegram` only).
 
+`tornado sync` uses Etherscan with the same key: `getLogs` for the four Tornado Cash
+ETH pools and the three routers' `EncryptedNote` events, `txlist` of the pools, and
+`eth_blockNumber`. It sends only those contract addresses, never an address under
+investigation, and is the only command that reads pool events from the network.
+
 `update-labels` only downloads; it sends no address. It contacts
 raw.githubusercontent.com (ScamSniffer, OFAC/0xB10C, eth-labels, wallet-attribution),
 github.com and its redirect codeload.github.com (GraphSense TagPacks zip),
@@ -290,7 +299,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | File | Written by | Holds |
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
-| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from) |
+| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from); tables `tornado_events`, `tornado_senders`, `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
 | `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only) |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
@@ -490,6 +499,28 @@ findings, `/api/cluster` and `/api/graph-facts` (`seeded_from`), read from the s
 only; they never get a label, type or risk category. The web never grows a mixer's
 cluster. Largest structure in memory: the member map (≤ 10,000) plus one history.
 
+**Tornado Cash pairings** (`add-tornado-linking`, phase-4 item 4.13). `tornado sync`
+reads, per pool, its `Deposit`/`Withdrawal` logs; per router (old proxy, proxy,
+router), its `EncryptedNote` logs (the depositor in topic 1); per pool, its own
+`txlist` (direct calls before the proxies). Each stream has a cursor in
+`tornado_sync`; pages are read oldest first over whole blocks (a full page's last
+block is read again from the next page; a block with 1,000+ logs alone, page by
+page) and each page is written with its cursor in one transaction, up to the head
+minus 12 blocks. A depositor is stored only for a stored deposit. Caps:
+`--max-requests` 500 a run (max 5,000), checked before each request; a stop says
+where; Ctrl-C or an error keeps every whole page. Pages bypass the HTTP cache (a
+1,000-log page is about 0.6 MB); `txlist` returns at most 1,000 rows a call. Rows
+never change, so `--fresh` re-reads nothing and `--offline` refuses the sync.
+Measured 2026-11-27: 307,888 deposits and 291,871 withdrawals, 603 log pages at
+about 1.7 s each. `tornado link` reads the table and stored transfers only: per
+deposit (or withdrawal) the other side within `--window` 30 days (max 365), at
+most 1,000 events scored (the nearest; the rest counted), `--max-candidates` 10
+(max 50); `--read-histories N` (max 25) reads histories through
+`chains.transfers` first. Largest structure in memory: one window of a pool's
+events for the FIFO replay. Trace, profile and `/api/tornado-links` call `link`
+with the defaults and never sync. Candidates never reach the label database,
+`risk_score` or `assess`.
+
 - **4.6 Clustering.** Cluster growth is bounded by addresses and by fetches per
   run (an exchange cluster is never expanded in full); a cluster that hit the cap is
   marked incomplete together with its method and confidence. Clusters are cached in
@@ -504,7 +535,7 @@ cluster. Largest structure in memory: the member map (≤ 10,000) plus one histo
   once into a local table and then extended from the last stored block; linking
   runs on that table. The first download reports progress, can be interrupted and
   resumed, and respects the source's rate limit. Candidate pairs per deposit are
-  capped and ranked by confidence.
+  capped and ranked by confidence (done in `add-tornado-linking`, see above).
 
 ## Global modes
 
