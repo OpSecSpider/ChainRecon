@@ -106,6 +106,40 @@ def _conn() -> sqlite3.Connection:
             PRIMARY KEY (chain, method, address)
         );
         CREATE INDEX IF NOT EXISTS ix_cluster_members ON cluster_members(cluster_id, distance);
+        CREATE TABLE IF NOT EXISTS tornado_events (
+            chain      TEXT NOT NULL,
+            pool       TEXT NOT NULL,
+            kind       TEXT NOT NULL,          -- 'deposit' | 'withdrawal'
+            block      INTEGER NOT NULL,
+            time       INTEGER,
+            tx         TEXT NOT NULL,
+            log_index  INTEGER NOT NULL,
+            note       TEXT,                   -- commitment or nullifier hash
+            recipient  TEXT,                   -- withdrawals: the 'to' of the event
+            relayer    TEXT,                   -- withdrawals: '' when none
+            fee        TEXT,                   -- withdrawals: wei, as text
+            gas_price  TEXT,                   -- wei, as text (the effective price)
+            PRIMARY KEY (chain, pool, tx, log_index)
+        );
+        CREATE INDEX IF NOT EXISTS ix_tornado_events ON tornado_events(chain, pool, kind, block);
+        CREATE INDEX IF NOT EXISTS ix_tornado_recipient ON tornado_events(chain, recipient);
+        CREATE TABLE IF NOT EXISTS tornado_senders (
+            chain   TEXT NOT NULL,
+            tx      TEXT NOT NULL,
+            sender  TEXT NOT NULL,
+            block   INTEGER,
+            via     TEXT,                      -- the contract the transaction called
+            PRIMARY KEY (chain, tx)
+        );
+        CREATE INDEX IF NOT EXISTS ix_tornado_sender ON tornado_senders(chain, sender);
+        CREATE TABLE IF NOT EXISTS tornado_sync (
+            chain      TEXT NOT NULL,
+            source     TEXT NOT NULL,          -- a pool (events) or a contract (senders)
+            stream     TEXT NOT NULL,          -- 'events' | 'senders'
+            last_block INTEGER NOT NULL,
+            updated    INTEGER,
+            PRIMARY KEY (chain, source, stream)
+        );
     """)
     if c.execute("PRAGMA user_version").fetchone()[0] < 1:
         # 0.12.0 stored a TON transfer once per side (two transaction hashes),
@@ -651,3 +685,82 @@ def cluster_list() -> List[Dict[str, Any]]:
         c.close()
     return [dict(zip(("id", "chain", "method", "seed", "updated_at", "complete", "stop_reason",
                       "confidence", "size", "seed_entity"), r)) for r in rows]
+
+
+# ---------------------------------------------------------------- Tornado Cash
+# Pool events and transaction senders read by `tornado sync` (spec tornado-linking).
+# Rows never change once stored; each page is written with its cursor in one
+# transaction, so an interrupted sync resumes after the last whole page.
+# `store clear` leaves these tables alone: they are public, immutable and slow to
+# download again.
+
+TORNADO_EVENT_FIELDS = ("pool", "kind", "block", "time", "tx", "log_index", "note",
+                        "recipient", "relayer", "fee", "gas_price")
+
+
+def tornado_cursor(chain: str, source: str, stream: str) -> Optional[int]:
+    """The last block fully stored for SOURCE's STREAM, or None."""
+    c = _conn()
+    try:
+        row = c.execute("SELECT last_block FROM tornado_sync WHERE chain=? AND source=? AND stream=?",
+                        (chain, source, stream)).fetchone()
+    finally:
+        c.close()
+    return row[0] if row else None
+
+
+def _tornado_set_cursor(c, chain: str, source: str, stream: str, last_block: int) -> None:
+    c.execute("INSERT INTO tornado_sync(chain, source, stream, last_block, updated) VALUES (?,?,?,?,?) "
+              "ON CONFLICT(chain, source, stream) DO UPDATE SET last_block=excluded.last_block, "
+              "updated=excluded.updated", (chain, source, stream, int(last_block), int(time.time())))
+
+
+def tornado_save_events(chain: str, pool: str, rows: List[dict], last_block: int) -> None:
+    """Store one page of a pool's events and move its cursor, atomically."""
+    c = _conn()
+    try:
+        with c:
+            c.executemany(
+                "INSERT OR IGNORE INTO tornado_events(chain, " + ", ".join(TORNADO_EVENT_FIELDS) + ") "
+                "VALUES (?" + ",?" * len(TORNADO_EVENT_FIELDS) + ")",
+                [(chain,) + tuple(r.get(f) for f in TORNADO_EVENT_FIELDS) for r in rows])
+            _tornado_set_cursor(c, chain, pool, "events", last_block)
+    finally:
+        c.close()
+
+
+def tornado_save_senders(chain: str, source: str, rows: List[dict], last_block: int) -> None:
+    """Store one page of transaction senders read from SOURCE's txlist and move its cursor."""
+    c = _conn()
+    try:
+        with c:
+            c.executemany("INSERT OR IGNORE INTO tornado_senders(chain, tx, sender, block, via) VALUES (?,?,?,?,?)",
+                          [(chain, r["tx"], r["sender"], r.get("block"), r.get("via")) for r in rows])
+            _tornado_set_cursor(c, chain, source, "senders", last_block)
+    finally:
+        c.close()
+
+
+def tornado_status(chain: str = "eth") -> Dict[str, Any]:
+    """Per pool: deposits, withdrawals, deposits whose sender is not stored, first and
+    last stored block; per stream: its cursor and when it moved."""
+    c = _conn()
+    try:
+        pools = {}
+        for pool, kind, n, lo, hi in c.execute(
+                "SELECT pool, kind, COUNT(*), MIN(block), MAX(block) FROM tornado_events WHERE chain=? "
+                "GROUP BY pool, kind", (chain,)):
+            p = pools.setdefault(pool, {"deposits": 0, "withdrawals": 0, "first_block": lo, "last_block": hi})
+            p["deposits" if kind == "deposit" else "withdrawals"] = n
+            p["first_block"], p["last_block"] = min(p["first_block"], lo), max(p["last_block"], hi)
+        for pool, n in c.execute(
+                "SELECT e.pool, COUNT(*) FROM tornado_events e LEFT JOIN tornado_senders s "
+                "ON s.chain=e.chain AND s.tx=e.tx WHERE e.chain=? AND e.kind='deposit' AND s.tx IS NULL "
+                "GROUP BY e.pool", (chain,)):
+            pools.setdefault(pool, {})["no_sender"] = n
+        cursors = {(src, stream): {"last_block": lb, "updated": up} for src, stream, lb, up in c.execute(
+            "SELECT source, stream, last_block, updated FROM tornado_sync WHERE chain=?", (chain,))}
+        senders = c.execute("SELECT COUNT(*) FROM tornado_senders WHERE chain=?", (chain,)).fetchone()[0]
+    finally:
+        c.close()
+    return {"pools": pools, "cursors": cursors, "senders": senders}

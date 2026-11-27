@@ -10727,6 +10727,139 @@ try:
 finally:
     config162.ETHERSCAN_API_KEY, es162.requests.get = real_key162, real_get162
 
+section("163. tornado sync: events and senders stored per page, resumed, capped, an error keeps earlier pages, offline refused (add-tornado-linking 1.4)")
+import sqlite3 as sqlite163
+from chainrecon import tornado as tn163, store as store163, chains as chains163
+from chainrecon.fetchers import etherscan as es163
+P163 = tn163.POOLS[1]["address"]                 # the 1 ETH pool
+DAI163 = "0x" + "da" * 20                        # a pool not in the catalogue
+ROUTER163 = tn163.ROUTERS[0]["address"]
+def word163(a):
+    return "0" * 24 + a[2:]
+def dep163(b, i, note):
+    return {"address": P163, "topics": [tn163.DEPOSIT_TOPIC, "0x" + note * 64], "data": "0x" + "0" * 128,
+            "blockNumber": hex(b), "timeStamp": hex(1_600_000_000 + b), "gasPrice": hex(20 * 10 ** 9),
+            "logIndex": hex(i), "transactionHash": f"0x{b:062x}{i:02x}"}
+def wd163(b, i, to, relayer, fee):
+    return {"address": P163, "topics": [tn163.WITHDRAWAL_TOPIC, "0x" + word163(relayer)],
+            "data": "0x" + word163(to) + "ab" * 32 + f"{fee:064x}",
+            "blockNumber": hex(b), "timeStamp": hex(1_600_000_000 + b), "gasPrice": hex(31 * 10 ** 9),
+            "logIndex": hex(i), "transactionHash": f"0x{b:062x}{i:02x}"}
+ALICE163, BOB163, REL163 = "0x" + "a1" * 20, "0x" + "b0" * 20, "0x" + "ee" * 20
+ZERO163 = "0x" + "00" * 20
+LOGS163 = [dep163(9_200_000, 0, "1"), dep163(9_200_001, 0, "2"), dep163(9_200_002, 0, "3"),
+           wd163(9_200_010, 0, BOB163, ZERO163, 0), wd163(9_200_011, 0, BOB163.upper().replace("0X", "0x"), REL163, 5 * 10 ** 15)]
+def rtx163(b, i, frm, pool_arg, err="0", to=None):
+    return {"hash": f"0x{b:062x}{i:02x}", "from": frm, "to": to or ROUTER163, "blockNumber": str(b),
+            "isError": err, "input": "0x13d98d13" + word163(pool_arg) + "00" * 64}
+TXS163 = {ROUTER163: [rtx163(9_200_000, 0, ALICE163, P163), rtx163(9_200_001, 0, ALICE163, P163),
+                      rtx163(9_200_005, 0, ALICE163, DAI163),             # another pool: not stored
+                      rtx163(9_200_006, 0, ALICE163, P163, err="1"),      # failed: not stored
+                      rtx163(9_200_010, 0, BOB163, P163)],
+          P163: [], }
+# deposit 3 (block 9,200,002) came through a contract not in ROUTERS: its sender stays unknown
+HEAD163 = [9_200_100]
+calls163, fail163 = [], {"at": None}
+def fake163(chain, params, cache_age=3600, _tries=0, cache=True):
+    calls163.append(dict(params, _cache=cache))
+    if fail163["at"] is not None and len(calls163) == fail163["at"]:
+        raise es163.EtherscanError("Etherscan answered: Max rate limit reached")
+    if params.get("action") == "eth_blockNumber":
+        return {"result": hex(HEAD163[0])}
+    if params.get("action") == "getLogs":
+        lo, hi = int(params["fromBlock"]), int(params["toBlock"])
+        rows = [r for r in LOGS163 if r["address"] == params["address"] and lo <= int(r["blockNumber"], 16) <= hi]
+        pg, off = int(params["page"]), int(params["offset"])
+        return {"status": "1", "result": rows[(pg - 1) * off: pg * off]}
+    if params.get("action") == "txlist":
+        lo, hi = int(params["startblock"]), int(params["endblock"])
+        rows = [t for t in TXS163.get(params["address"], []) if lo <= int(t["blockNumber"]) <= hi]
+        return {"status": "1", "result": rows[:int(params["offset"])]}
+    raise AssertionError(params)
+def wipe163():
+    c = sqlite163.connect(store163.DB_PATH)
+    c.executescript("DELETE FROM tornado_events; DELETE FROM tornado_senders; DELETE FROM tornado_sync;")
+    c.commit(); c.close()
+real163 = (es163._call, es163.LOGS_PAGE, tn163.TXLIST_PAGE)
+es163._call = fake163
+try:
+    store163.tornado_status()                        # creates the tables in the test home
+    wipe163()
+    rep163 = tn163.sync(max_requests=100)
+    st163 = store163.tornado_status()
+    p163 = st163["pools"].get(P163, {})
+    check("a sync stores the pool's deposits and withdrawals up to head − 12, and says so",
+          rep163["stopped"] == "done" and rep163["to_block"] == 9_200_088 and p163.get("deposits") == 3
+          and p163.get("withdrawals") == 2 and tn163.stop_text(rep163).startswith("synced to block 9,200,088"),
+          str((rep163, p163)))
+    check("senders: router calls into a catalogue pool only, failed calls skipped; one deposit without a sender counted",
+          st163["senders"] == 3 and p163.get("no_sender") == 1, str(st163))
+    c163 = sqlite163.connect(store163.DB_PATH)
+    w163 = c163.execute("SELECT recipient, relayer, fee, gas_price, note FROM tornado_events WHERE kind='withdrawal' "
+                        "ORDER BY block").fetchall()
+    s163 = dict(c163.execute("SELECT tx, sender FROM tornado_senders").fetchall())
+    c163.close()
+    check("a withdrawal keeps its recipient (lower case), relayer ('' when none), fee in wei and gas price",
+          w163 == [(BOB163, "", "0", str(31 * 10 ** 9), "0x" + "ab" * 32),
+                   (BOB163, REL163, str(5 * 10 ** 15), str(31 * 10 ** 9), "0x" + "ab" * 32)], str(w163))
+    check("event pages and txlists bypass the HTTP cache", all(c["_cache"] is False for c in calls163))
+    calls163.clear()
+    rep163b = tn163.sync(max_requests=100)
+    check("a second sync with nothing new asks only for the head", rep163b["requests"] == 1
+          and [c["action"] for c in calls163] == ["eth_blockNumber"], str(calls163))
+    LOGS163.append(dep163(9_200_095, 0, "4")); HEAD163[0] = 9_200_200
+    calls163.clear()
+    tn163.sync(max_requests=100)
+    gl163 = [c for c in calls163 if c["action"] == "getLogs"]
+    check("a later sync reads only blocks after the last stored one",
+          gl163 and all(int(c["fromBlock"]) == 9_200_089 for c in gl163)
+          and store163.tornado_status()["pools"][P163]["deposits"] == 4, str(gl163))
+    # small pages: the cap and an error stop between whole pages
+    es163.LOGS_PAGE, tn163.TXLIST_PAGE = 2, 2
+    wipe163(); calls163.clear()
+    rep163c = tn163.sync(max_requests=3)
+    st163c = store163.tornado_status()["pools"].get(P163, {})
+    check("the cap stops the run before the request that would exceed it, and says where",
+          rep163c["stopped"] == "capped" and rep163c["requests"] == 3 and len(calls163) == 3
+          and "stopped after 3 requests at 1 ETH pool events at block" in tn163.stop_text(rep163c)
+          and "run again to continue" in tn163.stop_text(rep163c), tn163.stop_text(rep163c))
+    cur163 = store163.tornado_cursor("eth", P163, "events")
+    calls163.clear()
+    tn163.sync(max_requests=100)
+    first163 = next(c for c in calls163 if c["action"] == "getLogs" and c["address"] == P163)
+    check("the next run starts at the block after the last whole page",
+          int(first163["fromBlock"]) == cur163 + 1
+          and store163.tornado_status()["pools"][P163]["deposits"] == 4, str((cur163, first163)))
+    wipe163(); calls163.clear()
+    fail163["at"] = 4
+    rep163d = tn163.sync(max_requests=100)
+    fail163["at"] = None
+    kept163 = store163.tornado_status()["pools"].get(P163, {})
+    check("an error mid-sync keeps the pages before it and says so without losing rows",
+          rep163d["stopped"].startswith("error:") and "what was stored is kept" in tn163.stop_text(rep163d)
+          and rep163d["at"] == ("1 ETH pool events", 9_200_001)
+          and kept163.get("deposits", 0) + kept163.get("withdrawals", 0) == 1, str((rep163d, kept163)))
+    calls163.clear()
+    tn163.sync(max_requests=100)
+    check("after the error the next run completes the table", store163.tornado_status()["pools"][P163]["deposits"] == 4
+          and store163.tornado_status()["pools"][P163]["withdrawals"] == 2)
+    calls163.clear()
+    try:
+        tn163.sync(max_requests=9000); bad163 = ""
+    except ValueError as e:
+        bad163 = str(e)
+    chains163.OFFLINE = True
+    try:
+        tn163.sync(); off163 = ""
+    except RuntimeError as e:
+        off163 = str(e)
+    finally:
+        chains163.OFFLINE = False
+    check("a cap above 5,000 and --offline are refused before any request",
+          "5,000" in bad163 and "--offline" in off163 and calls163 == [], str((bad163, off163, calls163)))
+finally:
+    es163._call, es163.LOGS_PAGE, tn163.TXLIST_PAGE = real163
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

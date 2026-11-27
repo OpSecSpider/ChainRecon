@@ -28,29 +28,27 @@
 
 ### 2. Events and senders
 
-`Deposit(bytes32 indexed commitment, uint32 leafIndex, uint256 timestamp)` and `Withdrawal(address to, bytes32 nullifierHash, address indexed relayer, uint256 fee)` are read with `getLogs` per pool and topic0. Etherscan's log rows carry the block, time, transaction hash, log index and gas price, but not the sender. A deposit's sender is the transaction's `from`:
-- a direct deposit is in the pool's `txlist`;
-- a deposit through a router is in that router's `txlist`.
+`Deposit(bytes32 indexed commitment, uint32 leafIndex, uint256 timestamp)` and `Withdrawal(address to, bytes32 nullifierHash, address indexed relayer, uint256 fee)` are read with `getLogs` per pool (no topic filter: the pools emit only these two). Etherscan's log rows carry the block, time, transaction hash, log index and the effective gas price, but not the sender.
 
-Both lists are read over the same block range as the logs and joined on the transaction hash. A deposit whose hash is in neither list is stored with sender empty and counted ("N deposits with unknown sender"); it takes part only in `tornado-fifo`. Task 1.1 measures the counts per pool and the request count of a full first sync and records them in HANDOFF.md. If a full sync needs more than 5,000 requests, the per-run cap is kept and the first download spans several runs.
+Senders are a separate stream (changed in 1.4: reading the routers' `txlist` once per page of each pool would read the same blocks four times). For each router in `ROUTERS` and each pool, `txlist` is read oldest first with its own cursor, and a successful transaction is kept as (tx, sender, block, contract) when it calls a pool directly or calls a router with a catalogue pool as its first argument (the routers' `deposit` and `withdraw` both take the pool first). Calls for other pools (DAI, USDC…) and failed transactions are not stored. Events and senders are joined on the transaction hash when read. A deposit with no stored sender is counted ("N deposits with unknown sender") and takes part only in `tornado-fifo`.
 
-A withdrawal's sender is the transaction's `from` too (the relayer, or the recipient when there is none). It comes from the same `txlist` join. `relayer` from the event is zero when there was no relayer.
+A withdrawal's sender is the transaction's `from` too (the relayer, or the recipient when there is none). `relayer` from the event is stored as '' when it is the zero address.
 
 ### 3. Storage and resume
 
 ```sql
 CREATE TABLE tornado_events (
-  chain TEXT, pool TEXT, kind TEXT,          -- 'deposit' | 'withdrawal'
-  block INTEGER, time INTEGER, tx TEXT, log_index INTEGER,
-  note TEXT,                                 -- commitment or nullifier hash
-  sender TEXT, recipient TEXT, relayer TEXT, fee TEXT, gas_price TEXT,
+  chain, pool, kind,                 -- 'deposit' | 'withdrawal'
+  block, time, tx, log_index,
+  note,                              -- commitment or nullifier hash
+  recipient, relayer, fee, gas_price,
   PRIMARY KEY (chain, pool, tx, log_index));
-CREATE TABLE tornado_sync (
-  chain TEXT, pool TEXT, kind TEXT, last_block INTEGER, updated INTEGER,
-  PRIMARY KEY (chain, pool, kind));
+CREATE TABLE tornado_senders (chain, tx, sender, block, via, PRIMARY KEY (chain, tx));
+CREATE TABLE tornado_sync (chain, source, stream, last_block, updated,   -- stream 'events' | 'senders'
+  PRIMARY KEY (chain, source, stream));
 ```
 
-Pages are read oldest first from `last_block + 1`. Each page is written in one transaction together with the new `last_block`. A page with 1,000 rows ends at its highest block; the rows of that block are dropped and read again from the next page, so a block is never split (the rule used by the reference-case tool). Ctrl-C or an error leaves the table at the last whole page. The next run continues from there. Rows are immutable, so `--fresh` never re-reads stored blocks.
+A run first asks for the head block and syncs to head − 12 (a reorg cannot change what is stored). Pages are read oldest first from `last_block + 1`. Each page is written in one transaction together with the new `last_block`. A full page ends inside its last block; the rows of that block are dropped and read again from the next page, so a block is never split. A block with 1,000+ logs is read alone page by page. Ctrl-C, an error or the cap leaves the table at the last whole page; the next run continues from there. Rows are immutable, so `--fresh` never re-reads stored blocks, and event and `txlist` pages bypass the HTTP cache (a 1,000-log page is about 0.6 MB). `store clear` leaves the three tables alone: they are public, immutable and slow to download again.
 
 ### 4. Methods and confidence
 

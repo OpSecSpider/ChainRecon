@@ -132,7 +132,7 @@ MAX_OFFSET = 10_000         # Etherscan's largest page (page × offset ≤ 10,00
 
 def _history(action: str, address: str, chain: str, limit: int, sort: str,
              startblock: Optional[int], endblock: Optional[int],
-             contract: Optional[str] = None) -> List[dict]:
+             contract: Optional[str] = None, cache: bool = True) -> List[dict]:
     """One page of an account list. With no block bounds the query is exactly the
     one ChainRecon always sent, so HTTP-cache keys of earlier reads stay valid;
     later pages narrow the block range instead of asking for page 2 (the cursor
@@ -146,17 +146,18 @@ def _history(action: str, address: str, chain: str, limit: int, sort: str,
     }
     if contract:
         params["contractaddress"] = str(contract)
-    data = _call(chain, params)
+    data = _call(chain, params, cache=cache)
     result = data.get("result")
     return result if isinstance(result, list) else []
 
 
 def get_txs(address: str, chain: str = "eth", limit: int = 1000,
             sort: str = "desc", *, startblock: Optional[int] = None,
-            endblock: Optional[int] = None) -> List[dict]:
+            endblock: Optional[int] = None, cache: bool = True) -> List[dict]:
     """Normal (native-coin) transactions. sort='desc' (newest first) or 'asc' (oldest first).
-    startblock/endblock (inclusive) bound the block range — the paging cursor."""
-    return _history("txlist", address, chain, limit, sort, startblock, endblock)
+    startblock/endblock (inclusive) bound the block range — the paging cursor.
+    cache=False skips the HTTP cache (large pages stored elsewhere)."""
+    return _history("txlist", address, chain, limit, sort, startblock, endblock, cache=cache)
 
 
 def get_internal_txs(address: str, chain: str = "eth", limit: int = 1000,
@@ -202,16 +203,28 @@ def _block(row: dict) -> int:
     return int(v, 16) if str(v).startswith("0x") else int(v)
 
 
+def head_block(chain: str = "eth") -> int:
+    """The chain's newest block number (not cached)."""
+    data = _call(chain, {"module": "proxy", "action": "eth_blockNumber"}, cache=False)
+    try:
+        return int(str(data.get("result")), 16)
+    except ValueError:
+        raise EtherscanError(f"Etherscan answered: {str(data.get('result'))[:200]}") from None
+
+
 def log_pages(address: str, chain: str = "eth", *, from_block: int, to_block: Optional[int] = None,
-              topic0: Optional[str] = None):
+              topic0: Optional[str] = None, on_request=None):
     """Yield (rows, next_from_block) oldest first over whole blocks only.
 
     A full page (1,000 rows) ends inside its last block; that block's rows are
     dropped and read again as the start of the next page, so a block is never
     split and no row is read twice or lost. A block with 1,000 or more logs is
-    read alone, page by page. next_from_block is None after the last page."""
+    read alone, page by page. next_from_block is None after the last page.
+    on_request() is called before every request (a cap raises from it)."""
     frm = int(from_block)
+    tick = on_request or (lambda: None)
     while True:
+        tick()
         rows = get_logs(address, chain, from_block=frm, to_block=to_block, topic0=topic0)
         if len(rows) < LOGS_PAGE:
             yield rows, None
@@ -225,6 +238,7 @@ def log_pages(address: str, chain: str = "eth", *, from_block: int, to_block: Op
         # one block fills the page: read that block alone, page by page
         whole, page = [], 1
         while True:
+            tick()
             part = get_logs(address, chain, from_block=top, to_block=top, topic0=topic0, page=page)
             whole.extend(part)
             if len(part) < LOGS_PAGE:
