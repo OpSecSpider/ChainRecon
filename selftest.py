@@ -10669,6 +10669,64 @@ check("pool() finds a pool in any case and nothing else; is_router() knows the r
       and tornado161.is_router("0xD90E2F925DA726B50C4ED8D0FB90AD053324F31B")
       and not tornado161.is_router(tornado161.POOLS[0]["address"]))
 
+section("162. Etherscan getLogs over whole blocks: pages split at a block, a full block read alone, not cached, key redacted (add-tornado-linking 1.3)")
+from chainrecon.fetchers import etherscan as es162, http as http162
+from chainrecon import config as config162
+# 2,600 invented logs: blocks 100..? with 3 rows each, then block 5000 with 1,200 rows, then 5 more blocks
+LOGS162 = []
+for b in range(100, 100 + 400):
+    for i in range(3):
+        LOGS162.append({"blockNumber": hex(b), "logIndex": hex(i), "transactionHash": f"0x{b:060x}{i:04x}"})
+for i in range(1200):
+    LOGS162.append({"blockNumber": hex(5000), "logIndex": hex(i), "transactionHash": f"0x{5000:060x}{i:04x}"})
+for b in range(6000, 6005):
+    LOGS162.append({"blockNumber": hex(b), "logIndex": "0x0", "transactionHash": f"0x{b:060x}0000"})
+calls162 = []
+def fake162(chain, params, cache_age=3600, _tries=0, cache=True):
+    calls162.append(dict(params, _cache=cache))
+    lo, hi = int(params["fromBlock"]), (10 ** 9 if params["toBlock"] == "latest" else int(params["toBlock"]))
+    rows = [r for r in LOGS162 if lo <= int(r["blockNumber"], 16) <= hi]
+    page, off = int(params["page"]), int(params["offset"])
+    return {"status": "1", "result": rows[(page - 1) * off: page * off]}
+real_call162 = es162._call
+es162._call = fake162
+try:
+    got162, cursors162, pages162 = [], [], []
+    for rows, nxt in es162.log_pages("0x" + "ab" * 20, from_block=0):
+        got162.extend(rows); cursors162.append(nxt); pages162.append(rows)
+    keys162 = [(r["blockNumber"], r["logIndex"]) for r in got162]
+    check("every log read exactly once, in order", keys162 == [(r["blockNumber"], r["logIndex"]) for r in LOGS162]
+          and len(set(keys162)) == len(keys162), f"{len(keys162)} of {len(LOGS162)}")
+    check("no page ends inside a block: each cursor is the first block not yet read",
+          all(all(int(r["blockNumber"], 16) < n for r in pages162[i])
+              and all(int(r["blockNumber"], 16) >= n for r in pages162[i + 1])
+              for i, n in enumerate(cursors162[:-1]))
+          and cursors162[-1] is None and 5001 in cursors162, str(cursors162))
+    check("a block with 1,200 logs is read alone in two pages",
+          [(c["fromBlock"], c["toBlock"], c["page"]) for c in calls162 if c["fromBlock"] == c["toBlock"] == "5000"]
+          == [("5000", "5000", "1"), ("5000", "5000", "2")], str(calls162[-4:]))
+    check("pages are not cached by default", all(c["_cache"] is False for c in calls162)
+          and all(c["module"] == "logs" and c["action"] == "getLogs" and c["offset"] == "1000" for c in calls162))
+    calls162.clear()
+    list(es162.log_pages("0x" + "ab" * 20, from_block=0, topic0="0xfeed"))
+    check("topic0 is passed when given", all(c.get("topic0") == "0xfeed" for c in calls162))
+finally:
+    es162._call = real_call162
+real_key162, real_get162 = config162.ETHERSCAN_API_KEY, es162.requests.get
+config162.ETHERSCAN_API_KEY = "SECRETKEY162"
+def boom162(url, params=None, timeout=None):
+    raise es162.requests.ConnectionError(f"failed for {url}?apikey={params['apikey']}&module=logs")
+es162.requests.get = boom162
+try:
+    try:
+        es162.get_logs("0x" + "ab" * 20, from_block=1)
+        err162 = ""
+    except es162.EtherscanError as e:
+        err162 = str(e)
+    check("an error names the failure without the key", err162 and "SECRETKEY162" not in err162, err162)
+finally:
+    config162.ETHERSCAN_API_KEY, es162.requests.get = real_key162, real_get162
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
