@@ -152,6 +152,27 @@ def _deposit_memos(sender, to, ctx):
     return [d["memo"] for d in chains.exchange_deposits(sender, ctx.chain, asset=ctx.asset, only_to=to)]
 
 
+def _tornado_lines(child, sender, to, ctx, findings):
+    """Under an edge into a Tornado Cash pool or router: the sender's deposits and their
+    best candidate withdrawals, as heuristic leads (add-tornado-linking decision 7).
+    The trace does not follow them."""
+    if ctx.direction != "out" or ctx.asset is not None:
+        return
+    from chainrecon import tornado
+    summ = tornado.trace_summary(sender, to, ctx.chain)
+    if summ is None:
+        return
+    if summ["status"] != "found":
+        child.add(Text(f"↳ Tornado Cash: {summ['text']}", style="dim"))
+        return
+    for item in summ["deposits"]:
+        line = child.add(Text(f"↳ {tornado.summary_line(item)}", style="magenta"))
+        for c in item["candidates"]:
+            line.add(Text(tornado.candidate_line(c), style="magenta"))
+        if findings is not None:
+            findings.append(tornado.finding(sender, item, ctx.symbol))
+
+
 def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
     if depth <= 0:
         return
@@ -222,6 +243,7 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
         memos = _deposit_memos(address, to, ctx)
         _record_finding(findings, ctx, to, val, cnt, memos)
         child = node.add(_edge_text(ctx, to, val, cnt))
+        _tornado_lines(child, address, to, ctx, findings)
         for memo in memos:
             child.add(Text(f"↳ deposit memo {memo} — names one account at "
                            f"{labels.company(labels.label_of(to), to)}, which holds its KYC", style="bold green"))

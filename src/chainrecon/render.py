@@ -500,3 +500,92 @@ def holdings_table(address: str, chain: str, holdings: list, show_all: bool = Fa
     t.add_row("[bold]Total[/bold]", "", f"[bold]{prices.fmt_usd(total)}[/bold]", "",
               *([""] if show_all else []))
     return t
+
+
+# ---------------------------------------------------------------- Tornado Cash
+# add-tornado-linking decision 9: a candidate is a possible pairing, never
+# "withdrew", "owner" or "same person".
+
+def _ago(seconds: int) -> str:
+    s = int(seconds or 0)
+    if s < 3600:
+        return f"{s // 60} min"
+    if s < 86400:
+        return f"{s / 3600:.1f} h"
+    return f"{s / 86400:.1f} days"
+
+
+def _short(a) -> str:
+    a = untrusted.plain(a or "")
+    return a[:10] + "…" + a[-6:] if len(a) > 20 else a
+
+
+def tornado_event_line(e: dict) -> str:
+    """'deposit of 10 ETH into Tornado Cash: 10 ETH, 2021-03-01, tx 0x…' (text, no markup)."""
+    who = f" from {e['sender']}" if e["kind"] == "deposit" and e.get("sender") else ""
+    if e["kind"] == "withdrawal":
+        who = f" to {e.get('recipient', '?')}" + (f" via relayer {e['relayer']}" if e.get("relayer") else "")
+    verb = "deposit of" if e["kind"] == "deposit" else "withdrawal of"
+    prep = "into" if e["kind"] == "deposit" else "from"
+    return (f"{verb} {e.get('amount', '?'):g} {e.get('asset', '')} {prep} Tornado Cash: {e.get('pool_name', '')}"
+            f"{untrusted.plain(who)}, {_day(e.get('time'))}, tx {untrusted.plain(e.get('tx', ''))}")
+
+
+def tornado_candidates_table(item: dict, title: str = "") -> Table:
+    is_dep = item["event"]["kind"] == "deposit"
+    t = Table(title=title or None, header_style="bold", show_lines=False)
+    for col in ("#", "Possible " + ("withdrawal" if is_dep else "deposit"), "After" if is_dep else "Before",
+                "Confidence", "Methods (heuristic)"):
+        t.add_column(col)
+    for i, c in enumerate(item["candidates"], 1):
+        o = c["other"]
+        who = o.get("recipient") if is_dep else o.get("sender")
+        main = f"{_short(who) or '(sender unknown)'}  tx {_short(o.get('tx'))}"
+        if o.get("relayer"):
+            main += "  (relayer)"
+        meths = "; ".join(f"{m['method']} ({m['confidence']}): {m['evidence']}" for m in c["methods"]) or "time order only"
+        t.add_row(str(i), Text(main), _ago(c["delay_seconds"]), c["confidence"], Text(untrusted.plain(meths)))
+    return t
+
+
+def tornado_link_report(res: dict):
+    """Renderables for `tornado link` (and reused by profile)."""
+    from rich.console import Group
+    out = []
+    if not res.get("synced"):
+        return Group(Text(res.get("note") or "", style="yellow"))
+    for kind in ("deposits", "withdrawals"):
+        for item in res[kind]:
+            out.append(Text(tornado_event_line(item["event"]), style="bold"))
+            if item.get("note"):
+                out.append(Text(f"  {item['note']}", style="yellow"))
+            extra = f"; {item['not_scored']:,} more not scored" if item.get("not_scored") else ""
+            out.append(Text(f"  {item['scored']:,} {'withdrawals' if kind == 'deposits' else 'deposits'} of the pool "
+                            f"within {item['window_days']} days scored{extra}", style="dim"))
+            if item["candidates"]:
+                out.append(tornado_candidates_table(item))
+    if res.get("note"):
+        out.append(Text(res["note"], style="yellow"))
+    h = res.get("histories")
+    if h:
+        if h.get("note"):
+            out.append(Text(f"histories: {h['note']}", style="dim"))
+        else:
+            out.append(Text(f"histories read: {len(h.get('read') or [])}"
+                            + (f", failed: {len(h['failed'])}" if h.get("failed") else ""), style="dim"))
+    out.append(Text("A candidate is a possible pairing found by a heuristic, not proof that one person made both "
+                    "transactions. It concerns someone's privacy; check it before acting on it.", style="dim"))
+    return Group(*out)
+
+
+def tornado_status_table(st: dict, pools: list) -> Table:
+    t = Table(title="Tornado Cash pool events stored", header_style="bold")
+    for col in ("Pool", "Deposits", "Withdrawals", "Deposits without sender", "Stored to block", "Last sync"):
+        t.add_column(col)
+    for p in pools:
+        v = st["pools"].get(p["address"], {})
+        cur = st["cursors"].get((p["address"], "events"), {})
+        t.add_row(p["name"], f"{v.get('deposits', 0):,}", f"{v.get('withdrawals', 0):,}",
+                  f"{v.get('no_sender', 0):,}", f"{cur['last_block']:,}" if cur else "not synced",
+                  _day(cur.get("updated")) if cur else "")
+    return t

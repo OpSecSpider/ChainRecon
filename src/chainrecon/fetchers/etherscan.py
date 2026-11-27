@@ -68,7 +68,10 @@ MIN_INTERVAL = 0.22        # the free plan allows 5 calls a second
 _last_call = 0.0
 
 
-def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int = 0) -> dict:
+def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int = 0,
+          cache: bool = True) -> dict:
+    """One Etherscan request. cache=False neither reads nor writes the HTTP cache
+    (pool event pages: large, and stored in their own table instead)."""
     if chain not in config.CHAINS:
         raise EtherscanError(f"unsupported chain '{chain}'. Options: {list(config.CHAINS)}")
     if not config.ETHERSCAN_API_KEY:
@@ -83,7 +86,7 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
     }
     key = f"{chain}:" + "&".join(f"{k}={v}" for k, v in sorted(q.items()) if k != "apikey")
     from chainrecon.fetchers import http
-    cached = None if http.FRESH else _cache_get(key, cache_age)
+    cached = None if (http.FRESH or not cache) else _cache_get(key, cache_age)
     if cached is not None and not _failed(cached):      # older versions cached errors too
         return cached
 
@@ -103,14 +106,15 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
         said = str(data.get("result") or data.get("message") or "")
         if "rate limit" in said.lower() and _tries < 4:
             time.sleep(1 + _tries)
-            return _call(chain, params, cache_age, _tries + 1)
+            return _call(chain, params, cache_age, _tries + 1, cache)
         if "not supported for this chain" in said:
             raise EtherscanError(
                 f"Etherscan's free plan does not cover {chain}: its history needs a paid "
                 "Etherscan API plan (https://etherscan.io/apis). Without one, ChainRecon "
                 f"cannot read {chain} — it is not that the wallet is empty.")
         raise EtherscanError(f"Etherscan answered: {said}")
-    _cache_put(key, data)
+    if cache:
+        _cache_put(key, data)
     return data
 
 
@@ -141,7 +145,7 @@ def maybe_full(n: int, asked: int) -> bool:
 
 def _history(action: str, address: str, chain: str, limit: int, sort: str,
              startblock: Optional[int], endblock: Optional[int],
-             contract: Optional[str] = None) -> List[dict]:
+             contract: Optional[str] = None, cache: bool = True) -> List[dict]:
     """One page of an account list. With no block bounds the query is exactly the
     one ChainRecon always sent, so HTTP-cache keys of earlier reads stay valid;
     later pages narrow the block range instead of asking for page 2 (the cursor
@@ -155,17 +159,18 @@ def _history(action: str, address: str, chain: str, limit: int, sort: str,
     }
     if contract:
         params["contractaddress"] = str(contract)
-    data = _call(chain, params)
+    data = _call(chain, params, cache=cache)
     result = data.get("result")
     return result if isinstance(result, list) else []
 
 
 def get_txs(address: str, chain: str = "eth", limit: int = 1000,
             sort: str = "desc", *, startblock: Optional[int] = None,
-            endblock: Optional[int] = None) -> List[dict]:
+            endblock: Optional[int] = None, cache: bool = True) -> List[dict]:
     """Normal (native-coin) transactions. sort='desc' (newest first) or 'asc' (oldest first).
-    startblock/endblock (inclusive) bound the block range — the paging cursor."""
-    return _history("txlist", address, chain, limit, sort, startblock, endblock)
+    startblock/endblock (inclusive) bound the block range — the paging cursor.
+    cache=False skips the HTTP cache (large pages stored elsewhere)."""
+    return _history("txlist", address, chain, limit, sort, startblock, endblock, cache=cache)
 
 
 def get_internal_txs(address: str, chain: str = "eth", limit: int = 1000,
@@ -186,3 +191,85 @@ def get_token_txs(address: str, chain: str = "eth", limit: int = 1000,
     startblock/endblock as in get_txs. With none of them the query is the one
     ChainRecon always sent."""
     return _history("tokentx", address, chain, limit, sort, startblock, endblock, contract)
+
+
+LOGS_PAGE = 1000            # getLogs returns at most 1,000 rows a call
+EMPTY_RETRY_WAIT = 2.0      # seconds before asking an empty page again
+
+
+def get_logs(address: str, chain: str = "eth", *, from_block: int, to_block: Optional[int] = None,
+             topic0: Optional[str] = None, page: int = 1, cache: bool = False) -> List[dict]:
+    """One page of a contract's event logs, oldest first, as Etherscan returns them
+    (hex fields; no transaction sender). Not cached by default: callers store them."""
+    params = {"module": "logs", "action": "getLogs", "address": address,
+              "fromBlock": str(int(from_block)),
+              "toBlock": "latest" if to_block is None else str(int(to_block)),
+              "page": str(int(page)), "offset": str(LOGS_PAGE)}
+    if topic0:
+        params["topic0"] = topic0
+    data = _call(chain, params, cache=cache)
+    result = data.get("result")
+    return result if isinstance(result, list) else []
+
+
+def _block(row: dict) -> int:
+    v = str(row.get("blockNumber", "0") or "0")
+    if v.startswith("0x"):
+        return int(v, 16) if len(v) > 2 else 0      # Etherscan writes zero as '0x'
+    return int(v)
+
+
+def head_block(chain: str = "eth") -> int:
+    """The chain's newest block number (not cached)."""
+    data = _call(chain, {"module": "proxy", "action": "eth_blockNumber"}, cache=False)
+    try:
+        return int(str(data.get("result")), 16)
+    except ValueError:
+        raise EtherscanError(f"Etherscan answered: {str(data.get('result'))[:200]}") from None
+
+
+def log_pages(address: str, chain: str = "eth", *, from_block: int, to_block: Optional[int] = None,
+              topic0: Optional[str] = None, on_request=None):
+    """Yield (rows, next_from_block) oldest first over whole blocks only.
+
+    A full page (1,000 rows, or at least 90 % of them: see maybe_full) ends inside
+    its last block; that block's rows are dropped and read again as the start of
+    the next page, so a block is never split and no row is read twice or lost. A block with 1,000 or more logs is
+    read alone, page by page. next_from_block is None after the last page.
+    on_request() is called before every request (a cap raises from it). An empty
+    page is asked again once, EMPTY_RETRY_WAIT seconds later, before it ends the list."""
+    frm = int(from_block)
+    tick = on_request or (lambda: None)
+    while True:
+        tick()
+        rows = get_logs(address, chain, from_block=frm, to_block=to_block, topic0=topic0)
+        if not rows:
+            # Etherscan has answered an empty page for a range that holds logs (2026-11-27,
+            # the 10 ETH pool from block 26,444,094): ask once more before taking it as the end
+            time.sleep(EMPTY_RETRY_WAIT)
+            tick()
+            rows = get_logs(address, chain, from_block=frm, to_block=to_block, topic0=topic0)
+        if not maybe_full(len(rows), LOGS_PAGE):     # a nearly full page is not the end
+            yield rows, None
+            return
+        top = _block(rows[-1])
+        keep = [r for r in rows if _block(r) < top]
+        if keep:
+            yield keep, top
+            frm = top
+            continue
+        # one block fills the page: read that block alone, page by page
+        whole, page = [], 1
+        while True:
+            tick()
+            part = get_logs(address, chain, from_block=top, to_block=top, topic0=topic0, page=page)
+            whole.extend(part)
+            if not maybe_full(len(part), LOGS_PAGE):
+                break
+            page += 1
+        nxt = top + 1
+        done = to_block is not None and nxt > int(to_block)
+        yield whole, None if done else nxt
+        if done:
+            return
+        frm = nxt

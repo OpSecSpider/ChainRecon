@@ -185,6 +185,28 @@ def profile(
             console.print(render.deposits_table(deposits))
     else:
         console.print("[dim]No transactions found for this address on this chain.[/dim]")
+    _profile_tornado(address, chain, rows)
+
+
+def _profile_tornado(address: str, chain: str, rows: list):
+    """The address's Tornado Cash deposits and withdrawals with their best candidates,
+    from the local table only (add-tornado-linking decision 7)."""
+    if chain != "eth":
+        return
+    from chainrecon import tornado as tornado_mod
+    a = address.lower()
+    touches = any(tornado_mod.pool(r.get("to") or "") or tornado_mod.is_router(r.get("to") or "")
+                  or tornado_mod.pool(r.get("from") or "") or tornado_mod.is_router(r.get("from") or "")
+                  for r in rows or [])
+    res = tornado_mod.link(a, chain, max_candidates=tornado_mod.TRACE_CANDIDATES)
+    if res["deposits"] or res["withdrawals"]:
+        console.print(Text("Tornado Cash (heuristic)", style="bold magenta"))
+        console.print(render.tornado_link_report(res))
+    elif touches and not res["synced"]:
+        console.print(Text(f"Tornado Cash: {tornado_mod.NOT_SYNCED}", style="dim"))
+    elif touches:
+        console.print(Text(f"Tornado Cash: no synced deposit or withdrawal for this address (pool events stored to "
+                           f"block {res['last_block']:,}); run chainrecon tornado sync if it is newer", style="dim"))
 
 
 @app.command()
@@ -1199,6 +1221,88 @@ def cluster(
         typer.echo(json.dumps(res, indent=2, ensure_ascii=False))
         return
     console.print(render.cluster_report(res, show))
+
+
+tornado_app = typer.Typer(help="Tornado Cash: pool events stored locally and possible deposit↔withdrawal "
+                                 "pairings (heuristic, Ethereum ETH pools).")
+app.add_typer(tornado_app, name="tornado")
+
+
+@tornado_app.command("sync")
+def tornado_sync(
+    max_requests: int = typer.Option(500, "--max-requests",
+                                     help="Etherscan calls this run (default 500, at most 5,000); run again to continue"),
+    as_json: bool = typer.Option(False, "--json", help="Print the run's report as JSON"),
+):
+    """Read the pools' Deposit and Withdrawal events and their senders from Etherscan into the local store.
+
+    The first download takes several runs or minutes; it can be interrupted (Ctrl-C) and continues
+    where it stopped. Later runs read only new blocks."""
+    from chainrecon import tornado as tornado_mod
+    try:
+        if as_json:
+            rep = tornado_mod.sync(max_requests=max_requests)
+        else:
+            with console.status("Reading Tornado Cash pool events…") as st:
+                rep = tornado_mod.sync(max_requests=max_requests,
+                                       progress=lambda m: st.update(untrusted.rich(m)))
+    except (ValueError, RuntimeError) as e:
+        console.print(f"[red]Error:[/red] {untrusted.rich(str(e))}")
+        raise typer.Exit(1)
+    if as_json:
+        rep = dict(rep, at=list(rep["at"]) if rep.get("at") else None, text=tornado_mod.stop_text(rep))
+        typer.echo(json.dumps(rep, indent=2, ensure_ascii=False))
+    else:
+        for name, n in rep["events"].items():
+            console.print(f"  {name} pool: {n:,} new events")
+        for name, n in rep["senders"].items():
+            console.print(f"  {name}: {n:,} new senders")
+        style = "green" if rep["stopped"] == "done" else "yellow"
+        console.print(Text(tornado_mod.stop_text(rep), style=style))
+    if rep["stopped"].startswith("error"):
+        raise typer.Exit(1)
+
+
+@tornado_app.command("status")
+def tornado_status(as_json: bool = typer.Option(False, "--json", help="Print as JSON")):
+    """What is stored per pool. Reads nothing from the network."""
+    from chainrecon import tornado as tornado_mod, store as store_mod
+    st = store_mod.tornado_status("eth")
+    if as_json:
+        out = {"pools": {p["name"]: dict(st["pools"].get(p["address"], {}), address=p["address"],
+                                         stored_to_block=(st["cursors"].get((p["address"], "events")) or {}).get("last_block"))
+                         for p in tornado_mod.POOLS},
+               "senders": st["senders"]}
+        typer.echo(json.dumps(out, indent=2))
+        return
+    console.print(render.tornado_status_table(st, tornado_mod.POOLS))
+    if not st["pools"]:
+        console.print(Text(tornado_mod.NOT_SYNCED, style="yellow"))
+
+
+@tornado_app.command("link")
+def tornado_link(
+    query: str = typer.Argument(..., help="An Ethereum address or a transaction hash"),
+    window: int = typer.Option(30, "--window", help="Days after a deposit (before a withdrawal) to look (1–365)"),
+    max_candidates: int = typer.Option(10, "--max-candidates", help="Candidates per deposit or withdrawal (1–50)"),
+    read_histories: int = typer.Option(0, "--read-histories",
+                                       help="Read the histories of the address and of the best N other sides "
+                                            "first (0–25; uses the network)"),
+    as_json: bool = typer.Option(False, "--json", help="Print as JSON"),
+):
+    """Possible withdrawals of an address's Tornado Cash deposits, and possible deposits of its withdrawals.
+
+    Heuristic leads with method and confidence, from the locally synced pool events; never a label."""
+    from chainrecon import tornado as tornado_mod
+    try:
+        res = tornado_mod.link(query, "eth", window, max_candidates, read_histories)
+    except ValueError as e:
+        console.print(f"[red]Error:[/red] {untrusted.rich(str(e))}")
+        raise typer.Exit(1)
+    if as_json:
+        typer.echo(json.dumps(res, indent=2, ensure_ascii=False))
+        return
+    console.print(render.tornado_link_report(res))
 
 
 mixers_app = typer.Typer(help="Custodial mixers: curated records, their published addresses and the clusters "

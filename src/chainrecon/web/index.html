@@ -505,13 +505,13 @@ function renderGraph(g,raw){
   // arrow's index in g.edges, so a click finds the rows behind it
   const edges=g.edges.map((e,i)=>({
     id:'e'+i, from:e.from,to:e.to,arrows:{to:{enabled:true,scaleFactor:.7}},
-    label:arrowLabel(e,g.symbol),
-    title:`${e.value} ${e.symbol||g.symbol} in ${arrowCount(e)} tx${e.memo?' · deposit memo '+e.memo:''} — `+
+    label:e.heuristic?heurLabel(e):arrowLabel(e,g.symbol),
+    title:e.heuristic?heurTitle(e):`${e.value} ${e.symbol||g.symbol} in ${arrowCount(e)} tx${e.memo?' · deposit memo '+e.memo:''} — `+
           (e.summary?'click to list the addresses':
            arrowCount(e)>1&&!cjNode(e.to)&&!cjNode(e.from)?'click to list the transactions':'click to open on explorer'),
-    dashes:!!e.summary,
+    dashes:e.heuristic?[6,6]:!!e.summary,
     font:{color:'#93a1b5',size:10.5,strokeWidth:4,strokeColor:'rgba(8,11,18,.85)',align:'horizontal'},
-    color:{color:'rgba(255,255,255,.18)',highlight:'#4d9dff',hover:'#4d9dff'},
+    color:e.heuristic?{color:'#c084fc',highlight:'#c084fc',hover:'#c084fc'}:{color:'rgba(255,255,255,.18)',highlight:'#4d9dff',hover:'#4d9dff'},
     width:1.2, hoverWidth:2.4, selectionWidth:2.4,
     smooth:{type:'cubicBezier',forceDirection:'horizontal',roundness:.5}
   }));
@@ -547,6 +547,7 @@ function renderGraph(g,raw){
     if(p.edges.length){                       // one transaction → explorer; several → listed in the panel
       const e=g.edges[Number(String(p.edges[0]).slice(1))];
       if(!e) return;
+      if(e.heuristic){ window.open(txUrl(e.heuristic.withdrawal_tx,'eth'),'_blank','noopener'); return; }
       const gr=groupNode(e.to)||groupNode(e.from);     // a joined arrow: the group lists its members' transfers
       if(gr){ inspectGroup(gr); return; }
       const sm=sumNode(e.to)||sumNode(e.from);
@@ -573,6 +574,11 @@ function arrowLabel(e,symbol){
   const n=arrowCount(e);
   return `${e.value} ${e.symbol||symbol}`+(n>1?` ×${n}`:'')+(e.usd!=null?'  ≈'+fmtUsd(e.usd):'');
 }
+// A heuristic link's arrow (add-tornado-linking decision 9): a possible pairing, never a transfer.
+const heurLabel=e=>`possible · ${e.heuristic.confidence}`;
+const heurTitle=e=>`Possible withdrawal of a Tornado Cash deposit (heuristic: ${e.heuristic.method}, ${e.heuristic.confidence})\n`+
+  `${e.heuristic.value} ${e.heuristic.symbol} · deposit ${short(e.heuristic.deposit_tx)} · withdrawal ${short(e.heuristic.withdrawal_tx)}\n`+
+  'A lead, not a transfer and not proof — click to open the withdrawal';
 const ARROW_PER_PAGE=200;           // one /api/transfers request lists an auto-trace arrow
 let arrowSeq=0;
 // The panel lists an arrow's transactions: from the journal when every row is there,
@@ -650,10 +656,11 @@ function drawnSet(J,fanout){
   for(const s of J.steps){
     if(s.auto) s.graph.nodes.forEach(n=>shown.add(n.id));
     else if(s.expand) s.addresses.forEach(a=>shown.add(a));
+    else if(s.heuristic){ shown.add(s.heuristic.from); shown.add(s.heuristic.to); }
   }
   const pending=[];
   J.steps.forEach((s,i)=>{
-    if(s.auto||s.expand) return;
+    if(s.auto||s.expand||s.heuristic) return;
     const a=s.address, grp=new Map();
     shown.add(a);
     for(const r of s.edges){
@@ -886,6 +893,12 @@ function journalGraph(J){
   }
   J.steps.forEach((s,i)=>{
     if(s.auto||s.expand) return;
+    if(s.heuristic){                  // a dashed lead, not a transfer (add-tornado-linking decision 8)
+      const h=s.heuristic;
+      arrows.set(`${h.from}|${h.to}|heuristic`,{from:h.from,to:h.to,symbol:h.symbol,value:h.value,tx:0,usd:null,rows:[],
+        summary:false,left:true,kind:'heuristic',method:h.method,confidence:h.confidence,heuristic:{...h}});
+      return;
+    }
     for(const r of s.edges){
       const out=r.from===s.address, cp=out?r.to:r.from;
       const sid=where.get(`${i}|${out?'out':'in'}|${r.symbol}|${cp}`);
@@ -902,7 +915,7 @@ function journalGraph(J){
   // one arrow per (from, to, symbol); an auto-trace arrow already totals its pair,
   // so rows added on top of it are listed with it but not counted twice
   for(const a of arrows.values()){
-    if(a.auto) continue;
+    if(a.auto||a.heuristic) continue;
     a.tx=a.rows.length;
     a.value=Number(a.rows.reduce((t,r)=>t+(Number(r.value)||0),0).toFixed(8));
   }
@@ -1056,6 +1069,8 @@ async function inspect(addr){
     ]);
     const cl = UTXO.includes(c)
       ? await api(`/api/cluster?address=${q(addr)}&chain=${c}`).catch(e=>({error:e.message})) : null;
+    const tl = c==='eth'
+      ? await api(`/api/tornado-links?address=${q(addr)}&chain=eth`).catch(()=>null) : null;
     // A label is a claim about who controls an address — show what backs it.
     let ev={known:false};
     try{ ev=await api(`/api/evidence?address=${q(addr)}`); }catch{}
@@ -1116,12 +1131,59 @@ async function inspect(addr){
           `<span class="mono">${esc(short(x.funder))}</span> · ${x.value.toFixed(3)} ${x.terminal?pill(x.funder_type,x.funder_label||x.funder_type):''}`)).join(''));
     }
     if(cl) h+=`<div id="clusterCard">${clusterHtml(cl)}</div>`;
+    if(tl) h+=tornadoHtml(tl,!!journal&&journal.chain==='eth');
     if(seq!==inspectSeq) return;
     $('#sideOverview').innerHTML=h;
     if(cl) bindCluster(addr,c,seq);
+    if(tl) bindTornado(addr,tl);
   }catch(e){ if(seq===inspectSeq) $('#sideOverview').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
 }
 
+// ---------- Tornado Cash candidates (add-tornado-linking decision 8) ----------
+// The Overview card. Pure: r the /api/tornado-links answer, canAdd whether a step graph
+// on Ethereum is open. Nothing when the address has no pool deposit or withdrawal.
+function tornadoHtml(r,canAdd){
+  if(!r||r.error||!(r.deposits||[]).concat(r.withdrawals||[]).length) return '';
+  const item=(it,k,i)=>{
+    const e=it.event, dep=e.kind==='deposit';
+    const head=`<div><b>${dep?'Deposit':'Withdrawal'} of ${esc(e.amount)} ${esc(e.asset||'')}</b> · Tornado Cash: ${esc(e.pool_name||'')} pool · ${fmtTs(e.time)}</div>`+
+      (it.note?`<div class="muted">${esc(it.note)}</div>`:'');
+    const rows=(it.candidates||[]).map((c,j)=>{
+      const o=c.other, who=dep?o.recipient:o.sender;
+      const meth=(c.methods||[]).map(m=>`${esc(m.method)} (${esc(m.confidence)})`).join(', ')||'time order only';
+      return `<div class="kv"><span class="mono" title="${esc(who||'')}">${esc(short(who||'(sender unknown)'))}</span>
+        <span>${esc(c.confidence)} · ${meth}`+
+        (canAdd&&who?` <a href="#" class="tlAdd" data-k="${k}" data-i="${i}" data-j="${j}">Add to graph</a>`:'')+`</span></div>`;
+    }).join('');
+    return head+rows;
+  };
+  const body=(r.deposits||[]).map((it,i)=>item(it,'deposits',i)).join('')+(r.withdrawals||[]).map((it,i)=>item(it,'withdrawals',i)).join('');
+  return card('Tornado Cash (heuristic)',
+    `<div class="muted">Possible pairings found by heuristics — leads, not transfers and not proof. They concern someone's privacy; check before acting.</div>`+body);
+}
+function bindTornado(addr,r){
+  document.querySelectorAll('.tlAdd').forEach(a=>a.onclick=ev=>{
+    ev.preventDefault();
+    const it=r[a.dataset.k][Number(a.dataset.i)], c=it.candidates[Number(a.dataset.j)];
+    const res=addHeuristic(tornadoStep(addr,it,c));
+    setStatus(res.refused||(res.added?'added a possible pairing (heuristic) to the graph':'already on the graph'),!!res.refused);
+  });
+}
+// The step for one candidate: from the investigated address to the other side. Pure.
+function tornadoStep(addr,it,c){
+  const e=it.event, o=c.other, dep=e.kind==='deposit';
+  return {heuristic:{method:c.method,confidence:c.confidence,from:addr,to:dep?o.recipient:o.sender,pool:e.pool,
+    deposit_tx:dep?e.tx:o.tx,withdrawal_tx:dep?o.tx:e.tx,value:Number(e.amount)||0,symbol:e.asset||'ETH'}};
+}
+function addHeuristic(step){
+  if(!journal) return {added:0,refused:'open a step-by-step graph first'};
+  const h=step.heuristic;
+  if(journal.steps.some(s=>s.heuristic&&s.heuristic.from===h.from&&s.heuristic.to===h.to)) return {added:0,refused:null};
+  const refused=capRefusal(journal,step,0);
+  if(refused) return {added:0,refused};
+  journal.steps.push(step); journal.dirty=true; redraw();
+  return {added:1,refused:null};
+}
 // Leads beside the label (add-custodial-mixers): a member of a mixer's stored cluster.
 // Pure: hs the `heuristics` list of /api/profile; never changes label, type or risk.
 function leadsHtml(hs){
@@ -1934,6 +1996,15 @@ function shaped(o,fields,need,what){
 }
 const capsText=c=>`the file exceeds the graph caps (at most ${c.nodes} addresses and ${c.transfers} transfers)`;
 
+// A heuristic link checked as steptrace.heuristic_step checks it.
+const HEUR_FIELDS={method:'s',confidence:'s',from:'s',to:'s',pool:'s',deposit_tx:'s',withdrawal_tx:'s',value:'n',symbol:'s'};
+function heuristicStep(h){
+  const x=shaped(h,HEUR_FIELDS,Object.keys(HEUR_FIELDS),'a heuristic link');
+  if(!x.method.startsWith('tornado-')||!['high','medium','low'].includes(x.confidence)||x.from===x.to)
+    throw new Error('a heuristic link has a bad method, confidence or ends');
+  return x;
+}
+
 function investigationFile(J){
   const on=new Set(journalGraph(J).nodes.filter(n=>!n.sum).map(n=>n.id)), notes={};
   for(const [a,t] of Object.entries(J.notes||{})) if(on.has(a)&&t.trim()) notes[a]=t;   // an undone address takes its note away
@@ -1941,6 +2012,7 @@ function investigationFile(J){
           saved:new Date().toISOString().replace(/\.\d+Z$/,'Z'),
           steps:J.steps.map(s=>s.auto?{auto:true,address:s.address,graph:s.graph}
                               :s.expand?{expand:s.expand,addresses:s.addresses}
+                              :s.heuristic?{heuristic:{...s.heuristic}}
                                      :{address:s.address,keys:s.keys,edges:s.edges}),
           notes};
 }
@@ -1972,6 +2044,8 @@ function readInvestigation(text){
       if(g.nodes.length>LIMITS_MAX.nodes||g.edges.length>LIMITS_MAX.transfers) throw new Error(maxText);
     }else if(fmt===2&&own(s,'expand')){
       if(!Array.isArray(s.addresses)||s.addresses.length>LIMITS_MAX.nodes) throw new Error('an expand step has bad addresses');
+    }else if(fmt===2&&own(s,'heuristic')){
+      if(!isObj(s.heuristic)) throw new Error('a heuristic step has no link');
     }else{
       if(!Array.isArray(s.edges)) throw new Error('a step has no edges');
       rows+=s.edges.length;
@@ -2001,6 +2075,7 @@ function readInvestigation(text){
       if(!s.addresses.length||!s.addresses.every(a=>fieldOk('s',a))) throw new Error('an expand step has bad addresses');
       return {expand:s.expand,addresses:[...s.addresses]};
     }
+    if(fmt===2&&own(s,'heuristic')) return {heuristic:heuristicStep(s.heuristic)};
     if(!fieldOk('s',s.address)) throw new Error('a step has a bad address');
     if(!s.edges.length) throw new Error('a step has no transfers');
     const edges=s.edges.map(r=>{

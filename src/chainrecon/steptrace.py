@@ -228,6 +228,19 @@ NODE_FIELDS = {"id": "s", "short": "s", "type": "s", "label": "s?", "root": "b",
 ARROW_FIELDS = {"from": "s", "to": "s", "value": "n", "tx": "n", "usd": "n?", "memo": "s"}
 ROW_FIELDS = {"key": "s", "hash": "s?", "from": "s", "to": "s", "value": "n", "symbol": "s", "timestamp": "n?",
               "counterparty": "s?", "cp_type": "s?", "cp_label": "s?"}
+# A heuristic link the investigator added (add-tornado-linking decision 8): drawn as a
+# dashed arrow, never a transfer, so it counts toward addresses and not transfers.
+HEUR_FIELDS = {"method": "s", "confidence": "s", "from": "s", "to": "s", "pool": "s", "deposit_tx": "s",
+               "withdrawal_tx": "s", "value": "n", "symbol": "s"}
+HEUR_CONFIDENCE = ("high", "medium", "low")
+
+
+def heuristic_step(h, max_tx: int = 10_000) -> Dict:
+    """A heuristic step's link checked and copied (raises InvestigationError)."""
+    x = _shaped(h, HEUR_FIELDS, tuple(HEUR_FIELDS), "a heuristic link", max_tx)
+    if not x["method"].startswith("tornado-") or x["confidence"] not in HEUR_CONFIDENCE or x["from"] == x["to"]:
+        raise InvestigationError("a heuristic link has a bad method, confidence or ends")
+    return x
 
 
 class InvestigationError(ValueError):
@@ -291,9 +304,11 @@ def drawn(seed: str, steps: List[Dict], fanout: int) -> Dict:
             shown.update(n["id"] for n in s["graph"]["nodes"])
         elif "expand" in s:
             shown.update(s["addresses"])
+        elif "heuristic" in s:
+            shown.update((s["heuristic"]["from"], s["heuristic"]["to"]))
     pending = []
     for i, s in enumerate(steps):
-        if s.get("auto") or "expand" in s:
+        if s.get("auto") or "expand" in s or "heuristic" in s:
             continue
         a = s["address"]
         shown.add(a)
@@ -365,6 +380,9 @@ def check_investigation(f, limits: Optional[Dict] = None, chain_names=None) -> D
         elif fmt == 2 and "expand" in s:
             if not isinstance(s.get("addresses"), list) or len(s["addresses"]) > max_nodes:
                 raise InvestigationError("an expand step has bad addresses")
+        elif fmt == 2 and "heuristic" in s:
+            if not isinstance(s.get("heuristic"), dict):
+                raise InvestigationError("a heuristic step has no link")
         else:
             if not isinstance(s.get("edges"), list):
                 raise InvestigationError("a step has no edges")
@@ -404,6 +422,9 @@ def check_investigation(f, limits: Optional[Dict] = None, chain_names=None) -> D
                 raise InvestigationError("an expand step has bad addresses")
             steps.append({"expand": s["expand"], "addresses": list(s["addresses"])})
             continue
+        if fmt == 2 and "heuristic" in s:
+            steps.append({"heuristic": heuristic_step(s["heuristic"], max_tx)})
+            continue
         if not _str(s.get("address")):
             raise InvestigationError("a step has a bad address")
         if not s["edges"]:
@@ -426,7 +447,7 @@ def check_investigation(f, limits: Optional[Dict] = None, chain_names=None) -> D
     # as the page counts: an auto-trace arrow's tx, plus added rows not on such an arrow
     # (a row added on an auto arrow is listed with it, its total already counted)
     on_auto = {(e["from"], e["to"], auto["symbol"]) for e in auto["edges"]} if auto else set()
-    n_tx = sum(1 for s in steps if not s.get("auto") and "expand" not in s for r in s["edges"]
+    n_tx = sum(1 for s in steps if not s.get("auto") and "expand" not in s and "heuristic" not in s for r in s["edges"]
                if (r["from"], r["to"], r["symbol"]) not in on_auto)
     n_tx += sum(int(e.get("tx") or 0) for e in auto["edges"]) if auto else 0
     if n_nodes > max_nodes or n_tx > max_tx:
@@ -585,6 +606,13 @@ def to_graph(f: Dict, facts: Optional[Dict[str, Dict]] = None, group: str = "non
     for i, s in enumerate(steps):
         if s.get("auto") or "expand" in s:
             continue
+        if "heuristic" in s:
+            h = s["heuristic"]
+            arrows[(h["from"], h["to"], "heuristic")] = {
+                "from": h["from"], "to": h["to"], "symbol": h["symbol"], "value": h["value"], "tx": 0, "usd": None,
+                "rows": [], "summary": False, "left": True, "kind": "heuristic", "method": h["method"],
+                "confidence": h["confidence"], "heuristic": dict(h)}
+            continue
         for r in s["edges"]:
             out = r["from"] == s["address"]
             cp = r["to"] if out else r["from"]
@@ -599,7 +627,7 @@ def to_graph(f: Dict, facts: Optional[Dict[str, Dict]] = None, group: str = "non
                                                            "tx": 0, "usd": None, "rows": [], "summary": bool(sid)})
             a["rows"].append(r)
     for a in arrows.values():
-        if not a.get("auto"):
+        if not a.get("auto") and not a.get("heuristic"):
             a["tx"] = len(a["rows"])
             a["value"] = round(sum(float(r.get("value") or 0) for r in a["rows"]), 8)
     for a, n in nodes.items():

@@ -31,6 +31,17 @@ METHODS: Dict[str, str] = {
                          "is a Lightning channel, so payments inside it are off-chain",
     "mixer-cluster": "addresses that co-signed inputs with a custodial mixer's published addresses "
                      "are probably that mixer's wallets",
+    "tornado-address-match": "the address that deposited into a Tornado Cash pool also received a withdrawal "
+                             "from it, so the withdrawal probably pays out that deposit",
+    "tornado-gas-price": "a deposit and a withdrawal (no relayer, before London) paid the same gas price and no "
+                         "other transaction of the pool near them did, so one wallet probably sent both",
+    "tornado-linked-addresses": "the depositor and the recipient moved funds between each other outside Tornado "
+                                "Cash, so they are probably one party",
+    "tornado-multi-denomination": "one address deposited a mix of Tornado Cash pools within a day and one address "
+                                  "withdrew exactly the same mix within a day, so the withdrawals probably pay out "
+                                  "those deposits",
+    "tornado-fifo": "matched first-in, first-out in time order within the pool; it is the weakest rule and "
+                    "says only which withdrawals are nearest",
     "xmr-atomic-swap": "a P2WSH output spent with the script <A> CHECKSIGVERIFY <B> CHECKSIG is the lock "
                        "of a BTC→Monero atomic swap, so the other side of the trade is on Monero",
 }
