@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Incident catalogue is curated and cited
-ChainRecon SHALL ship a curated catalogue of hack incidents in which every record has an id, name, date, chains, a short description and at least one source of kind victim, law-enforcement or court with a URL. Attribution SHALL name who made it. A record that fails these rules SHALL stop the catalogue load with the record's id and the field. No hacks list SHALL be downloaded.
+ChainRecon SHALL ship a curated catalogue of hack incidents in which every record has an id, name, date, chains, a short description and at least one source of kind victim, vendor, law-enforcement or court with a URL. Attribution SHALL name who made it. A record that fails these rules SHALL stop the catalogue load with the record's id and the field. No hacks list SHALL be downloaded.
 
 #### Scenario: Record without a primary source
 - **WHEN** a record's only source is of kind research
@@ -12,7 +12,7 @@ ChainRecon SHALL ship a curated catalogue of hack incidents in which every recor
 - **THEN** it is refused at load
 
 ### Requirement: Incident addresses are cited or linked by name
-An address SHALL belong to an incident only when a curated address entry names the incident and its own source (cited), or when an imported label typed as a hack, on one of the incident's chains, has a name starting with one of the incident's aliases of two or more words (linked by name). Every output SHALL say which kind of link it shows.
+An address SHALL belong to an incident only when a curated address list in the incident record or a curated address entry names the incident with its own source, and its checksum is valid (cited), or when an imported label typed as a hack, on one of the incident's chains, has a name starting with one of the incident's aliases of two or more words (linked by name). Every output SHALL say which kind of link it shows.
 
 #### Scenario: Name link
 - **WHEN** `ronin-2022` has the alias "ronin bridge exploiter" and wallet-attribution has a `hack` label "Ronin Bridge Exploiter 3" on Ethereum

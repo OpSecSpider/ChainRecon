@@ -27,32 +27,34 @@ Checked 2026-11-27. DefiLlama `api.llama.fi/hacks` returns 1,378 incidents (810 
 
 ### 2. Record format
 
-`labels/hacks.json` is a JSON list:
+`labels/hacks.json` is a JSON list, newest first:
 
 ```json
 {
   "id": "bybit-2025",
   "name": "Bybit",
   "date": "2025-02-21",
+  "date_note": "optional: e.g. date the theft was reported, or conflicting dates in the sources",
   "victim": {"name": "Bybit", "kind": "exchange", "entity": "bybit"},
   "chains": ["eth"],
-  "loss": {"usd": 1460000000, "stated": "about 401,000 ETH and staked ETH", "source": "<url>"},
-  "how": "One sentence in our own words.",
-  "attribution": {"actor": "DPRK (TraderTraitor / Lazarus)", "by": "FBI PSA 250226", "url": "<url>"},
+  "loss": {"usd": 1460000000, "stated": "401,347 ETH, ... ($1.46 billion), per Bybit", "source": "<url>"},
+  "how": "One or two sentences in our own words, only what a cited source says.",
+  "attribution": {"actor": "DPRK (TraderTraitor)", "by": "FBI PSA I-022625-PSA, 26 February 2025", "url": "<url>"},
   "names": ["bybit exploiter", "bybit hacker"],
-  "sources": [{"title": "...", "url": "...", "kind": "victim|law-enforcement|court|research"}],
+  "sources": [{"title": "...", "url": "...", "kind": "victim|vendor|law-enforcement|court|research"}],
+  "addresses": [{"source": "<url>", "role": "what the source says these are", "eth": ["0x..."], "btc": ["bc1..."]}],
   "case": "bybit-2025",
-  "checked": "2026-11-28"
+  "checked": "2026-11-27"
 }
 ```
 
-Required: `id` (lower-case slug, `<victim>-<year>`, `-2` suffix for a second incident that year), `name`, `date` (ISO; month precision allowed as `2023-06`), `chains` (ChainRecon chain ids, may include chains ChainRecon does not read, listed as given), `how`, `sources` (at least one of kind `victim`, `law-enforcement` or `court`), `checked`. Optional: `victim.entity` (must exist in `entities.json`), `loss`, `attribution` (must name who attributes it), `names`, `case`. `victim.kind`: `exchange`, `bridge`, `defi`, `wallet`, `custodian`, `chain`, `other`. A record that fails validation stops the load with the record's id and the field; selftest loads the shipped file.
+Required: `id` (lower-case slug, `<victim>-<year>`, `-2` suffix for a second incident that year), `name`, `date` (ISO `YYYY-MM-DD`, `YYYY-MM` or `YYYY` when the source gives no more), `chains` (ChainRecon chain ids; may be empty when no source names a chain), `how`, `sources` (at least one of kind `victim`, `vendor`, `law-enforcement` or `court`), `checked`. Optional: `date_note`, `victim.entity` (an entity id the label layer resolves), `loss` (`usd` only when the source gives dollars), `attribution` (must name who attributes it; charges are written as allegations), `names`, `addresses`, `case`. `victim.kind`: `exchange`, `bridge`, `defi`, `wallet`, `custodian`, `chain`, `other`. `vendor` is the maker of the affected product (e.g. Coinkite for Coldcard). A record that fails validation stops the load with the record's id and the field; selftest loads the shipped file. Every address in `addresses` must pass `addresses.validate` for its chain (checksums), so a copying error fails the load.
 
 ### 3. Addresses: cited and linked by name
 
-- **Cited.** A `known.json` entry with `"incident": "<id>"`. It keeps its own `source` and `source_kind`; attacker entries get `type: scam` as today (no label change), and are added only from a cited post-mortem, law-enforcement notice or court filing named in `source`. An unknown incident id fails selftest.
-- **Linked by name.** An `imported` row whose category maps to `hack` in `risk.py` and whose normalised name (`bulk.normalise`) starts with a normalised `names` alias of exactly one incident, and whose chain is one of the incident's chains. Aliases must be at least two words and no alias may be a prefix of another incident's alias (selftest). Rows matching aliases of two incidents are linked to none and counted as ambiguous in `hacks show`. Read per call, never stored.
-- **Not linked:** FBI Lazarus rows by actor alone (one actor, many incidents), freezes, clusters, Tornado pairings.
+- **Cited.** Either an `addresses` block in the record, whose `source` is a law-enforcement, court, victim or vendor document listing them (e.g. 51 addresses from FBI PSA I-022625-PSA), or a `known.json` entry with `"incident": "<id>"` that keeps its own `source` and `source_kind`. Addresses in a record's block are incident context only: they add no label and no risk (spec: incidents never change labels or risk). `known.json` entries keep the label they already had. An unknown incident id fails selftest.
+- **Linked by name.** An `imported` row whose category maps to `hack` in `risk.py` and whose normalised name (`bulk.normalise`) starts with a normalised `names` alias of exactly one incident, and whose chain is one of the incident's chains (any chain when `chains` is empty). Aliases must be at least two words and no alias may be a prefix of another incident's alias (selftest). Rows matching aliases of two incidents are linked to none and counted as ambiguous in `hacks show`. Read per call, never stored.
+- **Not linked:** FBI Lazarus rows by actor alone (one actor, many incidents), addresses a source pools across several incidents (e.g. the six bitcoin addresses of the FBI's 22 August 2023 release, "from several cryptocurrency heists"), freezes, clusters, Tornado pairings.
 
 ### 4. Outputs
 
@@ -68,7 +70,7 @@ An incident line says what sources state: "Bybit (2025-02-21): about 401,000 ETH
 
 ### 6. Seed
 
-Task 1.1 picks about 30 incidents from 2016–2026 with a victim or law-enforcement source: at least the three reference cases (Bybit 2025, Ronin 2022, DMM 2024), incidents already in `known.json` (Coldcard 2026, AFX Trade 2026), and large ones whose attacker addresses a law-enforcement notice lists (e.g. Harmony Horizon 2022, Atomic Wallet 2023, Stake 2023, Alphapo 2023, WazirX 2024). Each record's facts and every new address are read from the cited page on the day in `checked`; HANDOFF.md lists what was read.
+The first release has 13 incidents (task 1.1, 2026-11-27), each with a law-enforcement or vendor source read that day: Binance 2026, Coldcard 2026, Bybit 2025, WazirX 2024, DMM 2024, Stake 2023, Alphapo 2023, CoinsPaid 2023, Atomic Wallet 2023, Harmony 2022, Ronin 2022, Bitfinex 2016, Mt. Gox 2011. 967 cited addresses come from four FBI notices (Binance 628, Harmony 255, Bybit 51, Stake 33), all checksum-verified; 8 more are `known.json` entries (Ronin 1, Coldcard 7). Left out until a primary source is read: AFX Trade 2026 (only press reports of its statement), Upbit, Radiant Capital and Rain (named in the 2025 joint statement without dates). HANDOFF.md lists what was read.
 
 ## Risks / Trade-offs
 

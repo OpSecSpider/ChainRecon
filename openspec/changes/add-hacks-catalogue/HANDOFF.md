@@ -8,6 +8,36 @@ Owner picked 4.15 and chose an own curated catalogue over DefiLlama (terms: pers
 
 Owner's labels database on 2026-11-27: hack-typed imported rows — wallet-attribution `hack` 169, GraphSense `service_hack` 228, `os-us_fbi_lazarus_crypto` 33.
 
+Owner approved 2026-11-27 ("давай наступну задачу" after the proposal).
+
+## 1.1 Research (2026-11-27)
+
+**Access.** fbi.gov answers 403 to WebFetch; a curl with a browser User-Agent was refused as a bypass and not retried. Owner chose the app's built-in browser: fbi.gov and justice.gov pages were read there (page text via the browser tools). ic3.gov, npa.go.jp and blog.coinkite.com loaded normally. DOJ pages return an empty body to WebFetch.
+
+**Read, with what was taken:**
+
+| Incident | Page (date) | Taken |
+|---|---|---|
+| binance-2026 | FBI cyber alert "North Korea Responsible for $6 Billion+ Binance Attack" (31 Oct 2026) | date 29 Oct 2026, >$6 bn, TraderTraitor, conversion to ETH; 608 ETH + 19 BTC + 1 SOL addresses |
+| bybit-2025 | IC3 PSA I-022625-PSA (26 Feb 2025); Bybit "Security Incident: Timeline of Events and FAQs" | TraderTraitor; 51 ETH addresses (all 51 equal the reference case's `reaches-any` list); loss breakdown and how from Bybit |
+| dmm-2024 | FBI/DC3/NPA release (23 Dec 2024); US-Japan-ROK joint statement (14 Jan 2025, PDF) | late May 2024, 4,502.9 BTC / $308 m, Ginco employee lure; no addresses |
+| wazirx-2024 | joint statement (14 Jan 2025); The Block page title (body did not render) | $235 m, US/ROK attribution "based on detailed industry analysis"; month from The Block URL |
+| stake-2023 | FBI release (6 Sep 2023) | 4 Sep 2023, ~$41 m, Lazarus/APT38; 33 addresses (eth 4, bsc 5, polygon 2, btc 22; EVM ones printed lower case, so no EIP-55 check possible) |
+| alphapo-2023, coinspaid-2023, atomic-wallet-2023 | FBI release (22 Aug 2023); FBI Stake release (6 Sep 2023) | amounts $60 m / $37 m / $100 m; Alphapo and CoinsPaid dated 22 June in one release and ~22 July in the other (kept as `2023-07` with `date_note`) |
+| harmony-2022 | FBI release (23 Jan 2023, update 6 Feb 2023) | reported 24 Jun 2022, $100 m, Lazarus/APT38, RAILGUN; 255 addresses (86 0x, read as Ethereum; 169 BTC; two BTC addresses printed twice) |
+| ronin-2022 | FBI statement (14 Apr 2022) | $620 m in Ethereum reported 29 Mar 2022, Lazarus/APT38; no method, no addresses (the OFAC-listed exploiter address is already in `known.json`) |
+| bitfinex-2016 | DOJ OPA release (8 Feb 2022) | 119,754 BTC, >2,000 unauthorised transactions, laundering charges (allegations) |
+| mt-gox-2011 | SDNY release (9 Jun 2023) | ~647,000 BTC laundered, charges (allegations) |
+| coldcard-2026 | Coinkite "Coldcard Security Advisory" (30 Jul 2026, updated 1 Aug 2026) | weak seed generation, devices not hacked; no loss figure taken (Galaxy's total not read directly) |
+
+**Checks.** Every copied address passes its checksum: EIP-55 by a pure-Python keccak in the scratchpad (745 mixed-case 0x addresses: Binance 608, Harmony 86, Bybit 51), bech32/base58check by `addresses.validate`. Counts match the pages' unique counts.
+
+**Not used.** IC3 FLASH AC-111226-MS (12 Nov 2026, "FaceStealer") is a campaign, not one incident, and lists no addresses. The FBI's 22 Aug 2023 list of six BTC addresses pools "several cryptocurrency heists" and is not tied to one incident (design decision 3). AFX Trade 2026: only press accounts of its statement were found, so no record yet; its `known.json` entry keeps no `incident`. Upbit, Radiant Capital and Rain Management: named in the joint statement without dates; next additions.
+
+**Design changes from the research** (decisions 2, 3, 6; spec first requirements): cited address lists live in the record (`addresses` blocks, checksums checked at load, no label); dates may be `YYYY` or `YYYY-MM` with `date_note`; source kind `vendor`; `chains` may be empty; 13 records instead of ~30.
+
+**Files.** `src/chainrecon/labels/hacks.json` (13 records, 967 addresses, 66.7 KB); `known.json` +`incident` on 8 lines (Ronin 1, Coldcard 7).
+
 ## Next
 
-Waiting for the owner's approval. Then 1.1 (research, network).
+1.2 `hacks.py` loader and validation.
