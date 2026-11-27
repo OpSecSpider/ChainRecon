@@ -46,6 +46,16 @@ Found: `addresses.validate` never verified EIP-55 ("capitalisation present but u
 
 Selftest section 179 (26 checks); 1548/0.
 
+## 2.1 Addresses (2026-11-27)
+
+`hacks.addresses(id)` → `{cited, linked, ambiguous}`; `hacks.for_address(addr)` → the incidents with link kind. Cited rows come from the record's blocks and `known.json` `incident` entries (index built once); name links are read from `imported` per call (rows whose category text has hack/heist/exploit, then `risk.label_category == "hack"`), skipping `os-us_fbi_lazarus_crypto` and hidden rows. The module's import is now `addresses as addrs` (the new `addresses()` shadowed it).
+
+Changed from design: the cross-incident alias prefix rule is dropped. It made a second incident of the same victim impossible to alias; ambiguity is handled at link time instead (spec "Ambiguous name").
+
+**Owner's database (read-only check):** ronin-2022 1 cited + 8 linked (GraphSense "Ronin bridge exploiter 4–8", wallet-attribution "Ronin Bridge Exploiter 2/3/9" — one GraphSense "Ronin bridge exploiter" row is the cited OFAC address); bitfinex-2016 99 linked and mt-gox-2011 2 linked after the aliases were shortened to "bitfinex hack" / "mt gox hack" (GraphSense names are "Bitfinex hack", "Mtgox hack"); the rest 0 linked. GraphSense also has 44 BTC "binance hack" rows: the 2019 Binance theft, not binance-2026, so binance-2026 has no "binance hack" alias. A binance-2019 record needs a primary source first. 0.67 s for five `addresses()` calls.
+
+Selftest section 180 (11 checks); 1559/0.
+
 ## Next
 
-2.1 `hacks.addresses(id)` and `hacks.for_address(addr)`: cited and name-linked.
+2.2 CLI `hacks list` and `hacks show`.

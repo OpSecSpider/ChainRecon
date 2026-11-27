@@ -11970,7 +11970,7 @@ try:
     hacks179.validate([copy179.deepcopy(GOOD179), other179], curated_ids=set()); pre179 = None
 except hacks179.CatalogueError as e:
     pre179 = (e.rec_id, e.field)
-check("an alias that is a prefix of another incident's alias is refused", pre179 and pre179[1] == "names", str(pre179))
+check("two incidents may share the start of an alias (links that fit both are ambiguous, section 180)", pre179 is None, str(pre179))
 many179 = []
 for i in range(1001):
     rec = copy179.deepcopy(GOOD179); rec["id"] = f"x{i}-2024"; rec.pop("names"); many179.append(rec)
@@ -11997,6 +11997,75 @@ check("an unknown incident in a known.json entry is reported",
       hacks179.check_known({"0xabc": {"name": "x", "incident": "nope-2020"}}) == ["0xabc: unknown incident 'nope-2020'"])
 check("tagged known.json entries keep their label: the incident adds a field, nothing else",
       all(v.get("type") in ("scam", "sanctioned") for v in tagged179.values()))
+
+section("180. Incident addresses: cited from the catalogue and known.json, linked by name from hack labels on the incident's chains; ambiguous, other chains, other types, FBI rows and hidden rows are not linked (add-hacks-catalogue 2.1)")
+from chainrecon.labels import bulk as bulk180, labels as labels180
+import sqlite3 as sqlite180
+X180, A1, A2, A3, A4, A5, A6, A7 = ["0x" + f"{i:02x}" * 20 for i in range(0x81, 0x89)]
+CAT180 = [
+    dict(copy179.deepcopy(GOOD179), id="alpha-2024", name="Alpha bridge", names=["alpha bridge exploiter"],
+         addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [X180]}]),
+    dict(copy179.deepcopy(GOOD179), id="beta-2024", name="Beta", names=["alpha bridge exploiter 9"], addresses=[]),
+    dict(copy179.deepcopy(GOOD179), id="gamma-2023", date="2023", name="Gamma", chains=[], names=["gamma hacker"],
+         addresses=[]),
+]
+dir180 = Path179(tempfile.mkdtemp())
+(dir180 / "hacks.json").write_text(json179.dumps(CAT180))
+old180 = hacks179.PATH
+hacks179.PATH = dir180 / "hacks.json"; hacks179._reset()
+
+
+def row180(key, name, chain="eth", category="hack", typ="scam"):
+    return {"key": key, "chain": chain, "name": name, "type": typ, "category": category, "upstream": "",
+            "licence": "test", "imported_at": "2026-11-27", "lastmod": "", "confidence": "", "strength": 2,
+            "kind": "", "actor": ""}
+
+
+meta180 = {"source": "fixture", "source_kind": "research", "url": "", "licence": "test", "imported_at": "2026-11-27"}
+bulk180.replace_dataset(dict(meta180, dataset="fx-hack180", title="hack fixture"), [
+    row180(A1, "Alpha Bridge Exploiter 3"), row180(A2, "Alpha Bridge Exploiter 4", chain="bsc"),
+    row180(A3, "Alpha Bridge Exploiter 9"), row180(A4, "Alpha Bridge Exploiter Hot", category="exchange", typ="exchange"),
+    row180(A5, "Gamma Hacker 1", chain="btc"), row180(A6, "Alpha Bridge Exploiter 5"),
+    row180(X180, "Alpha Bridge Exploiter 1")])
+bulk180.replace_dataset(dict(meta180, dataset="os-us_fbi_lazarus_crypto", title="FBI fixture"),
+                        [row180(A7, "Alpha Bridge Exploiter 8")])
+bulk180._reset()
+bulk180.hide(A6, "fx-hack180", "test")
+tables180 = {r[0] for r in sqlite180.connect(bulk180.DB_PATH).execute("SELECT name FROM sqlite_master")}
+ad180 = hacks179.addresses("alpha-2024")
+check("the catalogue's own address is cited with its source and role",
+      [(r["address"], r["link"], r["via"]) for r in ad180["cited"]] == [(X180, "cited", "catalogue")]
+      and ad180["cited"][0]["source"] == "https://example.gov/n", str(ad180["cited"]))
+check("a hack label whose name starts with the alias, on the incident's chain, is linked by name with its dataset and name",
+      [(r["address"], r["via"], r["upstream_name"]) for r in ad180["linked"]] == [(A1, "fx-hack180", "Alpha Bridge Exploiter 3")],
+      str(ad180["linked"]))
+check("a name fitting two incidents is linked to neither and counted", ad180["ambiguous"] == 1
+      and not hacks179.addresses("beta-2024")["linked"] and hacks179.addresses("beta-2024")["ambiguous"] == 1,
+      str((ad180["ambiguous"], hacks179.addresses("beta-2024"))))
+check("not linked: another chain, a label not typed as a hack, an FBI row, a hidden row, an already cited address",
+      not {A2, A4, A7, A6, X180} & {r["address"] for r in ad180["linked"]})
+check("a record naming no chain links on any chain",
+      [r["address"] for r in hacks179.addresses("gamma-2023")["linked"]] == [A5])
+fa180 = hacks179.for_address(X180)
+check("for_address: a cited address answers with its incident and link kind",
+      [(r["incident"], r["link"]) for r in fa180] == [("alpha-2024", "cited")], str(fa180))
+check("for_address: a name-linked address answers with the dataset and upstream name",
+      [(r["incident"], r["link"], r["upstream_name"]) for r in hacks179.for_address(A1)]
+      == [("alpha-2024", "name", "Alpha Bridge Exploiter 3")])
+check("for_address: ambiguous, other-chain, FBI and hidden addresses belong to no incident",
+      all(hacks179.for_address(a) == [] for a in (A3, A2, A7, A6, "0x" + "99" * 20)))
+check("name links are computed, not stored: no new table in the labels database and the catalogue file unchanged",
+      {r[0] for r in sqlite180.connect(bulk180.DB_PATH).execute("SELECT name FROM sqlite_master")} == tables180
+      and json179.loads((dir180 / "hacks.json").read_text()) == CAT180)
+hacks179.PATH = old180; hacks179._reset()
+check("the shipped catalogue's known.json citation answers for the Ronin exploiter",
+      [(r["incident"], r["via"]) for r in hacks179.for_address("0x098B716B8Aaf21512996dC57EB0615e2383E2f96")]
+      == [("ronin-2022", "known.json")])
+check("the shipped Bybit record cites the 51 FBI addresses", len(hacks179.addresses("bybit-2025")["cited"]) == 51)
+bulk180.unhide(A6)
+for ds180 in ("fx-hack180", "os-us_fbi_lazarus_crypto"):
+    bulk180.drop_dataset(ds180)
+bulk180._reset()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

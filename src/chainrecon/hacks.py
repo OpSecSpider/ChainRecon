@@ -17,7 +17,7 @@ import re
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from chainrecon import addresses
+from chainrecon import addresses as addrs
 
 PATH = Path(__file__).parent / "labels" / "hacks.json"
 
@@ -143,16 +143,14 @@ def validate(records, curated_ids=None, eip55: bool = False) -> List[dict]:
                 if ch not in chains:
                     raise CatalogueError(rid, "addresses", f"chain {ch} not in the record's chains")
                 for a in lst:
-                    ok, why = addresses.validate(a, ch) if isinstance(a, str) else (False, "not text")
+                    ok, why = addrs.validate(a, ch) if isinstance(a, str) else (False, "not text")
                     if ok and eip55 and a.startswith("0x"):
-                        ok, why = addresses.check_eip55(a)
+                        ok, why = addrs.check_eip55(a)
                     if not ok:
                         raise CatalogueError(rid, "addresses", f"{ch} {a}: {why}")
-    # no alias may be a prefix of another incident's alias (decision 3)
-    for a, rid in aliases.items():
-        for b, other in aliases.items():
-            if other != rid and (b == a or b.startswith(a)):
-                raise CatalogueError(rid, "names", f"alias {a!r} is a prefix of {other}'s {b!r}")
+    # Two incidents may share an alias, or one alias may begin another's (Ronin
+    # 2022 and a later Ronin incident): a label whose name fits both is linked
+    # to neither and counted as ambiguous (decision 3).
     return records
 
 
@@ -169,8 +167,9 @@ def catalogue() -> List[dict]:
 
 
 def _reset() -> None:
-    global _CACHE
+    global _CACHE, _CITED
     _CACHE = None
+    _CITED = None
 
 
 def ids() -> set:
@@ -196,6 +195,137 @@ def find(name: str) -> dict:
     if len(hits) > 1:
         raise LookupError(f"{name!r} matches {', '.join(r['id'] for r in hits)}: give the id")
     raise LookupError(f"no incident {name!r} in the catalogue; `chainrecon hacks list` shows them")
+
+
+# ---------------------------------------------------------------- addresses (decision 3)
+
+# what one row of `imported` must be to be linked by name
+_HACK_SQL = ("SELECT key, chain, spelled, dataset, name, category, type FROM imported "
+             "WHERE category LIKE '%hack%' OR category LIKE '%heist%' OR category LIKE '%exploit%'")
+NO_LINK_DATASETS = {"os-us_fbi_lazarus_crypto"}   # one actor, many incidents: never linked by name
+
+_CITED: Optional[Dict[str, List[dict]]] = None
+
+
+def _cited_index() -> Dict[str, List[dict]]:
+    """lower-case address → cited rows: the record's address blocks and the
+    known.json entries naming an incident."""
+    global _CITED
+    if _CITED is None:
+        from chainrecon.labels import labels
+        idx: Dict[str, List[dict]] = {}
+        for r in catalogue():
+            for b in r.get("addresses") or []:
+                for ch, lst in b.items():
+                    if ch in ("source", "role"):
+                        continue
+                    for a in lst:
+                        idx.setdefault(a.lower(), []).append(
+                            {"incident": r["id"], "address": a, "chain": ch, "link": "cited",
+                             "via": "catalogue", "source": b["source"], "role": b["role"]})
+        seed = json.loads((Path(labels.__file__).parent / "known.json").read_text(encoding="utf-8"))
+        for a, v in seed.items():
+            if isinstance(v, dict) and v.get("incident"):
+                idx.setdefault(a.lower(), []).append(
+                    {"incident": v["incident"], "address": a, "chain": v.get("chain") or "", "link": "cited",
+                     "via": "known.json", "source": str(v.get("source") or ""), "role": str(v.get("name") or "")})
+        _CITED = idx
+    return _CITED
+
+
+def _forms() -> List[tuple]:
+    """(normalised alias, incident id, chains) for every alias in the catalogue."""
+    from chainrecon.labels import bulk
+    return [(bulk.normalise(a), r["id"], set(r["chains"])) for r in catalogue() for a in r.get("names") or []]
+
+
+def _is_hack(row: dict) -> bool:
+    from chainrecon import risk
+    return risk.label_category(row["dataset"], row.get("category") or "", row.get("type") or "") == "hack"
+
+
+def name_match(row: dict, forms: Optional[List[tuple]] = None) -> tuple:
+    """The incidents an imported row's name fits: ([ids], ambiguous?). A row is
+    considered only when it is typed as a hack, is not from a dataset that names
+    one actor for many incidents, and its chain is one of the incident's chains
+    (any chain when the record names none)."""
+    from chainrecon.labels import bulk
+    if row["dataset"] in NO_LINK_DATASETS or not _is_hack(row):
+        return [], False
+    name = bulk.normalise(row.get("name") or "")
+    if not name:
+        return [], False
+    hits = sorted({rid for form, rid, chains in (forms if forms is not None else _forms())
+                   if form and name.startswith(form) and (not chains or (row.get("chain") or "") in chains)})
+    if len(hits) > 1:
+        return [], True
+    return hits, False
+
+
+def _hack_rows() -> List[dict]:
+    from chainrecon.labels import bulk
+    c = bulk._db()
+    if c is None or not bulk._has_table(c, "imported"):
+        return []
+    cols = ("key", "chain", "spelled", "dataset", "name", "category", "type")
+    return [dict(zip(cols, r)) for r in c.execute(_HACK_SQL).fetchall()]
+
+
+def addresses(incident_id: str) -> dict:
+    """The incident's addresses: `cited` rows (catalogue blocks and known.json)
+    and `linked` rows (imported hack labels whose name fits one alias of this
+    incident only), plus how many hack labels fit this incident and another
+    (`ambiguous`). Name links are read from the local labels database on every
+    call and never stored."""
+    from chainrecon.labels import bulk
+    rec = find(incident_id)
+    rid = rec["id"]
+    cited, seen = [], set()
+    for rows in _cited_index().values():
+        for row in rows:
+            if row["incident"] == rid and row["address"].lower() + row["via"] not in seen:
+                seen.add(row["address"].lower() + row["via"])
+                cited.append(dict(row))
+    cited_keys = {r["address"].lower() for r in cited}
+    forms = _forms()
+    mine = [f for f in forms if f[1] == rid]
+    linked, ambiguous = [], 0
+    for row in _hack_rows():
+        if not any(form and bulk.normalise(row.get("name") or "").startswith(form) for form, _, _ in mine):
+            continue
+        if bulk.hidden_entry(row["key"], row["dataset"]):
+            continue
+        hits, amb = name_match(row, forms)
+        if amb:
+            ambiguous += 1
+        elif hits == [rid] and row["key"] not in cited_keys:
+            linked.append({"incident": rid, "address": row.get("spelled") or row["key"], "chain": row.get("chain") or "",
+                           "link": "name", "via": row["dataset"], "upstream_name": row.get("name") or "",
+                           "category": row.get("category") or ""})
+    linked.sort(key=lambda r: (r["chain"], r["via"], r["upstream_name"], r["address"]))
+    return {"incident": rid, "cited": cited, "linked": linked, "ambiguous": ambiguous}
+
+
+def for_address(address: str) -> List[dict]:
+    """The incidents an address belongs to, each with how it is linked: cited
+    rows first, then name links from the address's own imported hack labels.
+    Empty when it belongs to none."""
+    from chainrecon.labels import bulk
+    a = (address or "").strip()
+    out = [dict(r) for r in _cited_index().get(a.lower(), [])]
+    have = {r["incident"] for r in out}
+    forms = _forms()
+    for row in bulk.imported_rows(a):
+        if row.get("hidden"):
+            continue
+        hits, _ = name_match(row, forms)
+        for rid in hits:
+            if rid not in have:
+                have.add(rid)
+                out.append({"incident": rid, "address": row.get("spelled") or row["key"], "chain": row.get("chain") or "",
+                            "link": "name", "via": row["dataset"], "upstream_name": row.get("name") or "",
+                            "category": row.get("category") or ""})
+    return out
 
 
 def check_known(seed: Dict[str, dict]) -> List[str]:
