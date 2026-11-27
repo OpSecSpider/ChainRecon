@@ -11517,6 +11517,61 @@ else:
           "function tornadoHtml(" in defs168 and "function heuristicStep(" in defs168)
 
 
+section("172. Tornado sync after fix-etherscan-page-size: a nearly full getLogs or txlist page is read on from (merge of both changes)")
+from chainrecon.fetchers import etherscan as es172
+from chainrecon import tornado as tn172
+check("the sync's txlist page is etherscan.MAX_OFFSET", tn172.TXLIST_PAGE == es172.MAX_OFFSET == 1000)
+# getLogs leaves 2 rows out of every full page, as txlist did for Binance 14 (998 of 1,000)
+def short172(chain, params, cache_age=3600, _tries=0, cache=True):
+    calls172.append(params)
+    lo, hi = int(params["fromBlock"]), (10 ** 9 if params["toBlock"] == "latest" else int(params["toBlock"]))
+    rows = [r for r in LOGS162 if lo <= int(r["blockNumber"], 16) <= hi]
+    page, off = int(params["page"]), int(params["offset"])
+    got = rows[(page - 1) * off: page * off]
+    return {"status": "1", "result": got[:-2] if len(got) == off else got}
+calls172 = []
+real172 = (es172._call, es172.EMPTY_RETRY_WAIT)
+es172._call, es172.EMPTY_RETRY_WAIT = short172, 0
+try:
+    got172 = [(r["blockNumber"], r["logIndex"]) for rows, _ in es172.log_pages("0x" + "ab" * 20, from_block=0)
+              for r in rows]
+    check("a getLogs page of 998 rows is not the end: every log outside the big block is still read, once, in order",
+          got172[:1200] == [(r["blockNumber"], r["logIndex"]) for r in LOGS162][:1200]
+          and len(set(got172)) == len(got172)
+          and {b for b, _ in got172} == {r["blockNumber"] for r in LOGS162}, f"{len(got172)} of {len(LOGS162)}")
+finally:
+    es172._call, es172.EMPTY_RETRY_WAIT = real172
+# txlist: 25 direct deposits into the 1 ETH pool; Etherscan answers one row short of every page asked
+direct172 = [(9_300_000 + i, "0x" + f"{0xc0 + i:02x}" * 20) for i in range(25)]
+saved172 = (list(LOGS163), dict(TXS163), HEAD163[0])
+LOGS163[:] = [dep163(b, 0, "7") for b, _ in direct172]
+TXS163.clear()
+TXS163[P163] = [{"hash": f"0x{b:062x}00", "from": a, "to": P163, "blockNumber": str(b), "isError": "0",
+                 "input": "0xb214faa5"} for b, a in direct172]
+HEAD163[0] = 9_300_100
+def short_txs172(chain, params, cache_age=3600, _tries=0, cache=True):
+    r = fake163(chain, params, cache_age, _tries, cache)
+    if params.get("action") == "txlist" and len(r["result"]) == int(params["offset"]):
+        r = dict(r, result=r["result"][:-1])
+    return r
+real172b = (es163._call, tn163.TXLIST_PAGE, tn163.ROUTERS, es163.EMPTY_RETRY_WAIT)
+es163._call, tn163.TXLIST_PAGE, es163.EMPTY_RETRY_WAIT = short_txs172, 10, 0
+tn163.ROUTERS = []
+try:
+    wipe163(); calls163.clear()
+    rep172 = tn163.sync(max_requests=100)
+    c172 = sqlite163.connect(store163.DB_PATH)
+    s172 = dict(c172.execute("SELECT tx, sender FROM tornado_senders").fetchall())
+    c172.close()
+    tl172 = [c for c in calls163 if c.get("action") == "txlist" and c["address"] == P163]
+    check("a txlist page of 9 of 10 rows is read on from: all 25 direct depositors stored",
+          rep172["stopped"] == "done" and len(s172) == 25
+          and s172 == {f"0x{b:062x}00": a for b, a in direct172} and len(tl172) >= 3, str((rep172, len(s172), len(tl172))))
+finally:
+    es163._call, tn163.TXLIST_PAGE, tn163.ROUTERS, es163.EMPTY_RETRY_WAIT = real172b
+    LOGS163[:] = saved172[0]; TXS163.clear(); TXS163.update(saved172[1]); HEAD163[0] = saved172[2]
+    wipe163()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

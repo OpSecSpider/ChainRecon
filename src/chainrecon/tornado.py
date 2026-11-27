@@ -12,6 +12,8 @@ everything else reads that table only.
 import time
 from typing import Dict, List, Optional
 
+from chainrecon.fetchers import etherscan as _etherscan
+
 # keccak256 of the event signatures, as the pools emit them (checked 2026-11-25)
 DEPOSIT_TOPIC = "0xa945e51eec50ab98c161376f0db4cf2aeba3ec92755fe2fcd388bdbbb80ff196"      # Deposit(bytes32,uint32,uint256)
 WITHDRAWAL_TOPIC = "0xe9e508bad6d4c3227e881ca19068f099da81b5164dd6d62b2eaf1e8bc6c34931"   # Withdrawal(address,bytes32,address,uint256)
@@ -72,7 +74,7 @@ def is_router(address: str, chain: str = "eth") -> bool:
 MAX_REQUESTS = 500          # default Etherscan calls per run
 MAX_REQUESTS_LIMIT = 5000   # largest allowed --max-requests
 CONFIRMATIONS = 12          # sync stops this many blocks below the head (reorgs)
-TXLIST_PAGE = 1000          # txlist returns at most 1,000 rows a call, whatever offset asks (2026-11-27)
+TXLIST_PAGE = _etherscan.MAX_OFFSET  # txlist returns at most 1,000 rows a call, whatever offset asks (2026-11-27)
 
 NOT_SYNCED = "pool events not synced: run chainrecon tornado sync"
 
@@ -209,7 +211,7 @@ def sync(chain: str = "eth", max_requests: int = MAX_REQUESTS, progress=None) ->
                     tick()
                     txs = etherscan.get_txs(p["address"], chain, limit=TXLIST_PAGE, sort="asc",
                                             startblock=frm, endblock=to_block, cache=False)
-                full = len(txs) >= TXLIST_PAGE
+                full = etherscan.maybe_full(len(txs), TXLIST_PAGE)   # 998 of 1,000 is not the end
                 if full:
                     top = _int(txs[-1].get("blockNumber"))
                     keep = [t for t in txs if _int(t.get("blockNumber")) < top]

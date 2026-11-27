@@ -232,9 +232,9 @@ def log_pages(address: str, chain: str = "eth", *, from_block: int, to_block: Op
               topic0: Optional[str] = None, on_request=None):
     """Yield (rows, next_from_block) oldest first over whole blocks only.
 
-    A full page (1,000 rows) ends inside its last block; that block's rows are
-    dropped and read again as the start of the next page, so a block is never
-    split and no row is read twice or lost. A block with 1,000 or more logs is
+    A full page (1,000 rows, or at least 90 % of them: see maybe_full) ends inside
+    its last block; that block's rows are dropped and read again as the start of
+    the next page, so a block is never split and no row is read twice or lost. A block with 1,000 or more logs is
     read alone, page by page. next_from_block is None after the last page.
     on_request() is called before every request (a cap raises from it). An empty
     page is asked again once, EMPTY_RETRY_WAIT seconds later, before it ends the list."""
@@ -249,7 +249,7 @@ def log_pages(address: str, chain: str = "eth", *, from_block: int, to_block: Op
             time.sleep(EMPTY_RETRY_WAIT)
             tick()
             rows = get_logs(address, chain, from_block=frm, to_block=to_block, topic0=topic0)
-        if len(rows) < LOGS_PAGE:
+        if not maybe_full(len(rows), LOGS_PAGE):     # a nearly full page is not the end
             yield rows, None
             return
         top = _block(rows[-1])
@@ -264,7 +264,7 @@ def log_pages(address: str, chain: str = "eth", *, from_block: int, to_block: Op
             tick()
             part = get_logs(address, chain, from_block=top, to_block=top, topic0=topic0, page=page)
             whole.extend(part)
-            if len(part) < LOGS_PAGE:
+            if not maybe_full(len(part), LOGS_PAGE):
                 break
             page += 1
         nxt = top + 1

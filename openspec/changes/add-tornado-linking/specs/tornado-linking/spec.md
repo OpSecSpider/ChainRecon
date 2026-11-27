@@ -33,6 +33,17 @@ A sync run SHALL make at most `--max-requests` Etherscan calls (default 500, max
 - **WHEN** Etherscan returns an error on page 7
 - **THEN** pages 1–6 stay stored, the error is shown without the API key, and the next run starts after page 6
 
+### Requirement: Only a clearly short page ends a stream
+A sync SHALL ask for at most 1,000 rows a call and SHALL end a stream only on a clearly short page: an empty page SHALL be asked again once, and a page with at least 90 % of the rows asked SHALL be read on from.
+
+#### Scenario: A nearly full page
+- **WHEN** Etherscan answers 998 rows for a page of 1,000 while the pool's history goes on
+- **THEN** the sync reads the next page from that page's last block and stores every row once
+
+#### Scenario: An empty page mid-range
+- **WHEN** Etherscan answers an empty page for a range that holds events
+- **THEN** the page is asked again once before the stream is taken as ended
+
 ### Requirement: Deposits and withdrawals are linked by named methods
 `tornado link` SHALL return candidates scored by the methods `tornado-address-match` (high), `tornado-gas-price` (medium, blocks before London only), `tornado-linked-addresses` (medium with at least 3 transfers, low with fewer), `tornado-multi-denomination` (medium) and `tornado-fifo` (low). Each candidate SHALL carry `kind` heuristic, every matched method with its evidence, and a confidence. A candidate matched only by `tornado-fifo` SHALL be shown as having no linking evidence.
 

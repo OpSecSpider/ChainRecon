@@ -514,9 +514,11 @@ page) and each page is written with its cursor in one transaction, up to the hea
 minus 12 blocks. A depositor is stored only for a stored deposit. Caps:
 `--max-requests` 500 a run (max 5,000), checked before each request; a stop says
 where; Ctrl-C or an error keeps every whole page. Pages bypass the HTTP cache (a
-1,000-log page is about 0.6 MB); `txlist` returns at most 1,000 rows a call. An
+1,000-log page is about 0.6 MB); `txlist` returns at most 1,000 rows a call (`TXLIST_PAGE` is `etherscan.MAX_OFFSET`). An
 empty page (logs or `txlist`) is asked again once, 2 s later, before it ends a list:
-Etherscan once answered an empty page for a range that held 1,018 events. Rows
+Etherscan once answered an empty page for a range that held 1,018 events. A page
+with at least 90 % of the rows asked is read on from (`etherscan.maybe_full`, as in
+history paging), since Etherscan can leave a few rows out of a page. Rows
 never change, so `--fresh` re-reads nothing and `--offline` refuses the sync.
 Measured 2026-11-27: 307,891 deposits and 291,916 withdrawals, 306,629 depositors (171
 deposits without one), about 975 requests and 25 minutes for a first sync, 456 MB in

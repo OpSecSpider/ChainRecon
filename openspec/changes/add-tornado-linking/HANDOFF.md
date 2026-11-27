@@ -61,3 +61,7 @@ Time: 536 requests in 902 s on 2026-11-27 (about 1.7 s a call; Etherscan answers
 ## Open for the owner
 
 - **Table size (456 MB).** Options: `WITHOUT ROWID` tables (drops the duplicate primary-key indexes, about −110 MB), drop `note` (not used by any method, about −40 MB), store the pool as its catalogue index instead of its address. Each needs a rebuild of the stored tables (or a fresh sync).
+
+## Merge with main (task 4.4, 2026-11-27)
+
+`main` (with `fix-etherscan-page-size`) merged into the branch. Conflicts: `selftest.py` (both added sections 161–163; main's keep their numbers, Tornado's are now 164–171) and `ЛОКАЛЬНІ-ЗМІНИ.md` (both sections kept, main's first). Follow-up done: `tornado.TXLIST_PAGE = etherscan.MAX_OFFSET`; `etherscan.log_pages` and the sync's `txlist` loop use `etherscan.maybe_full`, so a page of 900–999 rows is read on from instead of ending the stream. New selftest 172 (fails without the change: 998 of 2,405 logs, 9 of 25 depositors). Selftest 1453/0. The owner's stored sync was made before this change. Its 10 ETH pool matched the 1.1 measurement after the repair; the other streams were not re-counted, so a stream that ended on a 900–999-row page would still miss rows. Not checked live; a re-count per pool would settle it.

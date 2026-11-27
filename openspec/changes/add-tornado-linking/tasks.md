@@ -23,6 +23,7 @@
 - [x] 4.1 Live check (network, owner's machine): `tornado sync` to completion over as many runs as needed, recording requests, time, rows and table size; `tornado link` on one public case (a deposit of a known exploiter cited in a post-mortem) and on one address with an address match. Verify: numbers in HANDOFF.md.
 - [x] 4.2 Docs: `openspec/docs/architecture.md` (`tornado.py`, the tables, caps under Resource limits 4.13), `README.md` (Tornado Cash linking: what a candidate claims, privacy, usage policy line), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: the docs name the caps, the methods and that a candidate is never a label.
 - [x] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-tornado-linking --strict` and `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 4.4 After merging `main` (fix-etherscan-page-size): `tornado.TXLIST_PAGE` is `etherscan.MAX_OFFSET`, and a getLogs or `txlist` page with at least 90 % of the rows asked is read on from (`etherscan.maybe_full`); selftest sections renumbered 164–171 after main's 161–163. Verify: selftest 172 — a 998-row getLogs page and a 9-of-10 `txlist` page lose nothing (both fail without the change); full selftest 0 failed.
 
 ## Workflow follow-up
 
