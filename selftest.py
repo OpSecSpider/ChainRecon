@@ -10688,8 +10688,9 @@ def fake162(chain, params, cache_age=3600, _tries=0, cache=True):
     rows = [r for r in LOGS162 if lo <= int(r["blockNumber"], 16) <= hi]
     page, off = int(params["page"]), int(params["offset"])
     return {"status": "1", "result": rows[(page - 1) * off: page * off]}
-real_call162 = es162._call
+real_call162, real_wait162 = es162._call, es162.EMPTY_RETRY_WAIT
 es162._call = fake162
+es162.EMPTY_RETRY_WAIT = 0
 try:
     got162, cursors162, pages162 = [], [], []
     for rows, nxt in es162.log_pages("0x" + "ab" * 20, from_block=0):
@@ -10710,8 +10711,22 @@ try:
     calls162.clear()
     list(es162.log_pages("0x" + "ab" * 20, from_block=0, topic0="0xfeed"))
     check("topic0 is passed when given", all(c.get("topic0") == "0xfeed" for c in calls162))
+    # Etherscan once answered an empty page mid-range (2026-11-27): it is asked again
+    flaky162 = {"left": 1}
+    def flaky_call162(chain, params, cache_age=3600, _tries=0, cache=True):
+        if int(params["fromBlock"]) == 5000 and params["page"] == "1" and flaky162["left"]:
+            flaky162["left"] -= 1
+            calls162.append(dict(params, _cache=cache))
+            return {"status": "0", "message": "No records found", "result": []}
+        return fake162(chain, params, cache_age, _tries, cache)
+    es162._call = flaky_call162
+    calls162.clear()
+    again162 = [r for rows, _ in es162.log_pages("0x" + "ab" * 20, from_block=0) for r in rows]
+    check("an empty page mid-range is asked again, and nothing is lost",
+          len(again162) == len(LOGS162) and flaky162["left"] == 0
+          and sum(1 for c in calls162 if c["fromBlock"] == "5000" and c["page"] == "1") >= 2, str(len(again162)))
 finally:
-    es162._call = real_call162
+    es162._call, es162.EMPTY_RETRY_WAIT = real_call162, real_wait162
 real_key162, real_get162 = config162.ETHERSCAN_API_KEY, es162.requests.get
 config162.ETHERSCAN_API_KEY = "SECRETKEY162"
 def boom162(url, params=None, timeout=None):
@@ -10786,8 +10801,9 @@ def wipe163():
     c = sqlite163.connect(store163.DB_PATH)
     c.executescript("DELETE FROM tornado_events; DELETE FROM tornado_senders; DELETE FROM tornado_sync;")
     c.commit(); c.close()
-real163 = (es163._call, es163.LOGS_PAGE, tn163.TXLIST_PAGE, tn163.ROUTERS)
+real163 = (es163._call, es163.LOGS_PAGE, tn163.TXLIST_PAGE, tn163.ROUTERS, es163.EMPTY_RETRY_WAIT)
 es163._call = fake163
+es163.EMPTY_RETRY_WAIT = 0
 # one router, starting before the invented blocks (the real ones start at 11.4M and later)
 tn163.ROUTERS = [dict(tn163.ROUTERS[-1], first_block=9_100_000)]
 try:
@@ -10831,12 +10847,12 @@ try:
     # small pages: the cap and an error stop between whole pages
     es163.LOGS_PAGE, tn163.TXLIST_PAGE = 2, 2
     wipe163(); calls163.clear()
-    rep163c = tn163.sync(max_requests=3)
+    rep163c = tn163.sync(max_requests=4)          # head, the empty 0.1 ETH pool asked twice, one 1 ETH page
     st163c = store163.tornado_status()["pools"].get(P163, {})
     check("the cap stops the run before the request that would exceed it, says where, and counts the pool it stopped in",
-          rep163c["stopped"] == "capped" and rep163c["requests"] == 3 and len(calls163) == 3
+          rep163c["stopped"] == "capped" and rep163c["requests"] == 4 and len(calls163) == 4
           and rep163c["events"].get("1 ETH", 0) > 0
-          and "stopped after 3 requests at 1 ETH pool events at block" in tn163.stop_text(rep163c)
+          and "stopped after 4 requests at 1 ETH pool events at block" in tn163.stop_text(rep163c)
           and "run again to continue" in tn163.stop_text(rep163c), tn163.stop_text(rep163c))
     cur163 = store163.tornado_cursor("eth", P163, "events")
     calls163.clear()
@@ -10846,7 +10862,7 @@ try:
           int(first163["fromBlock"]) == cur163 + 1
           and store163.tornado_status()["pools"][P163]["deposits"] == 4, str((cur163, first163)))
     wipe163(); calls163.clear()
-    fail163["at"] = 4
+    fail163["at"] = 5                             # head, 0.1 ETH twice, 1 ETH page 1, then page 2 fails
     rep163d = tn163.sync(max_requests=100)
     fail163["at"] = None
     kept163 = store163.tornado_status()["pools"].get(P163, {})
@@ -10873,7 +10889,7 @@ try:
     check("a cap above 5,000 and --offline are refused before any request",
           "5,000" in bad163 and "--offline" in off163 and calls163 == [], str((bad163, off163, calls163)))
 finally:
-    es163._call, es163.LOGS_PAGE, tn163.TXLIST_PAGE, tn163.ROUTERS = real163
+    es163._call, es163.LOGS_PAGE, tn163.TXLIST_PAGE, tn163.ROUTERS, es163.EMPTY_RETRY_WAIT = real163
 
 section("164. tornado link: each method on its case and not on a near miss, ranking, caps, no evidence, not synced, no request (add-tornado-linking 2.1)")
 from chainrecon import tornado as tn164, store as store164

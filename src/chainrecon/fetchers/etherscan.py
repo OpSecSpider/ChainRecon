@@ -181,6 +181,7 @@ def get_token_txs(address: str, chain: str = "eth", limit: int = 1000,
 
 
 LOGS_PAGE = 1000            # getLogs returns at most 1,000 rows a call
+EMPTY_RETRY_WAIT = 2.0      # seconds before asking an empty page again
 
 
 def get_logs(address: str, chain: str = "eth", *, from_block: int, to_block: Optional[int] = None,
@@ -222,12 +223,19 @@ def log_pages(address: str, chain: str = "eth", *, from_block: int, to_block: Op
     dropped and read again as the start of the next page, so a block is never
     split and no row is read twice or lost. A block with 1,000 or more logs is
     read alone, page by page. next_from_block is None after the last page.
-    on_request() is called before every request (a cap raises from it)."""
+    on_request() is called before every request (a cap raises from it). An empty
+    page is asked again once, EMPTY_RETRY_WAIT seconds later, before it ends the list."""
     frm = int(from_block)
     tick = on_request or (lambda: None)
     while True:
         tick()
         rows = get_logs(address, chain, from_block=frm, to_block=to_block, topic0=topic0)
+        if not rows:
+            # Etherscan has answered an empty page for a range that holds logs (2026-11-27,
+            # the 10 ETH pool from block 26,444,094): ask once more before taking it as the end
+            time.sleep(EMPTY_RETRY_WAIT)
+            tick()
+            rows = get_logs(address, chain, from_block=frm, to_block=to_block, topic0=topic0)
         if len(rows) < LOGS_PAGE:
             yield rows, None
             return

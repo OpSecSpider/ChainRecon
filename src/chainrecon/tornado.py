@@ -9,6 +9,7 @@ confidence, never a label (design.md decisions 4 and 9).
 Pool events come from Etherscan `getLogs` into a local table (`tornado sync`);
 everything else reads that table only.
 """
+import time
 from typing import Dict, List, Optional
 
 # keccak256 of the event signatures, as the pools emit them (checked 2026-11-25)
@@ -203,6 +204,11 @@ def sync(chain: str = "eth", max_requests: int = MAX_REQUESTS, progress=None) ->
                 tick()
                 txs = etherscan.get_txs(p["address"], chain, limit=TXLIST_PAGE, sort="asc",
                                         startblock=frm, endblock=to_block, cache=False)
+                if not txs:                     # an empty answer is asked again once (as log_pages does)
+                    time.sleep(etherscan.EMPTY_RETRY_WAIT)
+                    tick()
+                    txs = etherscan.get_txs(p["address"], chain, limit=TXLIST_PAGE, sort="asc",
+                                            startblock=frm, endblock=to_block, cache=False)
                 full = len(txs) >= TXLIST_PAGE
                 if full:
                     top = _int(txs[-1].get("blockNumber"))
@@ -305,7 +311,7 @@ def _linked(d: dict, w: dict, chain: str, cache: dict) -> Optional[dict]:
     key = (s, r)
     if key not in cache:
         cache[key] = store.transfers_between(chain, s, r, _excluded())
-    rows = cache[key]
+    rows = cache[key]                     # _candidates fills these for all candidates in one query
     if not rows:
         return None
     n = len(rows)
@@ -332,14 +338,14 @@ def _multi(d: dict, w: dict, chain: str, cache: dict) -> Optional[dict]:
         return None
     if ("d", s) not in cache:
         cache[("d", s)] = store.tornado_events_by(chain, sender=s)
-    if ("w", r) not in cache:
-        cache[("w", r)] = store.tornado_events_by(chain, recipient=r)
     deps = [e for e in cache[("d", s)] if abs(e["time"] - d["time"]) < MULTI_WINDOW]
     if len(deps) < MULTI_MIN_DEPOSITS:
-        return None
+        return None                       # the sender side first: most deposits stop here
     mix = _mix(deps)
     if len(mix) < 2:
         return None
+    if ("w", r) not in cache:
+        cache[("w", r)] = store.tornado_events_by(chain, recipient=r)
     last = max(e["time"] for e in deps)
     wds = [e for e in cache[("w", r)] if abs(e["time"] - w["time"]) < MULTI_WINDOW and e["time"] > last]
     if _mix(wds) != mix:
@@ -399,6 +405,25 @@ def _candidates(subject: dict, chain: str, window: int, max_candidates: int) -> 
         fifo = _fifo_pairs(chain, subject["pool"], subject["time"] - 2 * window, subject["time"])
         fifo_mine = next((dk for dk, wk in fifo.items() if wk == _key(subject)), None)
     cache: dict = {}
+    # one query each for what the methods read per candidate (not one per candidate)
+    d_sender = subject.get("sender") if is_dep else None
+    if is_dep and d_sender:
+        recips = [w.get("recipient") for w in others if w.get("recipient")]
+        linked = store.transfers_with(chain, d_sender, recips, _excluded())
+        for r in recips:
+            cache[(d_sender, r)] = linked.get(r, [])
+        deps_s = store.tornado_events_by(chain, sender=d_sender)
+        cache[("d", d_sender)] = deps_s
+        near = [e for e in deps_s if abs(e["time"] - subject["time"]) < MULTI_WINDOW]
+        if len(near) >= MULTI_MIN_DEPOSITS and len(_mix(near)) >= 2:
+            for r, evs in store.tornado_withdrawals_to(chain, recips).items():
+                cache[("w", r)] = evs
+    elif not is_dep and subject.get("recipient"):
+        r = subject["recipient"]
+        senders = [x.get("sender") for x in others if x.get("sender")]
+        linked = store.transfers_with(chain, r, senders, _excluded())
+        for sd in senders:
+            cache[(sd, r)] = linked.get(sd, [])
     scored = []
     for o in others:
         d, w = (subject, o) if is_dep else (o, subject)

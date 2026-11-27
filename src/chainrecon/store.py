@@ -123,6 +123,7 @@ def _conn() -> sqlite3.Connection:
         );
         CREATE INDEX IF NOT EXISTS ix_tornado_events ON tornado_events(chain, pool, kind, block);
         CREATE INDEX IF NOT EXISTS ix_tornado_recipient ON tornado_events(chain, recipient);
+        CREATE INDEX IF NOT EXISTS ix_tornado_tx ON tornado_events(chain, tx);
         CREATE TABLE IF NOT EXISTS tornado_senders (
             chain   TEXT NOT NULL,
             tx      TEXT NOT NULL,
@@ -793,7 +794,10 @@ def tornado_events_by(chain: str, *, tx: str = "", sender: str = "", recipient: 
         if tx:
             return _tornado_rows(c, _TORNADO_SELECT + "WHERE e.chain=? AND e.tx=? ORDER BY e.log_index", (chain, tx))
         if sender:
-            return _tornado_rows(c, _TORNADO_SELECT + "WHERE e.chain=? AND s.sender=? AND e.kind='deposit' "
+            # from the sender's index to the events by tx (not a scan of every event)
+            return _tornado_rows(c, "SELECT e.pool, e.kind, e.block, e.time, e.tx, e.log_index, e.note, e.recipient, "
+                                 "e.relayer, e.fee, e.gas_price, s.sender FROM tornado_senders s CROSS JOIN tornado_events e "
+                                 "ON e.chain=s.chain AND e.tx=s.tx WHERE s.chain=? AND s.sender=? AND e.kind='deposit' "
                                  "ORDER BY e.block, e.log_index", (chain, sender))
         return _tornado_rows(c, _TORNADO_SELECT + "WHERE e.chain=? AND e.recipient=? AND e.kind='withdrawal' "
                              "ORDER BY e.block, e.log_index", (chain, recipient))
@@ -852,3 +856,52 @@ def transfers_between(chain: str, a: str, b: str, exclude: tuple = ()) -> List[D
     finally:
         c.close()
     return [{"hash": h, "from": f, "to": t, "value": v, "symbol": s, "timestamp": ts} for h, f, t, v, s, ts in rows]
+
+
+def transfers_with(chain: str, a: str, others: List[str], exclude: tuple = ()) -> Dict[str, List[Dict[str, Any]]]:
+    """transfers_between(a, o) for many o in one query: {o: rows}, only o with rows."""
+    others = sorted({o for o in others if o and o != a})
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    if not others:
+        return out
+    c = _conn()
+    try:
+        for i in range(0, len(others), 400):            # SQLite's parameter limit
+            part = others[i:i + 400]
+            marks = ",".join("?" * len(part))
+            rows = c.execute(
+                "SELECT DISTINCT tx_hash, from_addr, to_addr, value, symbol, ts FROM transfers WHERE chain=? AND "
+                f"((from_addr=? AND to_addr IN ({marks})) OR (to_addr=? AND from_addr IN ({marks}))) ORDER BY ts",
+                (chain, a, *part, a, *part)).fetchall()
+            if exclude and rows:
+                em = ",".join("?" * len(exclude))
+                hs = sorted({r[0] for r in rows})
+                bad = set()
+                for j in range(0, len(hs), 400):
+                    hp = hs[j:j + 400]
+                    bad |= {h for (h,) in c.execute(
+                        f"SELECT DISTINCT tx_hash FROM transfers WHERE chain=? AND tx_hash IN ({','.join('?' * len(hp))}) "
+                        f"AND (from_addr IN ({em}) OR to_addr IN ({em}))", (chain, *hp, *exclude, *exclude))}
+                rows = [r for r in rows if r[0] not in bad]
+            for h, f, t, v, s, ts in rows:
+                o = t if f == a else f
+                out.setdefault(o, []).append({"hash": h, "from": f, "to": t, "value": v, "symbol": s, "timestamp": ts})
+    finally:
+        c.close()
+    return out
+
+
+def tornado_withdrawals_to(chain: str, recipients: List[str]) -> Dict[str, List[Dict[str, Any]]]:
+    """Stored withdrawals paid to each of RECIPIENTS, in one query: {recipient: events}."""
+    rs = sorted({r for r in recipients if r})
+    out: Dict[str, List[Dict[str, Any]]] = {r: [] for r in rs}
+    c = _conn()
+    try:
+        for i in range(0, len(rs), 400):
+            part = rs[i:i + 400]
+            for e in _tornado_rows(c, _TORNADO_SELECT + f"WHERE e.chain=? AND e.kind='withdrawal' AND e.recipient IN "
+                                   f"({','.join('?' * len(part))}) ORDER BY e.block, e.log_index", (chain, *part)):
+                out[e["recipient"]].append(e)
+    finally:
+        c.close()
+    return out
