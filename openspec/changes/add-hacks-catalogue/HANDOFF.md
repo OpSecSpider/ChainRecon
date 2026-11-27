@@ -114,6 +114,14 @@ Selftest 1593/0.
 
 All three say an incident never labels an address or changes risk.
 
+## 4.3 Full checks (2026-11-27)
+
+- `PYTHONPATH=src .venv/bin/python3 selftest.py` under `env -i` (only PATH and HOME, so no API keys): 1593 passed, 0 failed.
+- `openspec validate add-hacks-catalogue --strict`: valid.
+- `openspec validate --specs --strict`: 21 passed, 0 failed.
+
+All tasks 1.1–4.3 done.
+
 ## Next
 
-4.3 Full checks.
+Archive the change (sync specs) and merge `feat/hacks-catalogue` into `main` when the owner asks. Then, per the owner's queue: Tornado table shrink.
