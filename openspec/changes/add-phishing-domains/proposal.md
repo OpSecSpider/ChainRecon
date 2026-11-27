@@ -23,7 +23,7 @@ Not in scope: domains from contract metadata or ENS records (ChainRecon does not
 
 Affected: CLI `update-labels`, `domain check` (new), `tokens`, `case show`, `case export`; `spam.verdict()` text and its domain finder; JSON from `tokens --json`, `domain check --json` and the case JSON.
 
-**Network, keys, dependencies, files:** no new host, key or dependency. raw.githubusercontent.com is already contacted by `update-labels` only; the new download is one more file there (about 3.6 MB). `domain check`, `tokens` and cases never send a domain anywhere. `~/.chainrecon/bulk_labels.sqlite` (the labels database) gets one table, `phishing_domains`, and one row per download in `datasets`. No new file.
+**Network, keys, dependencies, files:** no new host, key or dependency. raw.githubusercontent.com is already contacted by `update-labels` only; the new download is one more file there (about 3.6 MB). `domain check`, `tokens` and cases never send a domain anywhere. `~/.chainrecon/bulk_labels.sqlite` (the labels database) gets two tables, `phishing_domains` and `phishing_sources` (about 8 MB). No new file.
 
 **Caps** (Resource limits): the download is refused above 50 MB and when the blocklist has fewer than 10,000 entries (a truncated or replaced file), keeping the previous copy. `domain check` takes at most 1,000 inputs per run. A case lists at most 200 distinct domains from its notes. Fuzzy matching compares only the registrable part (last two labels) against the fuzzy targets, so it costs at most a few dozen comparisons per domain.
 
@@ -40,7 +40,6 @@ None. The address lists, their priority and risk scores are unchanged; the token
 - Code:
   - `src/chainrecon/labels/domains.py` (new): download, parse, store, `check()`, `find_domains(text)`.
   - `labels/labels.py`: `update()` calls the domain download and reports it.
-  - `labels/bulk.py`: the `phishing_domains` table.
   - `spam.py`: domain finder and verdict text.
   - `cli.py` (`domain check`), `render.py`, `case.py` / `casefile.py`, `selftest.py`.
 - Docs: `openspec/docs/architecture.md` (module, table, caps, raw.githubusercontent.com line), `README.md` (phishing domains: what a match claims, DBAD attribution, how to report a wrong entry upstream), `ЛОКАЛЬНІ-ЗМІНИ.md`.

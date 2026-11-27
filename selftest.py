@@ -11572,6 +11572,78 @@ finally:
     LOGS163[:] = saved172[0]; TXS163.clear(); TXS163.update(saved172[1]); HEAD163[0] = saved172[2]
     wipe163()
 
+# ---------------------------------------------------------------- add-phishing-domains
+section("173. Phishing domains: inputs normalise to a host, a bad config is refused and keeps the old copy, a good one replaces it (add-phishing-domains 1.2)")
+import json as json173
+import sqlite3 as sqlite173
+from chainrecon.labels import domains as dom173, bulk as bulk173
+
+
+def cfg173(blocked=None, allow=None, fuzzy=None, version=2, tolerance=1, pad=10_000):
+    """A config.json shaped like MetaMask's, padded with filler domains to pass the floor."""
+    b = list(blocked or []) + [f"filler{i}.example" for i in range(pad)]
+    return {"version": version, "tolerance": tolerance, "fuzzylist": list(fuzzy or []),
+            "whitelist": list(allow or []), "blacklist": b}
+
+
+def rows173(lst):
+    c = sqlite173.connect(bulk173.DB_PATH)
+    try:
+        return {d for (d,) in c.execute("SELECT domain FROM phishing_domains WHERE list = ?", (lst,))}
+    finally:
+        c.close()
+
+
+n173 = dom173.normalise
+check("a URL gives its host and path: scheme, userinfo, port, query and fragment dropped",
+      n173("HTTPS://user@Login.Claim-X.App:8443/Airdrop/?ref=1#top")
+      == {"host": "login.claim-x.app", "plain": "", "path": "airdrop"}, str(n173("HTTPS://user@Login.Claim-X.App:8443/Airdrop/?ref=1#top")))
+check("a trailing dot is dropped", n173("claim-x.app.")["host"] == "claim-x.app")
+check("an IDN host is kept as punycode", n173("bücher.example")["host"] == "xn--bcher-kva.example")
+check("look-alike letters give a Latin form beside the typed one",
+      n173("оpensea.io")["host"].startswith("xn--") and n173("оpensea.io")["plain"] == "opensea.io", str(n173("оpensea.io")))
+check("underscores in labels are kept (the list has such hosts)",
+      n173("coinbase_1_login.godaddysites.com")["host"] == "coinbase_1_login.godaddysites.com")
+for bad173 in ("", "not a domain!", "a..b", "[::1]", "x" * 64 + ".com"):
+    try:
+        n173(bad173)
+        check(f"{bad173[:20]!r} is refused as not a domain", False)
+    except dom173.NotADomain:
+        check(f"{bad173[:20]!r} is refused as not a domain", True)
+
+good173 = dom173.parse(cfg173(["Claim-X.app", "bad.example.", "sites.google.com/view/abc/", "", 7, "a b.com"],
+                              allow=["opensea.io"], fuzzy=["opensea.io"]))
+check("a good config parses: hosts lower case, path entries apart, junk entries counted",
+      "claim-x.app" in good173["block"] and "bad.example" in good173["block"]
+      and good173["path"] == {"sites.google.com/view/abc"} and good173["skipped"] == 3
+      and good173["allow"] == {"opensea.io"} and good173["fuzzy"] == {"opensea.io"} and good173["tolerance"] == 1,
+      str({k: (len(v) if isinstance(v, set) else v) for k, v in good173.items()}))
+check("the stored count is blocked domains and pages", dom173.store(good173, "2026-11-27") == 10_003)
+check("stored metadata names the list, licence, date and tolerance",
+      (dom173.stored() or {}).get("licence") == "DBAD-1.2" and dom173.stored()["imported_at"] == "2026-11-27"
+      and "tolerance 1" in dom173.stored()["version"] and dom173.stored()["skipped"] == 3, str(dom173.stored()))
+for why173, bad_cfg173 in (("9,999 blocked domains", cfg173(pad=9_999)),
+                           ("version 3", cfg173(version=3)),
+                           ("tolerance 7", cfg173(tolerance=7)),
+                           ("a list instead of an object", [1, 2])):
+    try:
+        dom173.parse(bad_cfg173)
+        check(f"a config with {why173} is refused", False)
+    except ValueError as e:
+        check(f"a config with {why173} is refused", True, str(e))
+check("a refused config leaves the stored rows", "claim-x.app" in rows173("block"))
+dom173.store(dom173.parse(cfg173(["other.example"])), "2026-11-28")
+check("a new config replaces the old rows: a domain taken off the list is gone",
+      "claim-x.app" not in rows173("block") and "other.example" in rows173("block")
+      and rows173("path") == set() and dom173.stored()["imported_at"] == "2026-11-28")
+check("the list is not an address dataset", dom173.SOURCE not in bulk173.datasets())
+c173 = sqlite173.connect(bulk173.DB_PATH)
+c173.execute("DROP TABLE phishing_domains")
+c173.execute("DROP TABLE phishing_sources")
+c173.commit()
+c173.close()
+dom173._reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

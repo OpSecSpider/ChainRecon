@@ -34,7 +34,13 @@ CREATE TABLE phishing_domains (
   PRIMARY KEY (source, list, domain)) WITHOUT ROWID;
 ```
 
-The `datasets` row (`dataset = 'metamask-eth-phishing-detect'`) holds title, url, licence, `count` (blocked domains), `imported_at`, and `version` as `"<config version>; tolerance <n>; commit <sha if known>"`. A download is parsed fully, checked (decision 6) and then written in one transaction that deletes the source's old rows, so a reader sees the old list or the new one, never half. About 121k short rows: a few MB in the database.
+```sql
+CREATE TABLE phishing_sources (source TEXT PRIMARY KEY, title, url, licence,
+  count INTEGER,             -- blocked domains and pages
+  skipped INTEGER, imported_at, version);   -- version: "<config version>; tolerance <n>"
+```
+
+Both tables live in the labels database but belong to `labels/domains.py`; the list is not a row in `datasets`, because everything that reads `datasets` (sanctions notes, `labels audit`, the hide list's dataset names) means address lists. A download is parsed fully, checked (decision 6) and then written in one transaction that deletes the source's old rows, so a reader sees the old list or the new one, never half. Lookups load the lists into in-memory sets once per process (0.07 s for the full list on the owner's machine). About 121k short rows: the labels database grows by about 8 MB.
 
 ### 3. Normalising an input
 
@@ -73,7 +79,7 @@ A list older than 30 days adds "list is N days old". The wording never says the 
 
 ### 6. Download checks
 
-Refused, keeping the previous copy, when: HTTP error; body over 50 MB; not JSON; `version` not 2 (new format: the line says "format changed upstream"); `blacklist` not a list or under 10,000 entries; `tolerance` not an integer 0–3. Entries that fail decision 3's host check are skipped and counted ("12 entries skipped"). The download uses `fetchers/http.py` like the other lists.
+Refused, keeping the previous copy, when: HTTP error; body over 50 MB; not JSON; `version` not 2 (new format: the line says "format changed upstream"); `blacklist` not a list or under 10,000 entries; `tolerance` not an integer 0–3. Entries that fail decision 3's host check are skipped and counted ("12 entries skipped"). The download uses `requests` like the other lists, streamed so the size cap holds before the body is read whole.
 
 ### 7. Token names
 

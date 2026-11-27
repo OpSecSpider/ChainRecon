@@ -3,12 +3,12 @@
 ## 1. Data
 
 - [x] 1.1 Research (network): re-read the DBAD licence and `src/config.json` at the current commit (counts, version, tolerance, entry shapes); read `@metamask/phishing-controller`'s `PhishingDetector` for the order of checks, parent-domain matching and the fuzzy rule (which labels are compared, tolerance). Verify: rules, counts and the commit/version read in HANDOFF.md; design decisions 3–4 updated where they differ.
-- [ ] 1.2 `labels/domains.py`: normalise (decision 3), parse and check a config (decision 6), `phishing_domains` table and `datasets` row in `bulk.py` (decision 2). Verify: selftest — URL/port/trailing dot/upper case/IDN/look-alike inputs normalise as expected; non-hosts refused; a 9,999-entry or version-3 config is refused and the old rows stay; a good config replaces the old rows in one transaction; skipped entries counted.
+- [x] 1.2 `labels/domains.py`: normalise (decision 3), parse and check a config (decision 6), `phishing_domains` and `phishing_sources` tables in the labels database (decision 2). Verify: selftest — URL/port/trailing dot/upper case/IDN/look-alike inputs normalise as expected; non-hosts refused; a 9,999-entry or version-3 config is refused and the old rows stay; a good config replaces the old rows in one transaction; skipped entries counted.
 - [ ] 1.3 `update-labels` downloads the list and prints its line (count, skipped, or the error). Verify: selftest with a stubbed HTTP — success line, failure keeps the previous copy, oversize body refused.
 
 ## 2. Lookup
 
-- [ ] 2.1 `domains.check(host)` with the order of decision 4 and the words of decision 5, including list age. Verify: selftest on a fixture config — blocked exact, blocked parent, allowlisted parent wins over a blocked subdomain, lookalike at distance 1 and not at 0 or 2, unlisted, no list, 31-day-old list.
+- [ ] 2.1 `domains.check(host)` with the order of decision 4 and the words of decision 5, including list age. Verify: selftest on a fixture config — blocked exact, blocked parent, allowlisted parent wins over a blocked subdomain, lookalike at distance 0 under another TLD and at 1, not at 2; an allowlisted fuzzy target is allowlisted; a path entry matches its page and not the bare host; unlisted, no list, 31-day-old list.
 - [ ] 2.2 CLI `domain check DOMAIN|URL ...` with `--json` (source, url, licence, downloaded, matched entry) and the 1,000-input cap. Verify: selftest — text and JSON; 1,001 inputs refused before any lookup; no network request (stubs raise).
 
 ## 3. Where domains appear
