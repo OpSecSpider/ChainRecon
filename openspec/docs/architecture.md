@@ -319,7 +319,7 @@ transfers that matter. `chains._evm_native` therefore pages `txlist` and
 page, boundary rows de-duplicated) while a page came back full and the rows that
 count are fewer than `--limit`. A page is at most 1,000 rows (`etherscan.MAX_OFFSET`):
 Etherscan returns no more for any `offset` (checked 2026-11-27, `fix-etherscan-page-size`),
-so `--limit 2500` reads up to three pages per list. Oldest-first reads (`funder`,
+so `--limit 2500` reads up to three pages per list. Etherscan can also return a few rows fewer than asked on a page with more below it (998 of 1,000, Binance 14), so a page with at least 90 % of the rows asked counts as full (`etherscan.maybe_full`); only a clearly short page ends a list, at the cost of one more request for a list ending with 900–999 rows. Oldest-first reads (`funder`,
 `gascluster`) page forward the same way (`chains._evm_forward`: `sort=asc`,
 `startblock` = the highest block of the last page, that block read again whole) until
 `--limit` entries, a short page or the cap. A row counts when the address sent it or its value

@@ -12,7 +12,7 @@
 - [x] 2.2 Reference cases replay unchanged with `PYTHONPATH=src .venv/bin/python3 selftest.py`; if one changes, find why before accepting it.
 - [x] 2.3 Docs: `openspec/docs/architecture.md` (EVM paging page size, reference-case stubs), `README.md` where it states a page size, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian with the `--fresh` note (decision 3). Verify: no "10,000 per page" left in docs or specs.
 - [x] 2.4 Full checks: selftest (offline, no API keys, 0 failed), `openspec validate fix-etherscan-page-size --strict` and `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
-- [ ] 2.5 Live re-check of 1.3 (owner's key): the Binance 14 read with limit 3000 goes past the 998-row page. Verify: numbers in HANDOFF.md.
+- [x] 2.5 Live re-check of 1.3 (owner's key): the Binance 14 read with limit 3000 goes past the 998-row page. Verify: numbers in HANDOFF.md.
 
 ## Workflow follow-up
 
