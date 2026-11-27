@@ -11572,6 +11572,320 @@ finally:
     LOGS163[:] = saved172[0]; TXS163.clear(); TXS163.update(saved172[1]); HEAD163[0] = saved172[2]
     wipe163()
 
+# ---------------------------------------------------------------- add-phishing-domains
+section("173. Phishing domains: inputs normalise to a host, a bad config is refused and keeps the old copy, a good one replaces it (add-phishing-domains 1.2)")
+import json as json173
+import sqlite3 as sqlite173
+from chainrecon.labels import domains as dom173, bulk as bulk173
+
+
+def cfg173(blocked=None, allow=None, fuzzy=None, version=2, tolerance=1, pad=10_000):
+    """A config.json shaped like MetaMask's, padded with filler domains to pass the floor."""
+    b = list(blocked or []) + [f"filler{i}.example" for i in range(pad)]
+    return {"version": version, "tolerance": tolerance, "fuzzylist": list(fuzzy or []),
+            "whitelist": list(allow or []), "blacklist": b}
+
+
+def rows173(lst):
+    c = sqlite173.connect(bulk173.DB_PATH)
+    try:
+        return {d for (d,) in c.execute("SELECT domain FROM phishing_domains WHERE list = ?", (lst,))}
+    finally:
+        c.close()
+
+
+n173 = dom173.normalise
+check("a URL gives its host and path: scheme, userinfo, port, query and fragment dropped",
+      n173("HTTPS://user@Login.Claim-X.App:8443/Airdrop/?ref=1#top")
+      == {"host": "login.claim-x.app", "plain": "", "path": "airdrop"}, str(n173("HTTPS://user@Login.Claim-X.App:8443/Airdrop/?ref=1#top")))
+check("a trailing dot is dropped", n173("claim-x.app.")["host"] == "claim-x.app")
+check("an IDN host is kept as punycode", n173("bücher.example")["host"] == "xn--bcher-kva.example")
+check("look-alike letters give a Latin form beside the typed one",
+      n173("оpensea.io")["host"].startswith("xn--") and n173("оpensea.io")["plain"] == "opensea.io", str(n173("оpensea.io")))
+check("underscores in labels are kept (the list has such hosts)",
+      n173("coinbase_1_login.godaddysites.com")["host"] == "coinbase_1_login.godaddysites.com")
+for bad173 in ("", "not a domain!", "a..b", "[::1]", "x" * 64 + ".com"):
+    try:
+        n173(bad173)
+        check(f"{bad173[:20]!r} is refused as not a domain", False)
+    except dom173.NotADomain:
+        check(f"{bad173[:20]!r} is refused as not a domain", True)
+
+good173 = dom173.parse(cfg173(["Claim-X.app", "bad.example.", "sites.google.com/view/abc/", "", 7, "a b.com"],
+                              allow=["opensea.io"], fuzzy=["opensea.io"]))
+check("a good config parses: hosts lower case, path entries apart, junk entries counted",
+      "claim-x.app" in good173["block"] and "bad.example" in good173["block"]
+      and good173["path"] == {"sites.google.com/view/abc"} and good173["skipped"] == 3
+      and good173["allow"] == {"opensea.io"} and good173["fuzzy"] == {"opensea.io"} and good173["tolerance"] == 1,
+      str({k: (len(v) if isinstance(v, set) else v) for k, v in good173.items()}))
+check("the stored count is blocked domains and pages", dom173.store(good173, "2026-11-27") == 10_003)
+check("stored metadata names the list, licence, date and tolerance",
+      (dom173.stored() or {}).get("licence") == "DBAD-1.2" and dom173.stored()["imported_at"] == "2026-11-27"
+      and "tolerance 1" in dom173.stored()["version"] and dom173.stored()["skipped"] == 3, str(dom173.stored()))
+for why173, bad_cfg173 in (("9,999 blocked domains", cfg173(pad=9_999)),
+                           ("version 3", cfg173(version=3)),
+                           ("tolerance 7", cfg173(tolerance=7)),
+                           ("a list instead of an object", [1, 2])):
+    try:
+        dom173.parse(bad_cfg173)
+        check(f"a config with {why173} is refused", False)
+    except ValueError as e:
+        check(f"a config with {why173} is refused", True, str(e))
+check("a refused config leaves the stored rows", "claim-x.app" in rows173("block"))
+dom173.store(dom173.parse(cfg173(["other.example"])), "2026-11-28")
+check("a new config replaces the old rows: a domain taken off the list is gone",
+      "claim-x.app" not in rows173("block") and "other.example" in rows173("block")
+      and rows173("path") == set() and dom173.stored()["imported_at"] == "2026-11-28")
+check("the list is not an address dataset", dom173.SOURCE not in bulk173.datasets())
+c173 = sqlite173.connect(bulk173.DB_PATH)
+c173.execute("DROP TABLE phishing_domains")
+c173.execute("DROP TABLE phishing_sources")
+c173.commit()
+c173.close()
+dom173._reset()
+
+section("174. update-labels downloads the phishing domain list; a failed, oversize or refused download keeps the previous copy (add-phishing-domains 1.3)")
+import chainrecon.cli as cli174
+from typer.testing import CliRunner as Runner174
+
+
+class Resp174:
+    def __init__(self, body, status=200):
+        self.body, self.status = body, status
+    def raise_for_status(self):
+        if self.status >= 400:
+            raise dom173.requests.HTTPError(f"{self.status} Server Error")
+    def iter_content(self, n):
+        for i in range(0, len(self.body), n):
+            yield self.body[i:i + n]
+    def close(self):
+        pass
+
+
+answer174 = {}
+calls174 = []
+real_get174, real_update174, real_max174 = dom173.requests.get, cli174.labels.update, dom173.MAX_BYTES
+
+
+def get174(url, timeout=30, stream=False):
+    calls174.append((url, stream))
+    a = answer174["next"]
+    if isinstance(a, Exception):
+        raise a
+    return a
+
+
+dom173.requests.get = get174
+try:
+    answer174["next"] = Resp174(json173.dumps(cfg173(["claim-x.app", "sites.google.com/view/abc"])).encode())
+    up174 = dom173.update()
+    check("a good download is stored and reported with its count, licence and pages",
+          up174[1] == 10_002 and up174[2] is None and "DBAD-1.2" in up174[3] and "1 of them are pages" in up174[3]
+          and calls174 == [(dom173.URL, True)] and "claim-x.app" in rows173("block"), str(up174))
+    answer174["next"] = dom173.requests.ConnectionError("unreachable")
+    up174 = dom173.update()
+    check("an unreachable list keeps the previous copy and says so",
+          up174[1] == 0 and "unreachable" in up174[2] and "kept the previous copy (10002 blocked domains" in up174[2]
+          and "claim-x.app" in rows173("block"), str(up174))
+    answer174["next"] = Resp174(b"", 503)
+    up174 = dom173.update()
+    check("an HTTP error keeps the previous copy", "503" in (up174[2] or "") and "kept the previous copy" in up174[2], str(up174))
+    dom173.MAX_BYTES = 1000
+    answer174["next"] = Resp174(json173.dumps(cfg173(["big.example"])).encode())
+    up174 = dom173.update()
+    check("a body over the size cap is refused before it is parsed",
+          "larger than" in (up174[2] or "") and "big.example" not in rows173("block"), str(up174))
+    dom173.MAX_BYTES = real_max174
+    answer174["next"] = Resp174(json173.dumps(cfg173(pad=500)).encode())
+    up174 = dom173.update()
+    check("a truncated list is refused as too short and the previous copy stays",
+          "refused: too short" in (up174[2] or "") and "claim-x.app" in rows173("block"), str(up174))
+    answer174["next"] = Resp174(b"<html>not json</html>")
+    up174 = dom173.update()
+    check("a page that is not JSON is refused", up174[1] == 0 and "kept the previous copy" in up174[2], str(up174))
+    cli174.labels.update = lambda **k: []
+    answer174["next"] = Resp174(json173.dumps(cfg173(["claim-x.app"])).encode())
+    out174 = " ".join(Runner174().invoke(cli174.app, ["update-labels"]).output.split())
+    check("update-labels prints the domain list's line", "MetaMask eth-phishing-detect — phishing domains: 10001 blocked domains" in out174, out174)
+    answer174["next"] = dom173.requests.ConnectionError("down")
+    out174 = " ".join(Runner174().invoke(cli174.app, ["update-labels"]).output.split())
+    check("update-labels prints a failed domain download as an error line, and goes on",
+          "✗ MetaMask eth-phishing-detect — phishing domains: down; kept the previous copy" in out174 and "Done." in out174, out174)
+finally:
+    dom173.requests.get, cli174.labels.update, dom173.MAX_BYTES = real_get174, real_update174, real_max174
+    c174 = sqlite173.connect(bulk173.DB_PATH)
+    c174.execute("DROP TABLE IF EXISTS phishing_domains")
+    c174.execute("DROP TABLE IF EXISTS phishing_sources")
+    c174.commit()
+    c174.close()
+    dom173._reset()
+
+section("175. domain check answers by MetaMask's order: allowlist, blocklist with parents, pages, look-alikes; no list, old list (add-phishing-domains 2.1)")
+import datetime as dt175
+dom173._reset()
+r175 = dom173.check("claim-x.app")
+check("without a downloaded list the answer says to run update-labels",
+      r175["verdict"] == "no-list" and r175["text"] == "phishing domain list not downloaded: run chainrecon update-labels", str(r175))
+dom173.store(dom173.parse(cfg173(["claim-x.app", "x.app", "sites.google.com/view/abc", "45.13.186.84"],
+                                 allow=["safe.x.app", "opensea.io"], fuzzy=["opensea.io"])), "2026-11-27")
+today175 = dt175.date(2026, 11, 27)
+
+
+def v175(text):
+    r = dom173.check(text, today=today175)
+    return r["verdict"], r["matched"], r["text"]
+
+
+check("a blocked domain is a known phishing domain, named with the list and its date",
+      v175("claim-x.app") == ("blocked", "claim-x.app",
+                              "known phishing domain (MetaMask eth-phishing-detect, downloaded 2026-11-27)"), str(v175("claim-x.app")))
+check("a subdomain of a blocked domain is blocked and names the entry matched",
+      v175("https://login.claim-x.app/claim")[:2] == ("blocked", "claim-x.app")
+      and "matched claim-x.app" in v175("https://login.claim-x.app/claim")[2], str(v175("https://login.claim-x.app/claim")))
+check("an allowlisted subdomain wins over its blocked parent", v175("safe.x.app")[:2] == ("allowlisted", "safe.x.app"))
+check("and a deeper host under the allowlisted one too", v175("a.safe.x.app")[0] == "allowlisted")
+check("a blocked IPv4 address answers too", v175("http://45.13.186.84:8080/")[0] == "blocked")
+check("a fuzzy target that is allowlisted is allowlisted", v175("opensea.io")[0] == "allowlisted")
+check("the same name under another TLD is a look-alike (distance 0 without the TLD)",
+      v175("opensea.xyz") == ("lookalike", "opensea.io", "looks like opensea.io (possible impersonation; not on the list)"),
+      str(v175("opensea.xyz")))
+check("one letter off is a look-alike, a leading www. ignored", v175("www.opensee.io")[:2] == ("lookalike", "opensea.io"))
+check("two letters off is not", v175("opensae.io")[0] == "unlisted")
+check("a subdomain changes the form: login.opensea.xyz is not a look-alike", v175("login.opensea.xyz")[0] == "unlisted")
+check("Cyrillic look-alike letters spelling an allowlisted site are a look-alike, said so",
+      v175("оpensea.io")[0] == "lookalike" and "look-alike letters" in v175("оpensea.io")[2], str(v175("оpensea.io")))
+check("Cyrillic letters spelling a blocked domain are blocked, said so",
+      v175("сlaim-x.app")[0] == "blocked" and "after replacing look-alike letters" in v175("сlaim-x.app")[2], str(v175("сlaim-x.app")))
+check("a path entry matches its page and pages below it",
+      v175("https://sites.google.com/view/abc/home")[:2] == ("blocked-page", "sites.google.com/view/abc")
+      and "known phishing page" in v175("https://sites.google.com/view/abc/home")[2])
+check("a path entry does not block the bare host or a sibling page",
+      v175("sites.google.com")[0] == "unlisted" and v175("sites.google.com/view/abcd")[0] == "unlisted")
+check("an unlisted domain says absence is not a clean bill",
+      v175("example-unknown.xyz") == ("unlisted", "", "not on the list (a site missing from the list may still be phishing)"))
+check("a list older than 30 days says how old",
+      dom173.check("claim-x.app", today=dt175.date(2026, 12, 28))["text"].endswith("; list is 31 days old")
+      and "days old" not in dom173.check("claim-x.app", today=dt175.date(2026, 12, 27))["text"])
+check("a non-domain answers not-a-domain", dom173.check("not a domain!")["verdict"] == "not-a-domain")
+
+section("176. CLI domain check: text and JSON, offline, at most 1,000 inputs (add-phishing-domains 2.2)")
+import chainrecon.cli as cli176
+from typer.testing import CliRunner as Runner176
+real_get176 = dom173.requests.get
+real_sess176 = dom173.requests.sessions.Session.request
+
+
+def no_net176(*a, **k):
+    raise AssertionError("domain check made a network request")
+
+
+dom173.requests.get = no_net176
+dom173.requests.sessions.Session.request = no_net176
+try:
+    out176 = Runner176().invoke(cli176.app, ["domain", "check", "https://login.claim-x.app/x", "opensea.xyz", "example-unknown.xyz"])
+    t176 = " ".join(out176.output.split())
+    check("text: each input with its verdict",
+          out176.exit_code == 0 and "login.claim-x.app/x known phishing domain (MetaMask eth-phishing-detect" in t176
+          and "opensea.xyz looks like opensea.io" in t176 and "example-unknown.xyz not on the list" in t176, t176)
+    j176 = json173.loads(Runner176().invoke(cli176.app, ["domain", "check", "claim-x.app", "--json"]).output)
+    check("JSON carries the source, url, licence, download date and matched entry",
+          j176["source"] == "MetaMask eth-phishing-detect" and j176["licence"] == "DBAD-1.2"
+          and j176["url"].endswith("/src/config.json")
+          and j176["results"][0]["verdict"] == "blocked" and j176["results"][0]["matched"] == "claim-x.app"
+          and j176["results"][0]["downloaded"] == "2026-11-27", str(j176)[:300])
+    many176 = Runner176().invoke(cli176.app, ["domain", "check"] + [f"d{i}.example" for i in range(1001)])
+    check("1,001 inputs are refused before any lookup",
+          many176.exit_code == 2 and "nothing was checked" in many176.output, many176.output[:200])
+    esc176 = " ".join(Runner176().invoke(cli176.app, ["domain", "check", "[red]x[/red].example"]).output.split())
+    check("an input with markup is printed as text", "[red]x[/red].example" in esc176, esc176)
+finally:
+    dom173.requests.get, dom173.requests.sessions.Session.request = real_get176, real_sess176
+
+section("177. Domains in token names: link bait to a blocked domain says so; a blocked .dev domain is junk; without a list nothing changes (add-phishing-domains 3.1)")
+from chainrecon import spam as spam177
+dom173.store(dom173.parse(cfg173(["usdtunlock.com", "xyz-airdrop.dev", "sites.google.com/view/abc"],
+                                 allow=["opensea.io"], fuzzy=["opensea.io"])), "2026-11-27")
+J177 = "0x" + "77" * 20
+check("link bait to a blocked domain names the list",
+      spam177.verdict("eth", J177, "USDT - usdtunlock.com") ==
+      "link in its name (usdtunlock.com) — known phishing domain (MetaMask eth-phishing-detect)",
+      str(spam177.verdict("eth", J177, "USDT - usdtunlock.com")))
+check("a blocked domain whose TLD the link pattern misses is junk, named",
+      spam177.verdict("eth", J177, "claim at xyz-airdrop.dev") ==
+      "link to a known phishing domain in its name (xyz-airdrop.dev, MetaMask eth-phishing-detect)",
+      str(spam177.verdict("eth", J177, "claim at xyz-airdrop.dev")))
+check("an unlisted domain with such a TLD is not junk by itself",
+      spam177.verdict("eth", J177, "WAGMI", "wagmi-docs.dev") is None)
+check("a look-alike link says what it looks like",
+      spam177.verdict("eth", J177, "opensea.xyz") == "link in its name (opensea.xyz) — looks like opensea.io "
+      "(possible impersonation; not on the list)", str(spam177.verdict("eth", J177, "opensea.xyz")))
+check("a blocked page in a token name is junk, named",
+      "known phishing page" in (spam177.verdict("eth", J177, "AIR", "sites.google.com/view/abc") or ""),
+      str(spam177.verdict("eth", J177, "AIR", "sites.google.com/view/abc")))
+check("a real token is never junk, whatever its name",
+      spam177.verdict("eth", "0xdac17f958d2ee523a2206206994597c13d831ec7", "USDT", "usdtunlock.com") is None)
+check("tokens reach the reason through chains.tokens' spam field",
+      spam177.verdict("tron", "T" + "x" * 33, "usdtunlock.com") is not None)
+c177 = sqlite173.connect(bulk173.DB_PATH)
+c177.execute("DROP TABLE phishing_domains"); c177.execute("DROP TABLE phishing_sources"); c177.commit(); c177.close()
+dom173._reset()
+check("without a list: link bait keeps its old reason",
+      spam177.verdict("eth", J177, "USDT - usdtunlock.com") == "link in its name (usdtunlock.com)")
+check("without a list: a .dev name with a bait word gives the bait reason as before",
+      spam177.verdict("eth", J177, "claim at xyz-airdrop.dev") == "bait word in its name (claim)")
+check("without a list: a .dev name alone is not junk", spam177.verdict("eth", J177, "AIR", "xyz-swap.dev") is None)
+
+section("178. Domains in case notes: case show and the case file list them with their verdict, blocked first, as text; at most 200 (add-phishing-domains 3.2)")
+from chainrecon import case as case178, casefile as casefile178
+import chainrecon.cli as cli178
+from typer.testing import CliRunner as Runner178
+from pathlib import Path as Path178
+dom173.store(dom173.parse(cfg173(["claim-x.app"], allow=["opensea.io"], fuzzy=["opensea.io"])), "2026-11-27")
+V178 = "0x" + "78" * 20
+case178.new("phish178")
+case178.add("phish178", V178, "eth", "victim", "victim also visited opensea.xyz before")
+case178.note("phish178", "Victim: connected wallet at https://claim-x.app/airdrop?ref=9 then saw report.pdf; "
+                         "also uses vitalik.eth and example-unknown.xyz")
+dd178 = dom173.case_domains(case178.load("phish178"))
+check("domains from the notes and address notes, blocked first, look-alike next; file names and ENS left out",
+      [(r["domain"], r["verdict"]) for r in dd178["domains"]]
+      == [("claim-x.app/airdrop", "blocked"), ("opensea.xyz", "lookalike"), ("example-unknown.xyz", "unlisted")]
+      and dd178["more"] == 0 and dd178["list"] and dd178["downloaded"] == "2026-11-27", str(dd178)[:400])
+check("each domain says where it was found",
+      "note" in dd178["domains"][0]["found_in"][0] and dd178["domains"][1]["found_in"] == [{"address": V178}],
+      str([r["found_in"] for r in dd178["domains"]]))
+show178 = " ".join(Runner178().invoke(cli178.app, ["case", "show", "phish178"]).output.split())
+check("case show lists the domains with their verdicts",
+      "Domains in notes" in show178 and "claim-x.app/airdrop" in show178 and "known phishing domain" in show178
+      and "looks like opensea.io" in show178, show178[-600:])
+fd178 = casefile178.collect("phish178")
+check("the case JSON carries the domains and the list's date",
+      fd178["domains"]["domains"][0]["verdict"] == "blocked" and fd178["domains"]["downloaded"] == "2026-11-27")
+html178 = casefile178.render_html(fd178, json173.dumps(fd178), "0" * 64, "phish178-case.json")
+sect178 = html178.split("<h2>Domains in notes</h2>", 1)[-1].split("<h2>", 1)[0]
+check("the HTML case file has the section, the domain as text and no link to it",
+      "<h2>Domains in notes</h2>" in html178 and "claim-x.app/airdrop" in sect178 and "<a " not in sect178
+      and "labels no address" in sect178, sect178[:400])
+pdf178 = casefile178.render_pdf(fd178)
+check("the PDF case file renders with the domains", pdf178[:4] == b"%PDF")
+case178.note("phish178", "<script>alert(1)</script>.evil-x.app")
+html178b = casefile178.render_html(casefile178.collect("phish178"), "{}", "0" * 64, "x.json")
+check("markup next to a domain stays escaped", "<script>alert(1)</script>" not in html178b.split("<h2>How to read", 1)[0])
+case178.new("many178")
+for i in range(3):
+    case178.note("many178", " ".join(f"site{i}-{k}.example" for k in range(20)))
+c178 = case178.load("many178")
+c178["notes"] += [{"at": 1, "text": " ".join(f"more{i}-{k}.example" for k in range(20))} for i in range(8)]
+dd178b = dom173.case_domains(c178)
+check("at most 200 domains are listed; the rest are counted", len(dd178b["domains"]) == 200 and dd178b["more"] == 20,
+      str((len(dd178b["domains"]), dd178b["more"])))
+c178 = sqlite173.connect(bulk173.DB_PATH)
+c178.execute("DROP TABLE phishing_domains"); c178.execute("DROP TABLE phishing_sources"); c178.commit(); c178.close()
+dom173._reset()
+show178b = " ".join(Runner178().invoke(cli178.app, ["case", "show", "phish178"]).output.split())
+check("without a list case show still lists the domains and says to download the list",
+      "claim-x.app/airdrop" in show178b and "run chainrecon update-labels" in show178b, show178b[-400:])
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

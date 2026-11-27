@@ -21,6 +21,7 @@ from typing import Dict, List, Optional, Tuple
 
 from chainrecon import __version__, chains, graphfacts, steptrace, untrusted
 from chainrecon import case as case_mod
+from chainrecon.labels import domains as domains_mod
 
 MAX_ROWS = 1000
 PDF_MAX_NODES = 150
@@ -129,7 +130,9 @@ def collect(name: str, numbers: Optional[List[int]] = None, group: str = "none")
                           + ("" if as_of else " (no label datasets imported)"),
             "case": {"name": case.get("name"), "created": case.get("created"), "updated": case.get("updated"),
                      "addresses": addresses, "notes": case.get("notes") or []},
-            "group": group, "graphs": graphs}
+            "group": group, "graphs": graphs,
+            # add-phishing-domains decision 8: sites named in the notes, from the local list
+            "domains": domains_mod.case_domains(case)}
 
 
 # ------------------------------------------------------------------ HTML
@@ -301,6 +304,34 @@ def _graph_html(g: dict, json_name: str) -> List[str]:
     return P
 
 
+def _domains_lines(dd: dict) -> List[tuple]:
+    """(domain, verdict text, where found) per domain in the notes, for HTML and PDF."""
+    return [(r["domain"], r["text"], ", ".join(domains_mod.where_text(w, _when) for w in r["found_in"]))
+            for r in dd.get("domains") or []]
+
+
+def _domains_note(dd: dict) -> str:
+    if not dd.get("list"):
+        return domains_mod.NO_LIST
+    return (f"Checked against {dd['source']} (downloaded {dd['downloaded']}, licence {dd['licence']}) on this "
+            "machine. A listed site is a fact about the website; it labels no address. A site missing from "
+            "the list may still be phishing.")
+
+
+def _domains_html(dd: dict) -> List[str]:
+    rows = _domains_lines(dd)
+    if not rows:
+        return []
+    # domains are shown as text, never as links (untrusted text, decision 8)
+    P = ["<h2>Domains in notes</h2>", f"<p class='muted'>{_e(_domains_note(dd))}</p>",
+         "<table><tr><th>domain</th><th>verdict</th><th>found in</th></tr>"]
+    P += [f"<tr><td class='mono'>{_e(dom)}</td><td>{_e(t)}</td><td>{_e(w)}</td></tr>" for dom, t, w in rows]
+    P.append("</table>")
+    if dd.get("more"):
+        P.append(f"<p class='muted'>{dd['more']} more domains in the notes are not listed here.</p>")
+    return P
+
+
 def render_html(d: dict, raw: str, digest: str, json_name: str, pdf_note: str = "") -> str:
     c = d["case"]
     P = ["<!doctype html><html lang='en'><head><meta charset='utf-8'>",
@@ -331,6 +362,7 @@ def render_html(d: dict, raw: str, digest: str, json_name: str, pdf_note: str = 
         P += [f"<tr><td>{_e(_when(n.get('at')))}</td><td class='note'>{_e(n.get('text'))}</td></tr>"
               for n in c["notes"] if isinstance(n, dict)]
         P.append("</table>")
+    P += _domains_html(d.get("domains") or {})
     if not d["graphs"]:
         P.append("<p class='muted'>This case has no step graphs (add one with chainrecon case add-graph).</p>")
     for g in d["graphs"]:
@@ -513,6 +545,15 @@ def render_pdf(d: dict) -> bytes:
         for n in c["notes"]:
             if isinstance(n, dict):
                 text(f"{_when(n.get('at'))} — {n.get('text')}", 9)
+    drows = _domains_lines(d.get("domains") or {})
+    if drows:
+        h2("Domains in notes")
+        text(_domains_note(d["domains"]), 8)
+        for dom, t, w in drows:
+            mono(dom, 8)
+            text(f"{t} — found in {w}", 8.5)
+        if d["domains"].get("more"):
+            text(f"{d['domains']['more']} more domains in the notes are not listed here.", 8)
     for g in d["graphs"]:
         h2(f"Graph {g['n']}" + (f" — {g['title']}" if g["title"] else ""))
         text(f"chain {g['chain']} · asset {g['asset']} · saved {g['saved'] or '—'} · {g['addresses']} addresses · "

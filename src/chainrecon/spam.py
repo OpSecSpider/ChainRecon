@@ -72,9 +72,20 @@ def verdict(chain: str, contract: str, symbol: str, name: str = "",
     if flagged:
         return "flagged as scam by the indexer"
     text = plain(f"{symbol} {name}")
+    hit = _phishing(text)
     link = _URL.search(text) or _HANDLE.search(text)
     if link:
-        return f"link in its name ({link.group(0).strip()})"
+        found = link.group(0).strip()
+        if hit and (hit["host"] in found.lower() or hit["verdict"] != "lookalike"):
+            shown = hit["host"] + (f"/{hit['path']}" if hit["path"] else "")
+            where = "" if hit["host"] in found.lower() else f"; {shown}"
+            return f"link in its name ({found}) — {_domains().short(hit)}{where}"
+        return f"link in its name ({found})"
+    if hit and hit["verdict"] in ("blocked", "blocked-page"):
+        # a TLD the link pattern does not know (.dev, .sbs …), but the site is on
+        # MetaMask's phishing list (add-phishing-domains decision 7)
+        shown = hit["host"] + (f"/{hit['path']}" if hit["path"] else "")
+        return f"link to a known phishing domain in its name ({shown}, {_domains().TITLE})"
     if _BAIT.search(text):
         return f"bait word in its name ({_BAIT.search(text).group(0)})"
     tick = _ticker(symbol)
@@ -84,3 +95,18 @@ def verdict(chain: str, contract: str, symbol: str, name: str = "",
     if tick and tick == _NATIVE.get(chain):
         return f"counterfeit {_NATIVE[chain]} (the coin itself is not a token)"
     return None
+
+
+def _domains():
+    from chainrecon.labels import domains
+    return domains
+
+
+def _phishing(text: str) -> Optional[dict]:
+    """A blocked (or look-alike) domain named in a token's text, from the local
+    phishing domain list; None without the list."""
+    import sqlite3
+    try:
+        return _domains().flagged_in(text, lookalikes=True)
+    except (sqlite3.Error, OSError):   # a broken local list never breaks token listing
+        return None

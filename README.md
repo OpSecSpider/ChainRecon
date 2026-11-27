@@ -325,6 +325,9 @@ one.
 # Token holdings, valued in USD
 chainrecon tokens 0xADDRESS
 
+# Is the site the victim used a known phishing site? (offline, after update-labels)
+chainrecon domain check https://claim-x.app/airdrop opensea.xyz
+
 # Who bootstrapped this wallet's first gas? Follow it toward a KYC point
 chainrecon funder 0xADDRESS --hops 6
 
@@ -896,6 +899,47 @@ lists are fetched on your machine rather than shipped with ChainRecon
 and then. The curated seed wins on conflicts, so richer names survive. Add
 sources in `labels/labels.py` → `SOURCES`.
 
+### Phishing domains (websites, not addresses)
+
+Victims usually name a website, not an address: "I connected my wallet on
+claim-x.app". `update-labels` also downloads **MetaMask's eth-phishing-detect
+list** (github.com/MetaMask/eth-phishing-detect, `src/config.json`; about 121,000
+blocked domains and pages, 59 allowed sites, 8 well-known sites watched for
+look-alikes; updated several times a day; licence DBAD 1.2 — thanks to MetaMask
+and its contributors). It is downloaded on your machine (about 3.6 MB, 8 MB in the
+local database), never shipped, and a failed or truncated download keeps the
+previous copy.
+
+```bash
+chainrecon domain check https://login.claim-x.app/airdrop opensea.xyz
+chainrecon domain check claim-x.app --json     # source, licence, download date, entry matched
+```
+
+Answers come from your local copy, by MetaMask's own rules, and no domain is sent
+anywhere:
+
+- **known phishing domain** — the site or a parent domain is on the blocklist
+  (`login.claim-x.app` matches `claim-x.app`); **known phishing page** — a listed
+  page such as `sites.google.com/view/…`;
+- **looks like opensea.io** — the name without its ending is one letter away from
+  a site MetaMask watches (`opensea.xyz`, `opensee.io`), or is that site spelt with
+  Cyrillic look-alike letters. A possible impersonation, not a listing;
+- **allowlisted** — MetaMask allows it (this wins over a blocked parent);
+- **not on the list** — which proves nothing: new phishing sites appear every day.
+
+The same check runs where ChainRecon meets a website: a token whose name is a link
+(`tokens --all`: "link in its name (usdtunlock.com) — known phishing domain")
+— a blocked site in a token name hides the token as junk even when its ending is
+one the link rule does not know — and the notes of a case (`case show` and
+`case export` list "Domains in notes" with their verdicts, as text, never as links).
+
+A listed domain is a fact about a website, with its source and date. It never
+labels an address and never changes a risk score: the wallet that received a
+link-bait token is usually the target, not the sender. If a domain is listed
+wrongly, report it to MetaMask/eth-phishing-detect (its history shows why an entry
+was added: `git log -S example.com -- src/config.json`); the fix arrives with the
+next `update-labels`.
+
 **Sanctions are current, not historical.** Only the latest OFAC download makes an
 address `sanctioned`. GraphSense, eth-labels and wallet-attribution keep old
 copies of sanctions tags (Tornado Cash left the SDN list on 21 March 2025);
@@ -1167,7 +1211,8 @@ licence, dates and strength (`chainrecon labels why ADDRESS`); weak ones are
 marked. Check the source before you act on a label — a wrong label can get
 someone's withdrawal frozen. Heuristic leads — clusters, off-ramps, Tornado Cash
 pairings — are not labels at all: each names its method and confidence, and none
-is evidence on its own.
+is evidence on its own. A domain on MetaMask's phishing list is about a website,
+not about any wallet.
 
 **If a label is wrong**, open a
 [Wrong label issue](../../issues/new?template=wrong-label.yml) with the address,

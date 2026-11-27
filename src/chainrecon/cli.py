@@ -928,6 +928,15 @@ def update_labels(
             console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] addresses")
         if note:
             console.print(f"    [dim]{_t(note)}[/dim]")
+    # add-phishing-domains: MetaMask's list of phishing sites (domains, not addresses)
+    from chainrecon.labels import domains as _domains
+    name, cnt, err, note = _domains.update()
+    if err:
+        console.print(f"  [red]✗[/red] {name}: {_t(err)}")
+    else:
+        console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] blocked domains")
+    if note:
+        console.print(f"    [dim]{_t(note)}[/dim]")
     if opensanctions_:
         from chainrecon.labels import opensanctions
         console.print(f"  [yellow]{_t(opensanctions.LICENCE_NOTE)}[/yellow]")
@@ -1303,6 +1312,41 @@ def tornado_link(
         typer.echo(json.dumps(res, indent=2, ensure_ascii=False))
         return
     console.print(render.tornado_link_report(res))
+
+
+domain_app = typer.Typer(help="Websites: is a domain on MetaMask's phishing list? Offline; "
+                              "no domain is sent anywhere.")
+app.add_typer(domain_app, name="domain")
+
+_DOMAIN_STYLE = {"blocked": "bold red", "blocked-page": "bold red", "lookalike": "yellow",
+                 "allowlisted": "green", "unlisted": "dim", "no-list": "yellow", "not-a-domain": "dim"}
+
+
+@domain_app.command("check")
+def domain_check(
+    inputs: List[str] = typer.Argument(..., help="Domains or URLs, e.g. claim-x.app or https://claim-x.app/airdrop"),
+    as_json: bool = typer.Option(False, "--json", help="Print as JSON"),
+):
+    """Is this website a known phishing site? Answers from the list `update-labels` downloaded
+    (MetaMask eth-phishing-detect). A site missing from the list may still be phishing; a match
+    is about the website, never a label on an address."""
+    from chainrecon.labels import domains as domains_mod
+    if len(inputs) > domains_mod.MAX_INPUTS:
+        console.print(f"[red]At most {domains_mod.MAX_INPUTS:,} domains per run[/red] "
+                      f"({len(inputs):,} given); nothing was checked.")
+        raise typer.Exit(2)
+    results = [domains_mod.check(x) for x in inputs]
+    if as_json:
+        typer.echo(json.dumps({"source": domains_mod.TITLE, "url": domains_mod.URL,
+                               "licence": domains_mod.LICENCE, "results": results}, indent=2))
+        return
+    for r in results:
+        shown = r["host"] + (f"/{r['path']}" if r["path"] else "") if r["host"] else r["input"]
+        line = Text()
+        line.append(untrusted.plain(shown), style="bold")
+        line.append("  ")
+        line.append(r["text"], style=_DOMAIN_STYLE.get(r["verdict"], ""))
+        console.print(line)
 
 
 mixers_app = typer.Typer(help="Custodial mixers: curated records, their published addresses and the clusters "
@@ -1788,6 +1832,21 @@ def case_show(name: str = CASE_ARG):
         console.print("[dim]No addresses yet.[/dim]")
     for n in c.get("notes", []):
         console.print(f"  [dim]{render._ts(str(n['at']))}[/dim]  {_t(n['text'])}")
+    from chainrecon.labels import domains as domains_mod
+    dd = domains_mod.case_domains(c)
+    if dd["domains"]:
+        t = render.Table(title="Domains in notes", header_style="bold")
+        for col in ("Domain", "Verdict", "Found in"):
+            t.add_column(col)
+        for r in dd["domains"]:
+            t.add_row(Text(r["domain"]), Text(r["text"], style=_DOMAIN_STYLE.get(r["verdict"], "")),
+                      Text(", ".join(domains_mod.where_text(w, lambda at: render._ts(str(at)))
+                                     for w in r["found_in"])))
+        console.print(t)
+        if dd["more"]:
+            console.print(f"[dim]{dd['more']} more domains in the notes are not listed here.[/dim]")
+        if not dd["list"]:
+            console.print(Text(domains_mod.NO_LIST, style="yellow"))
     gs = case_mod.graphs(c)
     if gs:
         t = render.Table(title="Step graphs", header_style="bold")

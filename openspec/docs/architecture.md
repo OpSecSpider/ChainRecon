@@ -192,6 +192,28 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   lists and breaks ties for the shown row. Licence CC BY-NC 4.0, cited per publisher
   in the provenance note.
 
+- **Phishing domains** (`add-phishing-domains`, phase-4 item 4.21). Websites, not
+  addresses. `labels/domains.py`; `update-labels` downloads MetaMask's
+  `eth-phishing-detect` `src/config.json` (raw.githubusercontent.com, about 3.6 MB,
+  licence DBAD 1.2, never shipped) into `phishing_domains` (source, list `block` |
+  `path` | `allow` | `fuzzy`, domain) and `phishing_sources` (date, count, version,
+  tolerance) of `bulk_labels.sqlite`. It is not a `datasets` row: everything reading
+  `datasets` means address lists. A download that fails, is over 50 MB, is not version
+  2, has a tolerance outside 0–3 or fewer than 10,000 blocked entries keeps the
+  previous copy. `domains.check()` answers offline by MetaMask's rules
+  (`@metamask/phishing-controller` `PhishingDetector`): allowlist (host or a parent),
+  blocklist (host or a parent), then ChainRecon's own path entries (`sites.google.com/view/…`,
+  matched on `host/path` prefixes), then look-alike (the host without its TLD and a
+  leading `www.` within the list's tolerance of a fuzzy target without its TLD,
+  distance 0 included). A host spelt with look-alike letters (`spam.plain`) is also
+  checked in Latin letters; an allowlisted site so spelt is a look-alike. Used by
+  `domain check` (≤ 1,000 inputs), `spam.verdict` (a token name's link gets the
+  verdict; a blocked domain whose TLD `spam._URL` misses makes the token junk) and
+  case files (`domains.case_domains`: notes and address notes, ≤ 200 domains,
+  "Domains in notes" in `case show`, HTML, PDF and JSON `domains`). Lists are loaded
+  into sets once per process (0.07 s). A verdict never touches a label, a risk score
+  or `labels why`; no domain is sent anywhere.
+
 - **CoinJoin on Bitcoin.** `coinjoin.detect(tx)` applies the published Dumplings
   rules (Whirlpool, Wasabi 1.x, Wasabi 2.x: confidence `high`; generic
   equal-output / JoinMarket-like: `medium`) to every Bitcoin transaction
@@ -285,7 +307,8 @@ ETH pools and the three routers' `EncryptedNote` events, `txlist` of the pools, 
 investigation, and is the only command that reads pool events from the network.
 
 `update-labels` only downloads; it sends no address. It contacts
-raw.githubusercontent.com (ScamSniffer, OFAC/0xB10C, eth-labels, wallet-attribution),
+raw.githubusercontent.com (ScamSniffer, OFAC/0xB10C, eth-labels, wallet-attribution,
+MetaMask eth-phishing-detect's domain list),
 github.com and its redirect codeload.github.com (GraphSense TagPacks zip),
 zenodo.org (Ransomwhere), www.okx.com / static.okx.com (`--okx` only) and
 data.opensanctions.org (`--opensanctions` only: the catalog, six `index.json` files
@@ -300,7 +323,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
 | `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from); tables `tornado_events`, `tornado_senders`, `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
-| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only) |
+| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only); MetaMask's phishing domain list (`phishing_domains`, `phishing_sources`, written by `labels/domains.py`, about 8 MB) |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
 | `tonapi_names.json`, `tronscan_tags.json` | `labels/tonapi.py`, `labels/tronscan.py` | explorer tags, cached for 7 days |
@@ -532,6 +555,13 @@ most 1,000 events scored (the nearest; the rest counted), `--max-candidates` 10
 events for the FIFO replay. Trace, profile and `/api/tornado-links` call `link`
 with the defaults and never sync. Candidates never reach the label database,
 `risk_score` or `assess`.
+
+**Phishing domains** (`add-phishing-domains`, phase-4 item 4.21). One download per
+`update-labels`, streamed and refused above 50 MB; checked before it replaces the
+stored copy in one transaction. Lookups are local: at most 1,000 inputs per
+`domain check`, at most 20 domains taken from one piece of text, at most 200 listed
+per case (the rest counted); a look-alike check is at most 8 edit-distance
+comparisons. Largest structure in memory: the list as sets, about 121k strings.
 
 - **4.6 Clustering.** Cluster growth is bounded by addresses and by fetches per
   run (an exchange cluster is never expanded in full); a cluster that hit the cap is
