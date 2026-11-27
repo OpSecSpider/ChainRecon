@@ -10833,8 +10833,9 @@ try:
     wipe163(); calls163.clear()
     rep163c = tn163.sync(max_requests=3)
     st163c = store163.tornado_status()["pools"].get(P163, {})
-    check("the cap stops the run before the request that would exceed it, and says where",
+    check("the cap stops the run before the request that would exceed it, says where, and counts the pool it stopped in",
           rep163c["stopped"] == "capped" and rep163c["requests"] == 3 and len(calls163) == 3
+          and rep163c["events"].get("1 ETH", 0) > 0
           and "stopped after 3 requests at 1 ETH pool events at block" in tn163.stop_text(rep163c)
           and "run again to continue" in tn163.stop_text(rep163c), tn163.stop_text(rep163c))
     cur163 = store163.tornado_cursor("eth", P163, "events")

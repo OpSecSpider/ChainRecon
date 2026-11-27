@@ -172,6 +172,7 @@ def sync(chain: str = "eth", max_requests: int = MAX_REQUESTS, progress=None) ->
                     last = (nxt - 1) if nxt is not None else to_block
                     store.tornado_save_events(chain, p["address"], evs, last)
                     n += len(evs)
+                    rep["events"][p["name"]] = n          # also when a later page stops the run
                     current = (p["name"] + " pool events", last + 1)
                     say(f"{p['name']} pool: {n:,} events stored, block {last:,} of {to_block:,}")
             rep["events"][p["name"]] = n
@@ -188,6 +189,7 @@ def sync(chain: str = "eth", max_requests: int = MAX_REQUESTS, progress=None) ->
                     got = senders_from_notes(rows, r["address"], store.tornado_deposit_txs(chain, lo, last))
                     store.tornado_save_senders(chain, r["address"], got, last)
                     n += len(got)
+                    rep["senders"][r["name"]] = n
                     current = (r["name"] + " senders", last + 1)
                     say(f"{r['name']}: {n:,} depositors stored, block {last:,} of {to_block:,}")
             rep["senders"][r["name"]] = n
@@ -214,6 +216,7 @@ def sync(chain: str = "eth", max_requests: int = MAX_REQUESTS, progress=None) ->
                 got = senders_from(txs, p["address"], store.tornado_deposit_txs(chain, frm, last))
                 store.tornado_save_senders(chain, p["address"], got, last)
                 n += len(got)
+                rep["senders"][name] = n
                 frm = last + 1
                 current = (name + " senders", frm)
                 say(f"{name}: {n:,} direct depositors stored, block {last:,} of {to_block:,}")
