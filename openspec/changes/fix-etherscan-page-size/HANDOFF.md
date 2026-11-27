@@ -10,7 +10,20 @@ State on 2026-11-27. Branch `fix/etherscan-page-size` (worktree `../chainrecon-e
 - 2.3 architecture.md, ЛОКАЛЬНІ-ЗМІНИ.md; delta spec gains "The start of a history is read in pages". README states no page size.
 - 2.4 selftest 1378/0 with no `ETHERSCAN_API_KEY`; `openspec validate fix-etherscan-page-size --strict` and `--specs --strict` (19/19) pass. The worktree has no `.venv`: run with `PYTHONPATH=src ../chainrecon/.venv/bin/python3 selftest.py`.
 
+## Live check 2.1 (2026-11-27, owner's key)
+
+Binance 14 `0x28c6…1d60`, one native read `chains._evm_native(addr, "eth", 3000)` with the store off and each Etherscan request counted (script in the session scratchpad, not shipped):
+
+| Code | Requests | Rows | Pages | Dust | Complete | Cut | Time |
+|---|---|---|---|---|---|---|---|
+| before (MAX_OFFSET 10,000) | 2 (txlist offset 3000, txlistinternal) | 887 | 1 | 92 | **yes (wrong)** | no | 2.2 s |
+| after (MAX_OFFSET 1,000) | 4 (txlist ×3, txlistinternal) | 2,880 | 3 | 92 | **yes (wrong)** | no | 6.2 s |
+
+Before: the 1,000-row page was not "full" against 3,000, so the read stopped and was marked complete — the bug this change fixes. After: three pages, 2,880 rows; but the third `txlist` page (endblock 26,300,195) had **998** rows and ended the list as complete, although the wallet has far more history.
+
+**Finding: a page below 1,000 rows is not always the end.** Repeated fresh, the same request gives 998 rows every time (endblock 26,300,194 also 998; 26,300,100 gives 1,000). The block range of that page (26,299,820–26,300,195) holds 999 rows when read in two halves; the page leaves out one row of its lowest block (`0x6000bd3e…9f2b`, a 0-value call from the wallet). So Etherscan picks 1,000 entries and returns fewer — probably some entries count twice in its index. A short page then ends the list as complete. This also hits the default `--limit 1000` when page 1 comes back short, so it predates this change.
+
 ## Open
 
-- 2.1 Live check (owner's key, network): `poisoning --limit 3000` or `verify --limit 3000` on a busy Ethereum wallet on main (before) and on this branch (after) — rows read, requests, complete or cut. Not run on 2026-11-27: a live `tornado sync` was running from the main checkout on the same key.
+- The short-page finding above: not fixed. Owner to decide whether it joins this change (a page of at least, say, 90 % of the page size reads one more page to confirm the end) or becomes its own change.
 - Then archive, sync specs, merge into main when the owner asks. After `add-tornado-linking` is also merged: `tornado.TXLIST_PAGE` uses `etherscan.MAX_OFFSET`.
