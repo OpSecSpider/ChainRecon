@@ -223,7 +223,8 @@ def _evm_list(fetch, address: str, chain: str, limit: int, max_pages: int,
     ChainRecon always made; page k+1 passes `endblock` = the lowest block of page
     k. That boundary block comes back again, so entries are de-duplicated; a page
     with nothing new ends the list as cut (it is also what a fetcher that ignores
-    `endblock` gives).
+    `endblock` gives). A page a few rows short of full counts as full
+    (`etherscan.maybe_full`): Etherscan can leave rows out of a page.
 
     `since` (a stored newest block) reads only blocks from there on, every page
     passing `startblock`: the list then goes on until a page is short — the stored
@@ -244,7 +245,7 @@ def _evm_list(fetch, address: str, chain: str, limit: int, max_pages: int,
             kw["contract"] = contract
         raw = fetch(address, chain, limit=page_size, **kw)     # what one request asks
         info["pages"] += 1
-        full = len(raw) >= page_size
+        full = etherscan.maybe_full(len(raw), page_size)     # a few rows short may go on
         new = 0
         lowest = None
         unpageable = False
@@ -296,7 +297,8 @@ def _evm_forward(fetch, address: str, chain: str, limit: int, max_pages: int, *,
     A full page's highest block is dropped and read again whole from the next page,
     so no block is split. The read ends when `limit` entries are in, on a short page
     (the list's end), or at `max_pages` — then it is cut, as it is when a full page
-    sits in one block (or has no block numbers) and the cursor cannot move."""
+    sits in one block (or has no block numbers) and the cursor cannot move. A page a
+    few rows short of full counts as full (`etherscan.maybe_full`)."""
     page_size = max(1, min(int(limit), etherscan.MAX_OFFSET))
     seen = set()
     entries: List[dict] = []
@@ -306,7 +308,7 @@ def _evm_forward(fetch, address: str, chain: str, limit: int, max_pages: int, *,
         kw = {} if startblock is None else {"startblock": startblock}
         raw = fetch(address, chain, limit=page_size, sort="asc", **kw)
         info["pages"] += 1
-        full = len(raw) >= page_size
+        full = etherscan.maybe_full(len(raw), page_size)
         fresh = [tx for tx in raw if key(tx) not in seen]
         blocks = [_block(tx) for tx in fresh]
         top = max((b for b in blocks if b is not None), default=None)

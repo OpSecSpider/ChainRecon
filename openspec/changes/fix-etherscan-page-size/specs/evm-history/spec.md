@@ -15,6 +15,21 @@ When the first transfers of an EVM address are asked for (oldest first), ChainRe
 - **WHEN** `funder` asks for the first 200 transfers
 - **THEN** ChainRecon makes one `txlist` and one `txlistinternal` request
 
+### Requirement: A nearly full page is not the end of a list
+ChainRecon SHALL treat an Etherscan page that holds at least 90 % of the rows it asked for as full, and SHALL read the next page of that list, newest first or oldest first, within `--history-pages`. Only a page with fewer rows SHALL end a list as complete.
+
+#### Scenario: Etherscan leaves rows out of a page
+- **WHEN** a `txlist` page asked for 1,000 rows returns 998 and older transactions exist below it
+- **THEN** ChainRecon reads the next page and the history holds the older transactions
+
+#### Scenario: A history that ends just below a page
+- **WHEN** an address has 950 normal transactions
+- **THEN** ChainRecon makes two `txlist` requests and marks that list complete
+
+#### Scenario: An ordinary address still costs one request
+- **WHEN** an address has 300 normal transactions
+- **THEN** ChainRecon makes one `txlist` request for it
+
 ## MODIFIED Requirements
 
 ### Requirement: History is read in pages

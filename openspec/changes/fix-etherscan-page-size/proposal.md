@@ -41,7 +41,7 @@ Affected: CLI `poisoning --limit`, `verify --limit` and every command that reads
 None.
 
 ### Modified Capabilities
-- `evm-history`: "History is read in pages" and "Token history is read in pages" say pages of at most 1,000 rows and gain a scenario for a limit above one page. A new requirement, "The start of a history is read in pages", covers oldest-first reads.
+- `evm-history`: "History is read in pages" and "Token history is read in pages" say pages of at most 1,000 rows and gain a scenario for a limit above one page. A new requirement, "The start of a history is read in pages", covers oldest-first reads; "A nearly full page is not the end of a list" covers pages Etherscan returns a few rows short (found in the live check, design decision 5).
 
 ## Impact
 

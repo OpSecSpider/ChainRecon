@@ -10778,6 +10778,82 @@ try:
 finally:
     (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price) = saved162
 
+section("163. A page a few rows short is read on from: Etherscan leaves rows out (fix-etherscan-page-size 1.3)")
+check("maybe_full: 998 and 900 of 1,000 may go on, 899 and 300 end; 1 of 1 is full",
+      es161.maybe_full(998, 1000) and es161.maybe_full(900, 1000) and not es161.maybe_full(899, 1000)
+      and not es161.maybe_full(300, 1000) and es161.maybe_full(1, 1) and not es161.maybe_full(0, 1))
+REQ163 = []
+
+
+def leaky163(history, name, sort_default="desc"):
+    """Etherscan as seen live: a page with more after it comes back 2 rows short (its
+    last two, which are in the next page again: the cursor block is inclusive)."""
+    def get(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+        REQ163.append((name, sort, startblock, endblock))
+        rows = [t for t in history if (endblock is None or int(t["blockNumber"]) <= endblock)
+                and (startblock is None or int(t["blockNumber"]) >= startblock)]
+        rows.sort(key=lambda t: int(t["blockNumber"]), reverse=(sort != "asc"))
+        page = rows[:min(int(limit), 1000)]
+        return page[:-2] if len(rows) > len(page) else page
+    return get
+
+
+def n163(name):
+    return len([r for r in REQ163 if r[0] == name])
+
+
+DESC163 = [raw73(i, SEED73, PAYEES73[i % 40], WEI73, 10_000 - i) for i in range(2500)]
+ASC163 = [raw73(i, SEED73, PAYEES73[i % 40], WEI73, 100 + i) for i in range(2500)]
+saved163 = (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price)
+try:
+    chains.USE_STORE, chains.HISTORY_PAGES = False, 5
+    prices73.native_price = lambda chain="eth": None
+    es161.get_internal_txs = leaky163([], "internal")
+    es161.get_txs = leaky163(DESC163, "txlist")
+    rows163, hist163 = chains._evm_native(SEED73, "eth", 2500)
+    check("998-row pages newest first: read on, all 2,500 rows once, complete",
+          len({r["hash"] for r in rows163}) == 2500 and hist163.rows == 2500 and hist163.complete
+          and not hist163.cut and n163("txlist") == 3, f"{n163('txlist')} {hist163}")
+    del REQ163[:]
+    rows163b, hist163b = chains._evm_native(SEED73, "eth", 2500, oldest=True)
+    check("998-row pages oldest first: exactly the first 2,500, in order",
+          [r["hash"] for r in rows163b] == [t["hash"] for t in DESC163[::-1][:2500]], f"{len(rows163b)} {REQ163[:4]}")
+    del REQ163[:]
+    es161.get_txs = leaky163(DESC163[:950], "txlist")
+    rows163c, hist163c = chains._evm_native(SEED73, "eth", 1000)
+    check("a 950-row history: a second request confirms the end, complete with 950 rows",
+          n163("txlist") == 2 and hist163c.rows == 950 and hist163c.complete and not hist163c.cut,
+          f"{REQ163} {hist163c}")
+    del REQ163[:]
+    es161.get_txs = leaky163(DESC163[:300], "txlist")
+    rows163d, hist163d = chains._evm_native(SEED73, "eth", 1000)
+    check("a 300-row history still costs one request per list", n163("txlist") == 1 and n163("internal") == 1
+          and hist163d.complete, str(REQ163))
+    del REQ163[:]
+    es161.get_txs = leaky163(DESC163, "txlist")
+    chains.HISTORY_PAGES = 1
+    rows163e, hist163e = chains._evm_native(SEED73, "eth", 2500)
+    check("a nearly full page at the page cap is cut, not complete", hist163e.cut and not hist163e.complete,
+          str(hist163e))
+finally:
+    (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price) = saved163
+
+
+def leaky_call163(history):
+    def call(params):
+        lo, hi = int(params["startblock"]), int(params["endblock"])
+        rows = sorted((t for t in history if lo <= int(t["blockNumber"]) <= hi),
+                      key=lambda t: int(t["blockNumber"]), reverse=True)
+        page = rows[:int(params["offset"])]
+        return {"status": "1", "result": page[:-2] if len(rows) > len(page) else page}
+    return call
+
+
+frozen163, cut163 = rr104.eth_list(leaky_call163(DESC163[:1500]), "txlist", SEED73, 0, 99_999_999)
+check("the freezer reads on past a 998-row page: all 1,500 rows once, not cut",
+      len(frozen163) == 1500 and len({t["hash"] for t in frozen163}) == 1500 and not cut163,
+      f"{len(frozen163)} {cut163}")
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

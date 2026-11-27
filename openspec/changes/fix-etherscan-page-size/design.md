@@ -43,6 +43,16 @@ The reference-case stubs already use `etherscan.MAX_OFFSET`, so they follow the 
 - an address with 2,500 stored-in-stub rows, read with `--limit 2500` newest first (3 pages, complete) and oldest first (3 pages, the first 2,500);
 - the same with `--history-pages 2` (2,000 rows, cut, reported).
 
+### 5. A nearly full page is not the end
+
+The live check (task 2.1) found that Etherscan can return fewer rows than asked although the list goes on: `txlist` of Binance 14 with `endblock` 26,300,195 returns 998 rows every time, and the same block range read in two halves holds 999 — one row of the lowest block is left out. Etherscan seems to pick 1,000 entries and then drop some. A short page therefore proves the end only when it is clearly short.
+
+`etherscan.maybe_full(n, asked)` is true when a page has at least 90 % of the rows asked (`n >= ceil(0.9 × asked)`). Such a page is treated as full: the next page is read (newest first: `endblock` = its lowest block; oldest first: `startblock` = its highest block, that block read again whole). That next page then ends the list if it is short, as before. The freezer (`tools/refresh_reference_cases.eth_list`) follows the same rule.
+
+Cost: one more request only for a list that ends with 900–999 rows on its last page. An ordinary address with 300 transactions still costs one request per list. A page cap reached on a nearly full page marks the history cut, since more may follow.
+
+Alternative considered: always read one page past a short one. Rejected: it doubles the requests of every ordinary address. The observed shortfall is 2 rows in 1,000; 10 % leaves a wide margin.
+
 ## Risks / Trade-offs
 
 - **More requests for large limits.** One request per 1,000 rows instead of one per read. This is the true cost; the page cap bounds it.
