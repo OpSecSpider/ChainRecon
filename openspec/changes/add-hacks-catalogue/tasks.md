@@ -18,7 +18,7 @@
 
 ## 4. Checks and docs
 
-- [ ] 4.1 Live check (owner's machine, no network): `hacks list`, `hacks show ronin-2022` and `bybit-2025` against the owner's labels database; `labels why` on one cited and one name-linked address. Verify: counts and output in HANDOFF.md; ambiguous rows looked at by hand.
+- [x] 4.1 Live check (owner's machine, no network): `hacks list`, `hacks show ronin-2022` and `bybit-2025` against the owner's labels database; `labels why` on one cited and one name-linked address. Verify: counts and output in HANDOFF.md; ambiguous rows looked at by hand.
 - [ ] 4.2 Docs: `openspec/docs/architecture.md` (`hacks.py`, `hacks.json`, caps under Resource limits 4.15, why no hacks list is downloaded), `README.md` (incidents: what a record claims, cited vs linked by name, how to propose or correct one), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs say an incident never labels an address or changes risk.
 - [ ] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-hacks-catalogue --strict` and `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 

@@ -90,6 +90,22 @@ Lines: Bybit (2025-02-21) 401,347 ETH … $1.46 billion, per Bybit; DPRK (Trader
 
 Selftest section 184 (3 checks) plus 3 in section 74; 1592/0.
 
+## 4.1 Live check (2026-11-27, owner's labels database, no network)
+
+`hacks list` (1.8 s wall): binance-2026 628 cited / 0 linked; coldcard-2026 7/0; bybit-2025 51/0; wazirx-2024 0/0; dmm-2024 0/0; stake-2023 33/0; alphapo-2023, coinspaid-2023, atomic-wallet-2023 0/0 (chains "not stated"); harmony-2022 255/0; ronin-2022 1/8; bitfinex-2016 0/99; mt-gox-2011 0/2. No ambiguous rows.
+
+`hacks show ronin-2022`: found a fault — the cited known.json row (0x098B…2f96) had no chain (EVM entries in known.json name none), so it was printed under a table "? (1)". Fixed: a known.json citation without a chain takes the incident's chain when the record names exactly one; Ronin now shows one "eth (9)" table (cited first, then 8 name links: GraphSense "Ronin bridge exploiter 4–8", wallet-attribution "Ronin Bridge Exploiter 2/3/9"). Selftest check added in section 180.
+
+`hacks show bybit-2025`: 51 cited rows, FBI PSA source, context-only note.
+
+`labels why` 0xf03AfB1c6A11A7E370920ad42e6eE735dBedF0b1 (Bybit, unlabelled): "incident : Bybit, 2025-02-21 (bybit-2025) — cited in the catalogue: operated by or closely connected to TraderTraitor (FBI), per https://www.ic3.gov/PSA/2025/PSA250226". `labels why` 0x29fc…ced0 (GraphSense "Ronin bridge exploiter 4"): name-link line with the caveat; its label and "gives hack" risk unchanged.
+
+**By hand.** 430 hack-typed imported rows. Rows whose names mention a catalogued victim: GraphSense "binance hack" 44 BTC (the 2019 theft, rightly not linked to binance-2026), Bitfinex 99 and Mt Gox 2 (linked), Ronin 6 GraphSense (5 linked, 1 the cited OFAC address) + 3 wallet-attribution (linked). No row outside hack categories names a catalogued incident ("exploiter", Bybit, Harmony, Stake.com, WazirX, DMM, Coldcard, …: 0 rows).
+
+**Cited addresses in the owner's database:** Binance 628, Bybit 51, Harmony 255, Coldcard 7 have no imported label; Stake's 33 are all in `os-us_fbi_lazarus_crypto`; Ronin's 1 is in GraphSense, OFAC (0xB10C and OpenSanctions) and Japan MOF. This is input for the separate "law-enforcement-listed addresses → labels/risk" change.
+
+Selftest 1593/0.
+
 ## Next
 
-4.1 Live check on the owner's machine (labels database, no network).
+4.2 Docs.

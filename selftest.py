@@ -12065,6 +12065,8 @@ hacks179.PATH = old180; hacks179._reset()
 check("the shipped catalogue's known.json citation answers for the Ronin exploiter",
       [(r["incident"], r["via"]) for r in hacks179.for_address("0x098B716B8Aaf21512996dC57EB0615e2383E2f96")]
       == [("ronin-2022", "known.json")])
+check("a known.json citation with no chain takes the incident's only chain (add-hacks-catalogue 4.1)",
+      [r["chain"] for r in hacks179.for_address("0x098B716B8Aaf21512996dC57EB0615e2383E2f96")] == ["eth"])
 check("the shipped Bybit record cites the 51 FBI addresses", len(hacks179.addresses("bybit-2025")["cited"]) == 51)
 bulk180.unhide(A6)
 for ds180 in ("fx-hack180", "os-us_fbi_lazarus_crypto"):

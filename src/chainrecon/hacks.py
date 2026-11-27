@@ -225,10 +225,13 @@ def _cited_index() -> Dict[str, List[dict]]:
                             {"incident": r["id"], "address": a, "chain": ch, "link": "cited",
                              "via": "catalogue", "source": b["source"], "role": b["role"]})
         seed = json.loads((Path(labels.__file__).parent / "known.json").read_text(encoding="utf-8"))
+        one_chain = {r["id"]: r["chains"][0] for r in catalogue() if len(r["chains"]) == 1}
         for a, v in seed.items():
             if isinstance(v, dict) and v.get("incident"):
+                # EVM entries in known.json name no chain: the incident's own, when it names one
+                chain = v.get("chain") or one_chain.get(v["incident"], "")
                 idx.setdefault(a.lower(), []).append(
-                    {"incident": v["incident"], "address": a, "chain": v.get("chain") or "", "link": "cited",
+                    {"incident": v["incident"], "address": a, "chain": chain, "link": "cited",
                      "via": "known.json", "source": str(v.get("source") or ""), "role": str(v.get("name") or "")})
         _CITED = idx
     return _CITED
