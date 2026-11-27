@@ -3,7 +3,7 @@
 ## 1. Data
 
 - [ ] 1.1 (partly done, see HANDOFF.md) Research and measurement (network, owner's key): re-read the heuristics in Tutela (arXiv 2201.06811) and UZH (arXiv 2510.09433) and record each rule and parameter used, with the paper section. Confirm the four ETH pool addresses, their deployment blocks and the routers from their first events. Check what `getLogs` returns (fields, gas price for type-2 transactions). Count each pool's deposits and withdrawals and estimate a full first sync in requests and time. Verify: numbers and sources in HANDOFF.md; design decisions 2 and 4 updated where the papers or data differ.
-- [ ] 1.2 `known.json`: the 1 ETH pool as `mixer`, entity `tornado`, with the own-check source. `tornado.POOLS` / `ROUTERS` (decision 1). Verify: selftest — the 1 ETH pool is type `mixer`; every catalogue address has a `known.json` label.
+- [x] 1.2 `known.json`: the 1 ETH pool as `mixer`, entity `tornado`, with the own-check source. `tornado.POOLS` / `ROUTERS` (decision 1). Verify: selftest — the 1 ETH pool is type `mixer`; every catalogue address has a `known.json` label.
 - [ ] 1.3 `etherscan.get_logs(address, topic0, from_block, to_block)` with whole-block paging (decision 3). Verify: selftest with a stub — 1,000-row pages split at a block, no row twice or lost, key redacted on error.
 - [ ] 1.4 `store.py` tables and `tornado.sync()` with the sender join, progress, `--max-requests` cap, resume and the stop text (decisions 2, 3). Verify: selftest with stubs — a sync stopped by the cap resumes at the next block; an error mid-page keeps earlier pages; unknown senders counted; `--offline` makes no request; a cap above the maximum is refused before any request.
 

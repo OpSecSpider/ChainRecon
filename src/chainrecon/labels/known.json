@@ -87,6 +87,7 @@
   "0x910cbd523d972eb0a6f4cae4618ad62622b39dbf": {"name": "Tornado Cash: 10 ETH", "type": "mixer", "entity": "tornado"},
   "0xa160cdab225685da1d56aa342ad8841c3b53f291": {"name": "Tornado Cash: 100 ETH", "type": "mixer", "entity": "tornado"},
   "0x12d66f87a04a9e220743712ce6d9bb1b5616b8fc": {"name": "Tornado Cash: 0.1 ETH", "type": "mixer", "chain": "eth", "source": "own check of its internal transactions (2026-10-17): every withdrawal pays out 0.1 ETH in total (recipient plus relayer fee); was labelled 1 ETH", "source_kind": "research", "added": "2026-10-17", "entity": "tornado"},
+  "0x47ce0c6ed5b0ce3d3a51fdb1c52dc66a7c3c2936": {"name": "Tornado Cash: 1 ETH", "type": "mixer", "chain": "eth", "source": "own check (2026-11-27): the contract's denomination() returns 1 ETH (the 0.1, 10 and 100 ETH pools return theirs), and it emits Tornado Cash Deposit and Withdrawal events from block 9,117,802", "source_kind": "research", "added": "2026-11-27", "entity": "tornado"},
   "0x3ee18b2214aff97000d974cf647e7c347e8fa585": {"name": "Wormhole: Token Bridge", "type": "bridge", "entity": "cr:wormhole"},
   "0x99c9fc46f92e8a1c0dec1b1747d010903e884be1": {"name": "Optimism: Gateway (L1 Bridge)", "type": "bridge"},
   "0x4dbd4fc535ac27206064b68ffcf827b0a60bab3f": {"name": "Arbitrum: Delayed Inbox", "type": "bridge", "entity": "arbitrum"},

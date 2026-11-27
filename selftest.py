@@ -2200,8 +2200,10 @@ labels._IMPORTED = dir44 / "imported_labels.json"
 bulk31.DB_PATH = dir44 / "bulk_labels.sqlite"
 bulk31._reset()
 # Tornado Cash pools (real addresses, delisted 2025-03-21): the 100 ETH pool is in
-# known.json as mixer, the 1 ETH pool is not; WA44/EL44 and CUR44 are invented
-POOL44, GSPOOL44 = "0xa160cdab225685da1d56aa342ad8841c3b53f291", "0x47ce0c6ed5b0ce3d3a51fdb1c52dc66a7c3c2936"
+# known.json as mixer; GSPOOL44 stands for a pool known only to GraphSense (the
+# 1 ETH pool was that until add-tornado-linking put it in known.json);
+# GSPOOL44, WA44/EL44 and CUR44 are invented
+POOL44, GSPOOL44 = "0xa160cdab225685da1d56aa342ad8841c3b53f291", "0x" + "47" * 20
 WA44, EL44, CUR44 = "0x" + "44" * 20, "0x" + "46" * 20, "0x" + "45" * 20
 PACKS44 = {
     "aidecisions_ofac.yaml": f"""title: OFAC SDN crypto addresses (fixture, 2022 copy)
@@ -10644,6 +10646,28 @@ else:
     check("the mixer card and lead line escape (node not found: source check only)",
           "esc(mx.name)" in defs160 and "esc(h.text" in defs160)
 check("the Overview shows leads under the risk categories", "leadsHtml(p.heuristics)+" in html160)
+
+section("161. Tornado Cash pool catalogue: four ETH pools, all labelled mixer, the 1 ETH pool included (add-tornado-linking 1.2)")
+from chainrecon import tornado as tornado161
+known161 = json.loads((pathlib152.Path(labels.__file__).parent / "known.json").read_text(encoding="utf-8"))
+check("four ETH pools on Ethereum, 0.1 / 1 / 10 / 100 ETH, lower-case, with a first block",
+      [(p["name"], p["denomination"]) for p in tornado161.POOLS]
+      == [("0.1 ETH", 10 ** 17), ("1 ETH", 10 ** 18), ("10 ETH", 10 ** 19), ("100 ETH", 10 ** 20)]
+      and all(p["chain"] == "eth" and p["address"] == p["address"].lower() and p["first_block"] > 9_000_000
+              for p in tornado161.POOLS))
+check("every pool and router has a known.json label of type mixer, entity tornado",
+      all(known161.get(a, {}).get("type") == "mixer" and known161[a].get("entity") == "tornado"
+          for a in [p["address"] for p in tornado161.POOLS] + [r["address"] for r in tornado161.ROUTERS]),
+      str([a for a in [p["address"] for p in tornado161.POOLS] if a not in known161]))
+k161 = known161["0x47ce0c6ed5b0ce3d3a51fdb1c52dc66a7c3c2936"]
+check("the 1 ETH pool is labelled as such with its own-check source",
+      k161["name"] == "Tornado Cash: 1 ETH" and k161["source_kind"] == "research" and "denomination()" in k161["source"])
+check("pool() finds a pool in any case and nothing else; is_router() knows the routers",
+      tornado161.pool("0x47CE0C6ED5B0CE3D3A51FDB1C52DC66A7C3C2936")["name"] == "1 ETH"
+      and tornado161.pool("0x47ce0c6ed5b0ce3d3a51fdb1c52dc66a7c3c2936", "bsc") is None
+      and tornado161.pool("0x" + "00" * 20) is None
+      and tornado161.is_router("0xD90E2F925DA726B50C4ED8D0FB90AD053324F31B")
+      and not tornado161.is_router(tornado161.POOLS[0]["address"]))
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

@@ -1,6 +1,8 @@
 import os, requests, time, json, sys
 K=os.environ["ETHERSCAN_API_KEY"]; B="https://api.etherscan.io/v2/api"
 OUT=sys.argv[1]
+# optional resume: argv[2] = JSON {"pool": [from_block, deposits, withdrawals]}; only those blocks onward are counted
+RESUME=json.loads(sys.argv[2]) if len(sys.argv)>2 else {}
 calls=0
 def call(**p):
     global calls
@@ -19,7 +21,7 @@ out={}
 LONDON=12965000
 t0=time.time()
 for name,a in POOLS.items():
-    frm=0; d=w=0; pages=0; first=last=None; dl=wl=0; lastdep=None; hashes_dep=set()
+    frm,d,w=RESUME.get(name,[0,0,0]); pages=0; first=last=None; dl=wl=0;
     while True:
         res=call(module="logs",action="getLogs",address=a,fromBlock=frm,toBlock="latest",page=1,offset=1000); pages+=1
         if not res: break
@@ -38,7 +40,8 @@ for name,a in POOLS.items():
         if not full: break
         frm=top
         print(name,frm,d,w,calls,round(time.time()-t0),flush=True)
-    out[name]={"deposits":d,"withdrawals":w,"deposits_post_london":dl,"withdrawals_post_london":wl,"first_block":first,"last_block":last,"log_pages":pages}
+    out[name]={"deposits":d,"withdrawals":w,"deposits_post_london":dl,"withdrawals_post_london":wl,"first_block":first,"last_block":last,"log_pages":pages,"resumed_from":RESUME.get(name,[None])[0]}
+    json.dump(out,open(OUT,"w"),indent=1)
 for name,a in {**ROUTERS,**{"pool"+k:v for k,v in POOLS.items()}}.items():
     sb=0; n=0; pages=0; first=None
     while True:
@@ -52,5 +55,6 @@ for name,a in {**ROUTERS,**{"pool"+k:v for k,v in POOLS.items()}}.items():
         sb=top
         print(name,sb,n,calls,round(time.time()-t0),flush=True)
     out[name+"_txlist"]={"txs":n,"pages":pages,"first_block":first}
+    json.dump(out,open(OUT,"w"),indent=1)
 out["calls"]=calls; out["seconds"]=round(time.time()-t0)
 json.dump(out,open(OUT,"w"),indent=1); print(json.dumps(out,indent=1))
