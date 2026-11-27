@@ -26,3 +26,4 @@
 
 - Archive the change and sync the specs. Merge `feat/hacks-catalogue` into `main` when the owner asks.
 - Later: watch lists from an incident's addresses; incidents in the web UI.
+- Separate change (owner left it to Claude, 2026-11-27): whether addresses a law-enforcement notice lists for an incident should become labels with risk (like the FBI Lazarus list already gives `dprk` and `hack`). Kept out of 4.15, where incidents stay context only.
