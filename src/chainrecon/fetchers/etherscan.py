@@ -199,8 +199,10 @@ def get_logs(address: str, chain: str = "eth", *, from_block: int, to_block: Opt
 
 
 def _block(row: dict) -> int:
-    v = row.get("blockNumber", "0")
-    return int(v, 16) if str(v).startswith("0x") else int(v)
+    v = str(row.get("blockNumber", "0") or "0")
+    if v.startswith("0x"):
+        return int(v, 16) if len(v) > 2 else 0      # Etherscan writes zero as '0x'
+    return int(v)
 
 
 def head_block(chain: str = "eth") -> int:

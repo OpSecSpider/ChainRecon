@@ -81,8 +81,11 @@ class Capped(Exception):
 
 
 def _int(v) -> int:
+    """Etherscan's numbers: hex ('0x1f'), decimal ('31'), and '0x' for zero (logIndex 0)."""
     v = str(v or "0")
-    return int(v, 16) if v.startswith("0x") else int(v)
+    if v.startswith("0x"):
+        return int(v, 16) if len(v) > 2 else 0
+    return int(v)
 
 
 def _addr(word: str) -> str:

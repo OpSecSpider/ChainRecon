@@ -10813,6 +10813,9 @@ try:
                    (BOB163, REL163, str(5 * 10 ** 15), str(31 * 10 ** 9), "0x" + "ab" * 32)], str(w163))
     check("deposit 1's sender from the router's note, deposit 2's from the pool's txlist; no other tx stored",
           s163 == {f"0x{9_200_000:062x}00": ALICE163, f"0x{9_200_001:062x}00": ALICE163}, str(s163))
+    zero163 = tn163.parse_log(dict(dep163(9_200_000, 0, "1"), logIndex="0x", transactionIndex="0x"), P163)
+    check("Etherscan's '0x' for zero (logIndex 0) reads as 0", zero163 and zero163["log_index"] == 0
+          and tn163._int("0x") == 0 and tn163._int("0x1f") == 31 and tn163._int("31") == 31, str(zero163))
     check("event pages and txlists bypass the HTTP cache", all(c["_cache"] is False for c in calls163))
     calls163.clear()
     rep163b = tn163.sync(max_requests=100)
