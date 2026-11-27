@@ -10733,7 +10733,7 @@ from chainrecon import tornado as tn163, store as store163, chains as chains163
 from chainrecon.fetchers import etherscan as es163
 P163 = tn163.POOLS[1]["address"]                 # the 1 ETH pool
 DAI163 = "0x" + "da" * 20                        # a pool not in the catalogue
-ROUTER163 = tn163.ROUTERS[0]["address"]
+ROUTER163 = tn163.ROUTERS[-1]["address"]          # the router (patched below to start early)
 def word163(a):
     return "0" * 24 + a[2:]
 def dep163(b, i, note):
@@ -10749,15 +10749,20 @@ ALICE163, BOB163, REL163 = "0x" + "a1" * 20, "0x" + "b0" * 20, "0x" + "ee" * 20
 ZERO163 = "0x" + "00" * 20
 LOGS163 = [dep163(9_200_000, 0, "1"), dep163(9_200_001, 0, "2"), dep163(9_200_002, 0, "3"),
            wd163(9_200_010, 0, BOB163, ZERO163, 0), wd163(9_200_011, 0, BOB163.upper().replace("0X", "0x"), REL163, 5 * 10 ** 15)]
-def rtx163(b, i, frm, pool_arg, err="0", to=None):
-    return {"hash": f"0x{b:062x}{i:02x}", "from": frm, "to": to or ROUTER163, "blockNumber": str(b),
-            "isError": err, "input": "0x13d98d13" + word163(pool_arg) + "00" * 64}
-TXS163 = {ROUTER163: [rtx163(9_200_000, 0, ALICE163, P163), rtx163(9_200_001, 0, ALICE163, P163),
-                      rtx163(9_200_005, 0, ALICE163, DAI163),             # another pool: not stored
-                      rtx163(9_200_006, 0, ALICE163, P163, err="1"),      # failed: not stored
-                      rtx163(9_200_010, 0, BOB163, P163)],
-          P163: [], }
-# deposit 3 (block 9,200,002) came through a contract not in ROUTERS: its sender stays unknown
+def note163(b, i, sender):
+    return {"address": ROUTER163, "topics": [tn163.NOTE_TOPIC, "0x" + word163(sender)], "data": "0x",
+            "blockNumber": hex(b), "timeStamp": hex(1_600_000_000 + b), "gasPrice": "0x1",
+            "logIndex": hex(i + 5), "transactionHash": f"0x{b:062x}{i:02x}"}
+LOGS163 += [note163(9_200_000, 0, ALICE163),                       # deposit 1 through the router
+            note163(9_200_005, 0, ALICE163),                       # a note of another pool's deposit: not stored
+            {"address": ROUTER163, "topics": ["0x02826f62" + "0" * 56, "0x" + word163(ALICE163)], "data": "0x",
+             "blockNumber": hex(9_200_006), "timeStamp": "0x1", "gasPrice": "0x1", "logIndex": "0x0",
+             "transactionHash": f"0x{9_200_006:062x}00"}]          # another event of the router: ignored
+TXS163 = {P163: [{"hash": f"0x{9_200_001:062x}00", "from": ALICE163, "to": P163, "blockNumber": "9200001",
+                  "isError": "0", "input": "0xb214faa5"},          # deposit 2 called the pool directly
+                 {"hash": f"0x{9_200_011:062x}00", "from": BOB163, "to": P163, "blockNumber": "9200011",
+                  "isError": "0", "input": "0x21a0adb6"}]}         # a direct withdrawal: not a deposit, not stored
+# deposit 3 (block 9,200,002) came through a contract ChainRecon does not read: its sender stays unknown
 HEAD163 = [9_200_100]
 calls163, fail163 = [], {"at": None}
 def fake163(chain, params, cache_age=3600, _tries=0, cache=True):
@@ -10768,7 +10773,8 @@ def fake163(chain, params, cache_age=3600, _tries=0, cache=True):
         return {"result": hex(HEAD163[0])}
     if params.get("action") == "getLogs":
         lo, hi = int(params["fromBlock"]), int(params["toBlock"])
-        rows = [r for r in LOGS163 if r["address"] == params["address"] and lo <= int(r["blockNumber"], 16) <= hi]
+        rows = [r for r in LOGS163 if r["address"] == params["address"] and lo <= int(r["blockNumber"], 16) <= hi
+                and (not params.get("topic0") or r["topics"][0] == params["topic0"])]
         pg, off = int(params["page"]), int(params["offset"])
         return {"status": "1", "result": rows[(pg - 1) * off: pg * off]}
     if params.get("action") == "txlist":
@@ -10780,8 +10786,10 @@ def wipe163():
     c = sqlite163.connect(store163.DB_PATH)
     c.executescript("DELETE FROM tornado_events; DELETE FROM tornado_senders; DELETE FROM tornado_sync;")
     c.commit(); c.close()
-real163 = (es163._call, es163.LOGS_PAGE, tn163.TXLIST_PAGE)
+real163 = (es163._call, es163.LOGS_PAGE, tn163.TXLIST_PAGE, tn163.ROUTERS)
 es163._call = fake163
+# one router, starting before the invented blocks (the real ones start at 11.4M and later)
+tn163.ROUTERS = [dict(tn163.ROUTERS[-1], first_block=9_100_000)]
 try:
     store163.tornado_status()                        # creates the tables in the test home
     wipe163()
@@ -10792,8 +10800,9 @@ try:
           rep163["stopped"] == "done" and rep163["to_block"] == 9_200_088 and p163.get("deposits") == 3
           and p163.get("withdrawals") == 2 and tn163.stop_text(rep163).startswith("synced to block 9,200,088"),
           str((rep163, p163)))
-    check("senders: router calls into a catalogue pool only, failed calls skipped; one deposit without a sender counted",
-          st163["senders"] == 3 and p163.get("no_sender") == 1, str(st163))
+    check("depositors: from the router's EncryptedNote and from direct pool calls, only for stored deposits; "
+          "one deposit without a sender counted",
+          st163["senders"] == 2 and p163.get("no_sender") == 1, str(st163))
     c163 = sqlite163.connect(store163.DB_PATH)
     w163 = c163.execute("SELECT recipient, relayer, fee, gas_price, note FROM tornado_events WHERE kind='withdrawal' "
                         "ORDER BY block").fetchall()
@@ -10802,6 +10811,8 @@ try:
     check("a withdrawal keeps its recipient (lower case), relayer ('' when none), fee in wei and gas price",
           w163 == [(BOB163, "", "0", str(31 * 10 ** 9), "0x" + "ab" * 32),
                    (BOB163, REL163, str(5 * 10 ** 15), str(31 * 10 ** 9), "0x" + "ab" * 32)], str(w163))
+    check("deposit 1's sender from the router's note, deposit 2's from the pool's txlist; no other tx stored",
+          s163 == {f"0x{9_200_000:062x}00": ALICE163, f"0x{9_200_001:062x}00": ALICE163}, str(s163))
     check("event pages and txlists bypass the HTTP cache", all(c["_cache"] is False for c in calls163))
     calls163.clear()
     rep163b = tn163.sync(max_requests=100)
@@ -10858,7 +10869,7 @@ try:
     check("a cap above 5,000 and --offline are refused before any request",
           "5,000" in bad163 and "--offline" in off163 and calls163 == [], str((bad163, off163, calls163)))
 finally:
-    es163._call, es163.LOGS_PAGE, tn163.TXLIST_PAGE = real163
+    es163._call, es163.LOGS_PAGE, tn163.TXLIST_PAGE, tn163.ROUTERS = real163
 
 section("164. tornado link: each method on its case and not on a near miss, ranking, caps, no evidence, not synced, no request (add-tornado-linking 2.1)")
 from chainrecon import tornado as tn164, store as store164

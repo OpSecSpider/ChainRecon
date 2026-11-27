@@ -82,6 +82,7 @@
   "0x503828976d22510aad0201ac7ec88293211d23da": {"name": "Coinbase 2", "type": "exchange", "entity": "coinbase"},
   "0x1522900b6dafac587d499a862861c0869be6e428": {"name": "OKX", "type": "exchange", "entity": "okex"},
   "0x2faf487a4414fe77e2327f0bf4ae2a264a776ad2": {"name": "FTX (defunct)", "type": "exchange", "entity": "cr:ftx"},
+  "0x905b63fff465b9ffbf41dea908ceb12478ec7601": {"name": "Tornado Cash: old proxy", "type": "mixer", "chain": "eth", "source": "own check (2026-11-27): deposits into the 1 and 10 ETH pools around block 11,500,000 were sent to this contract, which calls deposit and withdraw of a pool named as its first argument and emits EncryptedNote(sender) from block 11,475,075", "source_kind": "research", "added": "2026-11-27", "entity": "tornado"},
   "0x722122df12d4e14e13ac3b6895a86e84145b6967": {"name": "Tornado Cash: Router", "type": "mixer", "entity": "tornado"},
   "0xd90e2f925da726b50c4ed8d0fb90ad053324f31b": {"name": "Tornado Cash: router", "type": "mixer", "chain": "eth", "source": "own check of its internal transactions (2026-10-17): pays out withdrawals of the 0.1, 1 and 10 ETH pools, so a router, not the 0.1 ETH pool it was labelled as", "source_kind": "research", "added": "2026-10-17", "entity": "tornado"},
   "0x910cbd523d972eb0a6f4cae4618ad62622b39dbf": {"name": "Tornado Cash: 10 ETH", "type": "mixer", "entity": "tornado"},

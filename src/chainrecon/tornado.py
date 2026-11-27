@@ -14,6 +14,9 @@ from typing import Dict, List, Optional
 # keccak256 of the event signatures, as the pools emit them (checked 2026-11-25)
 DEPOSIT_TOPIC = "0xa945e51eec50ab98c161376f0db4cf2aeba3ec92755fe2fcd388bdbbb80ff196"      # Deposit(bytes32,uint32,uint256)
 WITHDRAWAL_TOPIC = "0xe9e508bad6d4c3227e881ca19068f099da81b5164dd6d62b2eaf1e8bc6c34931"   # Withdrawal(address,bytes32,address,uint256)
+# EncryptedNote(address indexed sender, bytes encryptedNote): the routers and proxies
+# emit it once per deposit, the depositor in topic 1 (checked 2026-11-27)
+NOTE_TOPIC = "0xfa28df43db3553771f7209dcef046f3bdfea15870ab625dcda30ac58b82b4008"
 
 # EIP-1559 (London) on Ethereum: after it the gas price Etherscan logs is the
 # effective price (base fee + tip), not a price the user chose (decision 4)
@@ -35,11 +38,16 @@ POOLS: List[Dict] = [
      "asset": "ETH", "denomination": 100 * WEI, "first_block": 9_162_622},
 ]
 
-# Contracts users call to deposit into and withdraw from the pools; a
-# transaction's sender is read from their txlist (decision 2)
+# Contracts users call to deposit into and withdraw from the pools, with their first
+# EncryptedNote event (decision 2, checked 2026-11-27). Before the old proxy, users
+# called the pools directly; those senders come from the pools' own txlist.
 ROUTERS: List[Dict] = [
-    {"chain": "eth", "address": "0xd90e2f925da726b50c4ed8d0fb90ad053324f31b", "name": "router"},
-    {"chain": "eth", "address": "0x722122df12d4e14e13ac3b6895a86e84145b6967", "name": "proxy"},
+    {"chain": "eth", "address": "0x905b63fff465b9ffbf41dea908ceb12478ec7601", "name": "old proxy",
+     "first_block": 11_475_075},
+    {"chain": "eth", "address": "0x722122df12d4e14e13ac3b6895a86e84145b6967", "name": "proxy",
+     "first_block": 12_143_762},
+    {"chain": "eth", "address": "0xd90e2f925da726b50c4ed8d0fb90ad053324f31b", "name": "router",
+     "first_block": 14_248_860},
 ]
 
 
@@ -63,7 +71,7 @@ def is_router(address: str, chain: str = "eth") -> bool:
 MAX_REQUESTS = 500          # default Etherscan calls per run
 MAX_REQUESTS_LIMIT = 5000   # largest allowed --max-requests
 CONFIRMATIONS = 12          # sync stops this many blocks below the head (reorgs)
-TXLIST_PAGE = 10_000        # Etherscan's largest txlist page
+TXLIST_PAGE = 1000          # txlist returns at most 1,000 rows a call, whatever offset asks (2026-11-27)
 
 NOT_SYNCED = "pool events not synced: run chainrecon tornado sync"
 
@@ -101,33 +109,27 @@ def parse_log(row: dict, pool_address: str) -> Optional[dict]:
     return None
 
 
-def _pool_arg(tx: dict) -> Optional[str]:
-    """The pool a router call names as its first argument, if it is one of ours."""
-    inp = str(tx.get("input") or "")
-    if len(inp) < 74:
-        return None
-    a = _addr(inp[10:74])
-    return a if pool(a, "eth") else None
-
-
-def senders_from(txs: List[dict], contract: str) -> List[dict]:
-    """Senders of successful transactions to CONTRACT that concern one of our pools:
-    any call to a pool itself, or a router call whose first argument is a pool."""
+def senders_from(txs: List[dict], contract: str, deposits: set) -> List[dict]:
+    """Senders of successful transactions sent straight to the pool CONTRACT whose hash
+    is a stored deposit (calls from before the proxies existed)."""
     out = []
-    direct = pool(contract, "eth") is not None
     for t in txs:
-        if str(t.get("isError", "0")) != "0" or str(t.get("to", "")).lower() != contract:
-            continue
-        if direct or _pool_arg(t):
-            out.append({"tx": str(t["hash"]).lower(), "sender": str(t["from"]).lower(),
-                        "block": _int(t.get("blockNumber")), "via": contract})
+        h = str(t.get("hash", "")).lower()
+        if str(t.get("isError", "0")) == "0" and str(t.get("to", "")).lower() == contract and h in deposits:
+            out.append({"tx": h, "sender": str(t["from"]).lower(), "block": _int(t.get("blockNumber")), "via": contract})
     return out
 
 
-def _sender_sources(chain: str) -> List[Dict]:
-    return [dict(r) for r in ROUTERS if r["chain"] == chain] + \
-           [{"chain": p["chain"], "address": p["address"], "name": p["name"] + " pool"} for p in POOLS
-            if p["chain"] == chain]
+def senders_from_notes(rows: List[dict], contract: str, deposits: set) -> List[dict]:
+    """Depositors from EncryptedNote events whose transaction is a stored deposit of a
+    catalogue pool (notes of other pools are not stored)."""
+    out = []
+    for r in rows:
+        topics = r.get("topics") or []
+        h = str(r.get("transactionHash", "")).lower()
+        if len(topics) >= 2 and topics[0] == NOTE_TOPIC and h in deposits:
+            out.append({"tx": h, "sender": _addr(topics[1]), "block": _int(r.get("blockNumber")), "via": contract})
+    return out
 
 
 def sync(chain: str = "eth", max_requests: int = MAX_REQUESTS, progress=None) -> Dict:
@@ -170,14 +172,31 @@ def sync(chain: str = "eth", max_requests: int = MAX_REQUESTS, progress=None) ->
                     current = (p["name"] + " pool events", last + 1)
                     say(f"{p['name']} pool: {n:,} events stored, block {last:,} of {to_block:,}")
             rep["events"][p["name"]] = n
-        for src in _sender_sources(chain):
-            cur = store.tornado_cursor(chain, src["address"], "senders")
-            frm = 0 if cur is None else cur + 1
-            current = (src["name"] + " senders", frm)
+        for r in [r for r in ROUTERS if r["chain"] == chain]:
+            cur = store.tornado_cursor(chain, r["address"], "senders")
+            frm = r["first_block"] if cur is None else cur + 1
+            current = (r["name"] + " senders", frm)
+            n = 0
+            if frm <= to_block:
+                for rows, nxt in etherscan.log_pages(r["address"], chain, from_block=frm, to_block=to_block,
+                                                     topic0=NOTE_TOPIC, on_request=tick):
+                    last = (nxt - 1) if nxt is not None else to_block
+                    lo = min((_int(x.get("blockNumber")) for x in rows), default=last)
+                    got = senders_from_notes(rows, r["address"], store.tornado_deposit_txs(chain, lo, last))
+                    store.tornado_save_senders(chain, r["address"], got, last)
+                    n += len(got)
+                    current = (r["name"] + " senders", last + 1)
+                    say(f"{r['name']}: {n:,} depositors stored, block {last:,} of {to_block:,}")
+            rep["senders"][r["name"]] = n
+        for p in [p for p in POOLS if p["chain"] == chain]:
+            name = p["name"] + " pool"
+            cur = store.tornado_cursor(chain, p["address"], "senders")
+            frm = p["first_block"] if cur is None else cur + 1
+            current = (name + " senders", frm)
             n = 0
             while frm <= to_block:
                 tick()
-                txs = etherscan.get_txs(src["address"], chain, limit=TXLIST_PAGE, sort="asc",
+                txs = etherscan.get_txs(p["address"], chain, limit=TXLIST_PAGE, sort="asc",
                                         startblock=frm, endblock=to_block, cache=False)
                 full = len(txs) >= TXLIST_PAGE
                 if full:
@@ -185,19 +204,19 @@ def sync(chain: str = "eth", max_requests: int = MAX_REQUESTS, progress=None) ->
                     keep = [t for t in txs if _int(t.get("blockNumber")) < top]
                     if not keep:
                         raise etherscan.EtherscanError(
-                            f"block {top:,} has {TXLIST_PAGE:,}+ transactions to {src['address']}; cannot page it")
+                            f"block {top:,} has {TXLIST_PAGE:,}+ transactions to {p['address']}; cannot page it")
                     txs, last = keep, top - 1
                 else:
                     last = to_block
-                got = senders_from(txs, src["address"])
-                store.tornado_save_senders(chain, src["address"], got, last)
+                got = senders_from(txs, p["address"], store.tornado_deposit_txs(chain, frm, last))
+                store.tornado_save_senders(chain, p["address"], got, last)
                 n += len(got)
                 frm = last + 1
-                current = (src["name"] + " senders", frm)
-                say(f"{src['name']}: {n:,} senders stored, block {last:,} of {to_block:,}")
+                current = (name + " senders", frm)
+                say(f"{name}: {n:,} direct depositors stored, block {last:,} of {to_block:,}")
                 if not full:
                     break
-            rep["senders"][src["name"]] = n
+            rep["senders"][name] = n
     except Capped:
         rep["stopped"], rep["at"] = "capped", current
     except etherscan.EtherscanError as e:
@@ -269,9 +288,6 @@ def _address_match(d: dict, w: dict) -> Optional[dict]:
     if w.get("recipient") == s:
         return {"method": "tornado-address-match", "confidence": "high",
                 "evidence": f"{s} deposited and received the withdrawal"}
-    if not w.get("relayer") and w.get("sender") == s:
-        return {"method": "tornado-address-match", "confidence": "high",
-                "evidence": f"{s} deposited and sent the withdrawal itself"}
     return None
 
 

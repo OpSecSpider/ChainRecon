@@ -741,6 +741,16 @@ def tornado_save_senders(chain: str, source: str, rows: List[dict], last_block: 
         c.close()
 
 
+def tornado_deposit_txs(chain: str, lo: int, hi: int) -> set:
+    """Hashes of stored pool deposits in blocks lo..hi (to keep only their senders)."""
+    c = _conn()
+    try:
+        return {h for (h,) in c.execute("SELECT tx FROM tornado_events WHERE chain=? AND kind='deposit' "
+                                         "AND block BETWEEN ? AND ?", (chain, int(lo), int(hi)))}
+    finally:
+        c.close()
+
+
 def tornado_status(chain: str = "eth") -> Dict[str, Any]:
     """Per pool: deposits, withdrawals, deposits whose sender is not stored, first and
     last stored block; per stream: its cursor and when it moved."""

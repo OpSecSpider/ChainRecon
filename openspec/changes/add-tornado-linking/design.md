@@ -30,9 +30,18 @@
 
 `Deposit(bytes32 indexed commitment, uint32 leafIndex, uint256 timestamp)` and `Withdrawal(address to, bytes32 nullifierHash, address indexed relayer, uint256 fee)` are read with `getLogs` per pool (no topic filter: the pools emit only these two). Etherscan's log rows carry the block, time, transaction hash, log index and the effective gas price, but not the sender.
 
-Senders are a separate stream (changed in 1.4: reading the routers' `txlist` once per page of each pool would read the same blocks four times). For each router in `ROUTERS` and each pool, `txlist` is read oldest first with its own cursor, and a successful transaction is kept as (tx, sender, block, contract) when it calls a pool directly or calls a router with a catalogue pool as its first argument (the routers' `deposit` and `withdraw` both take the pool first). Calls for other pools (DAI, USDC…) and failed transactions are not stored. Events and senders are joined on the transaction hash when read. A deposit with no stored sender is counted ("N deposits with unknown sender") and takes part only in `tornado-fifo`.
+Senders are a separate stream with their own cursors (reading a router's `txlist` once per page of each pool would read the same blocks four times). Checked on samples 2026-11-27, users reached the pools through three contracts in turn, and each emits `EncryptedNote(address indexed sender, bytes)` once per deposit with the depositor in topic 1:
 
-A withdrawal's sender is the transaction's `from` too (the relayer, or the recipient when there is none). `relayer` from the event is stored as '' when it is the zero address.
+| Contract | First note | Deposits sampled there |
+|---|---|---|
+| pools called directly | — | blocks 9.2M and 10.5M |
+| old proxy `0x905b…7601` | 11,475,075 | block 11.5M |
+| proxy `0x7221…6967` | 12,143,762 | blocks 12.5M, 13.5M |
+| router `0xd90e…f31b` | 14,248,860 | blocks 15.5M, 19M, 22M |
+
+So depositors come from (a) each router's `EncryptedNote` logs (`getLogs` with topic0, so the proxy's governance events are not read) and (b) each pool's own `txlist` for direct calls. A sender row is stored only when its transaction is a stored deposit of a catalogue pool (events are synced first in each run), so notes of ERC-20 pools' deposits are not kept. Notes are about half as many rows as the routers' `txlist`, which also lists every withdrawal. `txlist` returns at most 1,000 rows a call whatever `offset` asks (checked 2026-11-27), so pages are 1,000 rows. A deposit with no stored sender is counted ("N deposits with unknown sender") and takes part only in `tornado-fifo`.
+
+Withdrawal senders are not stored: the notes are emitted only for deposits, and Tutela's address match compares the depositor with the withdrawal's address (the recipient). `relayer` from the event is stored as '' when it is the zero address.
 
 ### 3. Storage and resume
 

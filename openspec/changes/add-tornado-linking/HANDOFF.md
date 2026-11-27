@@ -13,15 +13,28 @@ State on 2026-11-25 (stopped by the owner, to continue next day).
   - **First event blocks**: 0.1 ETH 9,117,019; 1 ETH 9,117,802; 10 ETH 9,118,009; 100 ETH 9,162,622. Chain head at the time 26,494,876.
   - The 0.1 ETH pool's first 1,000 logs fall in 10 blocks (9,117,019–9,117,028): 500 deposits, 500 withdrawals.
 
-## Measurement, interrupted
+## Measurement (finished 2026-11-27)
 
-`measure_pools.py` (in this folder; reads `ETHERSCAN_API_KEY` from the environment, never writes it) pages each pool's logs oldest first with whole-block paging, then counts `txlist` of both routers and the four pools. Run it as:
+`measure_pools.py` (this folder; reads `ETHERSCAN_API_KEY` from the environment, never writes it) pages each pool's logs oldest first over whole blocks. The 0.1 ETH pool was counted in two runs (stopped at block 23,179,429 on 2026-11-25, resumed 2026-11-27 with the earlier counts passed in).
 
-    zsh -ic '.venv/bin/python3 -I openspec/changes/add-tornado-linking/measure_pools.py /tmp/out.json'
+| Pool | Deposits | Withdrawals | Log pages | Stored to block |
+|---|---|---|---|---|
+| 0.1 ETH | 77,996 | 71,363 | 77 + 73 | 26,504,888 |
+| 1 ETH | 98,662 | 94,397 | 194 | 26,504,961 |
+| 10 ETH | 80,587 | 78,266 | 160 | 26,503,970 |
+| 100 ETH | 50,643 | 47,845 | 99 | 26,504,788 |
+| **all** | **307,888** | **291,871** | **603** | |
 
-Stopped in the 0.1 ETH pool at block 23,179,429 after 73 requests and 133 s of request time: 38,580 deposits, 34,143 withdrawals so far. Etherscan answered a 1,000-row `getLogs` in about 2 s, not 0.22 s, so a full first sync is slower than the throttle alone suggests (rough estimate 15–25 min for all logs and txlists).
+Post-London share (block ≥ 12,965,000): 1 ETH 74 % of deposits, 10 ETH 76 %, 100 ETH 70 % (the 0.1 ETH figures cover only the resumed part, so are not given). So `tornado-gas-price` can apply to roughly a quarter of the deposits at most.
 
-## Next
+Time: 536 requests in 902 s on 2026-11-27 (about 1.7 s a call; Etherscan answers a 1,000-row `getLogs` slowly, the 0.22 s throttle is not the limit). Earlier run: 73 requests in 133 s.
 
-1. Run the measurement to the end (or measure only the remaining pools and txlists) and record per pool: deposits, withdrawals, post-London share, log pages; per router: tx count, pages; total requests and time. Decide the per-run cap default from it (500 may be about one full sync).
-2. Commit 1.1, then 1.2 (1 ETH pool in `known.json`, `tornado.POOLS` with the deployment blocks above).
+**txlist count failed, and found a bug.** Every `txlist` call returned exactly 1,000 rows with `offset=10000`: Etherscan now caps `txlist` at 1,000 rows a call. The measurement script (and the 1.4 sync) took a page as full only at 10,000 rows, so it stopped after one page and would have moved the senders' cursor to the end. Fixed in the sync (`TXLIST_PAGE = 1000`). Checked the same day: `chains.py` EVM history paging uses `etherscan.MAX_OFFSET = 10000`; see "Open" below.
+
+**Senders.** Samples of 6 deposits per era (1 ETH and 10 ETH pools) show who users called: the pools directly (blocks 9.2M, 10.5M), the old proxy `0x905b63ff…7601` (11.5M; it was missing from ROUTERS and from `known.json`, now added), the proxy `0x722122df…6967` (12.5M, 13.5M), the router `0xd90e2f92…f31b` (15.5M, 19M). Each proxy and the router emit `EncryptedNote(sender, bytes)` (topic0 `0xfa28df43db3553771f7209dcef046f3bdfea15870ab625dcda30ac58b82b4008`) once per deposit with the depositor in topic 1; notes are about half as many rows as their `txlist` (samples of 20,000 blocks: e.g. proxy at 12.5M 1,000 txs vs 724 notes; router at 15.5M 303 vs 76). The sync now reads depositors from the notes, plus the pools' own `txlist` for direct calls (design decision 2).
+
+**Estimate of a full first sync:** about 603 event pages + note pages (≈ all pools' deposits including ERC-20 pools, a few hundred) + direct-call txlists (small) — roughly 900–1,100 requests, 25–30 minutes; with the default cap of 500 requests that is two or three runs. Measured for real in task 4.1.
+
+## Open
+
+- `etherscan.MAX_OFFSET = 10000` and EVM history paging: if Etherscan caps every account list at 1,000 rows, a page of 1,000 asked as 10,000 could be read as the last one. Not part of this change; check `chains._evm_list` and say so to the owner.
