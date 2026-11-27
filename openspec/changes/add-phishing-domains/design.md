@@ -29,7 +29,7 @@ The list is downloaded by plain `update-labels` (not opt-in): DBAD allows use an
 ```sql
 CREATE TABLE phishing_domains (
   domain TEXT NOT NULL,      -- normalised, punycode
-  list   TEXT NOT NULL,      -- 'block' | 'allow' | 'fuzzy'
+  list   TEXT NOT NULL,      -- 'block' | 'path' | 'allow' | 'fuzzy'
   source TEXT NOT NULL,      -- 'metamask-eth-phishing-detect'
   PRIMARY KEY (source, list, domain)) WITHOUT ROWID;
 ```
@@ -42,18 +42,22 @@ The `datasets` row (`dataset = 'metamask-eth-phishing-detect'`) holds title, url
 2. Lower case; replace look-alike letters with `spam.plain()`; then IDNA-encode each label (`encodings.idna`, stdlib) so `оpensea.io` with Cyrillic о is checked both as typed (punycode) and as its Latin look-alike. Both are reported if they differ.
 3. Reject what is not a host (no dot, label over 63 chars, characters outside `[a-z0-9_-]`) with "not a domain".
 
-`_` is kept: the list contains such hosts.
+`_` is kept: the list contains such hosts. The path of a URL is kept (lower case, without query and fragment) for path entries (decision 4a).
 
 ### 4. Matching order (MetaMask's rules)
 
-Per normalised host, in this order (task 1.1 confirms the order and the fuzzy rule against `@metamask/phishing-controller`'s `PhishingDetector` source and records the version read):
+Per normalised host, in this order. Checked in task 1.1 against `@metamask/phishing-controller` `src/PhishingDetector.ts` and `src/utils.ts` (MetaMask/core, last change to the detector 210bfde28c, 2026-08-28), which `eth-phishing-detect`'s `detector.ts` delegates to:
 
 1. **Allowlist**: the host or any parent domain is allowlisted → `allowlisted`.
 2. **Blocklist**: the host or any parent domain is blocked → `blocked`, naming the matched entry ("subdomain of blocked x.app").
-3. **Fuzzy**: the host's last two labels are within Levenshtein distance `tolerance` (1) of a fuzzy target and not equal to it → `lookalike`, naming the target.
+3. **Fuzzy**: the host without its last label (the TLD) and without a leading `www.` is within Levenshtein distance `tolerance` (1) of a fuzzy target without its TLD, distance 0 included → `lookalike`, naming the target. So `opensea.xyz` (form `opensea`) and `opensae.io` (`opensae`) are look-alikes of `opensea.io`, `login.opensea.app` (`login.opensea`) is not. MetaMask's own sites never reach this step: all 8 fuzzy targets are allowlisted (checked 2026-11-27), and the allowlist is checked first.
 4. Otherwise `unlisted`.
 
 Parent lookup is a set membership per suffix, so a lookup costs at most the number of labels plus 8 small distance checks.
+
+### 4a. Path entries (ChainRecon's own)
+
+1,843 blocklist entries are a host with a path: 1,842 on `sites.google.com/view/…` and 1 on `storage.googleapis.com`. MetaMask's legacy detector splits them on dots and so never matches them (its extension gets paths from another feed). ChainRecon stores them as list `path` and matches a URL when `host + path` equals the entry or starts with it followed by `/`. A bare `sites.google.com` is never blocked by them. Such a match says "known phishing page (path on the list)". A path entry is checked right after the blocklist step; the allowlist still wins.
 
 ### 5. Verdict words
 
@@ -92,6 +96,6 @@ There is no local hide list for domains in this change. README says a wrong entr
 ## Risks / Trade-offs
 
 - **Upstream format change.** Version check and the 10,000 floor keep the previous copy; the error says so.
-- **False lookalikes.** Edit distance 1 on 8 targets can hit a legitimate site (`opensea.io` vs `openseo.io`). Shown as "possible impersonation; not on the list", never as blocked.
+- **False lookalikes.** Edit distance ≤ 1 without the TLD on 8 targets can hit a legitimate site (`opensea.io` vs `openseo.io`, or `etherscan` under another TLD). Shown as "possible impersonation; not on the list", never as blocked.
 - **Coverage.** The list is MetaMask's, Ethereum-centric. `unlisted` says absence means nothing.
 - **Look-alike letters.** Mapping Cyrillic to Latin could turn an innocent non-Latin domain into a blocked one. Both forms are shown, and a match found only through the mapping says "after replacing look-alike letters".

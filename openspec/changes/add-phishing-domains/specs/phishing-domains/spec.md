@@ -12,7 +12,7 @@
 - **THEN** the previous copy stays and the line says the list was refused as too short
 
 ### Requirement: Domain lookup is local and follows the list's rules
-`domain check` SHALL accept domains or URLs, normalise each to a host, and answer from the local copy only: allowlisted (the host or a parent) before blocked (the host or a parent) before look-alike (the registrable part within the list's tolerance of a fuzzy target), otherwise not on the list. Each answer SHALL name the list, its download date and the entry matched. No domain SHALL be sent over the network.
+`domain check` SHALL accept domains or URLs, normalise each to a host, and answer from the local copy only: allowlisted (the host or a parent) before blocked (the host or a parent) before look-alike (the host without its TLD and a leading `www.` within the list's tolerance of a fuzzy target without its TLD), otherwise not on the list. Each answer SHALL name the list, its download date and the entry matched. No domain SHALL be sent over the network.
 
 #### Scenario: Subdomain of a blocked domain
 - **WHEN** `x.app` is blocked and `domain check https://login.x.app/claim` runs
@@ -25,6 +25,14 @@
 #### Scenario: Look-alike
 - **WHEN** `opensea.io` is a fuzzy target with tolerance 1 and `domain check opensae.io` runs
 - **THEN** it answers "looks like opensea.io (possible impersonation; not on the list)"
+
+#### Scenario: Same name under another TLD
+- **WHEN** `opensea.io` is a fuzzy target and allowlisted, and `domain check opensea.xyz` runs
+- **THEN** it answers look-alike of opensea.io, while `domain check opensea.io` answers allowlisted
+
+#### Scenario: Path entry
+- **WHEN** `sites.google.com/view/abc` is on the blocklist
+- **THEN** `domain check https://sites.google.com/view/abc/home` answers "known phishing page" and `domain check sites.google.com` answers not on the list
 
 #### Scenario: No list
 - **WHEN** the list was never downloaded
