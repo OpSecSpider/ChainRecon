@@ -15,7 +15,7 @@
 ## 3. Output
 
 - [x] 3.1 CLI `tornado sync|status|link` with `--json`; `render` text (decision 9). Verify: selftest — text and JSON; unknown address or tx; "not synced" hint.
-- [ ] 3.2 Trace finding and `profile` section (decision 7). Verify: selftest — a trace into a pool has the finding with 3 candidates and the same followed edges as before; no table gives the hint; a deposit after the last block says so.
+- [x] 3.2 Trace finding and `profile` section (decision 7). Verify: selftest — a trace into a pool has the finding with 3 candidates and the same followed edges as before; no table gives the hint; a deposit after the last block says so.
 - [ ] 3.3 Web: `/api/tornado-links`, side panel list, dashed heuristic edge, saved file round trip (decision 8). Verify: selftest — route JSON with stubs that raise; the saved file keeps `kind`/`method`/`confidence`. By hand: panel and edge in the browser.
 
 ## 4. Checks and docs

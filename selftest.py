@@ -11110,6 +11110,93 @@ finally:
     chains163.OFFLINE = False
     wipe164()
 
+section("167. A trace into a Tornado Cash pool shows the deposit and its best candidates; profile lists them; the followed edges stay (add-tornado-linking 3.2)")
+from chainrecon import trace as trace167
+from rich.console import Console as Console167
+saved167 = (trace167._outflows, trace167.offramp.detect, trace167.deadend.of, trace167.coinjoin_steps,
+            trace167.history_cut, trace167.labels.enrich, trace167.prices.native_price, dict(labels._KNOWN),
+            es164._call, es164.requests.get)
+ROOT167, MID167 = a164("71"), a164("72")
+OUT167 = []
+def outs167(address, chain, top, asset, direction="out", rest=False):
+    OUT167.append(address)
+    flows = {ROOT167: [(MID167, 10.5, 1)], MID167: [(P10_164, 10.0, 1), (a164("73"), 0.4, 1)]}.get(address, [])
+    return (flows, {"count": 0, "value": 0, "tx": 0}) if rest else flows
+def text167(tree):
+    c = Console167(record=True, width=240)
+    c.print(tree)
+    return " ".join(c.export_text().split())
+try:
+    trace167._outflows = outs167
+    trace167.offramp.detect = lambda *a, **k: None
+    trace167.deadend.of = lambda *a, **k: None
+    trace167.coinjoin_steps = lambda *a, **k: []
+    trace167.history_cut = lambda *a, **k: None
+    trace167.labels.enrich = lambda *a, **k: None
+    trace167.prices.native_price = lambda *a, **k: None
+    es164._call, es164.requests.get = no164, no164
+    for p in tn164.POOLS + tn164.ROUTERS:
+        labels._KNOWN[p["address"]] = known161[p["address"]]
+    wipe164()
+    tree0, f0 = trace167.build(ROOT167, "eth", 4, 3)
+    out0 = list(OUT167); OUT167.clear()
+    t0 = text167(tree0)
+    check("no table: the edge into the pool says pool events are not synced; no finding",
+          "Tornado Cash: pool events not synced: run chainrecon tornado sync" in t0
+          and not [f for f in f0 if f.get("type") == "tornado-deposit"], t0[:600])
+    ev164(P10_164, "deposit", 0, sender=MID167)
+    ev164(P10_164, "withdrawal", H, sender=a164("ee"), recipient=a164("c1"), relayer=a164("ee"))
+    ev164(P10_164, "withdrawal", 2 * H, sender=a164("ee"), recipient=a164("c2"), relayer=a164("ee"))
+    ev164(P10_164, "withdrawal", 2 * D, sender=a164("ee"), recipient=MID167, relayer=a164("ee"))
+    ev164(P10_164, "withdrawal", 3 * D, sender=a164("ee"), recipient=a164("c3"), relayer=a164("ee"))
+    tree1, f1 = trace167.build(ROOT167, "eth", 4, 3)
+    out1 = list(OUT167); OUT167.clear()
+    t1 = text167(tree1)
+    tf1 = [f for f in f1 if f.get("type") == "tornado-deposit"]
+    check("the trace shows the deposit with its candidates with evidence (at most 3) and the stop at the pool",
+          "deposited 10 ETH into Tornado Cash: 10 ETH; 1 candidate withdrawal (heuristic)" in t1
+          and "possible withdrawal of this deposit to " + MID167 in t1 and "heuristic: tornado-address-match, high" in t1
+          and "trail ends here" in t1 and len(tf1) == 1 and len(tf1[0]["candidates"]) == 1, t1[:900])
+    check("the finding is a heuristic lead with risk 0 about the sender, not a label",
+          tf1[0]["kind"] == "heuristic" and tf1[0]["method"] == "tornado-address-match" and tf1[0]["risk"] == 0
+          and tf1[0]["address"] == MID167 and tf1[0]["candidates"][0]["recipient"] == MID167
+          and labels.type_of(MID167) == "unknown", str(tf1))
+    check("the trace reads the same addresses with and without the table (it does not follow candidates)",
+          out0 == out1 and P10_164 not in out1, str((out0, out1)))
+    tn164_last = store164.tornado_status()["cursors"]
+    wipe164()
+    ev164(P10_164, "deposit", 0, sender=a164("74"))
+    tree2, _ = trace167.build(ROOT167, "eth", 4, 3)
+    OUT167.clear()
+    t2 = text167(tree2)
+    check("a synced table without this sender's deposit says it may be newer than the stored blocks",
+          "no synced deposit from this address (pool events stored to block 11,000,000)" in t2, t2[:500])
+    # profile
+    real_bal167, real_tr167 = chains165.balance, chains165.transfers
+    chains165.balance = lambda *a, **k: 0.0
+    chains165.transfers = lambda address, chain="eth", *a, **k: [
+        {"from": address.lower(), "to": P10_164, "value": 10.0, "symbol": "ETH", "timestamp": T164, "hash": "0x1"}]
+    try:
+        wipe164()
+        ev164(P10_164, "deposit", 0, sender=MID167)
+        ev164(P10_164, "withdrawal", 2 * D, sender=a164("ee"), recipient=MID167, relayer=a164("ee"))
+        pr167 = " ".join(r166.invoke(cli39.app, ["profile", MID167, "--chain", "eth"]).output.split())
+        wipe164()
+        pr167b = " ".join(r166.invoke(cli39.app, ["profile", MID167, "--chain", "eth"]).output.split())
+    finally:
+        chains165.balance, chains165.transfers = real_bal167, real_tr167
+    check("profile lists the address's deposit and withdrawal with candidates, as heuristic",
+          "Tornado Cash (heuristic)" in pr167 and "deposit of 10 ETH into Tornado Cash: 10 ETH" in pr167
+          and "withdrawal of 10 ETH from Tornado Cash: 10 ETH" in pr167 and "tornado-address-match" in pr167, pr167[-900:])
+    check("profile of an address that paid a pool, with nothing synced, gives the hint",
+          "Tornado Cash: pool events not synced" in pr167b, pr167b[-400:])
+finally:
+    (trace167._outflows, trace167.offramp.detect, trace167.deadend.of, trace167.coinjoin_steps,
+     trace167.history_cut, trace167.labels.enrich, trace167.prices.native_price, known167,
+     es164._call, es164.requests.get) = saved167
+    labels._KNOWN.clear(); labels._KNOWN.update(known167)
+    wipe164()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

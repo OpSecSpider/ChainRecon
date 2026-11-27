@@ -185,6 +185,28 @@ def profile(
             console.print(render.deposits_table(deposits))
     else:
         console.print("[dim]No transactions found for this address on this chain.[/dim]")
+    _profile_tornado(address, chain, rows)
+
+
+def _profile_tornado(address: str, chain: str, rows: list):
+    """The address's Tornado Cash deposits and withdrawals with their best candidates,
+    from the local table only (add-tornado-linking decision 7)."""
+    if chain != "eth":
+        return
+    from chainrecon import tornado as tornado_mod
+    a = address.lower()
+    touches = any(tornado_mod.pool(r.get("to") or "") or tornado_mod.is_router(r.get("to") or "")
+                  or tornado_mod.pool(r.get("from") or "") or tornado_mod.is_router(r.get("from") or "")
+                  for r in rows or [])
+    res = tornado_mod.link(a, chain, max_candidates=tornado_mod.TRACE_CANDIDATES)
+    if res["deposits"] or res["withdrawals"]:
+        console.print(Text("Tornado Cash (heuristic)", style="bold magenta"))
+        console.print(render.tornado_link_report(res))
+    elif touches and not res["synced"]:
+        console.print(Text(f"Tornado Cash: {tornado_mod.NOT_SYNCED}", style="dim"))
+    elif touches:
+        console.print(Text(f"Tornado Cash: no synced deposit or withdrawal for this address (pool events stored to "
+                           f"block {res['last_block']:,}); run chainrecon tornado sync if it is newer", style="dim"))
 
 
 @app.command()

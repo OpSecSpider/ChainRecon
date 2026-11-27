@@ -474,8 +474,9 @@ def link(query: str, chain: str = "eth", window_days: int = WINDOW_DAYS,
     st = store.tornado_status(chain)
     synced = {p: v for p, v in st["pools"].items() if v.get("deposits") or v.get("withdrawals")}
     res = {"query": q, "chain": chain, "synced": bool(synced), "deposits": [], "withdrawals": [],
-           "last_block": min((st["cursors"].get((p["address"], "events"), {}).get("last_block") or 0)
-                             for p in POOLS if p["chain"] == chain) if synced else None}
+           "last_block": min((st["cursors"][(p["address"], "events")]["last_block"] for p in POOLS
+                              if p["chain"] == chain and (p["address"], "events") in st["cursors"]),
+                             default=None) if synced else None}
     if not synced:
         res["note"] = NOT_SYNCED
         return res
@@ -491,3 +492,60 @@ def link(query: str, chain: str = "eth", window_days: int = WINDOW_DAYS,
         res["note"] = "no stored Tornado Cash deposit or withdrawal for this " + \
                       ("transaction" if len(q) == 66 else "address")
     return res
+
+
+# ---------------------------------------------------------------- trace and profile
+# Decision 7: a trace that sends funds to a pool or a router gets a finding with the
+# sender's deposits and their best candidates. The trace still stops at the pool.
+
+TRACE_CANDIDATES = 3
+
+
+def trace_summary(sender: str, to: str, chain: str = "eth") -> Optional[Dict]:
+    """For a trace edge SENDER → TO where TO is a catalogue pool or router: the sender's
+    stored deposits (into that pool, or any pool for a router) with their top candidates.
+    None when TO is neither. Reads the local table only."""
+    if chain != "eth" or not (pool(to, chain) or is_router(to, chain)):
+        return None
+    from chainrecon import store
+    res = link(sender, chain, max_candidates=TRACE_CANDIDATES)
+    if not res["synced"]:
+        return {"status": "not_synced", "text": NOT_SYNCED, "deposits": []}
+    deps = [d for d in res["deposits"] if not pool(to, chain) or d["event"]["pool"] == to.lower()]
+    if not deps:
+        return {"status": "none", "deposits": [],
+                "text": f"no synced deposit from this address (pool events stored to block "
+                        f"{res['last_block']:,}); run chainrecon tornado sync if it is newer"}
+    return {"status": "found", "deposits": deps}
+
+
+def summary_line(item: dict) -> str:
+    """'deposited 10 ETH into Tornado Cash: 10 ETH; 3 candidate withdrawals (heuristic)'."""
+    e = item["event"]
+    n = len(item["candidates"])
+    ev = [c for c in item["candidates"] if any(m["method"] != "tornado-fifo" for m in c["methods"])]
+    what = f"{len(ev)} candidate withdrawal{'s' if len(ev) != 1 else ''}" if ev else \
+        f"no linking evidence ({n} nearest by time order)"
+    return f"deposited {e.get('amount', 0):g} {e.get('asset', '')} into Tornado Cash: {e.get('pool_name', '')}; {what} (heuristic)"
+
+
+def candidate_line(c: dict) -> str:
+    o = c["other"]
+    best = c["methods"][0]["method"] if c["methods"] else "time order"
+    return (f"possible withdrawal of this deposit to {o.get('recipient', '?')}, {o.get('tx', '')} "
+            f"(heuristic: {best}, {c['confidence']})")
+
+
+def finding(sender: str, item: dict, symbol: str = "ETH") -> Dict:
+    """A trace finding for one deposit: kind heuristic, never a label, risk 0."""
+    from chainrecon import heuristics
+    cands = item["candidates"]
+    top = cands[0] if cands else None
+    f = {"address": sender, "type": "tornado-deposit", "label": summary_line(item), "risk": 0,
+         "pool": item["event"]["pool"], "deposit_tx": item["event"]["tx"],
+         "value_reached": item["event"].get("amount"), "symbol": symbol, "tx_count": 1,
+         "confidence": top["confidence"] if top else "low",
+         "candidates": [{"tx": c["other"].get("tx"), "recipient": c["other"].get("recipient"),
+                         "confidence": c["confidence"], "methods": [m["method"] for m in c["methods"]]}
+                        for c in cands]}
+    return heuristics.mark(f, (top["methods"][0]["method"] if top and top["methods"] else "tornado-fifo"))
