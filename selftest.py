@@ -4825,6 +4825,10 @@ try:
             print(f"        {n74}: truncated at a cap: {', '.join(c74['truncated'])}")
         p74 = rc72.problems(c74)
         check(f"{n74}: cited, inside its window, within caps", p74 == [], "; ".join(p74[:3]))
+        il74 = rc72.incident_line(c74)
+        print(f"        {n74}: {il74}")
+        check(f"{n74}: names its incident in the hacks catalogue (add-hacks-catalogue 3.3)",
+              c74.get("incident") == n74 and il74.endswith(f"({n74})"), il74)
         r74 = rc72.run(c74)
         check(f"{n74}: replayed with no network call", r74["network_calls"] == [], str(r74["network_calls"][:2]))
         check(f"{n74}: every address the trace reads is frozen", r74["missing"] == [],
@@ -11885,6 +11889,396 @@ dom173._reset()
 show178b = " ".join(Runner178().invoke(cli178.app, ["case", "show", "phish178"]).output.split())
 check("without a list case show still lists the domains and says to download the list",
       "claim-x.app/airdrop" in show178b and "run chainrecon update-labels" in show178b, show178b[-400:])
+
+# ---------------------------------------------------------------- add-hacks-catalogue
+section("179. Hacks catalogue: the shipped file loads; a broken record stops the load naming id and field; caps; known.json incidents (add-hacks-catalogue 1.2)")
+import copy as copy179
+import json as json179
+from chainrecon import hacks as hacks179
+from pathlib import Path as Path179
+cat179 = hacks179.catalogue()
+check("the shipped catalogue loads, newest first, with unique ids",
+      len(cat179) >= 13 and [r["date"] for r in cat179] == sorted((r["date"] for r in cat179), reverse=True)
+      and len({r["id"] for r in cat179}) == len(cat179), str([r["id"] for r in cat179]))
+hacks179.validate(json179.loads(hacks179.PATH.read_text(encoding="utf-8")), eip55=True)
+n179 = sum(len(v) for r in cat179 for b in r.get("addresses", []) for k, v in b.items() if k not in ("source", "role"))
+check("every shipped incident has a primary source, and its address lists pass their checksums (EIP-55 included)",
+      all(any(s["kind"] in hacks179.PRIMARY_KINDS for s in r["sources"]) for r in cat179) and n179 >= 967, str(n179))
+check("an incident is found by id, by name in any case, or by victim",
+      hacks179.find("bybit-2025")["id"] == "bybit-2025" and hacks179.find("BYBIT")["id"] == "bybit-2025"
+      and hacks179.find("Mt Gox")["id"] == "mt-gox-2011")
+try:
+    hacks179.find("no-such-heist"); miss179 = ""
+except LookupError as e:
+    miss179 = str(e)
+check("an unknown incident names the list command", "hacks list" in miss179, miss179)
+GOOD179 = {"id": "x-2024", "name": "X", "date": "2024-05", "victim": {"name": "X", "kind": "exchange"},
+           "chains": ["eth"], "how": "Funds were taken.", "checked": "2026-11-27",
+           "sources": [{"title": "Notice", "url": "https://example.gov/n", "kind": "law-enforcement"}],
+           "names": ["x exploiter"],
+           "addresses": [{"source": "https://example.gov/n", "role": "held funds",
+                          "eth": ["0x51E9d833Ecae4E8D9D8Be17300AEE6D3398C135D"]}]}
+
+
+def bad179(change, ids=frozenset()):
+    rec = copy179.deepcopy(GOOD179)
+    change(rec)
+    try:
+        hacks179.validate([rec], curated_ids=set(ids), eip55=True)
+        return None
+    except hacks179.CatalogueError as e:
+        return (e.rec_id, e.field, str(e))
+
+
+check("a well-formed record passes", hacks179.validate([copy179.deepcopy(GOOD179)], curated_ids=set()) is not None)
+r179 = bad179(lambda r: r.update(sources=[{"title": "Blog", "url": "https://x.io/a", "kind": "research"}]))
+check("a record whose only source is research stops the load, naming the id and sources",
+      r179 and r179[:2] == ("x-2024", "sources"), str(r179))
+r179 = bad179(lambda r: r["sources"][0].pop("kind"))
+check("a source without its kind stops the load", r179 and r179[1] == "sources", str(r179))
+r179 = bad179(lambda r: r["victim"].update(entity="cr:nobody"), ids={"cr:binance"})
+check("an unknown curated entity stops the load", r179 and r179[1] == "victim.entity", str(r179))
+check("a GraphSense entity id is accepted without the labels database",
+      bad179(lambda r: r["victim"].update(entity="binance")) is None)
+r179 = bad179(lambda r: r.update(date="2024-13-01"))
+check("a bad date stops the load", r179 and r179[1] == "date", str(r179))
+r179 = bad179(lambda r: r.update(date="2023-05"))
+check("a date whose year differs from the id stops the load", r179 and r179[1] == "date", str(r179))
+check("year-only and month dates are accepted", bad179(lambda r: r.update(date="2024")) is None)
+r179 = bad179(lambda r: r["addresses"][0].update(eth=["0x51e9D833Ecae4E8D9D8Be17300AEE6D3398C135D"]))
+check("keccak-256 matches the known empty-input hash; EIP-55 spells a known address",
+      addresses.keccak256(b"").hex() == "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+      and addresses.eip55("0x51e9d833ecae4e8d9d8be17300aee6d3398c135d") == "0x51E9d833Ecae4E8D9D8Be17300AEE6D3398C135D")
+check("an address whose EIP-55 checksum is wrong stops the strict load", r179 and r179[1] == "addresses"
+      and "0x51e9D833" in r179[2], str(r179))
+r179 = bad179(lambda r: r["addresses"][0].update(btc=["bc1qxrxujwxfnvz040jw76d26zhjdg5jura7hs968t"]))
+check("an address on a chain the record does not name stops the load", r179 and r179[1] == "addresses", str(r179))
+r179 = bad179(lambda r: r.update(chains=["eth", "btc"]) or r["addresses"][0].update(
+    btc=["bc1qxrxujwxfnvz040jw76d26zhjdg5jura7hs968t"]))
+check("a mistyped bech32 address stops the load", r179 and r179[1] == "addresses", str(r179))
+r179 = bad179(lambda r: r.update(names=["exploiter"]))
+check("a one-word alias is refused", r179 and r179[1] == "names", str(r179))
+r179 = bad179(lambda r: r.update(attribution={"actor": "DPRK", "url": "https://example.gov/n"}))
+check("an attribution that does not say who made it is refused", r179 and r179[1] == "attribution", str(r179))
+r179 = bad179(lambda r: r.update(loss={"stated": "$5 m", "source": "https://example.gov/n", "usd": -5}))
+check("a negative loss is refused", r179 and r179[1] == "loss.usd", str(r179))
+two179 = copy179.deepcopy(GOOD179)
+try:
+    hacks179.validate([copy179.deepcopy(GOOD179), two179], curated_ids=set()); dup179 = None
+except hacks179.CatalogueError as e:
+    dup179 = (e.rec_id, e.field)
+check("a duplicate id stops the load", dup179 == ("x-2024", "id"), str(dup179))
+other179 = copy179.deepcopy(GOOD179)
+other179.update(id="y-2024", names=["x exploiter wallet"])
+try:
+    hacks179.validate([copy179.deepcopy(GOOD179), other179], curated_ids=set()); pre179 = None
+except hacks179.CatalogueError as e:
+    pre179 = (e.rec_id, e.field)
+check("two incidents may share the start of an alias (links that fit both are ambiguous, section 180)", pre179 is None, str(pre179))
+many179 = []
+for i in range(1001):
+    rec = copy179.deepcopy(GOOD179); rec["id"] = f"x{i}-2024"; rec.pop("names"); many179.append(rec)
+try:
+    hacks179.validate(many179, curated_ids=set()); cap179 = ""
+except hacks179.CatalogueError as e:
+    cap179 = str(e)
+check("1,001 records are refused", "1001 records" in cap179 or "1,001" in cap179, cap179)
+big179 = Path179(tempfile.mkdtemp()) / "hacks.json"
+big179.write_text(" " * (hacks179.MAX_BYTES + 1) + "[]")
+old179 = hacks179.PATH
+hacks179.PATH = big179; hacks179._reset()
+try:
+    hacks179.catalogue(); size179 = ""
+except hacks179.CatalogueError as e:
+    size179 = str(e)
+hacks179.PATH = old179; hacks179._reset()
+check("a catalogue file above 2 MB is refused", "more than" in size179, size179)
+seed179 = json179.loads((Path179(hacks179.__file__).parent / "labels" / "known.json").read_text(encoding="utf-8"))
+tagged179 = {a: v for a, v in seed179.items() if isinstance(v, dict) and "incident" in v}
+check("known.json entries that name an incident name one in the catalogue",
+      hacks179.check_known(seed179) == [] and len(tagged179) >= 8, str(hacks179.check_known(seed179)))
+check("an unknown incident in a known.json entry is reported",
+      hacks179.check_known({"0xabc": {"name": "x", "incident": "nope-2020"}}) == ["0xabc: unknown incident 'nope-2020'"])
+check("tagged known.json entries keep their label: the incident adds a field, nothing else",
+      all(v.get("type") in ("scam", "sanctioned") for v in tagged179.values()))
+
+section("180. Incident addresses: cited from the catalogue and known.json, linked by name from hack labels on the incident's chains; ambiguous, other chains, other types, FBI rows and hidden rows are not linked (add-hacks-catalogue 2.1)")
+from chainrecon.labels import bulk as bulk180, labels as labels180
+import sqlite3 as sqlite180
+X180, A1, A2, A3, A4, A5, A6, A7 = ["0x" + f"{i:02x}" * 20 for i in range(0x81, 0x89)]
+CAT180 = [
+    dict(copy179.deepcopy(GOOD179), id="alpha-2024", name="Alpha bridge", names=["alpha bridge exploiter"],
+         addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [X180]}]),
+    dict(copy179.deepcopy(GOOD179), id="beta-2024", name="Beta", names=["alpha bridge exploiter 9"], addresses=[]),
+    dict(copy179.deepcopy(GOOD179), id="gamma-2023", date="2023", name="Gamma", chains=[], names=["gamma hacker"],
+         addresses=[]),
+]
+dir180 = Path179(tempfile.mkdtemp())
+(dir180 / "hacks.json").write_text(json179.dumps(CAT180))
+old180 = hacks179.PATH
+hacks179.PATH = dir180 / "hacks.json"; hacks179._reset()
+
+
+def row180(key, name, chain="eth", category="hack", typ="scam"):
+    return {"key": key, "chain": chain, "name": name, "type": typ, "category": category, "upstream": "",
+            "licence": "test", "imported_at": "2026-11-27", "lastmod": "", "confidence": "", "strength": 2,
+            "kind": "", "actor": ""}
+
+
+meta180 = {"source": "fixture", "source_kind": "research", "url": "", "licence": "test", "imported_at": "2026-11-27"}
+bulk180.replace_dataset(dict(meta180, dataset="fx-hack180", title="hack fixture"), [
+    row180(A1, "Alpha Bridge Exploiter 3"), row180(A2, "Alpha Bridge Exploiter 4", chain="bsc"),
+    row180(A3, "Alpha Bridge Exploiter 9"), row180(A4, "Alpha Bridge Exploiter Hot", category="exchange", typ="exchange"),
+    row180(A5, "Gamma Hacker 1", chain="btc"), row180(A6, "Alpha Bridge Exploiter 5"),
+    row180(X180, "Alpha Bridge Exploiter 1")])
+bulk180.replace_dataset(dict(meta180, dataset="os-us_fbi_lazarus_crypto", title="FBI fixture"),
+                        [row180(A7, "Alpha Bridge Exploiter 8")])
+bulk180._reset()
+bulk180.hide(A6, "fx-hack180", "test")
+tables180 = {r[0] for r in sqlite180.connect(bulk180.DB_PATH).execute("SELECT name FROM sqlite_master")}
+ad180 = hacks179.addresses("alpha-2024")
+check("the catalogue's own address is cited with its source and role",
+      [(r["address"], r["link"], r["via"]) for r in ad180["cited"]] == [(X180, "cited", "catalogue")]
+      and ad180["cited"][0]["source"] == "https://example.gov/n", str(ad180["cited"]))
+check("a hack label whose name starts with the alias, on the incident's chain, is linked by name with its dataset and name",
+      [(r["address"], r["via"], r["upstream_name"]) for r in ad180["linked"]] == [(A1, "fx-hack180", "Alpha Bridge Exploiter 3")],
+      str(ad180["linked"]))
+check("a name fitting two incidents is linked to neither and counted", ad180["ambiguous"] == 1
+      and not hacks179.addresses("beta-2024")["linked"] and hacks179.addresses("beta-2024")["ambiguous"] == 1,
+      str((ad180["ambiguous"], hacks179.addresses("beta-2024"))))
+check("not linked: another chain, a label not typed as a hack, an FBI row, a hidden row, an already cited address",
+      not {A2, A4, A7, A6, X180} & {r["address"] for r in ad180["linked"]})
+check("a record naming no chain links on any chain",
+      [r["address"] for r in hacks179.addresses("gamma-2023")["linked"]] == [A5])
+fa180 = hacks179.for_address(X180)
+check("for_address: a cited address answers with its incident and link kind",
+      [(r["incident"], r["link"]) for r in fa180] == [("alpha-2024", "cited")], str(fa180))
+check("for_address: a name-linked address answers with the dataset and upstream name",
+      [(r["incident"], r["link"], r["upstream_name"]) for r in hacks179.for_address(A1)]
+      == [("alpha-2024", "name", "Alpha Bridge Exploiter 3")])
+check("for_address: ambiguous, other-chain, FBI and hidden addresses belong to no incident",
+      all(hacks179.for_address(a) == [] for a in (A3, A2, A7, A6, "0x" + "99" * 20)))
+check("name links are computed, not stored: no new table in the labels database and the catalogue file unchanged",
+      {r[0] for r in sqlite180.connect(bulk180.DB_PATH).execute("SELECT name FROM sqlite_master")} == tables180
+      and json179.loads((dir180 / "hacks.json").read_text()) == CAT180)
+hacks179.PATH = old180; hacks179._reset()
+check("the shipped catalogue's known.json citation answers for the Ronin exploiter",
+      [(r["incident"], r["via"]) for r in hacks179.for_address("0x098B716B8Aaf21512996dC57EB0615e2383E2f96")]
+      == [("ronin-2022", "known.json")])
+check("a known.json citation with no chain takes the incident's only chain (add-hacks-catalogue 4.1)",
+      [r["chain"] for r in hacks179.for_address("0x098B716B8Aaf21512996dC57EB0615e2383E2f96")] == ["eth"])
+check("the shipped Bybit record cites the 51 FBI addresses", len(hacks179.addresses("bybit-2025")["cited"]) == 51)
+bulk180.unhide(A6)
+for ds180 in ("fx-hack180", "os-us_fbi_lazarus_crypto"):
+    bulk180.drop_dataset(ds180)
+bulk180._reset()
+
+section("181. CLI hacks list and hacks show: text and JSON, filters, name lookup in any case, 1,000-row cap, no network (add-hacks-catalogue 2.2)")
+import chainrecon.cli as cli181
+import requests as requests181
+from typer.testing import CliRunner as Runner181
+CAT181 = [
+    dict(copy179.deepcopy(GOOD179), id="alpha-2024", name="Alpha Bridge", names=["alpha bridge exploiter"],
+         attribution={"actor": "DPRK", "by": "the FBI", "url": "https://example.gov/a"},
+         loss={"stated": "about 5,000 ETH, per Alpha", "source": "https://example.gov/l"},
+         addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [X180]}]),
+    dict(copy179.deepcopy(GOOD179), id="beta-2021", date="2021-03", name="Beta", chains=["btc"],
+         names=["beta exchange hacker"], addresses=[]),
+    dict(copy179.deepcopy(GOOD179), id="gamma-2023", date="2023", name="Gamma [red]x[/red]", chains=[],
+         names=["gamma hacker"], addresses=[]),
+]
+dir181 = Path179(tempfile.mkdtemp())
+(dir181 / "hacks.json").write_text(json179.dumps(CAT181))
+old181 = hacks179.PATH
+hacks179.PATH = dir181 / "hacks.json"; hacks179._reset()
+many181 = [row180("0x" + f"{i:040x}", f"Alpha Bridge Exploiter {i}") for i in range(1, 1002)]
+bulk180.replace_dataset(dict(meta180, dataset="fx-hack181", title="hack fixture"),
+                        many181 + [row180("0x" + "ab" * 20, "Gamma Hacker <b>1</b>", chain="tron")])
+bulk180._reset()
+real181 = (requests181.get, requests181.sessions.Session.request)
+
+
+def no_net181(*a, **k):
+    raise AssertionError("hacks made a network request")
+
+
+requests181.get = requests181.sessions.Session.request = no_net181
+run181 = lambda *a: Runner181().invoke(cli181.app, ["hacks", *a], env={"COLUMNS": "250"})
+try:
+    l181 = run181("list")
+    t181 = " ".join(l181.output.split())
+    check("list: newest first, with date, id, victim kind, chains, stated loss and address counts",
+          l181.exit_code == 0 and t181.index("alpha-2024") < t181.index("gamma-2023") < t181.index("beta-2021")
+          and "about 5,000 ETH, per Alpha" in t181 and "not stated" in t181 and "exchange" in t181
+          and "1,001" in t181, t181[:600])
+    check("list: an incident name with markup is printed as text", "Gamma [red]x[/red]" in t181, t181[:600])
+    j181 = json179.loads(run181("list", "--json").output)["incidents"]
+    a181 = next(r for r in j181 if r["id"] == "alpha-2024")
+    check("list --json: the records with cited and name-linked counts",
+          [r["id"] for r in j181] == ["alpha-2024", "gamma-2023", "beta-2021"]
+          and (a181["addresses_cited"], a181["addresses_linked"]) == (1, 1001)
+          and next(r for r in j181 if r["id"] == "gamma-2023")["addresses_linked"] == 1
+          and a181["sources"][0]["kind"] == "law-enforcement", str(a181)[:300])
+    ids181 = lambda *a: [r["id"] for r in json179.loads(run181("list", "--json", *a).output)["incidents"]]
+    check("list --chain keeps incidents whose sources name the chain; none-stated is not matched",
+          ids181("--chain", "btc") == ["beta-2021"] and ids181("--chain", "ETH") == ["alpha-2024"])
+    check("list --since compares at the record's precision: 2023 is kept for 2023-06, 2021-03 is not",
+          ids181("--since", "2023-06") == ["alpha-2024", "gamma-2023"] and ids181("--since", "2021") == ["alpha-2024", "gamma-2023", "beta-2021"])
+    bad181 = run181("list", "--since", "2024-13")
+    check("list --since refuses a date that is not YYYY, YYYY-MM or YYYY-MM-DD", bad181.exit_code == 2)
+    s181 = run181("show", "ALPHA bridge")
+    st181 = " ".join(s181.output.split())
+    check("show: a name in any case finds the incident; the line says what sources state and who attributes it",
+          s181.exit_code == 0 and "Alpha Bridge (2024-05): about 5,000 ETH, per Alpha; attributed to DPRK by the FBI" in st181
+          and "source (law-enforcement): Notice — https://example.gov/n" in st181, st181[:500])
+    check("show: cited rows with their source first, then rows linked by name with dataset and upstream name",
+          st181.index(X180) < st181.index('fx-hack181 "Alpha Bridge Exploiter 1"')
+          and "catalogue: held funds — https://example.gov/n" in st181, st181[:900])
+    check("show: 1,002 rows print 1,000 and \"and 2 more\", with the name-link caveat and no risk claim",
+          st181.count("linked by name") >= 1000 and "and 2 more" in st181
+          and "not checked against a post-mortem" in st181 and "adds no label and changes no risk score" in st181,
+          st181[-400:])
+    sj181 = json179.loads(run181("show", "alpha-2024", "--json").output)
+    check("show --json: 1,000 rows each with its link kind, the total and how many more",
+          len(sj181["addresses"]) == 1000 and sj181["addresses_total"] == 1002 and sj181["more"] == 2
+          and sj181["addresses"][0]["link"] == "cited" and sj181["addresses"][1]["link"] == "name"
+          and sj181["addresses"][1]["upstream_name"] == "Alpha Bridge Exploiter 1" and "addresses_cited" not in sj181,
+          str({k: v for k, v in sj181.items() if k != "addresses"})[:300])
+    g181 = " ".join(run181("show", "gamma-2023").output.split())
+    check("show: an upstream name with markup is printed as text",
+          'fx-hack181 "Gamma Hacker <b>1</b>"' in g181 and "Gamma [red]x[/red]" in g181, g181[:600])
+    n181 = run181("show", "nope")
+    check("show: an unknown incident exits 1 and points to hacks list",
+          n181.exit_code == 1 and "hacks list" in n181.output, n181.output)
+    e181 = " ".join(run181("show", "beta").output.split())
+    check("show: an incident with no addresses says so", "No cited or name-linked addresses" in e181, e181[:400])
+finally:
+    requests181.get, requests181.sessions.Session.request = real181
+    hacks179.PATH = old181; hacks179._reset()
+    bulk180.drop_dataset("fx-hack181"); bulk180._reset()
+
+section("182. labels why: the incident line for a cited address (catalogue and known.json), a name-linked address and none; context only (add-hacks-catalogue 3.1)")
+from chainrecon.labels import audit as audit182
+CAT182 = [dict(copy179.deepcopy(GOOD179), id="alpha-2024", date="2024-05-02", name="Alpha [b]Bridge[/b]",
+               names=["alpha bridge exploiter"],
+               addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [X180]}])]
+dir182 = Path179(tempfile.mkdtemp())
+(dir182 / "hacks.json").write_text(json179.dumps(CAT182))
+old182 = hacks179.PATH
+hacks179.PATH = dir182 / "hacks.json"; hacks179._reset()
+bulk180.replace_dataset(dict(meta180, dataset="fx-hack182", title="hack fixture"),
+                        [row180(A1, "Alpha Bridge Exploiter <i>3</i>")])
+bulk180._reset()
+risk_before182 = labels180.risk_categories(A1)
+why182 = lambda a: Runner181().invoke(cli181.app, ["labels", "why", a], env={"COLUMNS": "250"})
+try:
+    c182 = why182(X180)
+    tc182 = " ".join(c182.output.split())
+    check("a cited address with no label: the incident line names the incident, date, id and the citing source",
+          c182.exit_code == 0 and "No label for this address" in tc182
+          and "incident : Alpha [b]Bridge[/b], 2024-05-02 (alpha-2024) — cited in the catalogue: held funds, per "
+              "https://example.gov/n" in tc182 and "adds no label and no risk" in tc182, tc182[:500])
+    n182 = " ".join(why182(A1).output.split())
+    check("a name-linked address: the line names the dataset and upstream name (printed as text) with the caveat",
+          'incident : Alpha [b]Bridge[/b], 2024-05-02 (alpha-2024) — linked by name from fx-hack182 '
+          '"Alpha Bridge Exploiter <i>3</i>"' in n182 and "not checked against a post-mortem" in n182, n182[:700])
+    check("the incident changes neither the label nor the risk",
+          labels180.risk_categories(A1) == risk_before182 and "incident" not in str(labels180.lookup(A1) or {}))
+    z182 = " ".join(why182("0x" + "77" * 20).output.split())
+    check("an address in no incident prints no incident line", "incident" not in z182, z182)
+    e182 = audit182.evidence(A1)["incidents"]
+    check("audit.evidence carries the incidents with link kind and line",
+          [(r["incident"], r["link"], r["via"]) for r in e182] == [("alpha-2024", "name", "fx-hack182")]
+          and e182[0]["line"].startswith("Alpha [b]Bridge[/b], 2024-05-02"), str(e182))
+finally:
+    hacks179.PATH = old182; hacks179._reset()
+    bulk180.drop_dataset("fx-hack182"); bulk180._reset()
+k182 = " ".join(why182("0x098B716B8Aaf21512996dC57EB0615e2383E2f96").output.split())
+check("a known.json citation: the shipped Ronin exploiter keeps its sanctioned claim and gets the incident line",
+      "(sanctioned)" in k182 and "incident : Ronin bridge, 2022-03-29 (ronin-2022) — cited in known.json" in k182, k182[:600])
+
+section("183. Cases: Incidents touched in case show and case export (HTML, PDF, JSON); at most 50; escaped; context only (add-hacks-catalogue 3.2)")
+from chainrecon import casefile as casefile183
+G183 = CPS148[6]                       # a summarised member of the inv148 step graph
+CAT183 = [dict(copy179.deepcopy(GOOD179), id="alpha-2024", date="2024-05-02", name="Alpha <b>Bridge</b>",
+               names=["alpha bridge exploiter"],
+               addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [X180]}]),
+          dict(copy179.deepcopy(GOOD179), id="beta-2023", date="2023-01", name="Beta", names=["beta exploiter"],
+               addresses=[{"source": "https://example.gov/b", "role": "received funds", "eth": [G183]}])]
+dir183 = Path179(tempfile.mkdtemp())
+(dir183 / "hacks.json").write_text(json179.dumps(CAT183))
+old183 = hacks179.PATH
+hacks179.PATH = dir183 / "hacks.json"; hacks179._reset()
+bulk180.replace_dataset(dict(meta180, dataset="fx-hack183", title="hack fixture"),
+                        [row180(A1, "Alpha Bridge Exploiter <i>3</i>")])
+bulk180._reset()
+risk183 = labels180.risk_categories(A1)
+try:
+    case178.new("hack183")
+    case178.add("hack183", X180, "eth", "victim")
+    case178.add("hack183", A1, "eth", "suspect")
+    case178.add("hack183", "0x" + "77" * 20, "eth", "other")
+    (dir183 / "g.json").write_text(json179.dumps(inv148), encoding="utf-8")
+    case178.add_graph("hack183", str(dir183 / "g.json"))
+    inc183 = casefile183.incidents(case178.load("hack183"))
+    got183 = [(r["id"], [(t["address"], t["link"], t["where"]) for t in r["ties"]]) for r in inc183["incidents"]]
+    check("a case with a cited and a name-linked address lists both incidents, newest first, with the tying "
+          "addresses; a summarised graph address ties too; an address in no incident ties nothing",
+          got183 == [("alpha-2024", [(X180, "cited", "case address (victim)"), (A1, "name", "case address (suspect)")]),
+                     ("beta-2023", [(G183, "cited", "graph 1")])] and inc183["more"] == 0, str(got183))
+    sh183 = Runner181().invoke(cli181.app, ["case", "show", "hack183"], env={"COLUMNS": "250"})
+    ts183 = " ".join(sh183.output.split())
+    check("case show: Incidents touched with the incident, the tying address and link kind, names as text, "
+          "the name-link caveat and the context-only note",
+          sh183.exit_code == 0 and "Incidents touched" in ts183 and "Alpha <b>Bridge</b>, 2024-05-02 (alpha-2024)" in ts183
+          and "case address (victim) — cited in the catalogue: held funds, per https://example.gov/n" in ts183
+          and 'case address (suspect) — linked by name from fx-hack183 "Alpha Bridge Exploiter <i>3</i>"' in ts183
+          and "graph 1 — cited in the catalogue: received funds" in ts183
+          and "not checked against a post-mortem" in ts183 and "change no risk score" in ts183, ts183[-1500:])
+    fd183 = casefile183.collect("hack183")
+    check("the case JSON carries the incidents with their ties and the note",
+          [r["id"] for r in fd183["incidents"]["incidents"]] == ["alpha-2024", "beta-2023"]
+          and fd183["incidents"]["incidents"][0]["ties"][1]["upstream_name"] == "Alpha Bridge Exploiter <i>3</i>"
+          and "add no label" in fd183["incidents"]["note"])
+    fd183["incidents"]["incidents"][0]["ties"][0]["source"] = "javascript:alert(1)"
+    html183 = casefile183.render_html(fd183, "{}", "0" * 64, "hack183-case.json")
+    sect183 = html183.split("<h2>Incidents touched</h2>", 1)[-1].split("<h2>", 1)[0]
+    check("HTML: the section escapes incident and upstream names and refuses a javascript: URL",
+          "<h2>Incidents touched</h2>" in html183 and "Alpha &lt;b&gt;Bridge&lt;/b&gt;" in sect183
+          and "&lt;i&gt;3&lt;/i&gt;" in sect183 and "<b>Bridge" not in sect183 and "<i>3" not in sect183
+          and 'href="javascript:' not in sect183 and 'href="#"' in sect183, sect183[:900])
+    check("the PDF case file renders with the incidents", casefile183.render_pdf(fd183)[:4] == b"%PDF")
+    check("incidents change neither the label nor the risk of a case address",
+          labels180.risk_categories(A1) == risk183 and "incident" not in str(labels180.lookup(A1) or {}))
+    case178.new("none183")
+    case178.add("none183", "0x" + "77" * 20, "eth", "other")
+    n183 = " ".join(Runner181().invoke(cli181.app, ["case", "show", "none183"]).output.split())
+    check("a case touching no incident prints no section", "Incidents touched" not in n183
+          and "<h2>Incidents touched</h2>" not in casefile183.render_html(casefile183.collect("none183"), "{}", "0" * 64, "x"))
+    many183 = [dict(copy179.deepcopy(GOOD179), id=f"m{i}-2024", name=f"M{i}", names=[f"m{i} exploiter"],
+                    date=f"2024-{1 + i % 12:02d}",
+                    addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [f"0x{i + 1:040x}"]}])
+               for i in range(51)]
+    (dir183 / "hacks.json").write_text(json179.dumps(many183)); hacks179._reset()
+    t183 = hacks179.touched([{"address": f"0x{i + 1:040x}", "chain": "eth", "where": "case address (other)"}
+                             for i in range(51)])
+    check("51 incidents touched list 50 and count 1 more", len(t183["incidents"]) == 50 and t183["more"] == 1,
+          str((len(t183["incidents"]), t183["more"])))
+finally:
+    hacks179.PATH = old183; hacks179._reset()
+    bulk180.drop_dataset("fx-hack183"); bulk180._reset()
+
+section("184. Reference cases name their incident; an unknown incident id fails the case (add-hacks-catalogue 3.3)")
+c184 = rc72.load("bybit-2025")
+check("the Bybit case's incident line says what the sources state",
+      rc72.incident_line(c184).startswith("incident   : Bybit (2025-02-21): ") and "attributed to" in rc72.incident_line(c184)
+      and rc72.incident_line(c184).endswith("(bybit-2025)"), rc72.incident_line(c184))
+p184 = rc72.problems(dict(c184, incident="nope-2020"), data={})
+check("an unknown incident id is a problem of the case", any("incident 'nope-2020' is not in the hacks catalogue" in x
+                                                              for x in p184) and rc72.incident_line(dict(c184, incident="nope-2020")) == "", str(p184))
+check("a case without an incident is still valid and prints no line",
+      rc72.problems({k: v for k, v in c184.items() if k != "incident"}, data={}) == []
+      and rc72.incident_line({k: v for k, v in c184.items() if k != "incident"}) == "")
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

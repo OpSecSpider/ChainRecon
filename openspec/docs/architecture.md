@@ -32,6 +32,11 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
                `tornado sync` (pool events and depositors from Etherscan into
                transfers.sqlite) and `tornado link` (candidate pairings from the
                local table; heuristic: tornado-*)
+  hacks.py — the curated hack-incident catalogue (labels/hacks.json): load and
+             validate, cited addresses (the record's blocks, known.json `incident`)
+             and name links from imported hack labels, read per call; incidents
+             in `hacks list/show`, `labels why`, cases and reference cases
+             (context only: no label, no risk)
   deadend.py — recognises Lightning channels and Monero swap locks on Bitcoin
                (heuristics: lightning-channel, xmr-atomic-swap)
   untrusted.py  — per-format escaping of text ChainRecon did not write
@@ -213,6 +218,30 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   "Domains in notes" in `case show`, HTML, PDF and JSON `domains`). Lists are loaded
   into sets once per process (0.07 s). A verdict never touches a label, a risk score
   or `labels why`; no domain is sent anywhere.
+
+- **Hack incidents** (`add-hacks-catalogue`, phase-4 item 4.15). `labels/hacks.json`
+  ships one record per incident, written for ChainRecon from primary sources
+  (law-enforcement, court, victim or vendor; `research` may support but never stand
+  alone): id `<victim>-<year>`, date (`YYYY`, `YYYY-MM` or `YYYY-MM-DD`), victim,
+  chains, how, loss as stated with its URL, attribution with who makes it, sources,
+  `checked`, optional aliases (`names`, lower case, two words or more) and `addresses`
+  blocks (source URL, role, addresses per chain). `hacks.py` validates every rule at
+  load and stops naming the record and field; bech32/base58 checksums are checked
+  at load, EIP-55 by selftest (`addresses.keccak256`, pure Python). An address is
+  **cited** when a record's block lists it or a `known.json` entry carries
+  `"incident"` (an EVM entry without a chain takes the incident's chain when it
+  names one); it is **linked by name** when an `imported` row typed `hack`
+  (`risk.label_category`) on one of the incident's chains has a normalised name
+  starting with an alias of exactly one incident (fits two → ambiguous, linked to
+  none; `os-us_fbi_lazarus_crypto` and hidden rows never). Name links are read from
+  `bulk_labels.sqlite` per call and never stored. Shown by `hacks list/show`, the
+  `incident` line of `labels why` (`audit.evidence` `incidents`), "Incidents touched"
+  in `case show` / `case export` (`hacks.touched` over the case's addresses and its
+  step graphs' drawn and summarised addresses) and the reference cases' `incident`.
+  An incident never adds a label, changes a type or a risk score. No hacks list is
+  downloaded: DefiLlama's terms (24 June 2025) allow personal non-commercial use
+  only and forbid automated access and republishing, its rows cite no sources and
+  no addresses; SlowMist Hacked has no API and states no terms.
 
 - **CoinJoin on Bitcoin.** `coinjoin.detect(tx)` applies the published Dumplings
   rules (Whirlpool, Wasabi 1.x, Wasabi 2.x: confidence `high`; generic
@@ -556,6 +585,15 @@ events for the FIFO replay. Trace, profile and `/api/tornado-links` call `link`
 with the defaults and never sync. Candidates never reach the label database,
 `risk_score` or `assess`.
 
+**Hack incidents** (`add-hacks-catalogue`, phase-4 item 4.15). Nothing is fetched.
+`hacks.json` is at most 2 MB and 1,000 records (larger stops the load; 67 KB and 13
+records shipped), loaded once per process; the cited-address index is built once
+(975 rows). Name links are one `SELECT` per call over `imported` (a scan by category
+text, no index) for the hack-typed rows: 430 rows on the owner's database on 2026-11-27,
+about 1.5 s on a cold database and 0.1 s warm. `hacks show` prints or returns at most
+1,000 address rows, then "and N more"; a case lists at most 50 incidents, then
+counts the rest.
+
 **Phishing domains** (`add-phishing-domains`, phase-4 item 4.21). One download per
 `update-labels`, streamed and refused above 50 MB; checked before it replaces the
 stored copy in one transaction. Lookups are local: at most 1,000 inputs per
@@ -600,7 +638,8 @@ offline (spec `reference-cases`): `ronin-2022` (Ethereum, OFAC-listed Ronin Brid
 exploiter), `bybit-2025` (Ethereum, Bybit exploiter, 2025-02-21 … 2025-03-03: the theft
 and the emptying of the 10,000 ETH wallets) and
 `dmm-2024` (Bitcoin, DMM Bitcoin attacker and Beosin's ten split addresses).
-Each case has `case.json` (seed, chain, window, trace parameters, sources, cited
+Each case has `case.json` (`incident`: its id in the hacks catalogue, an unknown id
+failing the case; seed, chain, window, trace parameters, sources, cited
 facts, `truncated`, notes), one trimmed upstream history per address the trace
 reads (Etherscan `txlist`/`txlistinternal` or Esplora transactions, only inside the
 window) and `expected.json`, the trace output the owner accepted (tree text,

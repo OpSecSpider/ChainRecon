@@ -108,6 +108,34 @@ def graph_data(entry: dict, group: str = "none") -> dict:
             "facts": facts, "drawn": drawn, "summaries": summaries, "rows": _transfers(f)}
 
 
+def places(case: dict, numbers: Optional[List[int]] = None) -> List[dict]:
+    """Every address the case holds, with where: its address list, then the drawn
+    and summarised addresses of its step graphs (a graph that fails its check is
+    skipped here; `collect` reports it). What "Incidents touched" looks at."""
+    out = [{"address": a.get("address", ""), "chain": a.get("chain", ""),
+            "where": f"case address ({a.get('role') or 'other'})"}
+           for a in case.get("addresses") or [] if isinstance(a, dict)]
+    try:
+        chosen = _choose(case, numbers)
+    except case_mod.CaseError:
+        chosen = []
+    for g in chosen:
+        try:
+            f = steptrace.check_investigation(g.get("graph"))["file"]
+        except steptrace.InvestigationError:
+            continue
+        for n in steptrace.to_graph(f)["nodes"]:
+            ids = (n.get("members") or []) if n.get("sum") else [n["id"]]
+            out += [{"address": a, "chain": f["chain"], "where": f"graph {g.get('n')}"} for a in ids]
+    return out
+
+
+def incidents(case: dict, numbers: Optional[List[int]] = None) -> dict:
+    """add-hacks-catalogue decision 4: the incidents the case's addresses touch."""
+    from chainrecon import hacks
+    return dict(hacks.touched(places(case, numbers)), note=hacks.CASE_NOTE)
+
+
 def collect(name: str, numbers: Optional[List[int]] = None, group: str = "none") -> dict:
     """Everything the case file shows; CaseError (nothing written) on any fault."""
     if group not in steptrace.GROUP_MODES:
@@ -132,7 +160,9 @@ def collect(name: str, numbers: Optional[List[int]] = None, group: str = "none")
                      "addresses": addresses, "notes": case.get("notes") or []},
             "group": group, "graphs": graphs,
             # add-phishing-domains decision 8: sites named in the notes, from the local list
-            "domains": domains_mod.case_domains(case)}
+            "domains": domains_mod.case_domains(case),
+            # add-hacks-catalogue decision 4: incidents the case's addresses touch (context only)
+            "incidents": incidents(case, numbers)}
 
 
 # ------------------------------------------------------------------ HTML
@@ -332,6 +362,35 @@ def _domains_html(dd: dict) -> List[str]:
     return P
 
 
+def _tie_html(t: dict) -> str:
+    """How a case address is tied to an incident; upstream names escaped, the source URL through _safe_url."""
+    if t["link"] == "cited" and t["via"] == "known.json":
+        return "cited in known.json"
+    if t["link"] == "cited":
+        src = str(t.get("source") or "")
+        return (f"cited in the catalogue: {_e(t.get('role'))}, per <a href=\"{_e(_safe_url(src))}\" target=\"_blank\" "
+                f"rel=\"noopener\">{_e(src)}</a>")
+    return (f"linked by name from {_e(t['via'])} &quot;{_e(t.get('upstream_name'))}&quot; "
+            "<span class='muted'>(not checked against a post-mortem)</span>")
+
+
+def _incidents_html(inc: dict) -> List[str]:
+    rows = inc.get("incidents") or []
+    if not rows:
+        return []
+    P = ["<h2>Incidents touched</h2>", f"<p class='muted'>{_e(inc.get('note') or '')}</p>",
+         "<table><tr><th>incident</th><th>case address</th><th>where</th><th>how it is tied</th></tr>"]
+    for r in rows:
+        for i, t in enumerate(r["ties"]):
+            P.append(f"<tr><td>{_e(r['head']) if i == 0 else ''}</td>"
+                     f"<td>{_addr_link(t['address'], t['chain'] or 'eth')}</td><td>{_e(t['where'])}</td>"
+                     f"<td>{_tie_html(t)}</td></tr>")
+    P.append("</table>")
+    if inc.get("more"):
+        P.append(f"<p class='muted'>{_e(inc['more'])} more incidents are touched and not listed.</p>")
+    return P
+
+
 def render_html(d: dict, raw: str, digest: str, json_name: str, pdf_note: str = "") -> str:
     c = d["case"]
     P = ["<!doctype html><html lang='en'><head><meta charset='utf-8'>",
@@ -363,6 +422,7 @@ def render_html(d: dict, raw: str, digest: str, json_name: str, pdf_note: str = 
               for n in c["notes"] if isinstance(n, dict)]
         P.append("</table>")
     P += _domains_html(d.get("domains") or {})
+    P += _incidents_html(d.get("incidents") or {})
     if not d["graphs"]:
         P.append("<p class='muted'>This case has no step graphs (add one with chainrecon case add-graph).</p>")
     for g in d["graphs"]:
@@ -554,6 +614,18 @@ def render_pdf(d: dict) -> bytes:
             text(f"{t} — found in {w}", 8.5)
         if d["domains"].get("more"):
             text(f"{d['domains']['more']} more domains in the notes are not listed here.", 8)
+    inc = d.get("incidents") or {}
+    if inc.get("incidents"):
+        from chainrecon import hacks
+        h2("Incidents touched")
+        text(inc.get("note") or "", 8)
+        for r in inc["incidents"]:
+            text(r["head"], 9, True)
+            for t in r["ties"]:
+                mono(t["address"], 7.5)
+                text("   " + hacks.tie_text(t), 8, h=3.8)
+        if inc.get("more"):
+            text(f"{inc['more']} more incidents are touched and not listed.", 8)
     for g in d["graphs"]:
         h2(f"Graph {g['n']}" + (f" — {g['title']}" if g["title"] else ""))
         text(f"chain {g['chain']} · asset {g['asset']} · saved {g['saved'] or '—'} · {g['addresses']} addresses · "

@@ -646,6 +646,16 @@ def labels_why(
                               f"machine[/yellow] ({_t(audit_mod.describe_hidden(f['hidden']))})")
             else:
                 console.print(f"  blacklist: {_t(f['text'])}")
+        # hack incidents: context beside the label, never a label or a risk
+        from chainrecon import hacks as hacks_mod
+        incs = e.get("incidents") or []
+        for inc in incs:
+            console.print(f"  incident   : {escape(inc['line'])}")
+        if any(inc["link"] == "name" for inc in incs):
+            console.print(f"  [dim]{escape(hacks_mod.LINK_CAVEAT)}[/dim]")
+        if incs:
+            console.print("  [dim]an incident is context: it adds no label and no risk; "
+                          "`chainrecon hacks show ID` lists its sources[/dim]")
     def sources():
         # every source that knows the address, the shown one first; imported text
         # is printed literally, never as rich markup
@@ -1503,6 +1513,123 @@ def mixers_grow(
     _print_mixer(res, max(show, 0), sources=False)
 
 
+hacks_app = typer.Typer(help="Hack incidents: a curated catalogue with primary sources and the addresses they cite. "
+                              "Context only: an incident never adds a label or changes a risk score.")
+app.add_typer(hacks_app, name="hacks")
+
+
+
+def _hack_or_exit(name: str) -> dict:
+    from chainrecon import hacks as hacks_mod
+    try:
+        return hacks_mod.find(name)
+    except LookupError as e:
+        console.print(f"[red]Error:[/red] {untrusted.rich(str(e))}")
+        raise typer.Exit(1)
+
+
+def _hack_line(rec: dict) -> str:
+    from chainrecon import hacks as hacks_mod
+    return hacks_mod.summary(rec)
+
+
+@hacks_app.command("list")
+def hacks_list(
+    chain: Optional[str] = typer.Option(None, "--chain", help="Only incidents whose sources name this chain"),
+    since: Optional[str] = typer.Option(None, "--since", help="Only incidents on or after YYYY, YYYY-MM or YYYY-MM-DD"),
+    as_json: bool = typer.Option(False, "--json", help="Print as JSON"),
+):
+    """The incidents in the catalogue, newest first, with how many addresses each cites
+    and how many imported hack labels are linked to it by name. Reads nothing from the network."""
+    from chainrecon import hacks as hacks_mod
+    if since is not None and not hacks_mod.valid_date(since):
+        raise typer.BadParameter("must be YYYY, YYYY-MM or YYYY-MM-DD", param_hint="--since")
+    ch = (chain or "").strip().lower()
+    recs = [r for r in hacks_mod.catalogue()
+            if (not ch or ch in r["chains"]) and (since is None or hacks_mod.since_ok(r, since))]
+    n = hacks_mod.counts()
+    if as_json:
+        typer.echo(json.dumps({"incidents": [dict(r, addresses_cited=n[r["id"]]["cited"],
+                                                  addresses_linked=n[r["id"]]["linked"],
+                                                  ambiguous=n[r["id"]]["ambiguous"]) for r in recs]},
+                              indent=2, ensure_ascii=False))
+        return
+    if not recs:
+        console.print("[dim]No incident matches.[/dim]")
+        return
+    t = Table(title="Hack incidents", header_style="bold")
+    for col in ("Date", "Id", "Name", "Victim", "Chains", "Loss (as stated)", "Cited", "Linked by name"):
+        t.add_column(col)
+    for r in recs:
+        c = n[r["id"]]
+        t.add_row(r["date"], r["id"], Text(r["name"]), r["victim"]["kind"],
+                  ", ".join(r["chains"]) or "not stated", Text((r.get("loss") or {}).get("stated") or ""),
+                  f"{c['cited']:,}", f"{c['linked']:,}" + (f" ({c['ambiguous']:,} ambiguous)" if c["ambiguous"] else ""))
+    console.print(t)
+    console.print("[dim]Cited: addresses a primary source lists. Linked by name: imported hack labels whose name "
+                  "matches the incident (not checked against a post-mortem). hacks show ID lists them.[/dim]")
+
+
+@hacks_app.command("show")
+def hacks_show(
+    name: str = typer.Argument(..., help="Incident id (bybit-2025) or its name, any case"),
+    as_json: bool = typer.Option(False, "--json", help="Print as JSON"),
+):
+    """An incident: what happened, its sources, who attributes it and its addresses by chain
+    (cited, then linked by name), at most 1,000 rows. Reads nothing from the network."""
+    from chainrecon import hacks as hacks_mod
+    rec = _hack_or_exit(name)
+    ad = hacks_mod.addresses(rec["id"])
+    rows = sorted(ad["cited"], key=lambda r: (r["chain"], r["via"], r["address"])) + ad["linked"]
+    shown, more = rows[:hacks_mod.MAX_ROWS], max(len(rows) - hacks_mod.MAX_ROWS, 0)
+    if as_json:
+        out = {k: v for k, v in rec.items() if k != "addresses"}
+        out.update(addresses=[{k: v for k, v in r.items() if k != "incident"} for r in shown],
+                   addresses_total=len(rows), more=more, ambiguous=ad["ambiguous"])
+        typer.echo(json.dumps(out, indent=2, ensure_ascii=False))
+        return
+    console.print(Text(_hack_line(rec), style="bold"))
+    v = rec["victim"]
+    console.print(Text(f"  id: {rec['id']}; victim: {v['name']} ({v['kind']}); chains: "
+                       f"{', '.join(rec['chains']) or 'not stated'}"))
+    if rec.get("date_note"):
+        console.print(Text(f"  date: {rec['date_note']}", style="dim"))
+    console.print(Text(f"  how: {rec['how']}"))
+    if rec.get("loss"):
+        console.print(Text(f"  loss: {rec['loss']['stated']} — {rec['loss']['source']}"))
+    att = rec.get("attribution")
+    if att:
+        console.print(Text(f"  attribution: {att['actor']}, per {att['by']} — {att['url']}"))
+    for s_ in rec["sources"]:
+        console.print(Text(f"  source ({s_['kind']}): {s_['title']} — {s_['url']}"))
+    console.print(Text(f"  checked: {rec['checked']}", style="dim"))
+    if not rows:
+        console.print(Text("  No cited or name-linked addresses.", style="dim"))
+    by_chain: dict = {}
+    for r in shown:
+        by_chain.setdefault(r["chain"] or "?", []).append(r)
+    for ch_, lst in by_chain.items():
+        t = Table(title=f"{ch_} ({len(lst):,})", header_style="bold")
+        for col in ("Address", "Link", "From"):
+            t.add_column(col)
+        for r in lst:
+            if r["link"] == "cited":
+                frm = f"{r['via']}: {r['role']} — {r['source']}"
+            else:
+                frm = f"{r['via']} \"{r['upstream_name']}\""
+            t.add_row(Text(untrusted.plain(r["address"])), "cited" if r["link"] == "cited" else "linked by name",
+                      Text(untrusted.plain(frm)))
+        console.print(t)
+    if more:
+        console.print(Text(f"  and {more:,} more", style="yellow"))
+    if ad["linked"]:
+        console.print(Text(f"  {hacks_mod.LINK_CAVEAT}", style="dim"))
+    if ad["ambiguous"]:
+        console.print(Text(f"  {ad['ambiguous']:,} hack labels match this incident and another by name; "
+                           "linked to neither", style="dim"))
+    console.print(Text("  Context only: an incident adds no label and changes no risk score.", style="dim"))
+
+
 store_app = typer.Typer(help="Inspect and manage locally stored chain data.")
 app.add_typer(store_app, name="store")
 
@@ -1847,6 +1974,21 @@ def case_show(name: str = CASE_ARG):
             console.print(f"[dim]{dd['more']} more domains in the notes are not listed here.[/dim]")
         if not dd["list"]:
             console.print(Text(domains_mod.NO_LIST, style="yellow"))
+    from chainrecon import casefile, hacks
+    inc = casefile.incidents(c)
+    if inc["incidents"]:
+        t = render.Table(title="Incidents touched", header_style="bold")
+        for col in ("Incident", "Case address", "How it is tied"):
+            t.add_column(col)
+        for r in inc["incidents"]:
+            for i, tie in enumerate(r["ties"]):
+                t.add_row(Text(r["head"] if i == 0 else ""), Text(tie["address"]), Text(hacks.tie_text(tie)))
+        console.print(t)
+        if inc["more"]:
+            console.print(f"[dim]{inc['more']} more incidents are touched and not listed.[/dim]")
+        if any(tie["link"] == "name" for r in inc["incidents"] for tie in r["ties"]):
+            console.print(Text(hacks.LINK_CAVEAT, style="dim"))
+        console.print(Text(inc["note"], style="dim"))
     gs = case_mod.graphs(c)
     if gs:
         t = render.Table(title="Step graphs", header_style="bold")

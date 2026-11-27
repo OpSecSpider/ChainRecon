@@ -236,6 +236,8 @@ def expect(name: str, root: Path = rc.ROOT) -> dict:
     if result["missing"]:
         raise RefreshError(f"the trace reads addresses the case has not frozen ({', '.join(result['missing'][:3])}"
                            f"{', …' if len(result['missing']) > 3 else ''}): refresh the case first")
+    if rc.incident_line(case):
+        print(f"{name}: {rc.incident_line(case)}")
     for line in rc.diff(case, result):
         print(line)
     for fact, ok, detail in rc.facts(case, result):

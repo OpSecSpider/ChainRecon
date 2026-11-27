@@ -114,8 +114,12 @@ def evidence(address: str) -> Dict:
     freezes = stored_freezes(address)
     sources = _sources(address, known=raw_meta, shown=meta)
     disagree = entities_disagree(sources)
+    # add-hacks-catalogue decision 4: incidents the address is cited for or
+    # linked to by name; context beside the label, never a label or a risk
+    from chainrecon import hacks
+    incidents = hacks.evidence(address)
     if not meta:
-        return {"address": address, "known": False, "sanctions": sanctions,
+        return {"address": address, "known": False, "sanctions": sanctions, "incidents": incidents,
                 "sanctioned_by": [], "sanctioned_as": "", "sanctions_line": "",
                 "freezes": freezes, "sources": sources, "entity": None,
                 "entity_withheld": False, "entities_disagree": disagree}
@@ -134,6 +138,7 @@ def evidence(address: str) -> Dict:
         "added": meta.get("added", ""),
         "sanctions": sanctions,
         "freezes": freezes,
+        "incidents": incidents,
         "sources": sources,
         # add-entity-model decision 3: the entity of the shown label's own source
         "entity": entity_detail((labels.attribution(address) or {}).get("entity")),

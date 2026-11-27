@@ -96,6 +96,64 @@ def _versioned(addr: str, versions: dict, name: str) -> Tuple[bool, str]:
 
 # ---------------------------------------------------------------- per chain
 
+# Keccak-256 (the pre-standard SHA-3 Ethereum uses; hashlib's sha3_256 pads
+# differently). Pure Python, about 0.3 ms per address: used to verify EIP-55
+# capitalisation where a copying error must be caught (the hacks catalogue's
+# address lists), not on every address a user types.
+_KECCAK_RC = [
+    0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000, 0x000000000000808B,
+    0x0000000080000001, 0x8000000080008081, 0x8000000000008009, 0x000000000000008A, 0x0000000000000088,
+    0x0000000080008009, 0x000000008000000A, 0x000000008000808B, 0x800000000000008B, 0x8000000000008089,
+    0x8000000000008003, 0x8000000000008002, 0x8000000000000080, 0x000000000000800A, 0x800000008000000A,
+    0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008]
+_KECCAK_ROT = [[0, 36, 3, 41, 18], [1, 44, 10, 45, 2], [62, 6, 43, 15, 61], [28, 55, 25, 21, 56], [27, 20, 39, 8, 14]]
+_M64 = (1 << 64) - 1
+
+
+def _rol(x: int, n: int) -> int:
+    return ((x << n) | (x >> (64 - n))) & _M64 if n else x
+
+
+def keccak256(data: bytes) -> bytes:
+    rate = 136
+    p = bytearray(data) + b"\x01"
+    while len(p) % rate:
+        p += b"\x00"
+    p[-1] |= 0x80
+    A = [[0] * 5 for _ in range(5)]
+    for i in range(0, len(p), rate):
+        for j in range(rate // 8):
+            A[j % 5][j // 5] ^= int.from_bytes(p[i + 8 * j:i + 8 * j + 8], "little")
+        for rc in _KECCAK_RC:
+            C = [A[x][0] ^ A[x][1] ^ A[x][2] ^ A[x][3] ^ A[x][4] for x in range(5)]
+            D = [C[(x - 1) % 5] ^ _rol(C[(x + 1) % 5], 1) for x in range(5)]
+            A = [[A[x][y] ^ D[x] for y in range(5)] for x in range(5)]
+            B = [[0] * 5 for _ in range(5)]
+            for x in range(5):
+                for y in range(5):
+                    B[y][(2 * x + 3 * y) % 5] = _rol(A[x][y], _KECCAK_ROT[x][y])
+            A = [[B[x][y] ^ ((~B[(x + 1) % 5][y]) & B[(x + 2) % 5][y]) for y in range(5)] for x in range(5)]
+            A[0][0] ^= rc
+    return b"".join(A[j % 5][j // 5].to_bytes(8, "little") for j in range(4))
+
+
+def eip55(address: str) -> str:
+    """The EIP-55 checksummed spelling of a 0x address."""
+    body = address[2:].lower()
+    h = keccak256(body.encode()).hex()
+    return "0x" + "".join(c.upper() if c.isalpha() and int(h[i], 16) >= 8 else c for i, c in enumerate(body))
+
+
+def check_eip55(address: str) -> Tuple[bool, str]:
+    """A mixed-case 0x address must match its EIP-55 spelling; one-case ones carry no checksum."""
+    body = address[2:]
+    if body == body.lower() or body == body.upper():
+        return True, "no checksum in this spelling"
+    if eip55(address) == address:
+        return True, "EIP-55 checksum valid"
+    return False, "EIP-55 capitalisation does not match — the address is mistyped"
+
+
 def validate(address: str, chain: str) -> Tuple[bool, str]:
     """Is this a well-formed address for this chain? Checks the checksum where one exists."""
     a = (address or "").strip()
