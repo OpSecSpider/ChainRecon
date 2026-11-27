@@ -724,7 +724,8 @@ chainrecon tornado link 0xADDRESS --read-histories 5   # read 5 recipients' hist
   `Withdrawal` events with your Etherscan key (`getLogs`), and the depositors from
   the routers' `EncryptedNote` events, into `transfers.sqlite`. About 600,000 events
   (November 2026); Etherscan answers these pages slowly (about 1.7 s each), so the
-  first download is about a thousand requests and half an hour. A run makes at
+  first download is about a thousand requests and 25 minutes, and the tables take
+  about 450 MB. A run makes at
   most 500 requests (`--max-requests`, up to 5,000), prints where it stopped and the
   next run continues; Ctrl-C keeps what was stored. Later runs read only new blocks.
   Nothing else — `trace`, `profile`, `link`, the web — reads pool events from the network.

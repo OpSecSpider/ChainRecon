@@ -1,6 +1,6 @@
 # Handoff — add-tornado-linking
 
-State on 2026-11-25 (stopped by the owner, to continue next day).
+State on 2026-11-27: all tasks 1.1–4.3 done; selftest 1431/0, `openspec validate add-tornado-linking --strict` and `--specs --strict` pass. Not archived or merged.
 
 ## Done
 
@@ -37,4 +37,27 @@ Time: 536 requests in 902 s on 2026-11-27 (about 1.7 s a call; Etherscan answers
 
 ## Open
 
-- `etherscan.MAX_OFFSET = 10000` and EVM history paging: if Etherscan caps every account list at 1,000 rows, a page of 1,000 asked as 10,000 could be read as the last one. Not part of this change; check `chains._evm_list` and say so to the owner.
+- `etherscan.MAX_OFFSET = 10000` and EVM history paging: confirmed, and made its own change `fix-etherscan-page-size` (branch `fix/etherscan-page-size`, worktree `../chainrecon-etherscan-page-size`).
+
+## Live check (task 4.1, 2026-11-27, owner's key and ~/.chainrecon)
+
+| Run | Requests | Time | Result |
+|---|---|---|---|
+| 1 | — | 4 s | failed: Etherscan writes zero as `"0x"` (`logIndex` 0); 2 pages of the 0.1 ETH pool kept (1,799 events). Fixed (`_int`, `_block`). |
+| 2 | 500 | 752 s | capped in the 10 ETH pool at block 26,385,607; 0.1 and 1 ETH pools complete. The report left out the pool it stopped in; fixed. |
+| 3 | 455 | 746 s | "synced to block 26,505,145" — but the 10 ETH pool missed 1,018 events (see below) |
+| repair | 19 | 24 s | 10 ETH pool complete: 80,587 deposits, 78,266 withdrawals, as measured |
+
+**Etherscan answered an empty page mid-range.** In run 3, the 10 ETH pool's page from block 26,444,094 came back empty; the same request later returned 1,000 rows. The sync took it as the end and moved the cursor to the head, losing blocks 26,444,094–26,505,145. Fix: an empty page (logs or `txlist`) is asked again once, 2 s later, before it ends a list (`etherscan.EMPTY_RETRY_WAIT`); selftest 162 replays it. Repair of the owner's store: the 10 ETH events cursor and every senders cursor above it were set back to 26,444,076 (`UPDATE tornado_sync`), and one more sync read the gap (rows are `INSERT OR IGNORE`).
+
+**Stored after the repair:** 599,807 events (deposits 307,891, withdrawals 291,916), 306,629 depositors; deposits without a sender: 0.1 ETH 92, 1 ETH 34, 10 ETH 11, 100 ETH 34 (171, 0.06 %). A full first sync: about 975 requests, about 25 minutes, two runs at the default cap.
+
+**Size.** `transfers.sqlite` grew from 0.9 MB to 456 MB: `tornado_events` 163 MB plus its primary-key index 83 MB, `ix_tornado_tx` 46 MB, `ix_tornado_events` 44 MB, `ix_tornado_recipient` 21 MB; `tornado_senders` 52 MB plus 26 + 18 MB. Hex strings (tx, note, addresses, pool) stored as text are most of it. Not reduced in this change; options for the owner below.
+
+**`tornado link`, offline:**
+- Ronin: the exploiter `0x098b…2f96` made no deposit itself; its intermediary `0x1bf5…d8d6` made the 33 deposits of 100 ETH the reference case shows (block 14,581,331 and on, through the router). All 33 are stored with that sender. Every one: "no linking evidence; nearest withdrawals by time order" (FIFO only), 1,000 withdrawals scored each, 35,165 more in the 30-day windows not scored. First run took 52 s; after batching the per-candidate queries, checking the multi-denomination sender side first and indexing events by tx: 4.9 s, same output.
+- An address found by an address-match query (a deposit after block 20M into the 0.1 ETH pool, a withdrawal to the same address within 20 days): 1 deposit, 2 withdrawals; the top candidate is `tornado-address-match`, high, 0.6 h after the deposit. 4.2 s.
+
+## Open for the owner
+
+- **Table size (456 MB).** Options: `WITHOUT ROWID` tables (drops the duplicate primary-key indexes, about −110 MB), drop `note` (not used by any method, about −40 MB), store the pool as its catalogue index instead of its address. Each needs a rebuild of the stored tables (or a fresh sync).

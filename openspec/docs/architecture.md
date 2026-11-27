@@ -509,14 +509,19 @@ page) and each page is written with its cursor in one transaction, up to the hea
 minus 12 blocks. A depositor is stored only for a stored deposit. Caps:
 `--max-requests` 500 a run (max 5,000), checked before each request; a stop says
 where; Ctrl-C or an error keeps every whole page. Pages bypass the HTTP cache (a
-1,000-log page is about 0.6 MB); `txlist` returns at most 1,000 rows a call. Rows
+1,000-log page is about 0.6 MB); `txlist` returns at most 1,000 rows a call. An
+empty page (logs or `txlist`) is asked again once, 2 s later, before it ends a list:
+Etherscan once answered an empty page for a range that held 1,018 events. Rows
 never change, so `--fresh` re-reads nothing and `--offline` refuses the sync.
-Measured 2026-11-27: 307,888 deposits and 291,871 withdrawals, 603 log pages at
-about 1.7 s each. `tornado link` reads the table and stored transfers only: per
+Measured 2026-11-27: 307,891 deposits and 291,916 withdrawals, 306,629 depositors (171
+deposits without one), about 975 requests and 25 minutes for a first sync, 456 MB in
+`transfers.sqlite` (events 163 MB, senders 52 MB, the rest indexes: by pool and kind,
+by recipient, by tx, by sender). `tornado link` reads the table and stored transfers only: per
 deposit (or withdrawal) the other side within `--window` 30 days (max 365), at
 most 1,000 events scored (the nearest; the rest counted), `--max-candidates` 10
 (max 50); `--read-histories N` (max 25) reads histories through
-`chains.transfers` first. Largest structure in memory: one window of a pool's
+`chains.transfers` first; each method reads its data in one query per deposit
+(Ronin's 33 deposits: 4.9 s offline). Largest structure in memory: one window of a pool's
 events for the FIFO replay. Trace, profile and `/api/tornado-links` call `link`
 with the defaults and never sync. Candidates never reach the label database,
 `risk_score` or `assess`.
