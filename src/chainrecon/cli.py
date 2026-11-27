@@ -928,6 +928,15 @@ def update_labels(
             console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] addresses")
         if note:
             console.print(f"    [dim]{_t(note)}[/dim]")
+    # add-phishing-domains: MetaMask's list of phishing sites (domains, not addresses)
+    from chainrecon.labels import domains as _domains
+    name, cnt, err, note = _domains.update()
+    if err:
+        console.print(f"  [red]✗[/red] {name}: {_t(err)}")
+    else:
+        console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] blocked domains")
+    if note:
+        console.print(f"    [dim]{_t(note)}[/dim]")
     if opensanctions_:
         from chainrecon.labels import opensanctions
         console.print(f"  [yellow]{_t(opensanctions.LICENCE_NOTE)}[/yellow]")

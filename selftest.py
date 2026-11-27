@@ -11644,6 +11644,82 @@ c173.commit()
 c173.close()
 dom173._reset()
 
+section("174. update-labels downloads the phishing domain list; a failed, oversize or refused download keeps the previous copy (add-phishing-domains 1.3)")
+import chainrecon.cli as cli174
+from typer.testing import CliRunner as Runner174
+
+
+class Resp174:
+    def __init__(self, body, status=200):
+        self.body, self.status = body, status
+    def raise_for_status(self):
+        if self.status >= 400:
+            raise dom173.requests.HTTPError(f"{self.status} Server Error")
+    def iter_content(self, n):
+        for i in range(0, len(self.body), n):
+            yield self.body[i:i + n]
+    def close(self):
+        pass
+
+
+answer174 = {}
+calls174 = []
+real_get174, real_update174, real_max174 = dom173.requests.get, cli174.labels.update, dom173.MAX_BYTES
+
+
+def get174(url, timeout=30, stream=False):
+    calls174.append((url, stream))
+    a = answer174["next"]
+    if isinstance(a, Exception):
+        raise a
+    return a
+
+
+dom173.requests.get = get174
+try:
+    answer174["next"] = Resp174(json173.dumps(cfg173(["claim-x.app", "sites.google.com/view/abc"])).encode())
+    up174 = dom173.update()
+    check("a good download is stored and reported with its count, licence and pages",
+          up174[1] == 10_002 and up174[2] is None and "DBAD-1.2" in up174[3] and "1 of them are pages" in up174[3]
+          and calls174 == [(dom173.URL, True)] and "claim-x.app" in rows173("block"), str(up174))
+    answer174["next"] = dom173.requests.ConnectionError("unreachable")
+    up174 = dom173.update()
+    check("an unreachable list keeps the previous copy and says so",
+          up174[1] == 0 and "unreachable" in up174[2] and "kept the previous copy (10002 blocked domains" in up174[2]
+          and "claim-x.app" in rows173("block"), str(up174))
+    answer174["next"] = Resp174(b"", 503)
+    up174 = dom173.update()
+    check("an HTTP error keeps the previous copy", "503" in (up174[2] or "") and "kept the previous copy" in up174[2], str(up174))
+    dom173.MAX_BYTES = 1000
+    answer174["next"] = Resp174(json173.dumps(cfg173(["big.example"])).encode())
+    up174 = dom173.update()
+    check("a body over the size cap is refused before it is parsed",
+          "larger than" in (up174[2] or "") and "big.example" not in rows173("block"), str(up174))
+    dom173.MAX_BYTES = real_max174
+    answer174["next"] = Resp174(json173.dumps(cfg173(pad=500)).encode())
+    up174 = dom173.update()
+    check("a truncated list is refused as too short and the previous copy stays",
+          "refused: too short" in (up174[2] or "") and "claim-x.app" in rows173("block"), str(up174))
+    answer174["next"] = Resp174(b"<html>not json</html>")
+    up174 = dom173.update()
+    check("a page that is not JSON is refused", up174[1] == 0 and "kept the previous copy" in up174[2], str(up174))
+    cli174.labels.update = lambda **k: []
+    answer174["next"] = Resp174(json173.dumps(cfg173(["claim-x.app"])).encode())
+    out174 = " ".join(Runner174().invoke(cli174.app, ["update-labels"]).output.split())
+    check("update-labels prints the domain list's line", "MetaMask eth-phishing-detect — phishing domains: 10001 blocked domains" in out174, out174)
+    answer174["next"] = dom173.requests.ConnectionError("down")
+    out174 = " ".join(Runner174().invoke(cli174.app, ["update-labels"]).output.split())
+    check("update-labels prints a failed domain download as an error line, and goes on",
+          "✗ MetaMask eth-phishing-detect — phishing domains: down; kept the previous copy" in out174 and "Done." in out174, out174)
+finally:
+    dom173.requests.get, cli174.labels.update, dom173.MAX_BYTES = real_get174, real_update174, real_max174
+    c174 = sqlite173.connect(bulk173.DB_PATH)
+    c174.execute("DROP TABLE IF EXISTS phishing_domains")
+    c174.execute("DROP TABLE IF EXISTS phishing_sources")
+    c174.commit()
+    c174.close()
+    dom173._reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

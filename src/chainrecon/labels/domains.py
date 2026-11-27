@@ -233,8 +233,8 @@ def update(timeout: int = 30) -> tuple:
                 resp.close()
                 raise ValueError(f"larger than {MAX_BYTES // (1024 * 1024)} MB: refused")
         cfg = json.loads(bytes(body).decode("utf-8"))
-    except (requests.RequestException, ValueError) as e:
-        return name, 0, f"{e}; {_kept()}", ""
+    except Exception as e:      # noqa: BLE001 — any failed download keeps the old copy
+        return name, 0, f"{e or type(e).__name__}; {_kept()}", ""
     try:
         parsed = parse(cfg)
     except ValueError as e:
