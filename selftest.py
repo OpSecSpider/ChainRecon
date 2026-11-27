@@ -10723,6 +10723,61 @@ finally:
     chains._READS.clear()
     chains._READS.update(reads161)
 
+section("162. Oldest first pages forward over whole blocks to --limit (fix-etherscan-page-size 1.2)")
+FUNDER162 = "0x" + "f1" * 20
+# 2,600 entries, three to a block (blocks 100-966): page edges fall inside a block
+ASC162 = [raw73(i, FUNDER162 if i == 0 else SPAM73, SEED73, WEI73, 100 + i // 3) for i in range(2600)]
+REQ162 = []
+
+
+def forward162(history, name):
+    """Etherscan's sort=asc: at most 1,000 rows from startblock (inclusive), oldest first."""
+    def get(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+        REQ162.append((name, limit, sort, startblock))
+        if int(limit) > 1000:
+            raise AssertionError(f"{name} asked for {limit} rows")
+        rows = [t for t in history if startblock is None or int(t["blockNumber"]) >= startblock]
+        rows.sort(key=lambda t: int(t["blockNumber"]), reverse=(sort != "asc"))
+        return rows[:min(int(limit), 1000)]
+    return get
+
+
+saved162 = (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price)
+try:
+    chains.USE_STORE, chains.HISTORY_PAGES = False, 5
+    prices73.native_price = lambda chain="eth": None
+    es161.get_txs, es161.get_internal_txs = forward162(ASC162, "txlist"), forward162([], "internal")
+    rows162, hist162 = chains._evm_native(SEED73, "eth", 2500, oldest=True)
+    tx162 = [r for r in REQ162 if r[0] == "txlist"]
+    check("the first 2,500 oldest first in 3 asc pages, each from the last page's highest block",
+          [(l, srt, b) for _, l, srt, b in tx162] == [(1000, "asc", None), (1000, "asc", 433), (1000, "asc", 766)],
+          str(tx162))
+    check("exactly the first 2,500 entries: none twice, none lost at a block edge, not cut",
+          [r["hash"] for r in rows162] == [t["hash"] for t in ASC162[:2500]] and not hist162.cut
+          and hist162.pages == 3, f"{len(rows162)} {hist162}")
+    del REQ162[:]
+    chains.HISTORY_PAGES = 2
+    rows162b, hist162b = chains._evm_native(SEED73, "eth", 2500, oldest=True)
+    check("at the page cap (2) the read stops, keeps its first rows in order, and is cut",
+          len([r for r in REQ162 if r[0] == "txlist"]) == 2 and hist162b.cut
+          and [r["hash"] for r in rows162b] == [t["hash"] for t in ASC162[:len(rows162b)]], str(hist162b))
+    chains.HISTORY_PAGES = 5
+    del REQ162[:]
+    ONE162 = [raw73(i, SPAM73, SEED73, WEI73, 500) for i in range(1000)] + [raw73(5000, SPAM73, SEED73, WEI73, 501)]
+    es161.get_txs = forward162(ONE162, "txlist")
+    rows162c, hist162c = chains._evm_native(SEED73, "eth", 2500, oldest=True)
+    check("a full page all in one block cannot be paged: one request, 1,000 rows, cut",
+          len([r for r in REQ162 if r[0] == "txlist"]) == 1 and len(rows162c) == 1000 and hist162c.cut,
+          f"{REQ162} {hist162c}")
+    del REQ162[:]
+    es161.get_txs = forward162(ASC162, "txlist")
+    f162 = funder23.first_funder(SEED73, "eth")
+    check("funder (limit 200) still makes one request per list, and finds the first sender",
+          [(n, l) for n, l, _, _ in REQ162] == [("txlist", 200), ("internal", 200)]
+          and f162 and f162.get("funder", f162.get("address")) == FUNDER162, f"{REQ162} {f162}")
+finally:
+    (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES, prices73.native_price) = saved162
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
