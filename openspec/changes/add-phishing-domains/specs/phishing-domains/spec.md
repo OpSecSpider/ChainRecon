@@ -23,7 +23,7 @@
 - **THEN** `domain check safe.x.app` answers allowlisted
 
 #### Scenario: Look-alike
-- **WHEN** `opensea.io` is a fuzzy target with tolerance 1 and `domain check opensae.io` runs
+- **WHEN** `opensea.io` is a fuzzy target with tolerance 1 and `domain check opensee.io` runs
 - **THEN** it answers "looks like opensea.io (possible impersonation; not on the list)"
 
 #### Scenario: Same name under another TLD

@@ -56,7 +56,7 @@ Per normalised host, in this order. Checked in task 1.1 against `@metamask/phish
 
 1. **Allowlist**: the host or any parent domain is allowlisted → `allowlisted`.
 2. **Blocklist**: the host or any parent domain is blocked → `blocked`, naming the matched entry ("subdomain of blocked x.app").
-3. **Fuzzy**: the host without its last label (the TLD) and without a leading `www.` is within Levenshtein distance `tolerance` (1) of a fuzzy target without its TLD, distance 0 included → `lookalike`, naming the target. So `opensea.xyz` (form `opensea`) and `opensae.io` (`opensae`) are look-alikes of `opensea.io`, `login.opensea.app` (`login.opensea`) is not. MetaMask's own sites never reach this step: all 8 fuzzy targets are allowlisted (checked 2026-11-27), and the allowlist is checked first.
+3. **Fuzzy**: the host without its last label (the TLD) and without a leading `www.` is within Levenshtein distance `tolerance` (1) of a fuzzy target without its TLD, distance 0 included → `lookalike`, naming the target. So `opensea.xyz` (form `opensea`) and `opensee.io` (`opensee`) are look-alikes of `opensea.io`; `opensae.io` (`opensae`, distance 2) and `login.opensea.xyz` (`login.opensea`) are not. MetaMask's own sites never reach this step: all 8 fuzzy targets are allowlisted (checked 2026-11-27), and the allowlist is checked first.
 4. Otherwise `unlisted`.
 
 Parent lookup is a set membership per suffix, so a lookup costs at most the number of labels plus 8 small distance checks.

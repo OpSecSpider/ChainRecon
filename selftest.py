@@ -11720,6 +11720,87 @@ finally:
     c174.close()
     dom173._reset()
 
+section("175. domain check answers by MetaMask's order: allowlist, blocklist with parents, pages, look-alikes; no list, old list (add-phishing-domains 2.1)")
+import datetime as dt175
+dom173._reset()
+r175 = dom173.check("claim-x.app")
+check("without a downloaded list the answer says to run update-labels",
+      r175["verdict"] == "no-list" and r175["text"] == "phishing domain list not downloaded: run chainrecon update-labels", str(r175))
+dom173.store(dom173.parse(cfg173(["claim-x.app", "x.app", "sites.google.com/view/abc", "45.13.186.84"],
+                                 allow=["safe.x.app", "opensea.io"], fuzzy=["opensea.io"])), "2026-11-27")
+today175 = dt175.date(2026, 11, 27)
+
+
+def v175(text):
+    r = dom173.check(text, today=today175)
+    return r["verdict"], r["matched"], r["text"]
+
+
+check("a blocked domain is a known phishing domain, named with the list and its date",
+      v175("claim-x.app") == ("blocked", "claim-x.app",
+                              "known phishing domain (MetaMask eth-phishing-detect, downloaded 2026-11-27)"), str(v175("claim-x.app")))
+check("a subdomain of a blocked domain is blocked and names the entry matched",
+      v175("https://login.claim-x.app/claim")[:2] == ("blocked", "claim-x.app")
+      and "matched claim-x.app" in v175("https://login.claim-x.app/claim")[2], str(v175("https://login.claim-x.app/claim")))
+check("an allowlisted subdomain wins over its blocked parent", v175("safe.x.app")[:2] == ("allowlisted", "safe.x.app"))
+check("and a deeper host under the allowlisted one too", v175("a.safe.x.app")[0] == "allowlisted")
+check("a blocked IPv4 address answers too", v175("http://45.13.186.84:8080/")[0] == "blocked")
+check("a fuzzy target that is allowlisted is allowlisted", v175("opensea.io")[0] == "allowlisted")
+check("the same name under another TLD is a look-alike (distance 0 without the TLD)",
+      v175("opensea.xyz") == ("lookalike", "opensea.io", "looks like opensea.io (possible impersonation; not on the list)"),
+      str(v175("opensea.xyz")))
+check("one letter off is a look-alike, a leading www. ignored", v175("www.opensee.io")[:2] == ("lookalike", "opensea.io"))
+check("two letters off is not", v175("opensae.io")[0] == "unlisted")
+check("a subdomain changes the form: login.opensea.xyz is not a look-alike", v175("login.opensea.xyz")[0] == "unlisted")
+check("Cyrillic look-alike letters spelling an allowlisted site are a look-alike, said so",
+      v175("оpensea.io")[0] == "lookalike" and "look-alike letters" in v175("оpensea.io")[2], str(v175("оpensea.io")))
+check("Cyrillic letters spelling a blocked domain are blocked, said so",
+      v175("сlaim-x.app")[0] == "blocked" and "after replacing look-alike letters" in v175("сlaim-x.app")[2], str(v175("сlaim-x.app")))
+check("a path entry matches its page and pages below it",
+      v175("https://sites.google.com/view/abc/home")[:2] == ("blocked-page", "sites.google.com/view/abc")
+      and "known phishing page" in v175("https://sites.google.com/view/abc/home")[2])
+check("a path entry does not block the bare host or a sibling page",
+      v175("sites.google.com")[0] == "unlisted" and v175("sites.google.com/view/abcd")[0] == "unlisted")
+check("an unlisted domain says absence is not a clean bill",
+      v175("example-unknown.xyz") == ("unlisted", "", "not on the list (a site missing from the list may still be phishing)"))
+check("a list older than 30 days says how old",
+      dom173.check("claim-x.app", today=dt175.date(2026, 12, 28))["text"].endswith("; list is 31 days old")
+      and "days old" not in dom173.check("claim-x.app", today=dt175.date(2026, 12, 27))["text"])
+check("a non-domain answers not-a-domain", dom173.check("not a domain!")["verdict"] == "not-a-domain")
+
+section("176. CLI domain check: text and JSON, offline, at most 1,000 inputs (add-phishing-domains 2.2)")
+import chainrecon.cli as cli176
+from typer.testing import CliRunner as Runner176
+real_get176 = dom173.requests.get
+real_sess176 = dom173.requests.sessions.Session.request
+
+
+def no_net176(*a, **k):
+    raise AssertionError("domain check made a network request")
+
+
+dom173.requests.get = no_net176
+dom173.requests.sessions.Session.request = no_net176
+try:
+    out176 = Runner176().invoke(cli176.app, ["domain", "check", "https://login.claim-x.app/x", "opensea.xyz", "example-unknown.xyz"])
+    t176 = " ".join(out176.output.split())
+    check("text: each input with its verdict",
+          out176.exit_code == 0 and "login.claim-x.app/x known phishing domain (MetaMask eth-phishing-detect" in t176
+          and "opensea.xyz looks like opensea.io" in t176 and "example-unknown.xyz not on the list" in t176, t176)
+    j176 = json173.loads(Runner176().invoke(cli176.app, ["domain", "check", "claim-x.app", "--json"]).output)
+    check("JSON carries the source, url, licence, download date and matched entry",
+          j176["source"] == "MetaMask eth-phishing-detect" and j176["licence"] == "DBAD-1.2"
+          and j176["url"].endswith("/src/config.json")
+          and j176["results"][0]["verdict"] == "blocked" and j176["results"][0]["matched"] == "claim-x.app"
+          and j176["results"][0]["downloaded"] == "2026-11-27", str(j176)[:300])
+    many176 = Runner176().invoke(cli176.app, ["domain", "check"] + [f"d{i}.example" for i in range(1001)])
+    check("1,001 inputs are refused before any lookup",
+          many176.exit_code == 2 and "nothing was checked" in many176.output, many176.output[:200])
+    esc176 = " ".join(Runner176().invoke(cli176.app, ["domain", "check", "[red]x[/red].example"]).output.split())
+    check("an input with markup is printed as text", "[red]x[/red].example" in esc176, esc176)
+finally:
+    dom173.requests.get, dom173.requests.sessions.Session.request = real_get176, real_sess176
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

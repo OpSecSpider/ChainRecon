@@ -8,8 +8,8 @@
 
 ## 2. Lookup
 
-- [ ] 2.1 `domains.check(host)` with the order of decision 4 and the words of decision 5, including list age. Verify: selftest on a fixture config — blocked exact, blocked parent, allowlisted parent wins over a blocked subdomain, lookalike at distance 0 under another TLD and at 1, not at 2; an allowlisted fuzzy target is allowlisted; a path entry matches its page and not the bare host; unlisted, no list, 31-day-old list.
-- [ ] 2.2 CLI `domain check DOMAIN|URL ...` with `--json` (source, url, licence, downloaded, matched entry) and the 1,000-input cap. Verify: selftest — text and JSON; 1,001 inputs refused before any lookup; no network request (stubs raise).
+- [x] 2.1 `domains.check(host)` with the order of decision 4 and the words of decision 5, including list age. Verify: selftest on a fixture config — blocked exact, blocked parent, allowlisted parent wins over a blocked subdomain, lookalike at distance 0 under another TLD and at 1, not at 2; an allowlisted fuzzy target is allowlisted; a path entry matches its page and not the bare host; unlisted, no list, 31-day-old list.
+- [x] 2.2 CLI `domain check DOMAIN|URL ...` with `--json` (source, url, licence, downloaded, matched entry) and the 1,000-input cap. Verify: selftest — text and JSON; 1,001 inputs refused before any lookup; no network request (stubs raise).
 
 ## 3. Where domains appear
 

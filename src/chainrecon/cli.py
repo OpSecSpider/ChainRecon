@@ -1314,6 +1314,41 @@ def tornado_link(
     console.print(render.tornado_link_report(res))
 
 
+domain_app = typer.Typer(help="Websites: is a domain on MetaMask's phishing list? Offline; "
+                              "no domain is sent anywhere.")
+app.add_typer(domain_app, name="domain")
+
+_DOMAIN_STYLE = {"blocked": "bold red", "blocked-page": "bold red", "lookalike": "yellow",
+                 "allowlisted": "green", "unlisted": "dim", "no-list": "yellow", "not-a-domain": "dim"}
+
+
+@domain_app.command("check")
+def domain_check(
+    inputs: List[str] = typer.Argument(..., help="Domains or URLs, e.g. claim-x.app or https://claim-x.app/airdrop"),
+    as_json: bool = typer.Option(False, "--json", help="Print as JSON"),
+):
+    """Is this website a known phishing site? Answers from the list `update-labels` downloaded
+    (MetaMask eth-phishing-detect). A site missing from the list may still be phishing; a match
+    is about the website, never a label on an address."""
+    from chainrecon.labels import domains as domains_mod
+    if len(inputs) > domains_mod.MAX_INPUTS:
+        console.print(f"[red]At most {domains_mod.MAX_INPUTS:,} domains per run[/red] "
+                      f"({len(inputs):,} given); nothing was checked.")
+        raise typer.Exit(2)
+    results = [domains_mod.check(x) for x in inputs]
+    if as_json:
+        typer.echo(json.dumps({"source": domains_mod.TITLE, "url": domains_mod.URL,
+                               "licence": domains_mod.LICENCE, "results": results}, indent=2))
+        return
+    for r in results:
+        shown = r["host"] + (f"/{r['path']}" if r["path"] else "") if r["host"] else r["input"]
+        line = Text()
+        line.append(untrusted.plain(shown), style="bold")
+        line.append("  ")
+        line.append(r["text"], style=_DOMAIN_STYLE.get(r["verdict"], ""))
+        console.print(line)
+
+
 mixers_app = typer.Typer(help="Custodial mixers: curated records, their published addresses and the clusters "
                                 "grown from them (heuristic).")
 app.add_typer(mixers_app, name="mixers")
