@@ -18,9 +18,9 @@
 
 ## 4. Checks and docs
 
-- [ ] 4.1 Live check (network, owner's machine): `update-labels`, then `domain check` on three blocked entries from the list, one allowlisted, one lookalike of a fuzzy target, one known-good site; `tokens` on an address holding a link-bait token. Verify: output and timings in HANDOFF.md.
-- [ ] 4.2 Docs: `openspec/docs/architecture.md` (`labels/domains.py`, table, caps under Resource limits 4.21, raw.githubusercontent.com line), `README.md` (phishing domains: what a match claims and does not, DBAD credit, reporting a wrong entry upstream), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: the docs name the source, the caps and that a domain never labels an address.
-- [ ] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-phishing-domains --strict` and `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 4.1 Live check (network, owner's machine): `update-labels`, then `domain check` on three blocked entries from the list, one allowlisted, one lookalike of a fuzzy target, one known-good site; `tokens` on an address holding a link-bait token. Verify: output and timings in HANDOFF.md.
+- [x] 4.2 Docs: `openspec/docs/architecture.md` (`labels/domains.py`, table, caps under Resource limits 4.21, raw.githubusercontent.com line), `README.md` (phishing domains: what a match claims and does not, DBAD credit, reporting a wrong entry upstream), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: the docs name the source, the caps and that a domain never labels an address.
+- [x] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-phishing-domains --strict` and `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
