@@ -12191,6 +12191,77 @@ k182 = " ".join(why182("0x098B716B8Aaf21512996dC57EB0615e2383E2f96").output.spli
 check("a known.json citation: the shipped Ronin exploiter keeps its sanctioned claim and gets the incident line",
       "(sanctioned)" in k182 and "incident : Ronin bridge, 2022-03-29 (ronin-2022) — cited in known.json" in k182, k182[:600])
 
+section("183. Cases: Incidents touched in case show and case export (HTML, PDF, JSON); at most 50; escaped; context only (add-hacks-catalogue 3.2)")
+from chainrecon import casefile as casefile183
+G183 = CPS148[6]                       # a summarised member of the inv148 step graph
+CAT183 = [dict(copy179.deepcopy(GOOD179), id="alpha-2024", date="2024-05-02", name="Alpha <b>Bridge</b>",
+               names=["alpha bridge exploiter"],
+               addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [X180]}]),
+          dict(copy179.deepcopy(GOOD179), id="beta-2023", date="2023-01", name="Beta", names=["beta exploiter"],
+               addresses=[{"source": "https://example.gov/b", "role": "received funds", "eth": [G183]}])]
+dir183 = Path179(tempfile.mkdtemp())
+(dir183 / "hacks.json").write_text(json179.dumps(CAT183))
+old183 = hacks179.PATH
+hacks179.PATH = dir183 / "hacks.json"; hacks179._reset()
+bulk180.replace_dataset(dict(meta180, dataset="fx-hack183", title="hack fixture"),
+                        [row180(A1, "Alpha Bridge Exploiter <i>3</i>")])
+bulk180._reset()
+risk183 = labels180.risk_categories(A1)
+try:
+    case178.new("hack183")
+    case178.add("hack183", X180, "eth", "victim")
+    case178.add("hack183", A1, "eth", "suspect")
+    case178.add("hack183", "0x" + "77" * 20, "eth", "other")
+    (dir183 / "g.json").write_text(json179.dumps(inv148), encoding="utf-8")
+    case178.add_graph("hack183", str(dir183 / "g.json"))
+    inc183 = casefile183.incidents(case178.load("hack183"))
+    got183 = [(r["id"], [(t["address"], t["link"], t["where"]) for t in r["ties"]]) for r in inc183["incidents"]]
+    check("a case with a cited and a name-linked address lists both incidents, newest first, with the tying "
+          "addresses; a summarised graph address ties too; an address in no incident ties nothing",
+          got183 == [("alpha-2024", [(X180, "cited", "case address (victim)"), (A1, "name", "case address (suspect)")]),
+                     ("beta-2023", [(G183, "cited", "graph 1")])] and inc183["more"] == 0, str(got183))
+    sh183 = Runner181().invoke(cli181.app, ["case", "show", "hack183"], env={"COLUMNS": "250"})
+    ts183 = " ".join(sh183.output.split())
+    check("case show: Incidents touched with the incident, the tying address and link kind, names as text, "
+          "the name-link caveat and the context-only note",
+          sh183.exit_code == 0 and "Incidents touched" in ts183 and "Alpha <b>Bridge</b>, 2024-05-02 (alpha-2024)" in ts183
+          and "case address (victim) — cited in the catalogue: held funds, per https://example.gov/n" in ts183
+          and 'case address (suspect) — linked by name from fx-hack183 "Alpha Bridge Exploiter <i>3</i>"' in ts183
+          and "graph 1 — cited in the catalogue: received funds" in ts183
+          and "not checked against a post-mortem" in ts183 and "change no risk score" in ts183, ts183[-1500:])
+    fd183 = casefile183.collect("hack183")
+    check("the case JSON carries the incidents with their ties and the note",
+          [r["id"] for r in fd183["incidents"]["incidents"]] == ["alpha-2024", "beta-2023"]
+          and fd183["incidents"]["incidents"][0]["ties"][1]["upstream_name"] == "Alpha Bridge Exploiter <i>3</i>"
+          and "add no label" in fd183["incidents"]["note"])
+    fd183["incidents"]["incidents"][0]["ties"][0]["source"] = "javascript:alert(1)"
+    html183 = casefile183.render_html(fd183, "{}", "0" * 64, "hack183-case.json")
+    sect183 = html183.split("<h2>Incidents touched</h2>", 1)[-1].split("<h2>", 1)[0]
+    check("HTML: the section escapes incident and upstream names and refuses a javascript: URL",
+          "<h2>Incidents touched</h2>" in html183 and "Alpha &lt;b&gt;Bridge&lt;/b&gt;" in sect183
+          and "&lt;i&gt;3&lt;/i&gt;" in sect183 and "<b>Bridge" not in sect183 and "<i>3" not in sect183
+          and 'href="javascript:' not in sect183 and 'href="#"' in sect183, sect183[:900])
+    check("the PDF case file renders with the incidents", casefile183.render_pdf(fd183)[:4] == b"%PDF")
+    check("incidents change neither the label nor the risk of a case address",
+          labels180.risk_categories(A1) == risk183 and "incident" not in str(labels180.lookup(A1) or {}))
+    case178.new("none183")
+    case178.add("none183", "0x" + "77" * 20, "eth", "other")
+    n183 = " ".join(Runner181().invoke(cli181.app, ["case", "show", "none183"]).output.split())
+    check("a case touching no incident prints no section", "Incidents touched" not in n183
+          and "<h2>Incidents touched</h2>" not in casefile183.render_html(casefile183.collect("none183"), "{}", "0" * 64, "x"))
+    many183 = [dict(copy179.deepcopy(GOOD179), id=f"m{i}-2024", name=f"M{i}", names=[f"m{i} exploiter"],
+                    date=f"2024-{1 + i % 12:02d}",
+                    addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [f"0x{i + 1:040x}"]}])
+               for i in range(51)]
+    (dir183 / "hacks.json").write_text(json179.dumps(many183)); hacks179._reset()
+    t183 = hacks179.touched([{"address": f"0x{i + 1:040x}", "chain": "eth", "where": "case address (other)"}
+                             for i in range(51)])
+    check("51 incidents touched list 50 and count 1 more", len(t183["incidents"]) == 50 and t183["more"] == 1,
+          str((len(t183["incidents"]), t183["more"])))
+finally:
+    hacks179.PATH = old183; hacks179._reset()
+    bulk180.drop_dataset("fx-hack183"); bulk180._reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -1980,6 +1980,21 @@ def case_show(name: str = CASE_ARG):
             console.print(f"[dim]{dd['more']} more domains in the notes are not listed here.[/dim]")
         if not dd["list"]:
             console.print(Text(domains_mod.NO_LIST, style="yellow"))
+    from chainrecon import casefile, hacks
+    inc = casefile.incidents(c)
+    if inc["incidents"]:
+        t = render.Table(title="Incidents touched", header_style="bold")
+        for col in ("Incident", "Case address", "How it is tied"):
+            t.add_column(col)
+        for r in inc["incidents"]:
+            for i, tie in enumerate(r["ties"]):
+                t.add_row(Text(r["head"] if i == 0 else ""), Text(tie["address"]), Text(hacks.tie_text(tie)))
+        console.print(t)
+        if inc["more"]:
+            console.print(f"[dim]{inc['more']} more incidents are touched and not listed.[/dim]")
+        if any(tie["link"] == "name" for r in inc["incidents"] for tie in r["ties"]):
+            console.print(Text(hacks.LINK_CAVEAT, style="dim"))
+        console.print(Text(inc["note"], style="dim"))
     gs = case_mod.graphs(c)
     if gs:
         t = render.Table(title="Step graphs", header_style="bold")

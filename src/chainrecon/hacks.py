@@ -400,6 +400,56 @@ def evidence(address: str) -> List[dict]:
     return out
 
 
+MAX_CASE_INCIDENTS = 50   # incidents a case lists (design decision 4)
+
+
+def touched(places: List[dict], limit: int = MAX_CASE_INCIDENTS) -> dict:
+    """The incidents a case touches: each incident with a cited or name-linked
+    address among PLACES ({address, chain, where}: the case's addresses and the
+    addresses of its step graphs), with the case addresses that tie it.
+
+    Returns {incidents: [{id, name, date, head, ties: [{address, chain, where,
+    link, via, upstream_name?, role?, source?, line}]}], more}: newest incident
+    first, at most `limit`, `more` counting the rest. Offline; context only."""
+    seen: Dict[str, List[dict]] = {}
+    places_by_key: Dict[str, List[dict]] = {}
+    for p in places:
+        a = str(p.get("address") or "").strip()
+        if a:
+            places_by_key.setdefault(a.lower(), []).append(p)
+    for key, ps in places_by_key.items():
+        for row in for_address(ps[0]["address"]):
+            for p in ps:
+                tie = {k: v for k, v in row.items() if k not in ("incident", "category")}
+                tie.update(address=p["address"], chain=p.get("chain") or row.get("chain") or "",
+                           where=p.get("where") or "", line=describe(row))
+                if tie not in seen.setdefault(row["incident"], []):
+                    seen[row["incident"]].append(tie)
+    out = []
+    for rec in catalogue():            # newest first
+        ties = seen.get(rec["id"])
+        if ties:
+            ties.sort(key=lambda t: (t["link"] != "cited", t["address"].lower(), t["where"]))
+            out.append({"id": rec["id"], "name": rec["name"], "date": rec["date"],
+                        "head": f"{rec['name']}, {rec['date']} ({rec['id']})", "ties": ties})
+    return {"incidents": out[:limit], "more": max(0, len(out) - limit)}
+
+
+CASE_NOTE = ("Incidents come from ChainRecon's curated catalogue and the local labels database. They are context: "
+             "they add no label and change no risk score. An address missing here may still come from a hack.")
+
+
+def tie_text(t: dict) -> str:
+    """How one case address is tied to an incident, as one line of text."""
+    if t["link"] == "cited" and t["via"] == "known.json":
+        how = "cited in known.json"
+    elif t["link"] == "cited":
+        how = f"cited in the catalogue: {t.get('role')}, per {t.get('source')}"
+    else:
+        how = f'linked by name from {t["via"]} "{t.get("upstream_name")}"'
+    return f"{t['where']} — {how}" if t.get("where") else how
+
+
 def check_known(seed: Dict[str, dict]) -> List[str]:
     """Problems with `known.json` entries that name an incident: unknown ids.
     Empty when every `incident` is in the catalogue."""

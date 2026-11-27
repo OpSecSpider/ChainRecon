@@ -74,6 +74,14 @@ Owner's database: Ronin exploiter 0x098B…2f96 (sanctioned claim kept) → cite
 
 Selftest section 182 (6 checks); 1578/0.
 
+## 3.2 Cases (2026-11-27)
+
+`hacks.touched(places)` takes the case's addresses ({address, chain, where}) and returns the incidents they touch, newest first, at most `MAX_CASE_INCIDENTS` = 50 plus `more`, each with its `ties` (case address, where, link kind, via, upstream name or role and source, line). `casefile.places(case)` = the case's address list ("case address (role)") plus the drawn and summarised addresses of its step graphs ("graph N"; a graph that fails its check is skipped there, `collect` reports it). Decision 4 says "the case's addresses"; graph addresses are included because a case's suspects often sit only on its graphs.
+
+`case show` prints an "Incidents touched" table (incident, case address, how it is tied via `hacks.tie_text`), the name-link caveat when a tie is by name, and `hacks.CASE_NOTE` (context only; a missing incident does not mean not a hack). `case export`: JSON `incidents` {incidents, more, note}; HTML section after "Domains in notes" (names escaped, the citing source through `_safe_url`, so a `javascript:` URL becomes `#`); PDF section as text.
+
+Selftest section 183 (8 checks); 1586/0.
+
 ## Next
 
-3.2 Cases: "Incidents touched".
+3.3 Reference cases: `incident` in the three `case.json` files.
