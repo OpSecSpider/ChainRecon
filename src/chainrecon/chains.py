@@ -242,7 +242,7 @@ def _evm_list(fetch, address: str, chain: str, limit: int, max_pages: int,
             kw["startblock"] = since
         if contract:
             kw["contract"] = contract
-        raw = fetch(address, chain, limit=limit, **kw)
+        raw = fetch(address, chain, limit=page_size, **kw)     # what one request asks
         info["pages"] += 1
         full = len(raw) >= page_size
         new = 0

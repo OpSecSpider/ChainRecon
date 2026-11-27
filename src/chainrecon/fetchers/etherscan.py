@@ -123,7 +123,10 @@ def get_balance(address: str, chain: str = "eth") -> float:
         return 0.0
 
 
-MAX_OFFSET = 10_000         # Etherscan's largest page (page × offset ≤ 10,000)
+# Etherscan's largest page: txlist and tokentx return at most 1,000 rows a call
+# whatever `offset` asks (checked live 2026-11-27 with offset=10000), so a page of
+# 1,000 rows is full and paging goes on (fix-etherscan-page-size decision 1).
+MAX_OFFSET = 1_000
 
 
 def _history(action: str, address: str, chain: str, limit: int, sort: str,

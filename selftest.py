@@ -51,6 +51,30 @@ except Exception as e:  # pragma: no cover
     traceback.print_exc()
     sys.exit(1)
 
+# Etherscan returns at most 1,000 rows a call (fix-etherscan-page-size): every account-list
+# request any section makes — through the real client or a section's stub fetcher — is
+# watched for a page larger than that; section 161 checks that none was asked.
+from chainrecon.fetchers import etherscan as _es_guard
+OVERSIZED = []
+_real_es_call, _real_evm_list = _es_guard._call, chains._evm_list
+
+
+def _guarded_call(chain, params, *a, **k):
+    if "offset" in params and int(params["offset"]) > 1000:
+        OVERSIZED.append(("request", params.get("action"), params["offset"]))
+    return _real_es_call(chain, params, *a, **k)
+
+
+def _guarded_evm_list(fetch, *a, **k):
+    def asked(address, chain, limit=1000, **kw):
+        if int(limit) > 1000:
+            OVERSIZED.append(("fetcher", getattr(fetch, "__name__", "?"), limit))
+        return fetch(address, chain, limit=limit, **kw)
+    return _real_evm_list(asked, *a, **k)
+
+
+_es_guard._call, chains._evm_list = _guarded_call, _guarded_evm_list
+
 
 # ---------------------------------------------------------------- addresses
 section("2. Address validation (checksums, no network)")
@@ -4870,7 +4894,7 @@ try:
           str(sent72))
     del sent72[:]
     es72.get_txs(A72, "eth", 50000)
-    check("offset is clamped to Etherscan's 10,000", sent72[0]["offset"] == "10000", str(sent72))
+    check("offset is clamped to Etherscan's 1,000-row page", sent72[0]["offset"] == "1000", str(sent72))
     try:
         es72.get_txs(A72, "eth", 1000, "desc", 5)
         positional72 = False
@@ -10644,6 +10668,60 @@ else:
     check("the mixer card and lead line escape (node not found: source check only)",
           "esc(mx.name)" in defs160 and "esc(h.text" in defs160)
 check("the Overview shows leads under the risk categories", "leadsHtml(p.heuristics)+" in html160)
+
+section("161. Etherscan pages hold 1,000 rows: a larger --limit pages on to it (fix-etherscan-page-size 1.1)")
+from chainrecon.fetchers import etherscan as es161
+check("Etherscan's page is 1,000 rows", es161.MAX_OFFSET == 1000, str(es161.MAX_OFFSET))
+check("no account-list request or stub fetcher in sections 1-160 asked for more than 1,000 rows",
+      OVERSIZED == [], str(OVERSIZED[:5]))
+SENDS161 = [raw73(i, SEED73, PAYEES73[i % 40], WEI73, 10_000 - i) for i in range(2500)]   # all count
+REQ161 = []
+
+
+def etherscan161(history, name):
+    """A list that answers as Etherscan does: at most 1,000 rows a call, endblock inclusive."""
+    def get(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None):
+        REQ161.append((name, limit, endblock))
+        if int(limit) > 1000:
+            raise AssertionError(f"{name} asked for {limit} rows")
+        rows = [t for t in history if endblock is None or int(t["blockNumber"]) <= endblock]
+        rows.sort(key=lambda t: int(t["blockNumber"]), reverse=True)
+        return rows[:min(int(limit), 1000)]
+    return get
+
+
+saved161 = (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES,
+            prices73.native_price, dict(chains._READS))
+try:
+    chains.USE_STORE, chains.HISTORY_PAGES = False, 5
+    prices73.native_price = lambda chain="eth": None
+    es161.get_txs, es161.get_internal_txs = etherscan161(SENDS161, "txlist"), etherscan161([], "internal")
+    rows161, hist161 = chains._evm_native(SEED73, "eth", 2500)
+    tx161 = [r for r in REQ161 if r[0] == "txlist"]
+    check("--limit 2500 newest first: 3 txlist requests of 1,000, each below the last page's lowest block",
+          [(l, e) for _, l, e in tx161] == [(1000, None), (1000, 9001), (1000, 8002)], str(tx161))
+    check("--limit 2500: all 2,500 rows once, the history complete and not cut",
+          hist161.rows == 2500 and len({r["hash"] for r in rows161}) == 2500 and hist161.complete
+          and not hist161.cut and hist161.pages == 3, str(hist161))
+    del REQ161[:]
+    rows161b, hist161b = chains._evm_native(SEED73, "eth", 1000)
+    check("the default --limit 1000 still makes one request and stops there",
+          len([r for r in REQ161 if r[0] == "txlist"]) == 1 and hist161b.rows == 1000 and not hist161b.cut,
+          str(REQ161))
+    del REQ161[:]
+    chains.HISTORY_PAGES = 2
+    chains._READS.clear()
+    rows161c = chains.transfers(SEED73, "eth", 2500)
+    cut161 = trace73.history_cut(SEED73, "eth")
+    check("--history-pages 2: two requests, 1,999 rows (the boundary block once), the read is cut",
+          len([r for r in REQ161 if r[0] == "txlist"]) == 2 and len(rows161c) == 1999, str(REQ161))
+    check("the trace says the history was cut: 2 pages, 1,999 rows, a note",
+          cut161 is not None and cut161["pages"] == 2 and cut161["rows"] == 1999 and cut161["note"], str(cut161))
+finally:
+    (es161.get_txs, es161.get_internal_txs, chains.USE_STORE, chains.HISTORY_PAGES,
+     prices73.native_price, reads161) = saved161
+    chains._READS.clear()
+    chains._READS.update(reads161)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

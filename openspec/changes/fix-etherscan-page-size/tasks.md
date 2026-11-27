@@ -2,7 +2,7 @@
 
 ## 1. Page size
 
-- [ ] 1.1 `etherscan.MAX_OFFSET = 1_000` with the dated comment (decision 1). Verify: selftest — a stub that fails on `offset` above 1,000 sees no such request in any existing section; a newest-first read of 2,500 rows with `--limit 2500` makes 3 requests per list and is complete; with `--history-pages 2` it is 2,000 rows and cut, and the trace says so.
+- [x] 1.1 `etherscan.MAX_OFFSET = 1_000` with the dated comment (decision 1). Verify: selftest — a stub that fails on `offset` above 1,000 sees no such request in any existing section; a newest-first read of 2,500 rows with `--limit 2500` makes 3 requests per list and is complete; with `--history-pages 2` it is 2,000 rows and cut, and the trace says so.
 - [ ] 1.2 `_oldest` pages forward over whole blocks within the page cap (decision 2). Verify: selftest — the first 2,500 rows oldest first in 3 pages, no row twice, none lost at a block boundary; 1,000 rows in one block end the read as cut; `funder` (limit 200) still makes one request per list.
 
 ## 2. Checks and docs
