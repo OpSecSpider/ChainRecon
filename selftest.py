@@ -12067,6 +12067,90 @@ for ds180 in ("fx-hack180", "os-us_fbi_lazarus_crypto"):
     bulk180.drop_dataset(ds180)
 bulk180._reset()
 
+section("181. CLI hacks list and hacks show: text and JSON, filters, name lookup in any case, 1,000-row cap, no network (add-hacks-catalogue 2.2)")
+import chainrecon.cli as cli181
+import requests as requests181
+from typer.testing import CliRunner as Runner181
+CAT181 = [
+    dict(copy179.deepcopy(GOOD179), id="alpha-2024", name="Alpha Bridge", names=["alpha bridge exploiter"],
+         attribution={"actor": "DPRK", "by": "the FBI", "url": "https://example.gov/a"},
+         loss={"stated": "about 5,000 ETH, per Alpha", "source": "https://example.gov/l"},
+         addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [X180]}]),
+    dict(copy179.deepcopy(GOOD179), id="beta-2021", date="2021-03", name="Beta", chains=["btc"],
+         names=["beta exchange hacker"], addresses=[]),
+    dict(copy179.deepcopy(GOOD179), id="gamma-2023", date="2023", name="Gamma [red]x[/red]", chains=[],
+         names=["gamma hacker"], addresses=[]),
+]
+dir181 = Path179(tempfile.mkdtemp())
+(dir181 / "hacks.json").write_text(json179.dumps(CAT181))
+old181 = hacks179.PATH
+hacks179.PATH = dir181 / "hacks.json"; hacks179._reset()
+many181 = [row180("0x" + f"{i:040x}", f"Alpha Bridge Exploiter {i}") for i in range(1, 1002)]
+bulk180.replace_dataset(dict(meta180, dataset="fx-hack181", title="hack fixture"),
+                        many181 + [row180("0x" + "ab" * 20, "Gamma Hacker <b>1</b>", chain="tron")])
+bulk180._reset()
+real181 = (requests181.get, requests181.sessions.Session.request)
+
+
+def no_net181(*a, **k):
+    raise AssertionError("hacks made a network request")
+
+
+requests181.get = requests181.sessions.Session.request = no_net181
+run181 = lambda *a: Runner181().invoke(cli181.app, ["hacks", *a], env={"COLUMNS": "250"})
+try:
+    l181 = run181("list")
+    t181 = " ".join(l181.output.split())
+    check("list: newest first, with date, id, victim kind, chains, stated loss and address counts",
+          l181.exit_code == 0 and t181.index("alpha-2024") < t181.index("gamma-2023") < t181.index("beta-2021")
+          and "about 5,000 ETH, per Alpha" in t181 and "not stated" in t181 and "exchange" in t181
+          and "1,001" in t181, t181[:600])
+    check("list: an incident name with markup is printed as text", "Gamma [red]x[/red]" in t181, t181[:600])
+    j181 = json179.loads(run181("list", "--json").output)["incidents"]
+    a181 = next(r for r in j181 if r["id"] == "alpha-2024")
+    check("list --json: the records with cited and name-linked counts",
+          [r["id"] for r in j181] == ["alpha-2024", "gamma-2023", "beta-2021"]
+          and (a181["addresses_cited"], a181["addresses_linked"]) == (1, 1001)
+          and next(r for r in j181 if r["id"] == "gamma-2023")["addresses_linked"] == 1
+          and a181["sources"][0]["kind"] == "law-enforcement", str(a181)[:300])
+    ids181 = lambda *a: [r["id"] for r in json179.loads(run181("list", "--json", *a).output)["incidents"]]
+    check("list --chain keeps incidents whose sources name the chain; none-stated is not matched",
+          ids181("--chain", "btc") == ["beta-2021"] and ids181("--chain", "ETH") == ["alpha-2024"])
+    check("list --since compares at the record's precision: 2023 is kept for 2023-06, 2021-03 is not",
+          ids181("--since", "2023-06") == ["alpha-2024", "gamma-2023"] and ids181("--since", "2021") == ["alpha-2024", "gamma-2023", "beta-2021"])
+    bad181 = run181("list", "--since", "2024-13")
+    check("list --since refuses a date that is not YYYY, YYYY-MM or YYYY-MM-DD", bad181.exit_code == 2)
+    s181 = run181("show", "ALPHA bridge")
+    st181 = " ".join(s181.output.split())
+    check("show: a name in any case finds the incident; the line says what sources state and who attributes it",
+          s181.exit_code == 0 and "Alpha Bridge (2024-05): about 5,000 ETH, per Alpha; attributed to DPRK by the FBI" in st181
+          and "source (law-enforcement): Notice — https://example.gov/n" in st181, st181[:500])
+    check("show: cited rows with their source first, then rows linked by name with dataset and upstream name",
+          st181.index(X180) < st181.index('fx-hack181 "Alpha Bridge Exploiter 1"')
+          and "catalogue: held funds — https://example.gov/n" in st181, st181[:900])
+    check("show: 1,002 rows print 1,000 and \"and 2 more\", with the name-link caveat and no risk claim",
+          st181.count("linked by name") >= 1000 and "and 2 more" in st181
+          and "not checked against a post-mortem" in st181 and "adds no label and changes no risk score" in st181,
+          st181[-400:])
+    sj181 = json179.loads(run181("show", "alpha-2024", "--json").output)
+    check("show --json: 1,000 rows each with its link kind, the total and how many more",
+          len(sj181["addresses"]) == 1000 and sj181["addresses_total"] == 1002 and sj181["more"] == 2
+          and sj181["addresses"][0]["link"] == "cited" and sj181["addresses"][1]["link"] == "name"
+          and sj181["addresses"][1]["upstream_name"] == "Alpha Bridge Exploiter 1" and "addresses_cited" not in sj181,
+          str({k: v for k, v in sj181.items() if k != "addresses"})[:300])
+    g181 = " ".join(run181("show", "gamma-2023").output.split())
+    check("show: an upstream name with markup is printed as text",
+          'fx-hack181 "Gamma Hacker <b>1</b>"' in g181 and "Gamma [red]x[/red]" in g181, g181[:600])
+    n181 = run181("show", "nope")
+    check("show: an unknown incident exits 1 and points to hacks list",
+          n181.exit_code == 1 and "hacks list" in n181.output, n181.output)
+    e181 = " ".join(run181("show", "beta").output.split())
+    check("show: an incident with no addresses says so", "No cited or name-linked addresses" in e181, e181[:400])
+finally:
+    requests181.get, requests181.sessions.Session.request = real181
+    hacks179.PATH = old181; hacks179._reset()
+    bulk180.drop_dataset("fx-hack181"); bulk180._reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -24,6 +24,7 @@ PATH = Path(__file__).parent / "labels" / "hacks.json"
 # Resource limits (proposal "Caps")
 MAX_RECORDS = 1_000
 MAX_BYTES = 2_000_000
+MAX_ROWS = 1_000        # address rows `hacks show` prints or returns
 
 PRIMARY_KINDS = ("victim", "vendor", "law-enforcement", "court")
 SOURCE_KINDS = PRIMARY_KINDS + ("research",)
@@ -271,39 +272,86 @@ def _hack_rows() -> List[dict]:
     return [dict(zip(cols, r)) for r in c.execute(_HACK_SQL).fetchall()]
 
 
+def _fits(forms: List[tuple]):
+    """Each imported hack row the user did not hide whose name fits at least
+    one alias on that alias's chains, with the incidents it fits: (row, [ids])."""
+    from chainrecon.labels import bulk
+    for row in _hack_rows():
+        if row["dataset"] in NO_LINK_DATASETS or not _is_hack(row):
+            continue
+        name = bulk.normalise(row.get("name") or "")
+        if not name:
+            continue
+        hits = sorted({rid for form, rid, chains in forms
+                       if form and name.startswith(form) and (not chains or (row.get("chain") or "") in chains)})
+        if hits and not bulk.hidden_entry(row["key"], row["dataset"]):
+            yield row, hits
+
+
+def _cited_by_incident() -> Dict[str, List[dict]]:
+    out: Dict[str, List[dict]] = {}
+    seen = set()
+    for rows in _cited_index().values():
+        for row in rows:
+            k = (row["incident"], row["address"].lower(), row["via"])
+            if k not in seen:
+                seen.add(k)
+                out.setdefault(row["incident"], []).append(dict(row))
+    return out
+
+
+def _linked_row(rid: str, row: dict) -> dict:
+    return {"incident": rid, "address": row.get("spelled") or row["key"], "chain": row.get("chain") or "",
+            "link": "name", "via": row["dataset"], "upstream_name": row.get("name") or "",
+            "category": row.get("category") or ""}
+
+
 def addresses(incident_id: str) -> dict:
     """The incident's addresses: `cited` rows (catalogue blocks and known.json)
     and `linked` rows (imported hack labels whose name fits one alias of this
     incident only), plus how many hack labels fit this incident and another
     (`ambiguous`). Name links are read from the local labels database on every
     call and never stored."""
-    from chainrecon.labels import bulk
-    rec = find(incident_id)
-    rid = rec["id"]
-    cited, seen = [], set()
-    for rows in _cited_index().values():
-        for row in rows:
-            if row["incident"] == rid and row["address"].lower() + row["via"] not in seen:
-                seen.add(row["address"].lower() + row["via"])
-                cited.append(dict(row))
+    rid = find(incident_id)["id"]
+    cited = _cited_by_incident().get(rid, [])
     cited_keys = {r["address"].lower() for r in cited}
-    forms = _forms()
-    mine = [f for f in forms if f[1] == rid]
     linked, ambiguous = [], 0
-    for row in _hack_rows():
-        if not any(form and bulk.normalise(row.get("name") or "").startswith(form) for form, _, _ in mine):
+    for row, hits in _fits(_forms()):
+        if rid not in hits:
             continue
-        if bulk.hidden_entry(row["key"], row["dataset"]):
-            continue
-        hits, amb = name_match(row, forms)
-        if amb:
+        if len(hits) > 1:
             ambiguous += 1
-        elif hits == [rid] and row["key"] not in cited_keys:
-            linked.append({"incident": rid, "address": row.get("spelled") or row["key"], "chain": row.get("chain") or "",
-                           "link": "name", "via": row["dataset"], "upstream_name": row.get("name") or "",
-                           "category": row.get("category") or ""})
+        elif row["key"].lower() not in cited_keys:
+            linked.append(_linked_row(rid, row))
     linked.sort(key=lambda r: (r["chain"], r["via"], r["upstream_name"], r["address"]))
     return {"incident": rid, "cited": cited, "linked": linked, "ambiguous": ambiguous}
+
+
+def counts() -> Dict[str, dict]:
+    """incident id → {"cited", "linked", "ambiguous"} for every incident, in one
+    read of the labels database (what `hacks list` shows)."""
+    cited = _cited_by_incident()
+    out = {r["id"]: {"cited": len(cited.get(r["id"], [])), "linked": 0, "ambiguous": 0} for r in catalogue()}
+    keys = {rid: {x["address"].lower() for x in rows} for rid, rows in cited.items()}
+    for row, hits in _fits(_forms()):
+        if len(hits) > 1:
+            for rid in hits:
+                out[rid]["ambiguous"] += 1
+        elif row["key"].lower() not in keys.get(hits[0], set()):
+            out[hits[0]]["linked"] += 1
+    return out
+
+
+def since_ok(rec: dict, since: str) -> bool:
+    """Whether the incident happened on or after SINCE (YYYY, YYYY-MM or
+    YYYY-MM-DD), compared at the precision of the record's own date: a record
+    dated "2024" is kept for --since 2024-06."""
+    d = rec["date"]
+    return d >= since[:len(d)]
+
+
+def valid_date(s: str) -> bool:
+    return bool(_DATE.match(s or ""))
 
 
 def for_address(address: str) -> List[dict]:
@@ -322,9 +370,7 @@ def for_address(address: str) -> List[dict]:
         for rid in hits:
             if rid not in have:
                 have.add(rid)
-                out.append({"incident": rid, "address": row.get("spelled") or row["key"], "chain": row.get("chain") or "",
-                            "link": "name", "via": row["dataset"], "upstream_name": row.get("name") or "",
-                            "category": row.get("category") or ""})
+                out.append(_linked_row(rid, row))
     return out
 
 

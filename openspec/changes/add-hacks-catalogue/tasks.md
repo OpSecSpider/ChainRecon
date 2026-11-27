@@ -8,7 +8,7 @@
 ## 2. Addresses
 
 - [x] 2.1 `hacks.addresses(id)` and `hacks.for_address(addr)`: cited and name-linked (decision 3). Verify: selftest on a fixture labels database — prefix match of a two-word alias links; a one-word alias is refused at load (179); a row on another chain or with a non-hack category is not linked; a row matching two incidents is linked to none and counted; FBI rows are not linked by actor.
-- [ ] 2.2 CLI `hacks list` and `hacks show` with `--json` and the 1,000-row cap. Verify: selftest — text and JSON; filters; name lookup in any case; 1,001 linked rows show 1,000 and "and 1 more"; no network request (stubs raise).
+- [x] 2.2 CLI `hacks list` and `hacks show` with `--json` and the 1,000-row cap. Verify: selftest — text and JSON; filters; name lookup in any case; 1,001 linked rows show 1,000 and "and 1 more"; no network request (stubs raise).
 
 ## 3. Where incidents appear
 

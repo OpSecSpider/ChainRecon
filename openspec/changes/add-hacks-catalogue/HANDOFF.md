@@ -56,6 +56,16 @@ Changed from design: the cross-incident alias prefix rule is dropped. It made a 
 
 Selftest section 180 (11 checks); 1559/0.
 
+## 2.2 CLI (2026-11-27)
+
+`hacks list` (`--chain`, `--since`, `--json`): newest first; date, id, name, victim kind, chains ("not stated" when no source names one; `--chain` does not match those), stated loss, cited and name-linked counts (ambiguous in brackets). `--since` compares at the record's own precision (a record dated `2023` is kept for `--since 2023-06`). Counts come from `hacks.counts()`, one pass over `imported` (shared `_fits()` with `addresses()`).
+
+`hacks show ID|NAME` (`--json`): the source line of decision 5, victim, how, loss, attribution, sources with kinds, checked; addresses by chain — cited rows (sorted) first, then name-linked rows; at most `hacks.MAX_ROWS` = 1,000, then "and N more"; the name-link caveat, the ambiguous count and "Context only". JSON: the record without its address blocks, `addresses` (each with `link`), `addresses_total`, `more`, `ambiguous`. Upstream names go through `untrusted.plain`.
+
+Owner's database: ronin-2022 1 cited + 8 linked, bitfinex-2016 99, mt-gox-2011 2, the rest 0 linked (same as 2.1).
+
+Selftest section 181 (13 checks); 1572/0.
+
 ## Next
 
-2.2 CLI `hacks list` and `hacks show`.
+3.1 `labels why` incident line.
