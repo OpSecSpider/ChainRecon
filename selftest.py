@@ -11058,6 +11058,47 @@ finally:
     chains165.transfers, es164._call, es164.requests.get = real165
     wipe164()
 
+section("166. tornado sync|status|link on the command line: text, JSON, hints, refusals (add-tornado-linking 3.1)")
+real166 = (es164._call, es164.requests.get)
+es164._call, es164.requests.get = no164, no164
+r166 = CliRunner()
+try:
+    wipe164()
+    st0 = " ".join(r166.invoke(cli39.app, ["tornado", "status"]).output.split())
+    ln0 = r166.invoke(cli39.app, ["tornado", "link", a164("a1")])
+    check("nothing synced: status and link say how to sync",
+          "not synced" in st0 and "run chainrecon tornado sync" in st0
+          and "run chainrecon tornado sync" in " ".join(ln0.output.split()) and ln0.exit_code == 0, st0 + ln0.output)
+    ALICE166 = a164("a1")
+    ev164(P10_164, "deposit", 0, sender=ALICE166)
+    ev164(P10_164, "withdrawal", H, sender=a164("ee"), recipient=a164("c1"), relayer=a164("ee"))
+    ev164(P10_164, "withdrawal", 3 * D, sender=a164("ee"), recipient=ALICE166, relayer=a164("ee"))
+    txt166 = " ".join(r166.invoke(cli39.app, ["tornado", "link", ALICE166], terminal_width=200).output.split())
+    check("link text: the deposit, the possible withdrawal first with method and confidence, and the caveat",
+          "deposit of 10 ETH into Tornado Cash: 10 ETH" in txt166 and "Possible withdrawal" in txt166
+          and "tornado-address-match" in txt166 and "│ high │" in txt166 and "not proof that one person made both" in txt166
+          and "withdrew" not in txt166 and "owner" not in txt166, txt166[:900])
+    js166 = json.loads(r166.invoke(cli39.app, ["tornado", "link", ALICE166, "--json"]).output)
+    check("link --json: deposits and withdrawals with marked candidates",
+          js166["deposits"][0]["candidates"][0]["kind"] == "heuristic"
+          and js166["deposits"][0]["candidates"][0]["other"]["recipient"] == ALICE166
+          and js166["withdrawals"] and js166["synced"] is True, str(js166)[:300])
+    st166 = json.loads(r166.invoke(cli39.app, ["tornado", "status", "--json"]).output)
+    check("status --json counts per pool", st166["pools"]["10 ETH"]["deposits"] == 1
+          and st166["pools"]["10 ETH"]["withdrawals"] == 2 and st166["pools"]["1 ETH"].get("deposits", 0) == 0, str(st166))
+    none166 = " ".join(r166.invoke(cli39.app, ["tornado", "link", a164("55")]).output.split())
+    check("an address with no pool events says so", "no stored Tornado Cash deposit or withdrawal for this address" in none166)
+    bad166 = r166.invoke(cli39.app, ["tornado", "link", ALICE166, "--max-candidates", "99"])
+    cap166 = r166.invoke(cli39.app, ["tornado", "sync", "--max-requests", "9000"])
+    off166 = r166.invoke(cli39.app, ["--offline", "tornado", "sync"])
+    check("bad limits and an offline sync are refused with exit 1 and no request",
+          bad166.exit_code == 1 and "1–50" in bad166.output and cap166.exit_code == 1 and "5,000" in cap166.output
+          and off166.exit_code == 1 and "--offline" in off166.output, bad166.output + cap166.output + off166.output)
+finally:
+    es164._call, es164.requests.get = real166
+    chains163.OFFLINE = False
+    wipe164()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
