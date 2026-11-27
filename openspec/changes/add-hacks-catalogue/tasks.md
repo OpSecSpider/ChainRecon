@@ -12,7 +12,7 @@
 
 ## 3. Where incidents appear
 
-- [ ] 3.1 `labels why` incident line via `audit.evidence` (decision 4, wording decision 5). Verify: selftest — cited, linked by name and none.
+- [x] 3.1 `labels why` incident line via `audit.evidence` (decision 4, wording decision 5). Verify: selftest — cited, linked by name and none.
 - [ ] 3.2 Cases: "Incidents touched" in `case show` and `case export` (HTML, PDF, JSON). Verify: selftest — a case with a cited and a linked address lists both incidents; 51 incidents list 50; HTML escapes names and refuses a `javascript:` URL.
 - [ ] 3.3 Reference cases: `incident` in the three `case.json` files; `tools/reference_cases.py` prints it and fails on an unknown id. Verify: the offline reference-case run passes and shows the incident lines.
 

@@ -12151,6 +12151,46 @@ finally:
     hacks179.PATH = old181; hacks179._reset()
     bulk180.drop_dataset("fx-hack181"); bulk180._reset()
 
+section("182. labels why: the incident line for a cited address (catalogue and known.json), a name-linked address and none; context only (add-hacks-catalogue 3.1)")
+from chainrecon.labels import audit as audit182
+CAT182 = [dict(copy179.deepcopy(GOOD179), id="alpha-2024", date="2024-05-02", name="Alpha [b]Bridge[/b]",
+               names=["alpha bridge exploiter"],
+               addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [X180]}])]
+dir182 = Path179(tempfile.mkdtemp())
+(dir182 / "hacks.json").write_text(json179.dumps(CAT182))
+old182 = hacks179.PATH
+hacks179.PATH = dir182 / "hacks.json"; hacks179._reset()
+bulk180.replace_dataset(dict(meta180, dataset="fx-hack182", title="hack fixture"),
+                        [row180(A1, "Alpha Bridge Exploiter <i>3</i>")])
+bulk180._reset()
+risk_before182 = labels180.risk_categories(A1)
+why182 = lambda a: Runner181().invoke(cli181.app, ["labels", "why", a], env={"COLUMNS": "250"})
+try:
+    c182 = why182(X180)
+    tc182 = " ".join(c182.output.split())
+    check("a cited address with no label: the incident line names the incident, date, id and the citing source",
+          c182.exit_code == 0 and "No label for this address" in tc182
+          and "incident : Alpha [b]Bridge[/b], 2024-05-02 (alpha-2024) — cited in the catalogue: held funds, per "
+              "https://example.gov/n" in tc182 and "adds no label and no risk" in tc182, tc182[:500])
+    n182 = " ".join(why182(A1).output.split())
+    check("a name-linked address: the line names the dataset and upstream name (printed as text) with the caveat",
+          'incident : Alpha [b]Bridge[/b], 2024-05-02 (alpha-2024) — linked by name from fx-hack182 '
+          '"Alpha Bridge Exploiter <i>3</i>"' in n182 and "not checked against a post-mortem" in n182, n182[:700])
+    check("the incident changes neither the label nor the risk",
+          labels180.risk_categories(A1) == risk_before182 and "incident" not in str(labels180.lookup(A1) or {}))
+    z182 = " ".join(why182("0x" + "77" * 20).output.split())
+    check("an address in no incident prints no incident line", "incident" not in z182, z182)
+    e182 = audit182.evidence(A1)["incidents"]
+    check("audit.evidence carries the incidents with link kind and line",
+          [(r["incident"], r["link"], r["via"]) for r in e182] == [("alpha-2024", "name", "fx-hack182")]
+          and e182[0]["line"].startswith("Alpha [b]Bridge[/b], 2024-05-02"), str(e182))
+finally:
+    hacks179.PATH = old182; hacks179._reset()
+    bulk180.drop_dataset("fx-hack182"); bulk180._reset()
+k182 = " ".join(why182("0x098B716B8Aaf21512996dC57EB0615e2383E2f96").output.split())
+check("a known.json citation: the shipped Ronin exploiter keeps its sanctioned claim and gets the incident line",
+      "(sanctioned)" in k182 and "incident : Ronin bridge, 2022-03-29 (ronin-2022) — cited in known.json" in k182, k182[:600])
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

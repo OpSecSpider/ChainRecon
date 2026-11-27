@@ -66,6 +66,14 @@ Owner's database: ronin-2022 1 cited + 8 linked, bitfinex-2016 99, mt-gox-2011 2
 
 Selftest section 181 (13 checks); 1572/0.
 
+## 3.1 labels why (2026-11-27)
+
+`hacks.evidence(addr)` = `for_address()` rows with `name`, `date` and `line` (`hacks.describe`); `audit.evidence` carries them as `incidents` for labelled and unlabelled addresses. `labels why` prints `incident   : <line>` after the blacklist lines, the name-link caveat (`hacks.LINK_CAVEAT`, also used by `hacks show`) when a row is linked by name, and one "context only" line. Lines: "— cited in known.json", "— cited in the catalogue: <role>, per <url>" (the spec scenario's known.json wording plus the catalogue case, which decision 4 did not spell out), "— linked by name from <dataset> \"<name>\"".
+
+Owner's database: Ronin exploiter 0x098B…2f96 (sanctioned claim kept) → cited in known.json; a Bybit FBI address (unlabelled) → cited in the catalogue; GraphSense "Ronin bridge exploiter 4" → linked by name with the caveat.
+
+Selftest section 182 (6 checks); 1578/0.
+
 ## Next
 
-3.1 `labels why` incident line.
+3.2 Cases: "Incidents touched".

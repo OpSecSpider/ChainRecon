@@ -646,6 +646,16 @@ def labels_why(
                               f"machine[/yellow] ({_t(audit_mod.describe_hidden(f['hidden']))})")
             else:
                 console.print(f"  blacklist: {_t(f['text'])}")
+        # hack incidents: context beside the label, never a label or a risk
+        from chainrecon import hacks as hacks_mod
+        incs = e.get("incidents") or []
+        for inc in incs:
+            console.print(f"  incident   : {escape(inc['line'])}")
+        if any(inc["link"] == "name" for inc in incs):
+            console.print(f"  [dim]{escape(hacks_mod.LINK_CAVEAT)}[/dim]")
+        if incs:
+            console.print("  [dim]an incident is context: it adds no label and no risk; "
+                          "`chainrecon hacks show ID` lists its sources[/dim]")
     def sources():
         # every source that knows the address, the shown one first; imported text
         # is printed literally, never as rich markup
@@ -1507,7 +1517,6 @@ hacks_app = typer.Typer(help="Hack incidents: a curated catalogue with primary s
                               "Context only: an incident never adds a label or changes a risk score.")
 app.add_typer(hacks_app, name="hacks")
 
-LINK_NOTE = ("linked by name — the upstream label's name matches the incident; not checked against a post-mortem")
 
 
 def _hack_or_exit(name: str) -> dict:
@@ -1620,7 +1629,7 @@ def hacks_show(
     if more:
         console.print(Text(f"  and {more:,} more", style="yellow"))
     if ad["linked"]:
-        console.print(Text(f"  {LINK_NOTE}", style="dim"))
+        console.print(Text(f"  {hacks_mod.LINK_CAVEAT}", style="dim"))
     if ad["ambiguous"]:
         console.print(Text(f"  {ad['ambiguous']:,} hack labels match this incident and another by name; "
                            "linked to neither", style="dim"))

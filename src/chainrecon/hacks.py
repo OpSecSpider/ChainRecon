@@ -374,6 +374,32 @@ def for_address(address: str) -> List[dict]:
     return out
 
 
+LINK_CAVEAT = "linked by name — the upstream label's name matches the incident; not checked against a post-mortem"
+
+
+def describe(row: dict) -> str:
+    """One row of for_address() as the incident line of `labels why` (design
+    decisions 4 and 5): the incident, its date, its id and how the address is
+    tied to it. Says what a source states, never that the address is the hacker."""
+    rec = find(row["incident"])
+    head = f"{rec['name']}, {rec['date']} ({rec['id']})"
+    if row["link"] == "cited" and row["via"] == "known.json":
+        return f"{head} — cited in known.json"
+    if row["link"] == "cited":
+        return f"{head} — cited in the catalogue: {row['role']}, per {row['source']}"
+    return f'{head} — linked by name from {row["via"]} "{row["upstream_name"]}"'
+
+
+def evidence(address: str) -> List[dict]:
+    """for_address() rows, each with its incident line (`line`) and the
+    incident's name and date: what `labels why` and cases print."""
+    out = []
+    for row in for_address(address):
+        rec = find(row["incident"])
+        out.append(dict(row, name=rec["name"], date=rec["date"], line=describe(row)))
+    return out
+
+
 def check_known(seed: Dict[str, dict]) -> List[str]:
     """Problems with `known.json` entries that name an incident: unknown ids.
     Empty when every `incident` is in the catalogue."""
