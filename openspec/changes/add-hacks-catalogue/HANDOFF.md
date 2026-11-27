@@ -38,6 +38,14 @@ Owner approved 2026-11-27 ("давай наступну задачу" after the 
 
 **Files.** `src/chainrecon/labels/hacks.json` (13 records, 967 addresses, 66.7 KB); `known.json` +`incident` on 8 lines (Ronin 1, Coldcard 7).
 
+## 1.2 Loader (2026-11-27)
+
+`src/chainrecon/hacks.py`: `validate()` (every rule of decision 2, `CatalogueError` with `rec_id` and `field`), `catalogue()` (2 MB and 1,000-record caps, newest first, loaded once), `find()` (id, name or victim in any case), `check_known()` (known.json `incident` ids). `victim.entity`: a `cr:` id must exist in entities.json; GraphSense ids (`binance`, `bybit`) are accepted as written, since they exist only once imported.
+
+Found: `addresses.validate` never verified EIP-55 ("capitalisation present but unverified"), so a mistyped mixed-case address would pass. Added `addresses.keccak256` / `eip55` / `check_eip55` (pure Python, ~0.3 ms per address) without changing `validate`; `hacks.validate(eip55=True)` runs in selftest over the shipped file (745 mixed-case addresses, all valid). Bitfinex alias "bitfinex hack" dropped (prefix of "bitfinex hacker").
+
+Selftest section 179 (26 checks); 1548/0.
+
 ## Next
 
-1.2 `hacks.py` loader and validation.
+2.1 `hacks.addresses(id)` and `hacks.for_address(addr)`: cited and name-linked.

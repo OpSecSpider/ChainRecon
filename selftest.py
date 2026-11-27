@@ -11886,6 +11886,118 @@ show178b = " ".join(Runner178().invoke(cli178.app, ["case", "show", "phish178"])
 check("without a list case show still lists the domains and says to download the list",
       "claim-x.app/airdrop" in show178b and "run chainrecon update-labels" in show178b, show178b[-400:])
 
+# ---------------------------------------------------------------- add-hacks-catalogue
+section("179. Hacks catalogue: the shipped file loads; a broken record stops the load naming id and field; caps; known.json incidents (add-hacks-catalogue 1.2)")
+import copy as copy179
+import json as json179
+from chainrecon import hacks as hacks179
+from pathlib import Path as Path179
+cat179 = hacks179.catalogue()
+check("the shipped catalogue loads, newest first, with unique ids",
+      len(cat179) >= 13 and [r["date"] for r in cat179] == sorted((r["date"] for r in cat179), reverse=True)
+      and len({r["id"] for r in cat179}) == len(cat179), str([r["id"] for r in cat179]))
+hacks179.validate(json179.loads(hacks179.PATH.read_text(encoding="utf-8")), eip55=True)
+n179 = sum(len(v) for r in cat179 for b in r.get("addresses", []) for k, v in b.items() if k not in ("source", "role"))
+check("every shipped incident has a primary source, and its address lists pass their checksums (EIP-55 included)",
+      all(any(s["kind"] in hacks179.PRIMARY_KINDS for s in r["sources"]) for r in cat179) and n179 >= 967, str(n179))
+check("an incident is found by id, by name in any case, or by victim",
+      hacks179.find("bybit-2025")["id"] == "bybit-2025" and hacks179.find("BYBIT")["id"] == "bybit-2025"
+      and hacks179.find("Mt Gox")["id"] == "mt-gox-2011")
+try:
+    hacks179.find("no-such-heist"); miss179 = ""
+except LookupError as e:
+    miss179 = str(e)
+check("an unknown incident names the list command", "hacks list" in miss179, miss179)
+GOOD179 = {"id": "x-2024", "name": "X", "date": "2024-05", "victim": {"name": "X", "kind": "exchange"},
+           "chains": ["eth"], "how": "Funds were taken.", "checked": "2026-11-27",
+           "sources": [{"title": "Notice", "url": "https://example.gov/n", "kind": "law-enforcement"}],
+           "names": ["x exploiter"],
+           "addresses": [{"source": "https://example.gov/n", "role": "held funds",
+                          "eth": ["0x51E9d833Ecae4E8D9D8Be17300AEE6D3398C135D"]}]}
+
+
+def bad179(change, ids=frozenset()):
+    rec = copy179.deepcopy(GOOD179)
+    change(rec)
+    try:
+        hacks179.validate([rec], curated_ids=set(ids), eip55=True)
+        return None
+    except hacks179.CatalogueError as e:
+        return (e.rec_id, e.field, str(e))
+
+
+check("a well-formed record passes", hacks179.validate([copy179.deepcopy(GOOD179)], curated_ids=set()) is not None)
+r179 = bad179(lambda r: r.update(sources=[{"title": "Blog", "url": "https://x.io/a", "kind": "research"}]))
+check("a record whose only source is research stops the load, naming the id and sources",
+      r179 and r179[:2] == ("x-2024", "sources"), str(r179))
+r179 = bad179(lambda r: r["sources"][0].pop("kind"))
+check("a source without its kind stops the load", r179 and r179[1] == "sources", str(r179))
+r179 = bad179(lambda r: r["victim"].update(entity="cr:nobody"), ids={"cr:binance"})
+check("an unknown curated entity stops the load", r179 and r179[1] == "victim.entity", str(r179))
+check("a GraphSense entity id is accepted without the labels database",
+      bad179(lambda r: r["victim"].update(entity="binance")) is None)
+r179 = bad179(lambda r: r.update(date="2024-13-01"))
+check("a bad date stops the load", r179 and r179[1] == "date", str(r179))
+r179 = bad179(lambda r: r.update(date="2023-05"))
+check("a date whose year differs from the id stops the load", r179 and r179[1] == "date", str(r179))
+check("year-only and month dates are accepted", bad179(lambda r: r.update(date="2024")) is None)
+r179 = bad179(lambda r: r["addresses"][0].update(eth=["0x51e9D833Ecae4E8D9D8Be17300AEE6D3398C135D"]))
+check("keccak-256 matches the known empty-input hash; EIP-55 spells a known address",
+      addresses.keccak256(b"").hex() == "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+      and addresses.eip55("0x51e9d833ecae4e8d9d8be17300aee6d3398c135d") == "0x51E9d833Ecae4E8D9D8Be17300AEE6D3398C135D")
+check("an address whose EIP-55 checksum is wrong stops the strict load", r179 and r179[1] == "addresses"
+      and "0x51e9D833" in r179[2], str(r179))
+r179 = bad179(lambda r: r["addresses"][0].update(btc=["bc1qxrxujwxfnvz040jw76d26zhjdg5jura7hs968t"]))
+check("an address on a chain the record does not name stops the load", r179 and r179[1] == "addresses", str(r179))
+r179 = bad179(lambda r: r.update(chains=["eth", "btc"]) or r["addresses"][0].update(
+    btc=["bc1qxrxujwxfnvz040jw76d26zhjdg5jura7hs968t"]))
+check("a mistyped bech32 address stops the load", r179 and r179[1] == "addresses", str(r179))
+r179 = bad179(lambda r: r.update(names=["exploiter"]))
+check("a one-word alias is refused", r179 and r179[1] == "names", str(r179))
+r179 = bad179(lambda r: r.update(attribution={"actor": "DPRK", "url": "https://example.gov/n"}))
+check("an attribution that does not say who made it is refused", r179 and r179[1] == "attribution", str(r179))
+r179 = bad179(lambda r: r.update(loss={"stated": "$5 m", "source": "https://example.gov/n", "usd": -5}))
+check("a negative loss is refused", r179 and r179[1] == "loss.usd", str(r179))
+two179 = copy179.deepcopy(GOOD179)
+try:
+    hacks179.validate([copy179.deepcopy(GOOD179), two179], curated_ids=set()); dup179 = None
+except hacks179.CatalogueError as e:
+    dup179 = (e.rec_id, e.field)
+check("a duplicate id stops the load", dup179 == ("x-2024", "id"), str(dup179))
+other179 = copy179.deepcopy(GOOD179)
+other179.update(id="y-2024", names=["x exploiter wallet"])
+try:
+    hacks179.validate([copy179.deepcopy(GOOD179), other179], curated_ids=set()); pre179 = None
+except hacks179.CatalogueError as e:
+    pre179 = (e.rec_id, e.field)
+check("an alias that is a prefix of another incident's alias is refused", pre179 and pre179[1] == "names", str(pre179))
+many179 = []
+for i in range(1001):
+    rec = copy179.deepcopy(GOOD179); rec["id"] = f"x{i}-2024"; rec.pop("names"); many179.append(rec)
+try:
+    hacks179.validate(many179, curated_ids=set()); cap179 = ""
+except hacks179.CatalogueError as e:
+    cap179 = str(e)
+check("1,001 records are refused", "1001 records" in cap179 or "1,001" in cap179, cap179)
+big179 = Path179(tempfile.mkdtemp()) / "hacks.json"
+big179.write_text(" " * (hacks179.MAX_BYTES + 1) + "[]")
+old179 = hacks179.PATH
+hacks179.PATH = big179; hacks179._reset()
+try:
+    hacks179.catalogue(); size179 = ""
+except hacks179.CatalogueError as e:
+    size179 = str(e)
+hacks179.PATH = old179; hacks179._reset()
+check("a catalogue file above 2 MB is refused", "more than" in size179, size179)
+seed179 = json179.loads((Path179(hacks179.__file__).parent / "labels" / "known.json").read_text(encoding="utf-8"))
+tagged179 = {a: v for a, v in seed179.items() if isinstance(v, dict) and "incident" in v}
+check("known.json entries that name an incident name one in the catalogue",
+      hacks179.check_known(seed179) == [] and len(tagged179) >= 8, str(hacks179.check_known(seed179)))
+check("an unknown incident in a known.json entry is reported",
+      hacks179.check_known({"0xabc": {"name": "x", "incident": "nope-2020"}}) == ["0xabc: unknown incident 'nope-2020'"])
+check("tagged known.json entries keep their label: the incident adds a field, nothing else",
+      all(v.get("type") in ("scam", "sanctioned") for v in tagged179.values()))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -3,7 +3,7 @@
 ## 1. Catalogue
 
 - [x] 1.1 Research (network): pick the seed incidents (design decision 6), read each primary source, write the records; collect attacker addresses from law-enforcement notices and post-mortems. Verify: HANDOFF.md lists each incident with the pages read and the date; no fact without a URL.
-- [ ] 1.2 `hacks.py`: load and validate `labels/hacks.json` (decision 2), caps; `find()`; `known.json` `incident` field and new cited entries. Verify: selftest — shipped file loads; a record with a missing source kind, an unknown entity, a bad date or a duplicate id stops the load naming id and field; 1,001 records refused; a `known.json` entry with an unknown incident fails; an address in a record's `addresses` block that fails its checksum stops the load.
+- [x] 1.2 `hacks.py`: load and validate `labels/hacks.json` (decision 2), caps; `find()`; `known.json` `incident` field and new cited entries. Verify: selftest — shipped file loads; a record with a missing source kind, an unknown entity, a bad date or a duplicate id stops the load naming id and field; 1,001 records refused; a `known.json` entry with an unknown incident fails; an address in a record's `addresses` block that fails its checksum stops the load.
 
 ## 2. Addresses
 
