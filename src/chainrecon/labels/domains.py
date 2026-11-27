@@ -430,6 +430,11 @@ _HOSTLIKE = re.compile(
     r"((?:/[^\s<>\"'()\[\]{}?#]*)?)", re.I)
 
 
+# endings that look like a TLD in free text but are file names or ENS names, not websites
+_NOT_SITES = {"pdf", "png", "jpg", "jpeg", "gif", "svg", "webp", "json", "csv", "txt", "html", "htm",
+              "docx", "xlsx", "pptx", "eth"}
+
+
 def find_domains(text: str, limit: int = MAX_TEXT_DOMAINS) -> List[str]:
     """Host-like strings in free text, with the URL path when there is one
     (design.md decision 7), after replacing look-alike letters; at most `limit`."""
@@ -438,6 +443,8 @@ def find_domains(text: str, limit: int = MAX_TEXT_DOMAINS) -> List[str]:
     found: Dict[str, None] = {}
     for m in _HOSTLIKE.finditer(t):
         host = m.group(1).lower().rstrip(".")
+        if host.rsplit(".", 1)[-1] in _NOT_SITES:
+            continue
         if re.fullmatch(r"\d+(\.\d+){3}", host) and any(int(x) > 255 for x in host.split(".")):
             continue
         path = m.group(2).rstrip(".,;:!?").strip("/").lower()
@@ -470,3 +477,39 @@ def short(r: dict) -> str:
     if r["verdict"] == "lookalike":
         return f"looks like {r['matched']} (possible impersonation; not on the list)"
     return r["text"]
+
+
+def case_domains(case: dict, limit: int = MAX_CASE_DOMAINS) -> dict:
+    """The domains named in a case's notes and address notes, each with its
+    verdict and where it was found (design.md decision 8). Offline.
+
+    Returns {source, url, licence, downloaded, list (bool), domains: [{domain,
+    verdict, matched, text, found_in: [{note: at} | {address: a}]}], more}:
+    blocked and look-alike first, at most `limit`, `more` counting the rest.
+    """
+    found: Dict[str, List[dict]] = {}
+    texts = [({"note": n.get("at")}, n.get("text") or "") for n in case.get("notes") or []
+             if isinstance(n, dict)]
+    texts += [({"address": a.get("address")}, a.get("note") or "") for a in case.get("addresses") or []]
+    for where, text in texts:
+        for d in find_domains(text):
+            found.setdefault(d, [])
+            if where not in found[d]:
+                found[d].append(where)
+    rows = []
+    for i, (d, where) in enumerate(found.items()):
+        r = check(d)
+        rows.append({"domain": d, "verdict": r["verdict"], "matched": r["matched"], "text": r["text"],
+                     "found_in": where, "_i": i})
+    rows.sort(key=lambda r: (rank(r["verdict"]), r["_i"]))
+    for r in rows:
+        r.pop("_i")
+    meta = (_load() or {}).get("meta") or {}
+    return {"source": TITLE, "url": URL, "licence": LICENCE, "list": bool(meta),
+            "downloaded": meta.get("imported_at") or "", "domains": rows[:limit],
+            "more": max(0, len(rows) - limit)}
+
+
+def where_text(w: dict, when=str) -> str:
+    """'note 2026-11-27 10:00' or 'address 0x…' for one place a domain was found."""
+    return f"note {when(w['note'])}" if "note" in w else f"address {w.get('address')}"

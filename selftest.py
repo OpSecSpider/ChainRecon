@@ -11835,6 +11835,57 @@ check("without a list: a .dev name with a bait word gives the bait reason as bef
       spam177.verdict("eth", J177, "claim at xyz-airdrop.dev") == "bait word in its name (claim)")
 check("without a list: a .dev name alone is not junk", spam177.verdict("eth", J177, "AIR", "xyz-swap.dev") is None)
 
+section("178. Domains in case notes: case show and the case file list them with their verdict, blocked first, as text; at most 200 (add-phishing-domains 3.2)")
+from chainrecon import case as case178, casefile as casefile178
+import chainrecon.cli as cli178
+from typer.testing import CliRunner as Runner178
+from pathlib import Path as Path178
+dom173.store(dom173.parse(cfg173(["claim-x.app"], allow=["opensea.io"], fuzzy=["opensea.io"])), "2026-11-27")
+V178 = "0x" + "78" * 20
+case178.new("phish178")
+case178.add("phish178", V178, "eth", "victim", "victim also visited opensea.xyz before")
+case178.note("phish178", "Victim: connected wallet at https://claim-x.app/airdrop?ref=9 then saw report.pdf; "
+                         "also uses vitalik.eth and example-unknown.xyz")
+dd178 = dom173.case_domains(case178.load("phish178"))
+check("domains from the notes and address notes, blocked first, look-alike next; file names and ENS left out",
+      [(r["domain"], r["verdict"]) for r in dd178["domains"]]
+      == [("claim-x.app/airdrop", "blocked"), ("opensea.xyz", "lookalike"), ("example-unknown.xyz", "unlisted")]
+      and dd178["more"] == 0 and dd178["list"] and dd178["downloaded"] == "2026-11-27", str(dd178)[:400])
+check("each domain says where it was found",
+      "note" in dd178["domains"][0]["found_in"][0] and dd178["domains"][1]["found_in"] == [{"address": V178}],
+      str([r["found_in"] for r in dd178["domains"]]))
+show178 = " ".join(Runner178().invoke(cli178.app, ["case", "show", "phish178"]).output.split())
+check("case show lists the domains with their verdicts",
+      "Domains in notes" in show178 and "claim-x.app/airdrop" in show178 and "known phishing domain" in show178
+      and "looks like opensea.io" in show178, show178[-600:])
+fd178 = casefile178.collect("phish178")
+check("the case JSON carries the domains and the list's date",
+      fd178["domains"]["domains"][0]["verdict"] == "blocked" and fd178["domains"]["downloaded"] == "2026-11-27")
+html178 = casefile178.render_html(fd178, json173.dumps(fd178), "0" * 64, "phish178-case.json")
+sect178 = html178.split("<h2>Domains in notes</h2>", 1)[-1].split("<h2>", 1)[0]
+check("the HTML case file has the section, the domain as text and no link to it",
+      "<h2>Domains in notes</h2>" in html178 and "claim-x.app/airdrop" in sect178 and "<a " not in sect178
+      and "labels no address" in sect178, sect178[:400])
+pdf178 = casefile178.render_pdf(fd178)
+check("the PDF case file renders with the domains", pdf178[:4] == b"%PDF")
+case178.note("phish178", "<script>alert(1)</script>.evil-x.app")
+html178b = casefile178.render_html(casefile178.collect("phish178"), "{}", "0" * 64, "x.json")
+check("markup next to a domain stays escaped", "<script>alert(1)</script>" not in html178b.split("<h2>How to read", 1)[0])
+case178.new("many178")
+for i in range(3):
+    case178.note("many178", " ".join(f"site{i}-{k}.example" for k in range(20)))
+c178 = case178.load("many178")
+c178["notes"] += [{"at": 1, "text": " ".join(f"more{i}-{k}.example" for k in range(20))} for i in range(8)]
+dd178b = dom173.case_domains(c178)
+check("at most 200 domains are listed; the rest are counted", len(dd178b["domains"]) == 200 and dd178b["more"] == 20,
+      str((len(dd178b["domains"]), dd178b["more"])))
+c178 = sqlite173.connect(bulk173.DB_PATH)
+c178.execute("DROP TABLE phishing_domains"); c178.execute("DROP TABLE phishing_sources"); c178.commit(); c178.close()
+dom173._reset()
+show178b = " ".join(Runner178().invoke(cli178.app, ["case", "show", "phish178"]).output.split())
+check("without a list case show still lists the domains and says to download the list",
+      "claim-x.app/airdrop" in show178b and "run chainrecon update-labels" in show178b, show178b[-400:])
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

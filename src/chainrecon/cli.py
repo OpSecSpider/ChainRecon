@@ -1832,6 +1832,21 @@ def case_show(name: str = CASE_ARG):
         console.print("[dim]No addresses yet.[/dim]")
     for n in c.get("notes", []):
         console.print(f"  [dim]{render._ts(str(n['at']))}[/dim]  {_t(n['text'])}")
+    from chainrecon.labels import domains as domains_mod
+    dd = domains_mod.case_domains(c)
+    if dd["domains"]:
+        t = render.Table(title="Domains in notes", header_style="bold")
+        for col in ("Domain", "Verdict", "Found in"):
+            t.add_column(col)
+        for r in dd["domains"]:
+            t.add_row(Text(r["domain"]), Text(r["text"], style=_DOMAIN_STYLE.get(r["verdict"], "")),
+                      Text(", ".join(domains_mod.where_text(w, lambda at: render._ts(str(at)))
+                                     for w in r["found_in"])))
+        console.print(t)
+        if dd["more"]:
+            console.print(f"[dim]{dd['more']} more domains in the notes are not listed here.[/dim]")
+        if not dd["list"]:
+            console.print(Text(domains_mod.NO_LIST, style="yellow"))
     gs = case_mod.graphs(c)
     if gs:
         t = render.Table(title="Step graphs", header_style="bold")

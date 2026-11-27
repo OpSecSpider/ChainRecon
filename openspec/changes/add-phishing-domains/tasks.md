@@ -14,7 +14,7 @@
 ## 3. Where domains appear
 
 - [x] 3.1 `find_domains(text)` and `spam.verdict()` per decision 7. Verify: selftest — "USDT - usdtunlock.com" with usdtunlock.com blocked gets the appended verdict; a token named "claim at xyz-airdrop.dev" (TLD not in `_URL`) is junk only when that domain is blocked; without a list every existing spam test gives the same result as before.
-- [ ] 3.2 Cases: "Domains in notes" in `case show` and `case export` (HTML, PDF, JSON), decision 8. Verify: selftest — a note with a blocked URL and an address note with a lookalike list both, blocked first; 201 domains list 200 and count one; the HTML has the domain as escaped text with no link.
+- [x] 3.2 Cases: "Domains in notes" in `case show` and `case export` (HTML, PDF, JSON), decision 8. Verify: selftest — a note with a blocked URL and an address note with a lookalike list both, blocked first; 201 domains list 200 and count one; the HTML has the domain as escaped text with no link.
 
 ## 4. Checks and docs
 
