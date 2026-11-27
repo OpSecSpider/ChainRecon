@@ -378,6 +378,10 @@ chainrecon update-labels --etherscan-derived   # + labels copied from Etherscan 
 
 # Where a label comes from, and who is behind it
 chainrecon labels why 0xADDRESS
+
+# Known hacks: the curated incident catalogue and the addresses tied to each
+chainrecon hacks list
+chainrecon hacks show bybit-2025
 chainrecon labels entity binance --limit 20
 
 # Launch the web UI / list chains
@@ -967,6 +971,59 @@ the upstream it cites (or "no upstream source cited"), licence, import and
 upstream dates, confidence, strength and kind. Weak (strength 1) sources are
 marked, and heuristic rows are listed as "heuristic — not a label".
 
+### Hack incidents (a curated catalogue)
+
+ChainRecon ships its own short catalogue of hacks, `labels/hacks.json`: 13
+incidents as of 27 November 2026 (Binance 2026, Coldcard 2026, Bybit 2025,
+WazirX 2024, DMM Bitcoin 2024, Stake.com, Alphapo, CoinsPaid and Atomic Wallet
+2023, Harmony and Ronin 2022, Bitfinex 2016, Mt. Gox 2011). Each record was
+written for ChainRecon from law-enforcement notices (FBI, IC3, DOJ, Japan's NPA),
+court documents and the victim's or vendor's own statement, and lists them. No
+third-party hacks list is downloaded or copied: the ones checked either forbid
+reuse (DefiLlama's terms) or state no terms and cite no sources.
+
+```bash
+chainrecon hacks list                       # newest first: date, victim, chains, loss as stated, address counts
+chainrecon hacks list --chain btc --since 2023
+chainrecon hacks show ronin-2022            # sources, attribution, addresses by chain (at most 1,000 rows)
+chainrecon hacks show "mt gox" --json
+```
+
+**What a record claims.** The date, the victim, the loss as a named source states
+it ("401,347 ETH … ($1.46 billion), per Bybit"), how it happened in a sentence,
+and who attributes it to whom ("attributed to DPRK (TraderTraitor) by FBI PSA
+I-022625-PSA"). Charges are written as allegations. Nothing says an address "is
+the hacker".
+
+**Addresses come two ways:**
+
+- **cited** — the address is listed in a primary document the record names: 967
+  addresses from four FBI notices (Binance 2026, Harmony, Bybit, Stake), all
+  checksum-checked, plus `known.json` entries marked with the incident (the
+  OFAC-listed Ronin exploiter, the Coldcard sweep addresses);
+- **linked by name** — an imported hack label (GraphSense, wallet-attribution)
+  whose name matches the incident, such as GraphSense "Ronin bridge exploiter 4"
+  or "Bitfinex hack". Worked out on your machine each time, never stored, and
+  marked "not checked against a post-mortem". A name that fits two incidents is
+  linked to neither and counted as ambiguous. The FBI's Lazarus list is never
+  linked by name, since it names one actor behind many incidents.
+
+Incidents appear in `labels why ADDRESS` (an `incident` line with the incident,
+its date and how the address is tied to it), in `case show` and `case export`
+("Incidents touched": each incident the case's addresses or step-graph addresses
+belong to, with the addresses that tie it, at most 50), and in the reference
+cases.
+
+**An incident is context.** It never labels an address, never changes a label's
+type and never changes a risk score. Coverage is small: an address with no
+incident may still come from a hack.
+
+**To add or correct an incident**, open an issue with the primary sources: a
+law-enforcement or court document, or the victim's or vendor's own statement.
+Research blogs can support a record but cannot be its only source. Every fact in
+a record carries its URL, and every cited address must appear in the document
+named for its block.
+
 ### Entities
 
 A label says *what* an address is; its entity says *who* runs it.
@@ -1154,6 +1211,7 @@ src/chainrecon/
     http.py        # shared cache, throttling, 429 backoff
   labels/
     known.json     # curated label DB, one source per claim
+    hacks.json     # curated hack incidents with their primary sources and cited addresses
     entities.json  # curated entity records
     labels.py      # lookup, source imports, provenance
     opensanctions.py, tonapi.py, tronscan.py   # optional label sources
@@ -1184,6 +1242,7 @@ src/chainrecon/
   export.py        # traced or step graph as GEXF (Gephi), GraphML (yEd) and edge-list CSV (Maltego)
   graphfacts.py    # label, entity, risk and stored cluster of graph addresses (local only)
   casefile.py      # `case export`: a case and its step graphs as HTML, JSON and PDF
+  hacks.py         # hack incident catalogue: load, cited and name-linked addresses
   prices.py        # USD valuation
   render.py        # rich terminal rendering
   webapp.py        # Flask backend for the web UI
@@ -1212,7 +1271,8 @@ marked. Check the source before you act on a label — a wrong label can get
 someone's withdrawal frozen. Heuristic leads — clusters, off-ramps, Tornado Cash
 pairings — are not labels at all: each names its method and confidence, and none
 is evidence on its own. A domain on MetaMask's phishing list is about a website,
-not about any wallet.
+not about any wallet. A hack incident is context too: it names what its sources
+state about a theft and labels no address.
 
 **If a label is wrong**, open a
 [Wrong label issue](../../issues/new?template=wrong-label.yml) with the address,

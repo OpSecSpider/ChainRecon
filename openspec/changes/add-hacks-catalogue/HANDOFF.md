@@ -106,6 +106,14 @@ Selftest section 184 (3 checks) plus 3 in section 74; 1592/0.
 
 Selftest 1593/0.
 
+## 4.2 Docs (2026-11-27)
+
+- `openspec/docs/architecture.md`: `hacks.py` in Layers; "Hack incidents" under Labels (record rules, cited vs linked by name, where incidents appear, why no hacks list is downloaded: DefiLlama terms, SlowMist); "Hack incidents" under Resource limits (2 MB / 1,000 records, 975-row cited index, one unindexed scan of `imported` per call — measured 1.5 s cold, 0.1 s warm on the owner's database — 1,000 rows in `hacks show`, 50 incidents per case); reference cases' `incident`.
+- `README.md`: "Hack incidents (a curated catalogue)" before Entities (what a record claims, cited vs linked by name, where incidents appear, context only, how to add or correct one); commands block; project layout (`hacks.json`, `hacks.py`); usage policy line.
+- `ЛОКАЛЬНІ-ЗМІНИ.md`: the change in Ukrainian with the live-check numbers and what was found on the way.
+
+All three say an incident never labels an address or changes risk.
+
 ## Next
 
-4.2 Docs.
+4.3 Full checks.
