@@ -2,7 +2,7 @@
 
 Each case lives in `tools/fixtures/cases/<case>/`:
 
-* `case.json` — seed, chain, window (`from`/`until`, UTC dates), trace parameters
+* `case.json` — `incident` (an id in ChainRecon's hacks catalogue), seed, chain, window (`from`/`until`, UTC dates), trace parameters
   (`direction`, `depth`, `branching`), `sources`, cited `facts`, `truncated`
   (addresses the refresh tool cut at a cap) and free-text `notes`;
 * `<address>.json` — that address's upstream history inside the window, trimmed:
@@ -93,6 +93,11 @@ def problems(case: dict, data: dict = None) -> list:
     out = []
     if not case.get("seed"):
         out.append("no seed address")
+    inc = case.get("incident")
+    if inc is not None:
+        from chainrecon import hacks
+        if not isinstance(inc, str) or inc not in hacks.ids():
+            out.append(f"incident {inc!r} is not in the hacks catalogue (chainrecon hacks list)")
     if not [s for s in case.get("sources") or [] if (s or {}).get("url")]:
         out.append("no source for the seed address")
     if case.get("chain") not in ("eth", "btc"):
@@ -118,6 +123,15 @@ def problems(case: dict, data: dict = None) -> list:
             if not start <= t < end:
                 out.append(f"{addr}: {txid} at {t} is outside the window {case['from']}..{case['until']}")
     return out
+
+
+def incident_line(case: dict) -> str:
+    """The case's incident as `hacks show` states it, or "" when the case names none.
+    KeyError-free: an unknown id is reported by problems()."""
+    from chainrecon import hacks
+    inc = case.get("incident")
+    rec = next((r for r in hacks.catalogue() if r["id"] == inc), None) if isinstance(inc, str) else None
+    return f"incident   : {hacks.summary(rec)} ({rec['id']})" if rec else ""
 
 
 # ---------------------------------------------------------------- replay

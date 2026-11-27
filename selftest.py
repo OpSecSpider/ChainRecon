@@ -4825,6 +4825,10 @@ try:
             print(f"        {n74}: truncated at a cap: {', '.join(c74['truncated'])}")
         p74 = rc72.problems(c74)
         check(f"{n74}: cited, inside its window, within caps", p74 == [], "; ".join(p74[:3]))
+        il74 = rc72.incident_line(c74)
+        print(f"        {n74}: {il74}")
+        check(f"{n74}: names its incident in the hacks catalogue (add-hacks-catalogue 3.3)",
+              c74.get("incident") == n74 and il74.endswith(f"({n74})"), il74)
         r74 = rc72.run(c74)
         check(f"{n74}: replayed with no network call", r74["network_calls"] == [], str(r74["network_calls"][:2]))
         check(f"{n74}: every address the trace reads is frozen", r74["missing"] == [],
@@ -12261,6 +12265,18 @@ try:
 finally:
     hacks179.PATH = old183; hacks179._reset()
     bulk180.drop_dataset("fx-hack183"); bulk180._reset()
+
+section("184. Reference cases name their incident; an unknown incident id fails the case (add-hacks-catalogue 3.3)")
+c184 = rc72.load("bybit-2025")
+check("the Bybit case's incident line says what the sources state",
+      rc72.incident_line(c184).startswith("incident   : Bybit (2025-02-21): ") and "attributed to" in rc72.incident_line(c184)
+      and rc72.incident_line(c184).endswith("(bybit-2025)"), rc72.incident_line(c184))
+p184 = rc72.problems(dict(c184, incident="nope-2020"), data={})
+check("an unknown incident id is a problem of the case", any("incident 'nope-2020' is not in the hacks catalogue" in x
+                                                              for x in p184) and rc72.incident_line(dict(c184, incident="nope-2020")) == "", str(p184))
+check("a case without an incident is still valid and prints no line",
+      rc72.problems({k: v for k, v in c184.items() if k != "incident"}, data={}) == []
+      and rc72.incident_line({k: v for k, v in c184.items() if k != "incident"}) == "")
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

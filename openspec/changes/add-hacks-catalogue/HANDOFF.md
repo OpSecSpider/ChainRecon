@@ -82,6 +82,14 @@ Selftest section 182 (6 checks); 1578/0.
 
 Selftest section 183 (8 checks); 1586/0.
 
+## 3.3 Reference cases (2026-11-27)
+
+`"incident"` added to the three `case.json` files (ids equal the case names: bybit-2025, dmm-2024, ronin-2022). `reference_cases.problems()` reports an incident id missing from the catalogue; `incident` stays optional. `reference_cases.incident_line(case)` = "incident   : " + `hacks.summary(rec)` + " (id)"; `hacks.summary` is the former `cli._hack_line` (decision 5 wording), now shared. Selftest section 74 prints each case's line and checks it; `refresh_reference_cases.py --expect` prints it before the diff. `--expect ronin-2022` rewrote expected.json byte-identical (trace output unchanged).
+
+Lines: Bybit (2025-02-21) 401,347 ETH … $1.46 billion, per Bybit; DPRK (TraderTraitor) by FBI PSA I-022625-PSA. DMM Bitcoin (2024-05) 4,502.9 BTC, $308 m; DPRK (TraderTraitor) by FBI, DC3 and NPA. Ronin bridge (2022-03-29) $620 m in Ethereum; DPRK (Lazarus/APT38) by FBI.
+
+Selftest section 184 (3 checks) plus 3 in section 74; 1592/0.
+
 ## Next
 
-3.3 Reference cases: `incident` in the three `case.json` files.
+4.1 Live check on the owner's machine (labels database, no network).

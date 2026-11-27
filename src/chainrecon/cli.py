@@ -1529,14 +1529,8 @@ def _hack_or_exit(name: str) -> dict:
 
 
 def _hack_line(rec: dict) -> str:
-    """What the sources state, in one line (design decision 5)."""
-    line = f"{rec['name']} ({rec['date']})"
-    if rec.get("loss"):
-        line += f": {rec['loss']['stated']}"
-    att = rec.get("attribution")
-    if att:
-        line += f"; attributed to {att['actor']} by {att['by']}"
-    return line
+    from chainrecon import hacks as hacks_mod
+    return hacks_mod.summary(rec)
 
 
 @hacks_app.command("list")

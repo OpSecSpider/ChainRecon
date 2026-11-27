@@ -400,6 +400,18 @@ def evidence(address: str) -> List[dict]:
     return out
 
 
+def summary(rec: dict) -> str:
+    """What the sources state about an incident, in one line (design decision 5):
+    name, date, stated loss and who attributes it to whom."""
+    line = f"{rec['name']} ({rec['date']})"
+    if rec.get("loss"):
+        line += f": {rec['loss']['stated']}"
+    att = rec.get("attribution")
+    if att:
+        line += f"; attributed to {att['actor']} by {att['by']}"
+    return line
+
+
 MAX_CASE_INCIDENTS = 50   # incidents a case lists (design decision 4)
 
 
