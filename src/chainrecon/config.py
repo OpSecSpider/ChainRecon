@@ -55,7 +55,7 @@ WEI = 10 ** 18
 SECRET_VARS = ("ETHERSCAN_API_KEY", "TRONGRID_API_KEY", "TONCENTER_API_KEY", "TONAPI_KEY",
                "TRONSCAN_API_KEY", "CHAINRECON_TG_TOKEN")
 # user-supplied endpoints whose path and query may hold a key
-ENDPOINT_VARS = ("CHAINRECON_SOLANA_RPC", "CHAINRECON_ETH_RPC")
+ENDPOINT_VARS = ("CHAINRECON_SOLANA_RPC", "CHAINRECON_ETH_RPC", "CHAINRECON_MIDGARD_URL")
 MIN_SECRET_LEN = 6          # shorter values would mangle ordinary text
 REDACTED = "***"
 

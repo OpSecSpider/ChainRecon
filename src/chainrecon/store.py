@@ -17,6 +17,7 @@ Rows are deduplicated by content, so fetching the same transaction from both
 ends of it stores one copy.
 """
 import hashlib
+import json
 import sqlite3
 import sys
 import time
@@ -108,6 +109,25 @@ def _conn() -> sqlite3.Connection:
             confidence TEXT,
             PRIMARY KEY (chain, address)
         );
+
+        -- THORChain deposits and payouts recognised from a Bitcoin-like transaction's
+        -- OP_RETURN memo when its history was read (spec thorchain-swaps): a fact
+        -- about the transaction, so stored rows find it again under --offline
+        CREATE TABLE IF NOT EXISTS thorchain_marks (
+            chain   TEXT NOT NULL,
+            tx_hash TEXT NOT NULL,
+            kind    TEXT NOT NULL,             -- deposit | payout | other
+            PRIMARY KEY (chain, tx_hash)
+        ) WITHOUT ROWID;
+
+        -- THORChain swaps as Midgard returned them, one row per inbound or outbound
+        -- hash (upper-case, no 0x); success/refund are final, pending is asked again
+        CREATE TABLE IF NOT EXISTS thorchain_swaps (
+            txid       TEXT PRIMARY KEY,
+            status     TEXT,
+            fetched_at INTEGER,
+            payload    TEXT
+        ) WITHOUT ROWID;
 
         -- heuristic address clusters (spec address-clusters): never labels, kept so a
         -- cluster is grown from where it stopped instead of recomputed
@@ -281,6 +301,13 @@ def _conn() -> sqlite3.Connection:
         c.execute("UPDATE fetched SET fetched_at=0, newest_block=NULL, newest_ts=NULL WHERE asset!=''")
         c.execute("PRAGMA user_version=15")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 16:
+        # THORChain memos are marked when a Bitcoin-like history is read (add-thorchain-swaps
+        # decision 2); histories stored before carry none. Nothing is deleted: they are made
+        # stale, so the next online read marks them; offline, fetched_at=0 says they predate it.
+        c.execute("UPDATE fetched SET fetched_at=0 WHERE asset='' AND chain IN ('btc','ltc','doge')")
+        c.execute("PRAGMA user_version=16")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
 
@@ -423,6 +450,9 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
         now = int(time.time())
         c.executemany(_TOKEN_META_UPSERT, [(chain, con, name, flag, now)
                                            for con, (name, flag) in _token_meta(rows).items()])
+        marks = [(chain, r["hash"], r["thorchain"]) for r in rows if r.get("thorchain") and r.get("hash")]
+        if marks:
+            c.executemany("INSERT OR REPLACE INTO thorchain_marks(chain,tx_hash,kind) VALUES (?,?,?)", marks)
         if not asset_key:
             # the latest read of the address decides; rows of an address carry one mark
             mark = next((r for r in rows if r.get("deadend")), None)
@@ -624,10 +654,82 @@ def clear() -> None:
     c = _conn()
     try:
         c.executescript("DELETE FROM transfers; DELETE FROM fetched; DELETE FROM deadends; "
-                        "DELETE FROM cluster_members; DELETE FROM clusters;")
+                        "DELETE FROM cluster_members; DELETE FROM clusters; "
+                        "DELETE FROM thorchain_marks; DELETE FROM thorchain_swaps;")
         c.commit()
     finally:
         c.close()
+
+
+# ---------------------------------------------------------------- THORChain
+# Marks and swaps (spec thorchain-swaps). A row of the swap table is the JSON list of
+# Midgard actions for one hash, at most SWAP_PAYLOAD_MAX bytes.
+
+SWAP_PAYLOAD_MAX = 64 * 1024
+
+
+def thorchain_mark(chain: str, tx_hash: str) -> Optional[str]:
+    """`deposit`, `payout` or `other` for a marked transaction, else None."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT kind FROM thorchain_marks WHERE chain=? AND tx_hash=?",
+                            (chain, tx_hash)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    return row[0] if row else None
+
+
+def thorchain_unmarked(chain: str, address: str) -> bool:
+    """True when the address's stored native history predates THORChain marks (version 16)."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT fetched_at FROM fetched WHERE chain=? AND address=? AND asset=''",
+                            (chain, address)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return False
+    return bool(row) and not row[0]
+
+
+def swap_get(txid: str) -> Optional[Dict[str, Any]]:
+    """{status, fetched_at, actions} stored for a Midgard hash, or None."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT status, fetched_at, payload FROM thorchain_swaps WHERE txid=?",
+                            (txid,)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        actions = json.loads(row[2] or "[]")
+    except ValueError:
+        return None
+    return {"status": row[0], "fetched_at": row[1], "actions": actions}
+
+
+def swap_put(txids: List[str], status: str, actions: List[dict]) -> bool:
+    """Store the actions under every hash given; False when the payload is over the cap."""
+    payload = json.dumps(actions, separators=(",", ":"))
+    if len(payload.encode("utf-8")) > SWAP_PAYLOAD_MAX:
+        return False
+    now = int(time.time())
+    c = _conn()
+    try:
+        c.executemany("INSERT OR REPLACE INTO thorchain_swaps(txid,status,fetched_at,payload) VALUES (?,?,?,?)",
+                      [(t, status, now, payload) for t in dict.fromkeys(x for x in txids if x)])
+        c.commit()
+    finally:
+        c.close()
+    return True
 
 
 # ---------------------------------------------------------------- clusters

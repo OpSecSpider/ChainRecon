@@ -346,6 +346,18 @@ hour and no further request to a service after it failed in the same command; to
 or `CHAINRECON_ETH_RPC` (stablecoin freeze checks), api.telegram.org
 (`watch run --telegram` only).
 
+THORChain's Midgard (`fetchers/midgard.py`, spec thorchain-swaps): `gateway.liquify.com`
+under `/chain/thorchain_midgard/v2` by default, or `CHAINRECON_MIDGARD_URL` (an
+endpoint variable, redacted in errors); keyless, 0.5 s apart. During `trace`, `report`,
+`investigate` and `crosschain` it receives only the hashes of transactions the chain data
+shows as THORChain deposits or payouts (`actions?txid=`), at most 25 per command
+(`--max-swaps`, up to 200), and no further request after a failure in the same command.
+`chainrecon thorchain ADDRESS` sends that address (`actions?address=`, 50 per page, 4
+pages by default, `--pages` up to 20, an hour in `cache.sqlite`). Recognition needs no
+request: EVM rows to or from a router in `labels/thorchain_routers.json` (refreshed by the
+maintainer tool `tools/refresh_thorchain_routers.py`), and an OP_RETURN THORChain memo
+on btc, ltc and doge, marked when the history is read.
+
 `tornado sync` uses Etherscan with the same key: `getLogs` for the four Tornado Cash
 ETH pools and the three routers' `EncryptedNote` events, `txlist` of the pools, and
 `eth_blockNumber`. It sends only those contract addresses, never an address under
@@ -367,7 +379,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | File | Written by | Holds |
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
-| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from; 14: the Tornado tables are rebuilt from their own rows in a compact layout, then the file is compacted once with `VACUUM` — one stderr line, nothing read again, cursors kept, and ChainRecon versions before it cannot open the store; 15: table `token_meta (chain, contract, name, flagged, seen_at)` `WITHOUT ROWID`, one row per token contract, written by `store.save` (a non-empty name replaces, an empty one never erases; only a flagging source such as TON sets the flag; names cut at 1,000 characters) and left-joined by `store.load`, so stored token rows carry `name` and `flagged` like network rows; on upgrade every token fetch record is made stale with `newest_block`/`newest_ts` cleared, so its next online read starts from the top and fills names — nothing is deleted, `keep-token-names`); tables `tornado_events` (key `(chain, tx, log_index)`, no commitment or nullifier hash), `tornado_senders` (`WITHOUT ROWID`), `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
+| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from; 14: the Tornado tables are rebuilt from their own rows in a compact layout, then the file is compacted once with `VACUUM` — one stderr line, nothing read again, cursors kept, and ChainRecon versions before it cannot open the store; 15: table `token_meta (chain, contract, name, flagged, seen_at)` `WITHOUT ROWID`, one row per token contract, written by `store.save` (a non-empty name replaces, an empty one never erases; only a flagging source such as TON sets the flag; names cut at 1,000 characters) and left-joined by `store.load`, so stored token rows carry `name` and `flagged` like network rows; on upgrade every token fetch record is made stale with `newest_block`/`newest_ts` cleared, so its next online read starts from the top and fills names — nothing is deleted, `keep-token-names`; 16: tables `thorchain_marks (chain, tx_hash, kind)` — a THORChain deposit, payout or other memo seen in a Bitcoin-like transaction's OP_RETURN when its history was read — and `thorchain_swaps (txid, status, fetched_at, payload)` — Midgard's actions for one inbound or outbound hash (upper-case, no `0x`), at most 64 KB, `success`/`refund`/`failed` kept, `pending` asked again after 10 minutes — both `WITHOUT ROWID` and emptied by `store clear`; on upgrade native btc/ltc/doge fetch records get `fetched_at` 0, so the next online read marks their memos, and `--offline` says such a history has no marks — `add-thorchain-swaps`); tables `tornado_events` (key `(chain, tx, log_index)`, no commitment or nullifier hash), `tornado_senders` (`WITHOUT ROWID`), `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
 | `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only); MetaMask's phishing domain list (`phishing_domains`, `phishing_sources`, written by `labels/domains.py`, about 8 MB) |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
@@ -387,6 +399,15 @@ already work this way: `trace` has `--depth` and `--branching`, history reads ta
 `--limit` (1000 by default), `gascluster.cluster` has `max_checks`, `cluster.grow`
 has `max_addresses` and `max_reads` (below), and fetched
 transfers are kept in `transfers.sqlite` (current for 24 h, `store.DEFAULT_MAX_AGE`).
+
+**THORChain swap lookups** (`add-thorchain-swaps`). One Midgard request per recognised
+THORChain transaction, at most 25 per command (`--max-swaps`, 0–200; past it the line
+says "not looked up (cap 25 reached; --max-swaps)" and the command ends with the count);
+`thorchain ADDRESS` reads 4 pages of 50 by default (`--pages`, up to 20) and says when
+more exist. Largest structure in memory: at most 1,000 Midgard actions. Results go to
+`thorchain_swaps`; `--offline` reads only that table, `--fresh` asks again. On EVM chains
+only an edge into or out of a router reads the transfer rows again (from the store), so no
+other edge costs anything; a THORChain vault is never expanded.
 
 **EVM native history pages** (`add-evm-history-paging`). Etherscan returns an
 address's newest transactions first, so a burst of dust sent to an address after

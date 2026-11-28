@@ -24,7 +24,7 @@ from typing import List, Dict, Optional, Tuple
 
 import requests
 
-from chainrecon import coinjoin, deadend
+from chainrecon import coinjoin, deadend, thorchain
 from chainrecon.config import redact
 
 NETWORKS = {
@@ -120,9 +120,20 @@ def _from_blockcypher(tx: dict) -> dict:
         "status": {"block_time": _bc_time(tx)},
         "vin": [{"prevout": {"scriptpubkey_address": first(i.get("addresses")),
                              "value": i.get("output_value") or 0}} for i in tx.get("inputs") or []],
-        "vout": [{"scriptpubkey_address": first(o.get("addresses")), "value": o.get("value") or 0}
-                 for o in tx.get("outputs") or []],
+        "vout": [_bc_out(o, first) for o in tx.get("outputs") or []],
     }
+
+
+def _bc_out(o: dict, first) -> dict:
+    """One BlockCypher output; a null-data output keeps its text (THORChain memos)."""
+    out = {"scriptpubkey_address": first(o.get("addresses")), "value": o.get("value") or 0}
+    if o.get("script_type") == "null-data":
+        out["scriptpubkey_type"] = "null-data"
+        if o.get("data_string"):
+            out["data_string"] = o["data_string"]
+        elif o.get("data_hex"):
+            out["scriptpubkey_asm"] = "OP_RETURN " + str(o["data_hex"])
+    return out
 
 
 def raw_txs(address: str, max_txs: int = 500, chain: str = "btc") -> List[dict]:
@@ -353,6 +364,12 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
         if mark:
             for r in rows[start:]:
                 r.update(mark)
+        # A THORChain deposit or payout carries its memo in OP_RETURN (spec thorchain-swaps);
+        # the mark is stored per transaction so --offline finds it again
+        tc = thorchain.memo_kind(thorchain.tx_memo(tx) or "")
+        if tc:
+            for r in rows[start:]:
+                r["thorchain"] = tc
         if len(rows) >= limit:
             break
     if dead:
