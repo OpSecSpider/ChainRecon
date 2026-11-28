@@ -1,0 +1,60 @@
+{
+ "0.1 ETH": {
+  "cursor": 26505220,
+  "duplicates_read": 0,
+  "deposit": {
+   "counted": 77996,
+   "stored": 77996,
+   "windows_differing": []
+  },
+  "withdrawal": {
+   "counted": 71393,
+   "stored": 71393,
+   "windows_differing": []
+  }
+ },
+ "1 ETH": {
+  "cursor": 26505220,
+  "duplicates_read": 0,
+  "deposit": {
+   "counted": 98665,
+   "stored": 98665,
+   "windows_differing": []
+  },
+  "withdrawal": {
+   "counted": 94409,
+   "stored": 94409,
+   "windows_differing": []
+  }
+ },
+ "10 ETH": {
+  "cursor": 26505220,
+  "duplicates_read": 0,
+  "deposit": {
+   "counted": 80587,
+   "stored": 80587,
+   "windows_differing": []
+  },
+  "withdrawal": {
+   "counted": 78266,
+   "stored": 78266,
+   "windows_differing": []
+  }
+ },
+ "100 ETH": {
+  "cursor": 26505220,
+  "duplicates_read": 0,
+  "deposit": {
+   "counted": 50643,
+   "stored": 50643,
+   "windows_differing": []
+  },
+  "withdrawal": {
+   "counted": 47848,
+   "stored": 47848,
+   "windows_differing": []
+  }
+ },
+ "requests": 603,
+ "seconds": 950
+}

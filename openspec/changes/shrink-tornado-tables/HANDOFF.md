@@ -49,6 +49,19 @@ Before: `main` ae9378e (detached worktree in the scratchpad) with `CHAINRECON_HO
 
 The by-transaction lookup now uses the primary key instead of `ix_tornado_tx` with no slowdown; the 33-deposit case is about 9 % faster. Scratch worktree and copies deleted afterwards.
 
+## 2.3 Re-count (2026-11-27)
+
+`recount_pools.py` (this folder; owner's key via `zsh -ic`, reads the store with `immutable=1`, writes nothing to it): every pool's Deposit/Withdrawal logs from its first block to the stored events cursor (26,505,220) through `etherscan.log_pages` (reads past 900–999-row pages; logs not cached), de-duplicated by (tx, log_index), counted per kind and per 100,000-block window against `SELECT COUNT(*)`. 603 requests, 950 s. Result in `recount-2026-11-27.json`.
+
+| Pool | Deposits counted / stored | Withdrawals counted / stored |
+|---|---:|---:|
+| 0.1 ETH | 77,996 / 77,996 | 71,393 / 71,393 |
+| 1 ETH | 98,665 / 98,665 | 94,409 / 94,409 |
+| 10 ETH | 80,587 / 80,587 | 78,266 / 78,266 |
+| 100 ETH | 50,643 / 50,643 | 47,848 / 47,848 |
+
+No window differs, no row read twice. The sync made before `fix-etherscan-page-size` lost nothing besides the 10 ETH gap already repaired in add-tornado-linking; no cursor rewind needed.
+
 ## Next
 
-2.3 Re-count every pool stream against `maybe_full` (owner's key).
+3.1 Docs (architecture schema 14 and size, README, ЛОКАЛЬНІ-ЗМІНИ.md), 3.2 full checks.
