@@ -12875,6 +12875,136 @@ finally:
     chains.USE_STORE, chains.OFFLINE, reads195 = saved195
     chains._READS.clear(); chains._READS.update(reads195)
 
+# ---------------------------------------------------------------- prices
+section("196. Prices go through the HTTP cache: one entry per coin, --fresh, errors not cached, no request offline, a reason for each unknown price (fix-offline-prices 1.1-1.3)")
+import time as time196
+import requests as requests196
+from chainrecon import prices as prices196, chains as chains196
+from chainrecon.fetchers import http as http196
+
+
+class Resp196:
+    def __init__(self, status=200, body=None, headers=None):
+        self.status_code, self._body, self.headers = status, body, headers or {}
+
+    def json(self):
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests196.HTTPError(f"{self.status_code}", response=self)
+
+
+CALLS196 = []
+
+
+def stub196(answer):
+    def get(url, params=None, timeout=None, headers=None):
+        CALLS196.append((url, dict(params or {})))
+        r = answer(url, params or {})
+        if isinstance(r, Exception):
+            raise r
+        return r
+    return get
+
+
+def fresh_process196():
+    prices196._cache.clear()
+    prices196.reset_status()
+
+
+saved196 = (requests196.get, time196.sleep, dict(http196.MIN_INTERVAL), http196.FRESH,
+            chains196.OFFLINE, chains196.FORCE_FRESH)
+T196 = ["0x" + f"{i:02x}" * 20 for i in range(0x60, 0x66)]
+try:
+    http196.MIN_INTERVAL["api.coingecko.com"] = 0
+    time196.sleep = lambda s: None
+    chains196.OFFLINE = chains196.FORCE_FRESH = False
+    http196.FRESH = False
+    fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(200, {"litecoin": {"usd": 80.5}}))
+    first = prices196.native_price("ltc")
+    fresh_process196()                      # a new process: the in-memory cache is gone
+    second = prices196.native_price("ltc")
+    check("a native price is cached in cache.sqlite: a new process asks no second time",
+          first == 80.5 and second == 80.5 and len(CALLS196) == 1, CALLS196)
+    check("the request goes to api.coingecko.com and carries only the coin id",
+          CALLS196[0][0] == "https://api.coingecko.com/api/v3/simple/price"
+          and CALLS196[0][1] == {"ids": "litecoin", "vs_currencies": "usd"}, CALLS196)
+    chains196.FORCE_FRESH = True
+    fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(200, {"litecoin": {"usd": 81.0}}))
+    check("--fresh asks again and stores the new price",
+          prices196.native_price("ltc") == 81.0 and len(CALLS196) == 2, CALLS196)
+    chains196.FORCE_FRESH = False
+    fresh_process196()
+    check("... and the stored price is the new one", prices196.native_price("ltc") == 81.0 and len(CALLS196) == 2)
+
+    CALLS196.clear(); fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(502, {"error": "bad gateway"}))
+    bad = prices196.token_price(T196[0], "eth", "AAA")
+    check("an HTTP 502 gives an unknown price with a reason naming CoinGecko and the status, not the URL",
+          bad is None and prices196.token_reason("eth", T196[0]) == ("failed", "price lookup failed (CoinGecko HTTP 502)"),
+          prices196.token_reason("eth", T196[0]))
+    check("... and no second request in the same command", prices196.token_price(T196[1], "eth", "BBB") is None
+          and len(CALLS196) == 1 and prices196.token_reason("eth", T196[1])[0] == "failed", CALLS196)
+    fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(200, {T196[0]: {"usd": 2.5}}))
+    check("the failed answer was not cached: the next command asks again",
+          prices196.token_price(T196[0], "eth", "AAA") == 2.5, CALLS196[-1:])
+    CALLS196.clear(); fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(200, {}))
+    check("an answer without a price is cached as no price, with its reason",
+          prices196.token_price(T196[2], "eth", "CCC") is None
+          and prices196.token_reason("eth", T196[2]) == ("no_price", "CoinGecko has no price"))
+    fresh_process196()
+    check("... and not asked again within the hour", prices196.token_price(T196[2], "eth", "CCC") is None
+          and len(CALLS196) == 1 and prices196.token_reason("eth", T196[2])[0] == "no_price", CALLS196)
+    CALLS196.clear(); fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(429, {}, {"Retry-After": "1"}))
+    prices196.native_price("doge")
+    check("a rate limit after the retries is said as such",
+          prices196.native_reason("doge") == ("failed", "price lookup failed (CoinGecko rate limit)")
+          and prices196.price_note("doge") == "USD not shown: price lookup failed (CoinGecko rate limit)",
+          prices196.native_reason("doge"))
+    fresh_process196()
+    requests196.get = stub196(lambda u, p: requests196.ConnectionError("no route"))
+    prices196.native_price("doge")
+    check("no connection is said as CoinGecko unreachable",
+          prices196.native_reason("doge") == ("failed", "price lookup failed (CoinGecko unreachable)"))
+
+    # offline: a request would fail the test
+    CALLS196.clear(); fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(200, {}))
+    old = int(time196.time()) - 3 * 86400
+    http196.cache_put(prices196._token_key("eth", T196[3]), {"usd": 7.0})
+    conn = http196._db(); conn.execute("UPDATE cache SET ts=? WHERE key=?", (old, prices196._token_key("eth", T196[3])))
+    conn.commit(); conn.close()
+    chains196.OFFLINE = True
+    got = prices196.token_prices([{"contract": T196[3], "symbol": "DDD"}, {"contract": T196[4], "symbol": "EEE"}], "eth")
+    check("offline: a three-day-old cached price is used, an uncached one is unknown, and nothing is requested",
+          got == {T196[3]: 7.0, T196[4]: None} and CALLS196 == [], (got, CALLS196))
+    check("... the unknown one says it was not fetched offline, the oldest cached time is kept",
+          prices196.token_reason("eth", T196[4]) == ("offline", "not fetched, working offline")
+          and prices196.oldest_cached() == old)
+    prices196.native_price("sol")
+    check("offline: an uncached native price makes no request and gives the offline note",
+          CALLS196 == [] and prices196.price_note("sol") == "USD not shown: prices not fetched (working offline)")
+    chains196.FORCE_FRESH = http196.FRESH = True
+    fresh_process196()
+    check("--offline with --fresh still requests nothing and reads the cache",
+          prices196.token_price(T196[3], "eth", "DDD") == 7.0 and prices196.native_price("sol") is None
+          and CALLS196 == [], CALLS196)
+    check("a real stablecoin is $1 offline too, a fake one is not",
+          prices196.token_price(assets.resolve_asset("usdt", "eth")["contract"], "eth", "USDT") == 1.0
+          and prices196.token_price(T196[5], "eth", "USDT") is None and CALLS196 == [])
+finally:
+    (requests196.get, time196.sleep, mi196, http196.FRESH, chains196.OFFLINE, chains196.FORCE_FRESH) = saved196
+    http196.MIN_INTERVAL.clear(); http196.MIN_INTERVAL.update(mi196)
+    fresh_process196()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

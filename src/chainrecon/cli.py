@@ -66,6 +66,7 @@ def _main(
     chains_mod.FORCE_FRESH = fresh
     chains_mod.OFFLINE = offline
     chains_mod.HISTORY_PAGES = history_pages
+    prices.reset_status()          # why a price is unknown is said per command
 
 from chainrecon import chains as chains_mod
 
