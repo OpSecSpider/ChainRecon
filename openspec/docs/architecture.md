@@ -337,7 +337,11 @@ and filters still read the type).
 | sol | `solana.py` | api.mainnet-beta.solana.com or `CHAINRECON_SOLANA_RPC` | none |
 | ton | `ton.py` | toncenter.com | `TONCENTER_API_KEY`, optional |
 
-Other hosts: api.coingecko.com (prices), tonapi.io and apilist.tronscanapi.com
+Other hosts: api.coingecko.com (native coin prices, keyless, 2.5 s apart; only the
+coin id is sent) and coins.llama.fi (DefiLlama token prices, keyless, 1.0 s apart,
+`{chain}:{contract}` up to 100 per request, at most 2,000 tokens per command; never the
+address), both through `fetchers/http.py` with one `cache.sqlite` entry per coin for an
+hour and no further request to a service after it failed in the same command; tonapi.io and apilist.tronscanapi.com
 (explorer tags; Tronscan only with `TRONSCAN_API_KEY`), ethereum-rpc.publicnode.com
 or `CHAINRECON_ETH_RPC` (stablecoin freeze checks), api.telegram.org
 (`watch run --telegram` only).
@@ -637,6 +641,8 @@ fuzzy and path entries, about 2,000 strings.
 ## Global modes
 
 - `--offline` (`chains.OFFLINE`): answer only from `transfers.sqlite`; never fetch.
+  Prices come only from `cache.sqlite` (any age) or are unknown and said so
+  (`prices.price_note`); balances and tonapi/Tronscan enrichment still fetch.
 - `--fresh` (`chains.FORCE_FRESH`, `http.FRESH`): skip the store and HTTP caches,
   still store what is fetched. `watch` and `case refresh` always read fresh.
 

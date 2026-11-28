@@ -110,6 +110,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
 
     @app.before_request
     def _same_origin_only():
+        prices.reset_status()      # why a price is unknown is said per request
         # Any web page in the browser can send requests to 127.0.0.1. Each API call
         # spends the user's API-key quota and is logged by the upstream services, so
         # only the page this server itself serves may make them.
@@ -281,6 +282,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "address": addr, "chain": chain,
             "balance": round(bal, 8),
             "balance_usd": prices.usd(bal, price),
+            "price_note": prices.price_note(chain),
             "symbol": chains.symbol(chain),
             # rows of CoinJoin rounds are mixing, not transfers to counterparties
             "txs": sum(1 for r in rows if r.get("kind") != "coinjoin"),

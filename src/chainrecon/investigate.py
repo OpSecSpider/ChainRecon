@@ -62,6 +62,9 @@ def analyse(address: str, chain: str = "eth", asset: Optional[dict] = None,
     except chains.ChainError as e:
         result["errors"].append(str(e))
         result["tree"], result["findings"] = None, []
+    note = prices.price_note(chain, asset)
+    if note:
+        result["errors"].append(note)
 
     # where did the money end up?
     types = {f["type"] for f in result["findings"]}

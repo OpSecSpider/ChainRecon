@@ -162,6 +162,10 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         _edge_evidence(graph, chain, asset)
     except chains.ChainError as e:
         errors.append(f"trace: {e}")
+    # USD figures missing because prices were not fetched (offline) or the lookup failed
+    price_note = prices.price_note(chain, asset)
+    if price_note:
+        errors.append(f"prices: {price_note}")
 
     try:
         assessment = assess_mod.assess(address, chain, asset)
@@ -240,6 +244,7 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         "top_counterparties": counterparties,
         "tree_text": tree_text,
         "errors": errors,
+        "price_note": price_note,
     }
 
 
@@ -357,6 +362,8 @@ def _render_md(d: dict, json_name: str) -> str:
             weak = f" ({audit.WEAK})" if not heur and _weak(d, f["address"]) else ""
             L.append(f"| {_md(f['label'])}{memo}{weak} | {_md(f['type'])}{kind} | {f['risk']}/100 | {f['value_reached']} "
                      f"{_md(f.get('symbol', ''))} | {prices.fmt_usd(f.get('usd_reached'))} |\n")
+        if d.get("price_note"):
+            L.append(f"\n_{_md(d['price_note'])}_\n")
         L += _md_coinjoin(d)
         L += _md_deadends(d)
     else:

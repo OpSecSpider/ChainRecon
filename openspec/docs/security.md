@@ -75,8 +75,10 @@ Any web page in the user's browser can send requests to 127.0.0.1. So:
 
 ## Privacy
 
-Every address the user investigates is sent to the chain's API and, for prices
-and labels, to CoinGecko, tonapi and Tronscan. `update-labels` sends no address:
+Every address the user investigates is sent to the chain's API and, for labels,
+to tonapi and Tronscan. CoinGecko receives native coin ids only; DefiLlama
+(coins.llama.fi) receives the contracts of tokens the address holds, which
+together can point to the wallet, but not the address itself. `update-labels` sends no address:
 it only downloads from raw.githubusercontent.com, github.com / codeload.github.com,
 zenodo.org, with `--okx`, www.okx.com / static.okx.com and, with `--opensanctions`,
 data.opensanctions.org (public dataset files over https; no address, key or user data
@@ -90,9 +92,10 @@ ChainRecon also calls mempool.space's Lightning index
 received the address; no address is in that request. It is not called with
 `--offline`, nor for Litecoin or Dogecoin.
 
-**Known gap:** `--offline` covers transfer histories and freeze checks only.
-Balances (`chains.balance`), CoinGecko prices and tonapi/Tronscan enrichment still
-contact the network, so an "offline" run can still send the address out. See
+**Known gap:** `--offline` covers transfer histories, freeze checks and prices
+(cache only, change `fix-offline-prices`). Balances (`chains.balance`) and
+tonapi/Tronscan enrichment still contact the network, so an "offline" run can
+still send the address out. See
 `openspec/specs/network-access/spec.md`.
 
 ## Supply chain

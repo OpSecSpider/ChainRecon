@@ -471,13 +471,34 @@ def holdings_table(address: str, chain: str, holdings: list, show_all: bool = Fa
     """Token holdings with per-token and total USD value.
 
     Spam and counterfeit tokens (see spam.py) are left out unless `show_all`;
-    they never count towards the total either way.
+    they never count towards the total either way. Prices are looked up once, in
+    batches (prices.token_prices); a token without a price shows '—', the caption
+    says why, and the total is then the total of priced tokens only.
     """
     hidden = [h for h in holdings if h.get("spam")]
     shown = holdings if show_all else [h for h in holdings if not h.get("spam")]
+    real = [h for h in holdings if not h.get("spam")]
+    price_of = prices.token_prices(real, chain)
+    unpriced: dict = {}
+    for h in real:
+        if price_of.get((h["contract"] or "").lower()) is None:
+            why = prices.token_reason(chain, h["contract"])
+            words = why[1] if why else "DefiLlama has no price"
+            unpriced[words] = unpriced.get(words, 0) + 1
+    caption = []
+    if hidden and not show_all:
+        caption.append(f"{len(hidden)} spam or counterfeit token(s) hidden — --all shows them")
+    for words, n in unpriced.items():
+        if words.startswith("over the "):
+            caption.append(f"{n} token(s) not priced: {words}")
+        else:
+            caption.append(f"{n} token(s) without a price: {words}")
+    oldest = prices.oldest_cached()
+    if oldest is not None:
+        caption.append("prices from local cache, oldest "
+                       + datetime.fromtimestamp(oldest, timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
     t = Table(title=f"Token holdings — {address}  ({chain})", header_style="bold",
-              caption=(f"{len(hidden)} spam or counterfeit token(s) hidden — --all shows them"
-                       if hidden and not show_all else None))
+              caption="\n".join(caption) or None)
     t.add_column("Token")
     t.add_column("Amount", justify="right")
     t.add_column("USD", justify="right")
@@ -489,7 +510,7 @@ def holdings_table(address: str, chain: str, holdings: list, show_all: bool = Fa
         if h.get("spam"):
             usd = None
         else:
-            usd = prices.usd(h["net"], prices.token_price(h["contract"], chain, h["symbol"]))
+            usd = prices.usd(h["net"], price_of.get((h["contract"] or "").lower()))
         if usd is not None:
             total += usd
         cells = [untrusted.rich(h["symbol"]), f"{h['net']:.4f}", prices.fmt_usd(usd), str(h["txs"])]
@@ -497,7 +518,8 @@ def holdings_table(address: str, chain: str, holdings: list, show_all: bool = Fa
             cells.append(f"[red]{untrusted.rich(h['spam'])}[/red]" if h.get("spam") else "")
         t.add_row(*cells)
     t.add_section()
-    t.add_row("[bold]Total[/bold]", "", f"[bold]{prices.fmt_usd(total)}[/bold]", "",
+    label = "Total (priced tokens)" if unpriced else "Total"
+    t.add_row(f"[bold]{label}[/bold]", "", f"[bold]{prices.fmt_usd(total)}[/bold]", "",
               *([""] if show_all else []))
     return t
 

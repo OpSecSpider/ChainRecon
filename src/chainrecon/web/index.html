@@ -1096,6 +1096,7 @@ async function inspect(addr){
       `<a class="btnlink" href="${safeUrl(addrUrl(addr))}" target="_blank" rel="noopener">Open on explorer ↗</a>`);
     h+=card('Profile',
       kv('balance',`${esc(p.balance)} ${esc(p.symbol||'')} ≈ ${fmtUsd(p.balance_usd)}`)+
+      (p.price_note?kv('USD',esc(p.price_note)):'')+
       kv('transfers',p.txs)+
       kv('first seen',fmtTs(p.first_seen))+
       kv('last seen',fmtTs(p.last_seen)));
