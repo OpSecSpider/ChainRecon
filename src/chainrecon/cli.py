@@ -938,15 +938,16 @@ def update_labels(
             console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] addresses")
         if note:
             console.print(f"    [dim]{_t(note)}[/dim]")
-    # add-phishing-domains: MetaMask's list of phishing sites (domains, not addresses)
+    # add-phishing-domains, add-scamsniffer-domains: lists of phishing sites
+    # (domains, not addresses), each downloaded and kept on its own
     from chainrecon.labels import domains as _domains
-    name, cnt, err, note = _domains.update()
-    if err:
-        console.print(f"  [red]✗[/red] {name}: {_t(err)}")
-    else:
-        console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] blocked domains")
-    if note:
-        console.print(f"    [dim]{_t(note)}[/dim]")
+    for name, cnt, err, note in _domains.update_all():
+        if err:
+            console.print(f"  [red]✗[/red] {name}: {_t(err)}")
+        else:
+            console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] blocked domains")
+        if note:
+            console.print(f"    [dim]{_t(note)}[/dim]")
     if opensanctions_:
         from chainrecon.labels import opensanctions
         console.print(f"  [yellow]{_t(opensanctions.LICENCE_NOTE)}[/yellow]")
@@ -1324,12 +1325,13 @@ def tornado_link(
     console.print(render.tornado_link_report(res))
 
 
-domain_app = typer.Typer(help="Websites: is a domain on MetaMask's phishing list? Offline; "
-                              "no domain is sent anywhere.")
+domain_app = typer.Typer(help="Websites: is a domain on MetaMask's or ScamSniffer's phishing list? "
+                              "Offline; no domain is sent anywhere.")
 app.add_typer(domain_app, name="domain")
 
 _DOMAIN_STYLE = {"blocked": "bold red", "blocked-page": "bold red", "lookalike": "yellow",
-                 "allowlisted": "green", "unlisted": "dim", "no-list": "yellow", "not-a-domain": "dim"}
+                 "disputed": "yellow", "allowlisted": "green", "unlisted": "dim", "no-list": "yellow",
+                 "not-a-domain": "dim"}
 
 
 @domain_app.command("check")
@@ -1337,9 +1339,9 @@ def domain_check(
     inputs: List[str] = typer.Argument(..., help="Domains or URLs, e.g. claim-x.app or https://claim-x.app/airdrop"),
     as_json: bool = typer.Option(False, "--json", help="Print as JSON"),
 ):
-    """Is this website a known phishing site? Answers from the list `update-labels` downloaded
-    (MetaMask eth-phishing-detect). A site missing from the list may still be phishing; a match
-    is about the website, never a label on an address."""
+    """Is this website a known phishing site? Answers from the lists `update-labels` downloaded
+    (MetaMask eth-phishing-detect, ScamSniffer), naming each list that matched. A site missing
+    from them may still be phishing; a match is about the website, never a label on an address."""
     from chainrecon.labels import domains as domains_mod
     if len(inputs) > domains_mod.MAX_INPUTS:
         console.print(f"[red]At most {domains_mod.MAX_INPUTS:,} domains per run[/red] "
@@ -1347,8 +1349,7 @@ def domain_check(
         raise typer.Exit(2)
     results = [domains_mod.check(x) for x in inputs]
     if as_json:
-        typer.echo(json.dumps({"source": domains_mod.TITLE, "url": domains_mod.URL,
-                               "licence": domains_mod.LICENCE, "results": results}, indent=2))
+        typer.echo(json.dumps({"sources": domains_mod.sources_info(), "results": results}, indent=2))
         return
     for r in results:
         shown = r["host"] + (f"/{r['path']}" if r["path"] else "") if r["host"] else r["input"]

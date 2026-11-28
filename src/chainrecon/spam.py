@@ -83,9 +83,10 @@ def verdict(chain: str, contract: str, symbol: str, name: str = "",
         return f"link in its name ({found})"
     if hit and hit["verdict"] in ("blocked", "blocked-page"):
         # a TLD the link pattern does not know (.dev, .sbs …), but the site is on
-        # MetaMask's phishing list (add-phishing-domains decision 7)
+        # a downloaded phishing domain list (add-phishing-domains decision 7,
+        # add-scamsniffer-domains decision 5)
         shown = hit["host"] + (f"/{hit['path']}" if hit["path"] else "")
-        return f"link to a known phishing domain in its name ({shown}, {_domains().TITLE})"
+        return f"link to a known phishing domain in its name ({shown}, {_domains().lists_named(hit)})"
     if _BAIT.search(text):
         return f"bait word in its name ({_BAIT.search(text).group(0)})"
     tick = _ticker(symbol)
@@ -104,7 +105,7 @@ def _domains():
 
 def _phishing(text: str) -> Optional[dict]:
     """A blocked (or look-alike) domain named in a token's text, from the local
-    phishing domain list; None without the list."""
+    phishing domain lists; None without a list. A disputed domain is not returned."""
     import sqlite3
     try:
         return _domains().flagged_in(text, lookalikes=True)

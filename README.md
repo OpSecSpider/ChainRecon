@@ -856,8 +856,10 @@ local DB in `~/.chainrecon/`:
 
 - **ScamSniffer's phishing blacklist** — about 2,500 EVM addresses of
   phishing sites and wallet drainers, kept by a security team whose lists
-  wallets such as Rabby and Phantom use. Updated daily, published with a
-  7-day delay. Labelled `scam`.
+  wallets such as Rabby and Phantom use. Labelled `scam`. ScamSniffer stopped
+  updating this address file in February 2024 (it now publishes domains, see
+  below); the entries are still imported and `labels why` says the list is
+  frozen.
 - **The OFAC SDN list** — sanctioned addresses on every chain ChainRecon
   traces (Bitcoin, Ethereum and EVM chains, Tron, Litecoin, Solana, USDT/USDC
   on any of them); addresses on other chains (Monero, Zcash, …) are counted
@@ -902,37 +904,50 @@ be read stores nothing: the previous copy stays, and `update-labels` says how
 many addresses it holds and when it was imported. For every list it prints the
 count, the licence and how many entries were skipped and why, or the error. The
 lists are fetched on your machine rather than shipped with ChainRecon
-(ScamSniffer's is GPL-licensed, and both change daily); run `update-labels` now
-and then. The curated seed wins on conflicts, so richer names survive. Add
+(ScamSniffer's is GPL-licensed, and OFAC's changes often); run `update-labels`
+now and then. The curated seed wins on conflicts, so richer names survive. Add
 sources in `labels/labels.py` → `SOURCES`.
 
 ### Phishing domains (websites, not addresses)
 
 Victims usually name a website, not an address: "I connected my wallet on
-claim-x.app". `update-labels` also downloads **MetaMask's eth-phishing-detect
-list** (github.com/MetaMask/eth-phishing-detect, `src/config.json`; about 121,000
-blocked domains and pages, 59 allowed sites, 8 well-known sites watched for
-look-alikes; updated several times a day; licence DBAD 1.2 — thanks to MetaMask
-and its contributors). It is downloaded on your machine (about 3.6 MB, 8 MB in the
-local database), never shipped, and a failed or truncated download keeps the
-previous copy.
+claim-x.app". `update-labels` also downloads two lists of phishing websites:
+
+- **MetaMask's eth-phishing-detect list** (github.com/MetaMask/eth-phishing-detect,
+  `src/config.json`; about 121,000 blocked domains and pages, 59 allowed sites,
+  8 well-known sites watched for look-alikes; updated several times a day;
+  licence DBAD 1.2 — thanks to MetaMask and its contributors). About 3.6 MB.
+- **ScamSniffer's domain blocklist** (github.com/scamsniffer/scam-database,
+  `blacklist/domains.json`; about 363,000 crypto-phishing hosts, many of them
+  drainer pages on free hosting such as `*.pages.dev` and `*.vercel.app`; updated
+  daily and **published with a 7-day delay**; licence GPL-3.0 — thanks to
+  ScamSniffer). About 9 MB. Only about 10,000 hosts are on both lists.
+
+Both are downloaded on your machine (about 23 MB in the local database together),
+never shipped. Each is checked and replaced on its own: a failed or truncated
+download keeps that list's previous copy and does not touch the other.
 
 ```bash
 chainrecon domain check https://login.claim-x.app/airdrop opensea.xyz
-chainrecon domain check claim-x.app --json     # source, licence, download date, entry matched
+chainrecon domain check claim-x.app --json     # both lists, and per answer which matched, when, which entry
 ```
 
-Answers come from your local copy, by MetaMask's own rules, and no domain is sent
-anywhere:
+Answers come from your local copies, by MetaMask's own rules, and no domain is
+sent anywhere. Every answer names the list(s) behind it and their download date:
 
-- **known phishing domain** — the site or a parent domain is on the blocklist
-  (`login.claim-x.app` matches `claim-x.app`); **known phishing page** — a listed
-  page such as `sites.google.com/view/…`;
+- **known phishing domain** — the site or a parent domain is on a blocklist
+  (`login.claim-x.app` matches `claim-x.app`), naming each list that has it;
+  **known phishing page** — a listed page such as `sites.google.com/view/…`;
 - **looks like opensea.io** — the name without its ending is one letter away from
   a site MetaMask watches (`opensea.xyz`, `opensee.io`), or is that site spelt with
   Cyrillic look-alike letters. A possible impersonation, not a listing;
-- **allowlisted** — MetaMask allows it (this wins over a blocked parent);
-- **not on the list** — which proves nothing: new phishing sites appear every day.
+- **allowlisted** — MetaMask allows it (this wins over a blocked parent on
+  MetaMask's own list);
+- **disputed** — MetaMask allows it but ScamSniffer lists it (on 27 November 2026:
+  `metamask.com`, `opensea.app`, `imtoken.metamask.tools`). Both are shown; check the
+  site yourself. A disputed domain never hides a token;
+- **not on the lists** — which proves nothing: new phishing sites appear every
+  day, and ScamSniffer's public list is a week behind.
 
 The same check runs where ChainRecon meets a website: a token whose name is a link
 (`tokens --all`: "link in its name (usdtunlock.com) — known phishing domain")
@@ -943,9 +958,11 @@ one the link rule does not know — and the notes of a case (`case show` and
 A listed domain is a fact about a website, with its source and date. It never
 labels an address and never changes a risk score: the wallet that received a
 link-bait token is usually the target, not the sender. If a domain is listed
-wrongly, report it to MetaMask/eth-phishing-detect (its history shows why an entry
-was added: `git log -S example.com -- src/config.json`); the fix arrives with the
-next `update-labels`.
+wrongly, report it to the list that has it: MetaMask/eth-phishing-detect (its
+history shows why an entry was added: `git log -S example.com -- src/config.json`),
+or ScamSniffer with an issue titled `[Legitimate Site Blocked] <domain>` at
+github.com/scamsniffer/scam-database (its JSON is generated, so pull requests are
+overwritten). The fix arrives with the next `update-labels`.
 
 **Sanctions are current, not historical.** Only the latest OFAC download makes an
 address `sanctioned`. GraphSense, eth-labels and wallet-attribution keep old
@@ -1273,7 +1290,7 @@ licence, dates and strength (`chainrecon labels why ADDRESS`); weak ones are
 marked. Check the source before you act on a label — a wrong label can get
 someone's withdrawal frozen. Heuristic leads — clusters, off-ramps, Tornado Cash
 pairings — are not labels at all: each names its method and confidence, and none
-is evidence on its own. A domain on MetaMask's phishing list is about a website,
+is evidence on its own. A domain on MetaMask's or ScamSniffer's phishing list is about a website,
 not about any wallet. A hack incident is context too: it names what its sources
 state about a theft and labels no address.
 

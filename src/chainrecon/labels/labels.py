@@ -10,7 +10,8 @@ Two layers:
      phishing blacklist) into the labels
      SQLite database (bulk.py), one row per (address, dataset) with provenance.
      They are fetched on the user's machine rather than shipped: ScamSniffer's
-     list is GPL-licensed, and both change daily. GraphSense's public TagPacks
+     list is GPL-licensed (and frozen upstream since February 2024), OFAC's
+     changes often. GraphSense's public TagPacks
      are imported too when PyYAML is installed (`pip install -e ".[labels]"`), and
      eth-labels' EVM account labels (scraped from Etherscan-family explorers,
      stored as weak: strength 1), and wallet-attribution's rows from upstreams
@@ -61,7 +62,10 @@ SOURCES: List[dict] = [
         "label": "Phishing (ScamSniffer blacklist)",
         "type": "scam",
         "source": ("ScamSniffer phishing address blacklist (github.com/scamsniffer/scam-database, "
-                   "blacklist/address.json; published with a 7-day delay)"),
+                   "blacklist/address.json; not updated upstream since February 2024)"),
+        # add-scamsniffer-domains decision 7: ScamSniffer's README says address.json
+        # is no longer updated; the entries were reports when made, so they stay
+        "upstream_note": "not updated upstream since February 2024 (ScamSniffer now publishes domains only)",
         "source_kind": "research",
         "dataset": "scamsniffer",
         "chain": "evm",
@@ -1123,7 +1127,8 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
             results.append((src["name"], 0, f"could not store the list: {e}; {_kept(src)}", note))
             continue
         results.append((src["name"], n, None,
-                        f"licence: {src['licence']}" + (f"; {note}" if note else "")))
+                        f"licence: {src['licence']}" + (f"; {note}" if note else "")
+                        + (f"; {src['upstream_note']}" if src.get("upstream_note") else "")))
         if src["dataset"] in ("graphsense-tagpacks", WA_DATASET):
             rematch = True
     global LAST_MATCH

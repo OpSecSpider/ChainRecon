@@ -343,9 +343,11 @@ def _domains_lines(dd: dict) -> List[tuple]:
 def _domains_note(dd: dict) -> str:
     if not dd.get("list"):
         return domains_mod.NO_LIST
-    return (f"Checked against {dd['source']} (downloaded {dd['downloaded']}, licence {dd['licence']}) on this "
-            "machine. A listed site is a fact about the website; it labels no address. A site missing from "
-            "the list may still be phishing.")
+    lists = "; ".join(f"{s['title']} (downloaded {s['downloaded']}, licence {s['licence']})"
+                      for s in dd.get("sources") or [])
+    return (f"Checked against {lists} on this machine. A listed site is a fact about the website; it "
+            "labels no address. A site missing from the lists may still be phishing; ScamSniffer's public "
+            "list lags by 7 days.")
 
 
 def _domains_html(dd: dict) -> List[str]:
