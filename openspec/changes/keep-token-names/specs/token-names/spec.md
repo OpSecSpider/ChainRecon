@@ -31,8 +31,8 @@ On first use after this change, ChainRecon SHALL mark every stored token history
 - **THEN** that history is read again from its newest transfers, and junk tokens among them are judged by their names
 
 ### Requirement: Stored token names stay untrusted text
-A stored token name SHALL be kept as given up to 1,000 characters and SHALL reach output only as escaped text in HTML and neutralised text in CSV, as token symbols do.
+A stored token name SHALL be kept as given up to 1,000 characters. A stored name SHALL reach output no further than a name read from the network does: only inside a junk reason, which quotes nothing of the name but the matched link, handle or bait word, and as escaped text in terminal and HTML output.
 
-#### Scenario: Markup in a stored name
-- **WHEN** a stored token is named `<img src=x onerror=alert(1)>` and the web token list is shown
-- **THEN** the name appears as text and no element is created
+#### Scenario: Markup in a stored name and symbol
+- **WHEN** a stored token has the symbol `[b]GIFT` and the name `<img src=x onerror=alert(1)> [red]claim[/red] at evil-bait.com`, and `tokens --all` is run from the store
+- **THEN** the symbol is printed as the literal text `[b]GIFT`, the reason names `evil-bait.com`, and neither the `<img` tag nor the `[red]` markup appears in the output

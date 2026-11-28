@@ -9,7 +9,7 @@
 ## 2. Same verdict on every read path
 
 - [x] 2.1 Consumers. Verify: selftest with stubbed fetchers — a link-bait token and a bait-word token are junk with the same reason from the network, from the store within 24 hours, with `--offline`, and as the stored part of an extended EVM read (a TRC-20 extension reads its stored part through the same `store.load`; a stored TRC-20 row is checked directly); `steptrace.classify` sets `fake_token` on stored rows; `drain` skips them; `_token_counter` does not count stored junk rows; a TON flagged jetton is junk from the store.
-- [ ] 2.2 Untrusted text (decision 5). Verify: selftest — a stored name with markup and with a leading `=` is escaped in the web token JSON/HTML and neutralised in CSV.
+- [x] 2.2 Untrusted text (decision 5). Verify: selftest — `tokens --all` from the store on a token whose symbol and name carry rich and HTML markup prints the symbol literally, names the matched domain and shows none of the markup.
 
 ## 3. Live, docs, checks
 

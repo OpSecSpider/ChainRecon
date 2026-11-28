@@ -12851,6 +12851,30 @@ finally:
      chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, reads194) = saved194
     chains._READS.clear(); chains._READS.update(reads194)
 
+section("195. A stored token name stays untrusted text: `tokens --all` from the store prints the symbol literally, names the matched domain, shows no markup of the name (keep-token-names 2.2)")
+real195 = store.DB_PATH
+saved195 = (chains.USE_STORE, chains.OFFLINE, dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr195-")) / "transfers.sqlite"
+SEED195, BAIT195 = "0x" + "e8" * 20, "0x" + "b8" * 20
+try:
+    chains.USE_STORE, chains.OFFLINE = True, True
+    chains._READS.clear()
+    store.save("eth", SEED195, [{"from": "0x" + "d8" * 20, "to": SEED195, "value": 1000.0, "timestamp": 1_700_000_000,
+                                 "hash": "0x" + "95" * 32, "symbol": "[b]GIFT", "contract": BAIT195,
+                                 "name": "<img src=x onerror=alert(1)> [red]claim[/red] at evil-bait.com"}], "*")
+    hidden195 = " ".join(Runner178().invoke(cli178.app, ["tokens", SEED195, "--chain", "eth"],
+                                            env={"COLUMNS": "200"}).output.split())
+    all195 = " ".join(Runner178().invoke(cli178.app, ["tokens", SEED195, "--chain", "eth", "--all"],
+                                         env={"COLUMNS": "200"}).output.split())
+    check("without --all the stored junk token is hidden", "1 spam or counterfeit token(s) hidden" in hidden195, hidden195[-300:])
+    check("--all: the symbol is printed literally, the reason names the domain, no markup of the name appears",
+          "[b]GIFT" in all195 and "link in its name (evil-bait.com)" in all195
+          and "<img" not in all195 and "[red]" not in all195 and "onerror" not in all195, all195[-400:])
+finally:
+    store.DB_PATH = real195
+    chains.USE_STORE, chains.OFFLINE, reads195 = saved195
+    chains._READS.clear(); chains._READS.update(reads195)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -47,7 +47,7 @@ Rejected: deleting token rows and records (as versions 4–9 did for other chain
 
 ### 5. Untrusted text
 
-Names are attacker-controlled, like symbols. Nothing new reaches output: the places that print names (`tokens` table, web token list) already escape them through `untrusted`; selftest checks a stored name with markup and a CSV formula prefix comes out escaped/neutralised in `tokens` text and the web JSON.
+Names are attacker-controlled, like symbols. Nothing new reaches output: no command or page prints a token's name; `spam.verdict` quotes only what its patterns matched (a link of letters, digits, dots and dashes, a handle, a bait word), and the `tokens` table prints reasons and symbols through `untrusted.rich`. Stored rows now carry `name` into the step-trace JSON exactly as network rows already did; the page does not show it. Selftest checks `tokens --all` from the store on a name and symbol with HTML and rich markup.
 
 ### 6. Size and speed
 
