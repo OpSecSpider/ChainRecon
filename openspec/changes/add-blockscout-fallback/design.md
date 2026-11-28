@@ -1,0 +1,46 @@
+# Design
+
+## Context
+
+Every EVM read goes through `fetchers/etherscan.py:_call(chain, params)`: `txlist`, `txlistinternal`, `tokentx`, `balance`, `getLogs`, `eth_blockNumber`. Callers (`chains.py`, `funder.py`, `bridges.py`, `trace.py`, `tornado.py`) never build URLs. Etherscan errors are raised and never cached; "No transactions found" is an empty list. Figures below are from the live check of 2026-11-27 (proposal table).
+
+## Decisions
+
+### 1. Route inside `_call`, not a new fetcher
+
+Blockscout's `/api` takes the same `module`/`action` parameters and answers `{"status","message","result"}` in the same shape, with extra fields (`L1Fee…`) that ChainRecon ignores. Routing in `_call` keeps one code path for paging, `maybe_full`, `log_pages` and error handling. No `chainid` and no `apikey` are sent to Blockscout; the base URL comes from `config.BLOCKSCOUT_API[chain]`.
+
+### 2. When Blockscout is used
+
+For a chain in `BLOCKSCOUT_API`:
+
+- no `ETHERSCAN_API_KEY` → Blockscout, without asking Etherscan;
+- a key → Etherscan first; if it answers "not supported for this chain" (the paid-plan error), that chain switches to Blockscout for the rest of the process, the request is repeated there, and one line goes to stderr ("Etherscan's free plan does not cover optimism; reading it from explorer.optimism.io (Blockscout), no key sent").
+
+A paid plan therefore keeps Etherscan, a free key costs one extra request per run, and no key costs none. The switch is held in a module-level set, not stored: a user who upgrades the plan gets Etherscan on the next run. Other Etherscan failures (HTTP error, rate limit, outage) do not switch: Blockscout is not a general fallback, so a result never silently mixes sources because of a hiccup.
+
+For chains not in `BLOCKSCOUT_API` (bsc, base) nothing changes except the paid-plan message, which adds that no keyless source is available for that chain.
+
+### 3. Page size stays 1,000
+
+Blockscout returns up to 10,000 rows per `txlist` call. ChainRecon keeps asking for `min(limit, MAX_OFFSET)` = 1,000 at most, so a page means the same thing on both sources, `maybe_full` and the history cache behave alike, and the reference-case stubs need no second model. Larger pages would save requests on busy addresses only; not worth a second paging rule now.
+
+### 4. `status: "2"` (internal transactions not processed)
+
+Blockscout indexes internal transactions after blocks; for recent blocks `txlistinternal` answers status 2 with the rows it has. `_call` treats status 2 as a valid answer (not an error), never caches it, and marks it (`data["_incomplete"] = True`). `_history` passes the flag up; `_evm_list` then sets the list `cut` (never `complete`) with the note "the explorer has not finished indexing internal transactions". A stored history from such a read is therefore not trusted as complete and is extended on the next read.
+
+### 5. Cache keys
+
+`blockscout:{chain}:{sorted params}` instead of `{chain}:{sorted params}`. The two sources can disagree for a moment (indexing lag), and the prefix keeps one from answering for the other. Existing Etherscan cache rows are untouched.
+
+### 6. Rate limit and errors
+
+Own `_last_call` timer for Blockscout with `MIN_INTERVAL_BLOCKSCOUT = 0.25`. HTTP 429 (Blockscout's limit answer) is retried up to four times with `1 + try` seconds, like Etherscan's "rate limit" message; then `EtherscanError("Blockscout (explorer.optimism.io) request failed: 429 …")`. Errors name Blockscout and the host; the URL holds no secret, so it stays readable. `EtherscanError` keeps its name (callers catch it), only the text changes.
+
+### 7. Where the source shows
+
+`chainrecon chains` lists the instance. The paid-plan stderr line says which host is used. A case file's sources section (where Etherscan is named for EVM chains) names Blockscout for optimism when it was read there. No new field in JSON output.
+
+### 8. Base and BSC
+
+Base's official instance answers a Cloudflare JS challenge to non-browser clients (checked with curl and a requests user agent); passing it would mean bypassing bot detection, which ChainRecon will not do. BNB Chain has no official Blockscout instance; third-party Etherscan-compatible APIs for it (e.g. NodeReal) need a key. Both are left out; the table makes adding a working instance a one-line change plus a live check.
