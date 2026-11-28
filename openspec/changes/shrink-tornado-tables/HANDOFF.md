@@ -18,6 +18,25 @@ Approved by the owner 2026-11-27 ("Так, починай").
 
 `store._tornado_compact` at `user_version < 14`: a store whose `tornado_events` has no `note` (new, or created in the new layout) only sets the version. Otherwise, in one explicit transaction: build `tornado_events_v14` / `tornado_senders_v14` from `_TORNADO_TABLES`, copy rows (`_TORNADO_V14_COPY`), drop the old tables (their indexes go with them), rename, version 14; then `VACUUM` outside the transaction (a failure there is one stderr line, data intact). One stderr line before, only when there are rows. `tornado_sync` untouched. Section 155's version check is now "13 or later". New section 186 (8 checks: failed copy rolled back to 13 with rows, upgrade keeps counts and cursors, new indexes, message once, silent second open and empty store). Selftest 1608/0.
 
+## 2.1 Owner's database upgraded (2026-11-27)
+
+Copy first: `~/.chainrecon/transfers.sqlite.v13-backup-2026-11-27` (478,691,328 bytes, version 13, `integrity_check` ok, same counts as the store). Kept until the change is merged; it is also the old-schema input for 2.2.
+
+Upgrade by opening the store with this branch's code: one stderr line ("906,436 rows"), 7.8 s wall (user 2.7 s, sys 4.7 s). Size 478,691,328 → 326,877,184 bytes (−31.7 %, −151.8 MB). After: version 14, `integrity_check` ok, indexes `ix_tornado_events`, `ix_tornado_recipient`, `ix_tornado_sender` (no `ix_tornado_tx`).
+
+Rows per pool and kind, before = after:
+
+| Pool | Deposits | Withdrawals |
+|---|---:|---:|
+| 0.1 ETH `0x12d66f87…` | 77,996 | 71,393 |
+| 1 ETH `0x47ce0c6e…` | 98,665 | 94,409 |
+| 10 ETH `0x910cbd52…` | 80,587 | 78,266 |
+| 100 ETH `0xa160cdab…` | 50,643 | 47,848 |
+
+`tornado_senders` 306,629 = 306,629. All 11 `tornado_sync` cursors identical (block 26,505,220).
+
+Note: after the VACUUM the store has no `-shm` file, so `sqlite3 'file:…?mode=ro'` cannot open it; use `immutable=1` (or a normal open) for read-only checks.
+
 ## Next
 
-2.1 Upgrade the owner's `transfers.sqlite` (copy first).
+2.2 Pairings unchanged: `tornado link` before (main code on a copy of the backup) and after.

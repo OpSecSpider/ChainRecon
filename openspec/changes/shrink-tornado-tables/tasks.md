@@ -7,7 +7,7 @@
 
 ## 2. Owner's database
 
-- [ ] 2.1 Upgrade the owner's `transfers.sqlite` (copy first): size before and after, time, row counts per pool and kind before and after. Verify: numbers in HANDOFF.md; counts equal.
+- [x] 2.1 Upgrade the owner's `transfers.sqlite` (copy first): size before and after, time, row counts per pool and kind before and after. Verify: numbers in HANDOFF.md; counts equal.
 - [ ] 2.2 Pairings unchanged: `tornado link` on the Ronin case addresses and one 10 ETH deposit, JSON before (old schema) and after, and timing. Verify: equal JSON; timing in HANDOFF.md.
 - [ ] 2.3 Re-count (owner's key, decision 6): stored vs counted per pool and kind to the stored cursor; repair any gap with a cursor rewind and `tornado sync`. Verify: table in HANDOFF.md; every pool matches.
 
