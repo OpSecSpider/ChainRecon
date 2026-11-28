@@ -354,8 +354,12 @@ chainrecon victims bc1qADDRESS --chain btc --depth 1 -o victims.csv
 # When did the money move? Spots automated sweeps vs ordinary use
 chainrecon timeline bc1qADDRESS --chain btc
 
-# Follow funds across bridges into other chains
+# Follow funds across chains: THORChain swaps (THORChain's own record), then bridges
 chainrecon crosschain 0xADDRESS --window 48
+
+# Ask THORChain's Midgard about one swap (hash) or one address (the address is sent)
+chainrecon thorchain 0xTXHASH
+chainrecon thorchain bc1qADDRESS --pages 4 --json
 
 # Watch addresses; alert loudly the moment funds head for an exchange
 chainrecon watch add TADDRESS --chain tron --note "my stolen USDT"
@@ -805,6 +809,57 @@ within a time window. Matches are reported with amount and delay — a strong
 Arbitrum / Base bridges, Across, Synapse and Celer cBridge (extend the
 `"bridge"` entries in `labels/known.json`).
 
+### THORChain swaps (cross-chain links)
+
+THORChain swaps coins between chains through its own vaults: a deposit on one
+chain (on Ethereum, BNB Chain and Base through the THORChain router; on
+Bitcoin, Litecoin and Dogecoin straight to a vault with the memo in an
+OP_RETURN output) and a payout by THORChain's vault on another. THORChain
+records both legs, and its indexer Midgard serves that record. ChainRecon reads
+it, so the other side of a swap is a **link, not a guess**:
+
+```
+├── ──15.92 ETH (1 tx)──▶ 🌉 THORChain: Router
+│   ├── ↳ THORChain swap: 15.92 ETH → 0.43816827 BTC to bc1q… on btc, tx D2CF6930ED87… (success)
+│   ├──   continue there: chainrecon trace bc1q… --chain btc
+│   └── ↳ THORChain router — the swaps are shown on the edge above; …
+```
+
+- **What is recognised, and from what.** A transfer to or from a THORChain
+  router (the shipped list `labels/thorchain_routers.json`: three Ethereum
+  routers since 2021, one on BNB Chain, two on Base; they also show as the
+  label "THORChain: Router"), or a Bitcoin, Litecoin or Dogecoin transaction
+  whose OP_RETURN starts with a THORChain memo (`=:`, `SWAP:`, `s:` … for
+  deposits; `OUT:`, `REFUND:` for payouts). Tron and Solana deposits are not
+  recognised yet. MAYAChain uses the same memos and is not covered: such a
+  transaction says "THORChain's Midgard has no record of this transaction".
+- **What is sent, and where.** Only the hashes of transactions recognised that
+  way, to THORChain's Midgard at `gateway.liquify.com` (keyless; Liquify states
+  50,000 requests a day per IP). No address under investigation and no key.
+  `chainrecon thorchain ADDRESS` sends that address, because you ask about it,
+  and says so. `CHAINRECON_MIDGARD_URL` points ChainRecon at another Midgard
+  (your own node, or another public one); its path and query are kept out of
+  error text like an API key.
+- **`trace`** shows each swap under the edge into the router or vault, with
+  the command to go on on the other chain; the trace itself stays on its chain,
+  and a vault is not followed (its history is everyone's swaps). With
+  `--direction in`, a payout edge shows where the swap came from. **`report`**
+  and **`investigate`** list the swaps under "Cross-chain links" (case JSON
+  `cross_chain_links`); no address gets a label or risk points from a swap.
+  **`crosschain`** lists the address's swaps before the bridge-timing guesses.
+- **Statuses.** `success`, `pending` (no payout yet, or a streaming swap still
+  paying out), refunds with Midgard's reason, trade or secured assets that stay
+  on THORChain at a `thor1…` address, and payouts on chains ChainRecon does not
+  read (XRP, Avalanche, Cosmos…) are said as such.
+- **Limits.** At most 25 Midgard lookups per command (`--max-swaps`, up to
+  200); the rest are said as not looked up. Finished swaps are kept in
+  `transfers.sqlite` and never asked again; pending ones after 10 minutes.
+  `--offline` uses what is stored; `--fresh` asks again. A Midgard failure is
+  said on the line and stops further Midgard requests in that command — never
+  shown as "no swap".
+- Check the payout transaction on the destination chain before relying on it:
+  Midgard is THORChain's record, served by a third-party gateway.
+
 ### Assets & USD values
 
 The tracer follows the chain's native coin by default. `--asset` switches to a
@@ -1228,6 +1283,9 @@ victim.
   `heuristic` with its method (`offramp-forwarding`, `bridge-timing`,
   `first-funder`, `gas-funding`, `common-input`) in the terminal, the `/api/*`
   JSON and the case files.
+- **Cross-chain swaps are covered for THORChain only.** Other swap services
+  (MAYAChain, Chainflip, instant exchangers) end the trail at their deposit
+  address; THORChain deposits on Tron and Solana are not recognised yet.
 - **Labels are only as good as the database.** Unlabelled ≠ innocent.
 - **Recovery depends on others.** ChainRecon can tell you *when* and *where* to
   act; freezing funds depends on exchanges and law enforcement responding.

@@ -2,7 +2,7 @@
 
 ## 1. Recognising THORChain transactions
 
-- [x] 1.1 Routers (decision 2): `tools/refresh_thorchain_routers.py` asks THORNode `inbound_addresses` at heights across history for eth, bsc, base and writes `labels/thorchain_routers.json` with `from_height`/`to_height` and source; curated `bridge` labels "THORChain: Router", entity `thorchain`. Run it once live and commit the file. Verify: selftest — the file loads, every address is 0x+40 hex and unique per chain; `labels why` on the current ETH router names the source.
+- [x] 1.1 Routers (decision 2): `tools/refresh_thorchain_routers.py` takes the current routers from THORNode `inbound_addresses` and earlier ones from the contract emitting the memo of sampled Midgard deposits (the gateway keeps no archive state for `?height=`), writes `labels/thorchain_routers.json` with first/last seen and source; curated `bridge` labels "THORChain: Router", entity `thorchain`. Run it once live and commit the file. Verify: selftest — the file loads, every address is 0x+40 hex and unique per chain; `labels why` on the current ETH router names the source.
 - [x] 1.2 UTXO memos: OP_RETURN prefix match in `fetchers/bitcoin.py` (Esplora and BlockCypher shapes), `thorchain_marks` table and its writes on fetch; EVM marks from router rows. Verify: selftest — deposit `=:b:…`, `SWAP:`, `s:`, payout `OUT:<hash>`, `REFUND:`, an unrelated OP_RETURN, lower-case prefix; marks survive a re-fetch without duplicates and are read under `--offline`; DOGE null-data output checked against a live BlockCypher transaction (recorded in HANDOFF.md).
 
 ## 2. Midgard and swap legs
@@ -20,7 +20,7 @@
 ## 4. Live, docs, checks
 
 - [ ] 4.1 Live on the owner's machine: `thorchain` by a cited Bybit-exploiter address or swap hash from a public post-mortem (sources in HANDOFF.md), `trace` through one ETH→BTC swap, `--offline` re-run with 0 Midgard requests; request counts and times in HANDOFF.md.
-- [ ] 4.2 Docs: README (command, what is sent to Liquify, `CHAINRECON_MIDGARD_URL`, Tron/Solana not covered), `openspec/docs/architecture.md` (host row, tables, caps), `openspec/docs/security.md` (what is sent), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
+- [x] 4.2 Docs: README (command, what is sent to Liquify, `CHAINRECON_MIDGARD_URL`, Tron/Solana not covered), `openspec/docs/architecture.md` (host row, tables, caps), `openspec/docs/security.md` (what is sent), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
 - [ ] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-thorchain-swaps --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up

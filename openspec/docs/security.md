@@ -92,6 +92,16 @@ ChainRecon also calls mempool.space's Lightning index
 received the address; no address is in that request. It is not called with
 `--offline`, nor for Litecoin or Dogecoin.
 
+THORChain's Midgard (`gateway.liquify.com`, or `CHAINRECON_MIDGARD_URL`) receives,
+during `trace`, `report`, `investigate` and `crosschain`, only the hashes of transactions
+the chain data already shows as THORChain deposits or payouts (to or from a router, or
+with a THORChain OP_RETURN memo) — public transactions of THORChain's own vaults, never
+the address under investigation. The hash still tells the gateway that someone looked at
+that swap. `chainrecon thorchain ADDRESS` sends the address the user typed and says so
+before it asks. Midgard's answer (memos, addresses, asset names, refund reasons) is
+untrusted text: cut to 200 characters, escaped in HTML and neutralised in CSV, and a
+"continue there" command is printed only for an address that validates on its chain.
+
 **Known gap:** `--offline` covers transfer histories, freeze checks and prices
 (cache only, change `fix-offline-prices`). Balances (`chains.balance`) and
 tonapi/Tronscan enrichment still contact the network, so an "offline" run can
