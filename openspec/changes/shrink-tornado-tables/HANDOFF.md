@@ -37,6 +37,18 @@ Rows per pool and kind, before = after:
 
 Note: after the VACUUM the store has no `-shm` file, so `sqlite3 'file:…?mode=ro'` cannot open it; use `immutable=1` (or a normal open) for read-only checks.
 
+## 2.2 Pairings unchanged (2026-11-27)
+
+Before: `main` ae9378e (detached worktree in the scratchpad) with `CHAINRECON_HOME` on a copy of the v13 backup plus copies of `bulk_labels.sqlite` and `cache.sqlite`; the copy stayed at version 13. After: this branch on the owner's upgraded store (version 14). Both `--offline tornado link <query> --json`, defaults (30-day window, 10 candidates, no history reads).
+
+| Query | JSON | Before (median of 3, warm) | After |
+|---|---|---:|---:|
+| Ronin exploiter `0x098b…2f96` (no deposits, no withdrawals) | 236 B, byte-equal | 0.99 s | 1.03 s |
+| Ronin intermediary `0x1bf5…d8d6` (33 × 100 ETH deposits, FIFO) | 292,545 B, byte-equal | 4.92 s | 4.50 s |
+| 10 ETH deposit tx `0xb911…ff1e` (block > 20M, FIFO) | 8,976 B, byte-equal | 1.09 s | 1.12 s |
+
+The by-transaction lookup now uses the primary key instead of `ix_tornado_tx` with no slowdown; the 33-deposit case is about 9 % faster. Scratch worktree and copies deleted afterwards.
+
 ## Next
 
-2.2 Pairings unchanged: `tornado link` before (main code on a copy of the backup) and after.
+2.3 Re-count every pool stream against `maybe_full` (owner's key).
