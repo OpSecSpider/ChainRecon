@@ -494,26 +494,28 @@ def is_complete(chain: str, address: str, asset_key: str = "") -> bool:
 def load(chain: str, address: str, contract: str = "", native_symbol: str = "") -> List[dict]:
     """Every stored transfer touching this address, newest first."""
     c = _conn()
-    cols = ("SELECT from_addr,to_addr,value,symbol,contract,ts,tx_hash,fee_share,memo,kind,internal,"
-            "coinjoin,confidence,denomination FROM transfers")
+    # token names and scam flags live once per contract in token_meta (keep-token-names)
+    cols = ("SELECT t.from_addr,t.to_addr,t.value,t.symbol,t.contract,t.ts,t.tx_hash,t.fee_share,t.memo,t.kind,"
+            "t.internal,t.coinjoin,t.confidence,t.denomination,m.name,m.flagged FROM transfers t"
+            " LEFT JOIN token_meta m ON m.chain=t.chain AND m.contract=lower(t.contract)")
     try:
         if contract == "*":
             # every token, whatever its contract (address-poisoning checks need fakes too)
             # (Solana rows filed as "spl" by 0.5-0.10 name token accounts, not wallets)
-            q = (f"{cols} WHERE chain=? AND (from_addr=? OR to_addr=?)"
-                 " AND contract IS NOT NULL AND contract!='' AND contract!='spl'"
-                 " ORDER BY ts DESC")
+            q = (f"{cols} WHERE t.chain=? AND (t.from_addr=? OR t.to_addr=?)"
+                 " AND t.contract IS NOT NULL AND t.contract!='' AND t.contract!='spl'"
+                 " ORDER BY t.ts DESC")
             args = (chain, address, address)
         elif contract:
-            q = (f"{cols} WHERE chain=? AND (from_addr=? OR to_addr=?)"
-                 " AND lower(contract)=lower(?) ORDER BY ts DESC")
+            q = (f"{cols} WHERE t.chain=? AND (t.from_addr=? OR t.to_addr=?)"
+                 " AND lower(t.contract)=lower(?) ORDER BY t.ts DESC")
             args = (chain, address, address, contract)
         else:
             # native asset: rows carry no contract. Older stores filed Solana
             # SPL rows without one too, so the symbol is checked as well.
-            q = (f"{cols} WHERE chain=? AND (from_addr=? OR to_addr=?)"
-                 " AND (contract IS NULL OR contract='')"
-                 + (" AND symbol=?" if native_symbol else "") + " ORDER BY ts DESC")
+            q = (f"{cols} WHERE t.chain=? AND (t.from_addr=? OR t.to_addr=?)"
+                 " AND (t.contract IS NULL OR t.contract='')"
+                 + (" AND t.symbol=?" if native_symbol else "") + " ORDER BY t.ts DESC")
             args = (chain, address, address) + ((native_symbol,) if native_symbol else ())
         # Stores written before 0.5.0 hold Tron Approval events read as transfers of
         # ~1e59 tokens (an unlimited allowance). No real transfer comes near 1e30.
@@ -524,11 +526,15 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
     finally:
         c.close()
     out = []
-    for f, t, v, sym, con, ts, h, fee, memo, kind, internal, cj, conf, denom in rows:
+    for f, t, v, sym, con, ts, h, fee, memo, kind, internal, cj, conf, denom, name, flagged in rows:
         r = {"from": f, "to": t, "value": v, "symbol": sym,
              "timestamp": ts, "hash": h}
         if con:
             r["contract"] = con
+            if name:
+                r["name"] = name
+            if flagged:
+                r["flagged"] = True
         if fee:
             r["fee_share"] = fee
         if memo:

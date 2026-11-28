@@ -4,7 +4,7 @@
 
 - [x] 1.1 Table `token_meta` and upgrade to store version 15 (decisions 1, 4). Verify: selftest — a version-14 fixture store with token rows and token fetch records upgrades: table exists, no row deleted, token records stale with `newest_block`/`newest_ts` NULL, native records untouched; a new store is created at version 15.
 - [x] 1.2 Writing in `store.save` (decision 2). Verify: selftest — names and flags stored per contract; an empty name does not erase a stored one; a later non-empty name replaces it; an unflagging source keeps a TON flag; a 5,000-character name stored as 1,000.
-- [ ] 1.3 Reading in `store.load` (decision 3). Verify: selftest — stored rows of all three load forms carry `name`/`flagged` as saved; native rows carry neither; a name written by another address's read reaches older rows of the same contract.
+- [x] 1.3 Reading in `store.load` (decision 3). Verify: selftest — stored rows of all three load forms carry `name`/`flagged` as saved; native rows carry neither; a name written by another address's read reaches older rows of the same contract.
 
 ## 2. Same verdict on every read path
 

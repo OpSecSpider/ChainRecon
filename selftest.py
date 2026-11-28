@@ -12744,6 +12744,40 @@ try:
 finally:
     store191.DB_PATH = real192
 
+section("193. Stored reads return token names and scam flags: every load form, native rows without, one read names other addresses' rows (keep-token-names 1.3)")
+real193 = store191.DB_PATH
+try:
+    store191.DB_PATH = dir191 / "meta.sqlite"          # the store section 192 wrote
+    all193 = store191.load("eth", "0xb", "*")
+    one193 = store191.load("eth", "0xb", K192.upper().replace("0X", "0x"))
+    check("an all-token read carries the stored name per contract, whatever case the row's contract has",
+          {(r["contract"].lower(), r.get("name")) for r in all193} ==
+          {(K192, "USDT claim at usdt-gift.dev"), (T192, "x" * 1000)} and len(all193) == 6,
+          str([(r["contract"], r.get("name", "")[:30]) for r in all193]))
+    check("a one-contract read carries it too, whatever the case of the contract asked for",
+          len(one193) == 4 and all(r["name"] == "USDT claim at usdt-gift.dev" for r in one193), str(one193)[:300])
+    nat193 = store191.load("eth", "0xb", "", native_symbol="ETH")
+    check("a native row carries neither a name nor a flag",
+          len(nat193) == 1 and "name" not in nat193[0] and "flagged" not in nat193[0], str(nat193))
+    store191.save("eth", "0xf", [dict(row192(12, K192, "USDT", name=""), **{"from": "0xe", "to": "0xf"})], "*")
+    check("a nameless row stored for another address reads back with the name another read gave the contract",
+          store191.load("eth", "0xf", "*")[0].get("name") == "USDT claim at usdt-gift.dev",
+          str(store191.load("eth", "0xf", "*")))
+    ton193 = store191.load("ton", "0xb", "*")
+    check("a cleared TON flag reads back as no flag; a set one as flagged=True",
+          "flagged" not in ton193[0] and ton193[0]["name"] == "Toncoin", str(ton193))
+    store191.save("ton", "UQd", [row192(11, J192, "TON", name="Toncoin", flagged=True)], "*")
+    check("a flagged jetton reads back flagged, also on the other address holding it",
+          store191.load("ton", "0xb", "*")[0].get("flagged") is True)
+    c193 = sqlite191.connect(store191.DB_PATH)
+    plan193 = " ".join(r[-1] for r in c193.execute(
+        "EXPLAIN QUERY PLAN SELECT m.name FROM transfers t LEFT JOIN token_meta m ON m.chain=t.chain "
+        "AND m.contract=lower(t.contract) WHERE t.chain=? AND t.to_addr=?", ("eth", "0xb")))
+    c193.close()
+    check("the join looks names up by token_meta's primary key", "SEARCH m USING PRIMARY KEY" in plan193, plan193)
+finally:
+    store191.DB_PATH = real193
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
