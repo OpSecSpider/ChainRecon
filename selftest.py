@@ -11729,7 +11729,7 @@ import datetime as dt175
 dom173._reset()
 r175 = dom173.check("claim-x.app")
 check("without a downloaded list the answer says to run update-labels",
-      r175["verdict"] == "no-list" and r175["text"] == "phishing domain list not downloaded: run chainrecon update-labels", str(r175))
+      r175["verdict"] == "no-list" and r175["text"] == "phishing domain lists not downloaded: run chainrecon update-labels", str(r175))
 dom173.store(dom173.parse(cfg173(["claim-x.app", "x.app", "sites.google.com/view/abc", "45.13.186.84"],
                                  allow=["safe.x.app", "opensea.io"], fuzzy=["opensea.io"])), "2026-11-27")
 today175 = dt175.date(2026, 11, 27)
@@ -11766,9 +11766,11 @@ check("a path entry matches its page and pages below it",
 check("a path entry does not block the bare host or a sibling page",
       v175("sites.google.com")[0] == "unlisted" and v175("sites.google.com/view/abcd")[0] == "unlisted")
 check("an unlisted domain says absence is not a clean bill",
-      v175("example-unknown.xyz") == ("unlisted", "", "not on the list (a site missing from the list may still be phishing)"))
+      v175("example-unknown.xyz") == ("unlisted", "", "not on the MetaMask eth-phishing-detect list (a site missing from "
+                                      "it may still be phishing; ScamSniffer list not downloaded: run chainrecon "
+                                      "update-labels)"), str(v175("example-unknown.xyz")))
 check("a list older than 30 days says how old",
-      dom173.check("claim-x.app", today=dt175.date(2026, 12, 28))["text"].endswith("; list is 31 days old")
+      dom173.check("claim-x.app", today=dt175.date(2026, 12, 28))["text"].endswith("; MetaMask eth-phishing-detect list is 31 days old")
       and "days old" not in dom173.check("claim-x.app", today=dt175.date(2026, 12, 27))["text"])
 check("a non-domain answers not-a-domain", dom173.check("not a domain!")["verdict"] == "not-a-domain")
 
@@ -11790,11 +11792,11 @@ try:
     t176 = " ".join(out176.output.split())
     check("text: each input with its verdict",
           out176.exit_code == 0 and "login.claim-x.app/x known phishing domain (MetaMask eth-phishing-detect" in t176
-          and "opensea.xyz looks like opensea.io" in t176 and "example-unknown.xyz not on the list" in t176, t176)
+          and "opensea.xyz looks like opensea.io" in t176 and "example-unknown.xyz not on the MetaMask" in t176, t176)
     j176 = json173.loads(Runner176().invoke(cli176.app, ["domain", "check", "claim-x.app", "--json"]).output)
     check("JSON carries the source, url, licence, download date and matched entry",
-          j176["source"] == "MetaMask eth-phishing-detect" and j176["licence"] == "DBAD-1.2"
-          and j176["url"].endswith("/src/config.json")
+          j176["sources"][0]["title"] == "MetaMask eth-phishing-detect" and j176["sources"][0]["licence"] == "DBAD-1.2"
+          and j176["sources"][0]["url"].endswith("/src/config.json") and j176["results"][0]["source"] == j176["sources"][0]["title"]
           and j176["results"][0]["verdict"] == "blocked" and j176["results"][0]["matched"] == "claim-x.app"
           and j176["results"][0]["downloaded"] == "2026-11-27", str(j176)[:300])
     many176 = Runner176().invoke(cli176.app, ["domain", "check"] + [f"d{i}.example" for i in range(1001)])
@@ -12418,6 +12420,236 @@ try:
 finally:
     store185._TORNADO_V14_COPY = real_copy186
     store185.DB_PATH = real185
+
+# ---------------------------------------------------------------- add-scamsniffer-domains
+section("187. ScamSniffer domains: a second list stored on its own; a refused download keeps only its own copy (add-scamsniffer-domains 1.1)")
+import json as json187
+import sqlite3 as sqlite187
+from chainrecon.labels import domains as dom187, bulk as bulk187
+
+
+def ss187(hosts=(), pad=100_000, junk=()):
+    """A domains.json shaped like ScamSniffer's: a JSON array of hosts, padded to pass the floor."""
+    return list(hosts) + [f"ssfill{i}.example" for i in range(pad)] + list(junk)
+
+
+def rows187(source, lst="block"):
+    c = sqlite187.connect(bulk187.DB_PATH)
+    try:
+        return {d for (d,) in c.execute("SELECT domain FROM phishing_domains WHERE source = ? AND list = ?",
+                                        (source, lst))}
+    finally:
+        c.close()
+
+
+def drop187():
+    c = sqlite187.connect(bulk187.DB_PATH)
+    c.execute("DROP TABLE IF EXISTS phishing_domains")
+    c.execute("DROP TABLE IF EXISTS phishing_sources")
+    c.commit()
+    c.close()
+    dom187._reset()
+
+
+drop187()
+p187 = dom187.parse_hosts(ss187(["Claim-Y.pages.dev", "airdrop-z.app"], junk=["pqwnsa.top:448", 7, ""]))
+check("a ScamSniffer array parses: hosts lower case, non-hosts (a port, a number, empty) skipped and counted",
+      {"claim-y.pages.dev", "airdrop-z.app"} <= p187["block"] and p187["skipped"] == 3 and not p187["allow"]
+      and not p187["fuzzy"], str(p187["skipped"]))
+for why187, bad187 in (("a JSON object", {"domains": []}), ("99,999 entries", ss187(pad=99_999)),
+                       ("mostly non-hosts", ss187(pad=0) + ["x y"] * 100_000 + ["ok.example"] * 5)):
+    try:
+        dom187.parse_hosts(bad187)
+        check(f"{why187} is refused", False)
+    except ValueError as e:
+        check(f"{why187} is refused", True, str(e))
+dom187.store(dom173.parse(cfg173(["claim-x.app"], allow=["opensea.io"], fuzzy=["opensea.io"])), "2026-11-26")
+n187 = dom187.store(p187, "2026-11-27", source=dom187.SS_SOURCE)
+check("stored as its own source with its count, licence and date; MetaMask's rows untouched",
+      n187 == 100_002 and dom187.stored(dom187.SS_SOURCE)["licence"] == "GPL-3.0"
+      and dom187.stored(dom187.SS_SOURCE)["imported_at"] == "2026-11-27"
+      and dom187.stored(dom187.SS_SOURCE)["title"] == "ScamSniffer"
+      and "claim-x.app" in rows187(dom187.SOURCE) and dom187.stored()["imported_at"] == "2026-11-26",
+      str(dom187.stored_all()))
+check("stored_all lists MetaMask first, then ScamSniffer", list(dom187.stored_all()) == list(dom187.ORDER))
+check("neither list is an address dataset", not ({dom187.SOURCE, dom187.SS_SOURCE} & set(bulk187.datasets())))
+
+answer187 = {}
+real_get187 = dom187.requests.get
+
+
+def get187(url, timeout=30, stream=False):
+    a = answer187.get(url)
+    if isinstance(a, Exception):
+        raise a
+    return a
+
+
+dom187.requests.get = get187
+try:
+    answer187[dom187.URL] = Resp174(json187.dumps(cfg173(["mm-new.example"])).encode())
+    answer187[dom187.SS_URL] = Resp174(b"", 404)
+    up187 = dom187.update_all()
+    check("update_all: MetaMask replaced, ScamSniffer's HTTP 404 keeps its previous copy and names it",
+          [u[0] for u in up187] == ["MetaMask eth-phishing-detect — phishing domains", "ScamSniffer — phishing domains"]
+          and up187[0][2] is None and "mm-new.example" in rows187(dom187.SOURCE)
+          and "404" in up187[1][2] and "kept the previous copy (100002 blocked domains" in up187[1][2]
+          and "claim-y.pages.dev" in rows187(dom187.SS_SOURCE), str(up187))
+    answer187[dom187.URL] = dom187.requests.ConnectionError("unreachable")
+    answer187[dom187.SS_URL] = Resp174(json187.dumps(ss187(["fresh-ss.example"])).encode())
+    up187 = dom187.update_all()
+    check("and the other way round: ScamSniffer replaced, MetaMask kept",
+          up187[1][1] == 100_001 and up187[1][2] is None and "GPL-3.0" in up187[1][3] and "7 days" in up187[1][3]
+          and "fresh-ss.example" in rows187(dom187.SS_SOURCE) and "claim-y.pages.dev" not in rows187(dom187.SS_SOURCE)
+          and "mm-new.example" in rows187(dom187.SOURCE) and "unreachable" in up187[0][2], str(up187))
+    answer187[dom187.SS_URL] = Resp174(json187.dumps(ss187(pad=500)).encode())
+    up187 = dom187.update(source=dom187.SS_SOURCE)
+    check("a truncated ScamSniffer list is refused as too short; its copy stays",
+          "refused: too short" in (up187[2] or "") and "fresh-ss.example" in rows187(dom187.SS_SOURCE), str(up187))
+    answer187[dom187.SS_URL] = Resp174(json187.dumps({"blacklist": []}).encode())
+    up187 = dom187.update(source=dom187.SS_SOURCE)
+    check("an object instead of an array is refused", "not a JSON array" in (up187[2] or ""), str(up187))
+    cli174.labels.update = lambda **k: []
+    answer187[dom187.URL] = Resp174(json187.dumps(cfg173(["claim-x.app"])).encode())
+    answer187[dom187.SS_URL] = Resp174(json187.dumps(ss187(["claim-x.app"])).encode())
+    out187 = " ".join(Runner174().invoke(cli174.app, ["update-labels"]).output.split())
+    check("update-labels prints one line per domain list",
+          "MetaMask eth-phishing-detect — phishing domains: 10001 blocked domains" in out187
+          and "ScamSniffer — phishing domains: 100001 blocked domains" in out187 and "lags by 7 days" in out187, out187)
+finally:
+    dom187.requests.get, cli174.labels.update = real_get187, real_update174
+
+section("188. Blocklists are looked up in the database, not held in memory; verdicts equal an in-memory reference (add-scamsniffer-domains 1.2)")
+drop187()
+dom187.store(dom173.parse(cfg173(["claim-x.app", "x.app", "deep.a.b.example", "sites.google.com/view/abc"],
+                                 allow=["safe.x.app", "opensea.io"], fuzzy=["opensea.io"], pad=10_000)), "2026-11-27")
+dom187.store(dom187.parse_hosts(ss187(["claim-x.app", "b.example", "airdrop-y.pages.dev"], pad=100_000)), "2026-11-27",
+             source=dom187.SS_SOURCE)
+l188 = dom187._load()
+check("the cache holds no blocklist set, only the small lists and a connection",
+      "block" not in l188 and len(l188["allow"]) == 2 and l188["conn"] is not None
+      and l188["paths"][dom187.SOURCE] == {"sites.google.com/view/abc"}, str(sorted(l188)))
+ref188 = {s: rows187(s) for s in dom187.ORDER}
+
+
+def naive188(host):
+    """Per source, the most specific blocked parent, from plain sets."""
+    out = []
+    for s in dom187.ORDER:
+        hit = next((h for h in dom187._parents(host) if h in ref188[s]), "")
+        if hit:
+            out.append((s, hit))
+    return out
+
+
+probes188 = ["claim-x.app", "login.claim-x.app", "x.app", "a.x.app", "safe.x.app", "c.deep.a.b.example",
+             "a.b.example", "b.example", "airdrop-y.pages.dev", "pages.dev", "ssfill5.example", "w.ssfill99999.example",
+             "filler3.example", "example-unknown.xyz", "example"]
+same188 = all([(x["source"], x["matched"]) for x in dom187.check(h)["listed_by"]] == naive188(h)
+              or dom187.check(h)["verdict"] in ("allowlisted", "disputed") for h in probes188)
+check("listed_by equals a set lookup over every probe (host and parent matches)", same188,
+      str([(h, dom187.check(h)["listed_by"], naive188(h)) for h in probes188][:4]))
+check("a deeper parent match names the most specific entry per list",
+      [(x["source"], x["matched"]) for x in dom187.check("c.deep.a.b.example")["listed_by"]]
+      == [(dom187.SOURCE, "deep.a.b.example"), (dom187.SS_SOURCE, "b.example")])
+
+section("189. Matching across lists: both named, ScamSniffer only, disputed, look-alike letters, one list missing (add-scamsniffer-domains 1.3, 2.1)")
+today189 = dt175.date(2026, 11, 27)
+
+
+def v189(text):
+    r = dom187.check(text, today=today189)
+    return r["verdict"], r["matched"], r["text"]
+
+
+check("a host on both lists names both with their dates",
+      v189("claim-x.app") == ("blocked", "claim-x.app", "known phishing domain (MetaMask eth-phishing-detect, downloaded "
+                              "2026-11-27; ScamSniffer, downloaded 2026-11-27)"), str(v189("claim-x.app")))
+check("a ScamSniffer-only host names ScamSniffer only; the hosting platform itself is not listed",
+      v189("airdrop-y.pages.dev") == ("blocked", "airdrop-y.pages.dev", "known phishing domain (ScamSniffer, downloaded "
+                                      "2026-11-27)") and v189("pages.dev")[0] == "unlisted", str(v189("airdrop-y.pages.dev")))
+check("a parent match says which entry each list matched",
+      "MetaMask eth-phishing-detect, downloaded 2026-11-27, matched claim-x.app; ScamSniffer, downloaded 2026-11-27, "
+      "matched claim-x.app" in v189("login.claim-x.app")[2], v189("login.claim-x.app")[2])
+check("MetaMask's allowlist still wins over MetaMask's own blocklist", v189("safe.x.app")[0] == "allowlisted")
+dom187.store(dom187.parse_hosts(ss187(["claim-x.app", "b.example", "airdrop-y.pages.dev", "opensea.io", "a.safe.x.app"])),
+             "2026-11-27", source=dom187.SS_SOURCE)
+r189 = dom187.check("opensea.io", today=today189)
+check("allowlisted by MetaMask and listed by ScamSniffer is disputed, naming both",
+      r189["verdict"] == "disputed" and r189["allowlisted"] == "opensea.io"
+      and [x["source"] for x in r189["listed_by"]] == [dom187.SS_SOURCE]
+      and r189["text"] == "listed as phishing by ScamSniffer, downloaded 2026-11-27; allowlisted by MetaMask "
+                          "eth-phishing-detect — check the site yourself", str(r189))
+check("a ScamSniffer host under a MetaMask-allowlisted parent is disputed too",
+      v189("a.safe.x.app")[0] == "disputed" and v189("safe.x.app")[0] == "allowlisted")
+check("Cyrillic letters spelling a disputed site are a look-alike of it",
+      v189("оpensea.io")[:2] == ("lookalike", "opensea.io") and "look-alike letters" in v189("оpensea.io")[2])
+check("look-alikes still come from MetaMask's targets", v189("opensea.xyz")[:2] == ("lookalike", "opensea.io"))
+check("with both lists an unlisted domain says the lists and ScamSniffer's 7-day lag",
+      v189("example-unknown.xyz")[2] == "not on the lists (a site missing from them may still be phishing; "
+                                        "ScamSniffer's public list lags by 7 days)", v189("example-unknown.xyz")[2])
+check("each list's age is said when over 30 days",
+      dom187.check("claim-x.app", today=dt175.date(2026, 12, 28))["text"].endswith(
+          "; MetaMask eth-phishing-detect list is 31 days old; ScamSniffer list is 31 days old"))
+j189 = json173.loads(Runner176().invoke(cli176.app, ["domain", "check", "claim-x.app", "opensea.io", "--json"]).output)
+check("domain check --json lists both sources and, per result, the lists that matched",
+      [s["source"] for s in j189["sources"]] == list(dom187.ORDER) and j189["sources"][1]["licence"] == "GPL-3.0"
+      and [x["source"] for x in j189["results"][0]["listed_by"]] == list(dom187.ORDER)
+      and j189["results"][1]["verdict"] == "disputed" and j189["results"][1]["source"] == "ScamSniffer",
+      str(j189)[:400])
+t189 = " ".join(Runner176().invoke(cli176.app, ["domain", "check", "opensea.io"]).output.split())
+check("domain check text shows a disputed site", "opensea.io listed as phishing by ScamSniffer" in t189, t189)
+c189 = sqlite187.connect(bulk187.DB_PATH)
+c189.execute("DELETE FROM phishing_domains WHERE source = ?", (dom187.SOURCE,))
+c189.execute("DELETE FROM phishing_sources WHERE source = ?", (dom187.SOURCE,))
+c189.commit(); c189.close()
+dom187._reset()
+check("with only ScamSniffer stored, a blocked host names it and an unlisted one says MetaMask's list is missing",
+      v189("airdrop-y.pages.dev")[0] == "blocked" and v189("opensea.io")[0] == "blocked"
+      and "not on the ScamSniffer list" in v189("example-unknown.xyz")[2]
+      and "MetaMask eth-phishing-detect list not downloaded: run chainrecon update-labels" in v189("example-unknown.xyz")[2],
+      str((v189("opensea.io"), v189("example-unknown.xyz"))))
+
+section("190. Token names and case notes with two lists: ScamSniffer-only junk named, disputed never junk, case ranks disputed (add-scamsniffer-domains 2.2)")
+drop187()
+dom187.store(dom173.parse(cfg173(["usdtunlock.com"], allow=["opensea.io", "metamask.com", "safe-mm.dev"], fuzzy=["opensea.io"])),
+             "2026-11-27")
+dom187.store(dom187.parse_hosts(ss187(["xyz-airdrop.dev", "usdtunlock.com", "metamask.com", "claim-z.app", "safe-mm.dev"])),
+             "2026-11-27", source=dom187.SS_SOURCE)
+J190 = "0x" + "90" * 20
+check("a ScamSniffer-only domain with an unknown TLD hides the token, naming ScamSniffer",
+      spam177.verdict("eth", J190, "claim at xyz-airdrop.dev") ==
+      "link to a known phishing domain in its name (xyz-airdrop.dev, ScamSniffer)",
+      str(spam177.verdict("eth", J190, "claim at xyz-airdrop.dev")))
+check("link bait on both lists names both",
+      spam177.verdict("eth", J190, "USDT - usdtunlock.com") ==
+      "link in its name (usdtunlock.com) — known phishing domain (MetaMask eth-phishing-detect, ScamSniffer)",
+      str(spam177.verdict("eth", J190, "USDT - usdtunlock.com")))
+check("a disputed domain does not make a token junk by itself",
+      dom187.check("metamask.com")["verdict"] == "disputed" and spam177.verdict("eth", J190, "MM", "see safe-mm.dev") is None
+      and dom187.flagged_in("see safe-mm.dev", lookalikes=True) is None)
+case178.new("ss190")
+case178.note("ss190", "victim saw metamask.com, then example-unknown.xyz, then claim-z.app/airdrop and opensea.xyz")
+dd190 = dom187.case_domains(case178.load("ss190"))
+check("case domains: blocked, look-alike, disputed, unlisted; each with the lists that matched",
+      [(r["domain"], r["verdict"]) for r in dd190["domains"]] ==
+      [("claim-z.app/airdrop", "blocked"), ("opensea.xyz", "lookalike"), ("metamask.com", "disputed"),
+       ("example-unknown.xyz", "unlisted")]
+      and [x["source"] for x in dd190["domains"][0]["listed_by"]] == [dom187.SS_SOURCE]
+      and [s["title"] for s in dd190["sources"]] == ["MetaMask eth-phishing-detect", "ScamSniffer"], str(dd190)[:500])
+show190 = " ".join(Runner178().invoke(cli178.app, ["case", "show", "ss190"]).output.split())
+check("case show names ScamSniffer and the dispute", "(ScamSniffer, downloaded" in show190
+      and "listed as phishing by" in show190 and "allowlisted by" in show190, show190[-700:])
+fd190 = casefile178.collect("ss190")
+html190 = casefile178.render_html(fd190, json173.dumps(fd190), "0" * 64, "ss190-case.json")
+sect190 = html190.split("<h2>Domains in notes</h2>", 1)[-1].split("<h2>", 1)[0]
+check("the case file names both lists with licences and the 7-day lag, and links no domain",
+      "ScamSniffer (downloaded 2026-11-27, licence GPL-3.0)" in sect190 and "DBAD-1.2" in sect190
+      and "lags by 7 days" in sect190 and "<a " not in sect190, sect190[:500])
+check("the case JSON carries listed_by and both sources",
+      fd190["domains"]["domains"][2]["listed_by"][0]["title"] == "ScamSniffer" and len(fd190["domains"]["sources"]) == 2)
+check("the PDF case file renders", casefile178.render_pdf(fd190)[:4] == b"%PDF")
+drop187()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

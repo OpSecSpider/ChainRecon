@@ -2,14 +2,14 @@
 
 ## 1. Source and lookup
 
-- [ ] 1.1 Sources table and download (decisions 1–2): `DOMAIN_SOURCES`, ScamSniffer parser and checks, per-source store and `phishing_sources` row; `update-labels` prints one line per source. Re-read ScamSniffer's LICENSE and README at the downloaded commit; record in HANDOFF.md. Verify: selftest — a fixture array is stored as source `scamsniffer-scam-database`; a 500-entry array, a non-array, a body over the cap and an HTTP error each keep the previous ScamSniffer copy and leave MetaMask's rows untouched; `pqwnsa.top:448`-style entries are skipped and counted.
-- [ ] 1.2 Database lookups for blocklists (decision 3). Verify: selftest — verdicts on a fixture are equal to the in-memory way; a host and a parent match; measured time and memory of `domain check` on the owner's database in HANDOFF.md.
-- [ ] 1.3 Matching across sources and `disputed` (decisions 4–5). Verify: selftest — blocked by one list, by both (both named), by a parent in one and the host in the other; MetaMask-allowlisted and ScamSniffer-blocked → `disputed`; allowlisted by MetaMask and on no other list → `allowlisted`; look-alike letters still work; only one source stored → verdicts name that one and `unlisted` says which list is missing.
+- [x] 1.1 Sources table and download (decisions 1–2): `DOMAIN_SOURCES`, ScamSniffer parser and checks, per-source store and `phishing_sources` row; `update-labels` prints one line per source. Re-read ScamSniffer's LICENSE and README at the downloaded commit; record in HANDOFF.md. Verify: selftest — a fixture array is stored as source `scamsniffer-scam-database`; a 500-entry array, a non-array, a body over the cap and an HTTP error each keep the previous ScamSniffer copy and leave MetaMask's rows untouched; `pqwnsa.top:448`-style entries are skipped and counted.
+- [x] 1.2 Database lookups for blocklists (decision 3). Verify: selftest — verdicts on a fixture are equal to the in-memory way; a host and a parent match; measured time and memory of `domain check` on the owner's database in HANDOFF.md.
+- [x] 1.3 Matching across sources and `disputed` (decisions 4–5). Verify: selftest — blocked by one list, by both (both named), by a parent in one and the host in the other; MetaMask-allowlisted and ScamSniffer-blocked → `disputed`; allowlisted by MetaMask and on no other list → `allowlisted`; look-alike letters still work; only one source stored → verdicts name that one and `unlisted` says which list is missing.
 
 ## 2. Outputs
 
-- [ ] 2.1 `domain check` text and `--json` (decision 6). Verify: selftest — JSON `sources` and `listed_by`; text names each list and date; stale age per source.
-- [ ] 2.2 Token reasons and case domains (decisions 4–6): `spam.verdict` names the matching lists; `disputed` never makes a token junk; `case show`/`case export` rank and show `disputed`, case JSON `listed_by` and `sources`. Verify: selftest — a ScamSniffer-only domain in a token name hides it with a reason naming ScamSniffer; a disputed one does not; case ordering.
+- [x] 2.1 `domain check` text and `--json` (decision 6). Verify: selftest — JSON `sources` and `listed_by`; text names each list and date; stale age per source.
+- [x] 2.2 Token reasons and case domains (decisions 4–6): `spam.verdict` names the matching lists; `disputed` never makes a token junk; `case show`/`case export` rank and show `disputed`, case JSON `listed_by` and `sources`. Verify: selftest — a ScamSniffer-only domain in a token name hides it with a reason naming ScamSniffer; a disputed one does not; case ordering.
 - [ ] 2.3 Frozen address list (decision 7). Verify: selftest — `labels why` on a ScamSniffer address shows the new source text; label and risk score unchanged.
 
 ## 3. Live, docs, checks
