@@ -76,8 +76,9 @@ Any web page in the user's browser can send requests to 127.0.0.1. So:
 ## Privacy
 
 Every address the user investigates is sent to the chain's API and, for labels,
-to tonapi and Tronscan. CoinGecko receives native coin ids and the contracts of
-tokens the address holds, not the address. `update-labels` sends no address:
+to tonapi and Tronscan. CoinGecko receives native coin ids only; DefiLlama
+(coins.llama.fi) receives the contracts of tokens the address holds, which
+together can point to the wallet, but not the address itself. `update-labels` sends no address:
 it only downloads from raw.githubusercontent.com, github.com / codeload.github.com,
 zenodo.org, with `--okx`, www.okx.com / static.okx.com and, with `--opensanctions`,
 data.opensanctions.org (public dataset files over https; no address, key or user data

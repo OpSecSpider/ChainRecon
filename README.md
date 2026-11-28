@@ -828,12 +828,15 @@ fake tokens named "USDT" to poison wallets, and those are ignored rather than
 traced. Native coins and tokens are also kept strictly separate — summing TRX
 with USDT would be meaningless.
 
-Amounts carry approximate USD values (stablecoins pinned to $1, others priced
-via CoinGecko). Prices are cached in `cache.sqlite` for an hour; `tokens` asks
-for up to 100 token contracts per request and prices at most 2,000 tokens per
-command. With `--offline` no price is requested: a cached price is used,
+Amounts carry approximate USD values: stablecoins pinned to $1, native coins
+priced by CoinGecko, tokens by DefiLlama (`coins.llama.fi`, no key; it receives
+the token contracts, never the address). Prices are cached in `cache.sqlite` for
+an hour; `tokens` asks for up to 100 token contracts per request and prices at
+most 2,000 tokens per command. A token price is the quoted market price, not
+what the amount could be sold for: a large airdrop of a thinly traded token can
+show a large value. With `--offline` no price is requested: a cached price is used,
 whatever its age (`tokens` gives the oldest date), otherwise USD shows as `—`.
-If a price is missing the output says why (not fetched offline, CoinGecko has
+If a price is missing the output says why (not fetched offline, the source has
 no price, the lookup failed, over the cap), and the `tokens` total becomes
 "Total (priced tokens)". A missing price is never counted as 0.
 Only the real stablecoin contract gets the $1 — a token anyone minted and called
