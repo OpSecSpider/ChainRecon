@@ -42,14 +42,14 @@ def _max_swaps(n: int) -> int:
 
 MAX_SWAPS_OPT = typer.Option(
     thorchain_mod.DEFAULT_CAP, "--max-swaps", callback=_max_swaps,
-    help=f"THORChain swaps to look up on Midgard in this command (0–{thorchain_mod.MAX_CAP}); "
-         "only transactions the chain shows as THORChain's are sent, never an address")
+    help=f"THORChain/MAYAChain swaps to look up on Midgard in this command (0–{thorchain_mod.MAX_CAP}); "
+         "only transactions the chain shows as theirs are sent, never an address")
 
 
 def _swaps_unasked_note() -> None:
     n = thorchain_mod.unasked()
     if n:
-        console.print(f"[yellow]{n} THORChain swap(s) not looked up: cap {thorchain_mod._state['cap']} "
+        console.print(f"[yellow]{n} THORChain/MAYAChain swap(s) not looked up: cap {thorchain_mod._state['cap']} "
                       "reached (--max-swaps).[/yellow]")
 
 # Output redirected to a file or run from Task Scheduler on Windows gets the ANSI
@@ -88,7 +88,7 @@ def _main(
     chains_mod.OFFLINE = offline
     chains_mod.HISTORY_PAGES = history_pages
     prices.reset_status()          # why a price is unknown is said per command
-    thorchain_mod.reset()          # THORChain lookups are counted and capped per command
+    thorchain_mod.reset()          # THORChain/MAYAChain lookups are counted and capped per command
 
 from chainrecon import chains as chains_mod
 
@@ -416,17 +416,18 @@ def crosschain(
     tol: float = typer.Option(0.05, "--tol", help="Amount tolerance (0.05 = 5%, for bridge fees)"),
     max_swaps: int = MAX_SWAPS_OPT,
 ):
-    """Follow funds across chains: THORChain swaps from THORChain's own record, then likely
-    arrivals after bridges (EVM chains, heuristic)."""
+    """Follow funds across chains: THORChain and MAYAChain swaps from the protocols' own
+    records, then likely arrivals after bridges (EVM chains, heuristic)."""
     try:
         swaps = thorchain_mod.history_txs(address, chain)
     except (chains_mod.ChainError, etherscan.EtherscanError) as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
     if swaps:
-        console.print(f"[bold]THORChain swaps[/bold] [dim]({thorchain_mod.SOURCE})[/dim]")
-        for h, kind in swaps:
-            res = thorchain_mod.lookup(h)
+        console.print("[bold]THORChain and MAYAChain swaps[/bold] [dim](the protocols' own records, "
+                      "read from their Midgard)[/dim]")
+        for h, kind, proto in swaps:
+            res = thorchain_mod.lookup(h, proto)
             f = thorchain_mod.finding(address, chain, h, kind, res)
             console.print(f"  [dim]{_t(chains_mod.tx_url(h, chain))}[/dim]")
             for line in report_mod._link_lines(f):
@@ -435,7 +436,7 @@ def crosschain(
         console.print()
     if not chains_mod.is_evm(chain):
         if not swaps:
-            console.print("[dim]No THORChain swap found in this address's history; bridge matching "
+            console.print("[dim]No THORChain or MAYAChain swap found in this address's history; bridge matching "
                           "covers EVM chains only.[/dim]")
         return
     unread = {}
@@ -468,19 +469,38 @@ def thorchain_cmd(
 
     An address is sent to Midgard (gateway.liquify.com, or CHAINRECON_MIDGARD_URL) because
     you ask about it; a transaction hash sends only the hash."""
+    _swap_query(target, pages, as_json, thorchain_mod.THORCHAIN)
+
+
+@app.command(name="mayachain")
+def mayachain_cmd(
+    target: str = typer.Argument(..., help="A transaction hash, or an address on any chain MAYAChain knows"),
+    pages: int = typer.Option(4, "--pages", help="Pages of 50 swaps to read for an address (1–20)"),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON"),
+):
+    """Ask MAYAChain's Midgard about one transaction or one address.
+
+    An address is sent to MAYAChain's Midgard (midgard.mayachain.info, or
+    CHAINRECON_MAYA_MIDGARD_URL) because you ask about it; a transaction hash sends only the hash."""
+    _swap_query(target, pages, as_json, thorchain_mod.MAYACHAIN)
+
+
+def _swap_query(target: str, pages: int, as_json: bool, protocol: str) -> None:
+    """`thorchain` / `mayachain`: the named protocol's Midgard only, no fall-through."""
     from chainrecon.fetchers import midgard
+    name, source = thorchain_mod.pname(protocol), thorchain_mod.source_text(protocol)
     target = target.strip()
     if not 1 <= pages <= 20:
         console.print("[red]Error:[/red] --pages must be from 1 to 20")
         raise typer.Exit(1)
     if thorchain_mod.looks_like_hash(target):
-        res = thorchain_mod.lookup(target)
-        out = {"query": "txid", "txid": res["txid"], "host": res["host"], "status": res["status"],
-               "reason": res["reason"], "swaps": res["swaps"], "source": thorchain_mod.SOURCE}
+        res = thorchain_mod.lookup(target, protocol)
+        out = {"query": "txid", "protocol": protocol, "txid": res["txid"], "host": res["host"],
+               "status": res["status"], "reason": res["reason"], "swaps": res["swaps"], "source": source}
         if as_json:
             print(json.dumps(out, indent=2, ensure_ascii=False))
             return
-        console.print(f"[dim]Asking THORChain's Midgard ({_t(res['host'])}) about this transaction hash.[/dim]")
+        console.print(f"[dim]Asking {name}'s Midgard ({_t(res['host'])}) about this transaction hash.[/dim]")
         if res["status"] == "found":
             for sw in res["swaps"]:
                 console.print(f"  [magenta]{_t(thorchain_mod.swap_text(sw))}[/magenta]")
@@ -493,34 +513,34 @@ def thorchain_cmd(
         else:
             console.print(f"  [yellow]{_t(thorchain_mod.not_looked_up_text(res))}[/yellow]")
         return
-    host = midgard.host()
+    host = midgard.host(protocol)
     if not as_json:
-        console.print(f"[yellow]Asking THORChain's Midgard ({_t(host)}) about this address: the address "
+        console.print(f"[yellow]Asking {name}'s Midgard ({_t(host)}) about this address: the address "
                       "is sent to that host.[/yellow]")
     if chains_mod.OFFLINE:
         msg = "not asked: working offline (address lookups are not stored)"
         if as_json:
-            print(json.dumps({"query": "address", "address": target, "status": "not_looked_up",
-                              "reason": "offline"}, indent=2))
+            print(json.dumps({"query": "address", "protocol": protocol, "address": target,
+                              "status": "not_looked_up", "reason": "offline"}, indent=2))
         else:
             console.print(f"  [yellow]{msg}[/yellow]")
         return
     try:
-        got = midgard.actions_by_address(target, pages)
+        got = midgard.actions_by_address(target, pages, protocol)
     except midgard.MidgardError as e:
         if as_json:
-            print(json.dumps({"query": "address", "address": target, "status": "not_looked_up",
-                              "reason": str(e)}, indent=2))
+            print(json.dumps({"query": "address", "protocol": protocol, "address": target,
+                              "status": "not_looked_up", "reason": str(e)}, indent=2))
         else:
             console.print(f"  [yellow]not looked up ({_t(str(e))})[/yellow]")
         raise typer.Exit(1)
     acts = [a for a in got["actions"] if a.get("type") in ("swap", "refund")]
-    thorchain_mod.remember(acts)
-    swaps = [thorchain_mod.legs(a) for a in acts]
+    thorchain_mod.remember(acts, protocol)
+    swaps = [thorchain_mod.legs(a, protocol) for a in acts]
     if as_json:
-        print(json.dumps({"query": "address", "address": target, "host": host, "status": "found",
-                          "more": got["more"], "read": len(got["actions"]), "swaps": swaps,
-                          "source": thorchain_mod.SOURCE}, indent=2, ensure_ascii=False))
+        print(json.dumps({"query": "address", "protocol": protocol, "address": target, "host": host,
+                          "status": "found", "more": got["more"], "read": len(got["actions"]),
+                          "swaps": swaps, "source": source}, indent=2, ensure_ascii=False))
         return
     if not swaps:
         console.print("  Midgard lists no swap for this address.")

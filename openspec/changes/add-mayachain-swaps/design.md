@@ -37,7 +37,8 @@ Same parser, a MAYAChain asset map:
 - `DASH`, `ZEC`, `ADA`, `KUJI`, `XRD`: kept by name with "not read by ChainRecon".
 - `THOR.RUNE` with a `txID`: a leg on THORChain (`thor1…`), not read; the line names it. No automatic second lookup on THORChain.
 - `MAYA.CACAO`, `MAYA.MAYA`, trade assets (`~`) and anything to a `maya1…` address with no outbound `txID`: "stays on MAYAChain at maya1…", no command.
-- Amount units: Midgard uses 1e8 for external assets. CACAO's unit is not settled from the live sample (pool depth reads as 1e10, one swap's amount fits neither cleanly); task 2.2 checks it against the pool price at a swap's height and fixes the divisor per asset. Until checked, CACAO amounts are not shown as numbers but as "<n> CACAO units".
+- Amount units: Midgard uses 1e8 for external assets. MAYAChain's own assets differ, checked live in task 2.2 from the `inPriceUSD`/`outPriceUSD` each swap carries: `MAYA.CACAO` is 1e10 (1.678 ZEC at $738.53 = $1,239 paid 148,100,434,162,396 raw CACAO at $0.08364 → 14,810 CACAO), `MAYA.MAYA` is 1e4 (pool `nativeDecimal: 4`; 50,000 raw MAYA paid 135.2 CACAO ≈ $11.7 at $2.33 per MAYA). The divisors are per protocol, so the same asset string read from THORChain keeps 1e8.
+- Affiliate payouts: MAYAChain names the affiliate by a short name (`ej`, `_/t1`) rather than an address and flags the `out` entry with `"affiliate": true`; that flag puts it apart as a fee.
 - `refund` actions with status `pending` and no `out` (seen live, e.g. "emit asset … less than price limit") are shown as "refund pending (<reason>)".
 
 ### 5. Storage

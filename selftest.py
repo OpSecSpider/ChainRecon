@@ -13205,7 +13205,7 @@ from chainrecon.labels import labels as labels199
 doc199 = json199.loads((Path198(tc199.__file__).parent / "labels" / "thorchain_routers.json").read_text(encoding="utf-8"))
 r199 = doc199.get("routers") or []
 check("thorchain_routers.json has a source, a date and routers for eth",
-      doc199.get("source") and doc199.get("fetched") and any(r["chain"] == "eth" for r in r199), str(doc199)[:200])
+      (doc199.get("sources") or {}).get("thorchain") and doc199.get("fetched") and any(r["chain"] == "eth" for r in r199), str(doc199)[:200])
 check("every router is 0x + 40 lower-case hex, unique per chain",
       all(len(r["address"]) == 42 and r["address"] == r["address"].lower()
           and all(c in "0123456789abcdef" for c in r["address"][2:]) for r in r199)
@@ -13382,7 +13382,9 @@ real_by_txid203 = mg201.actions_by_txid
 ANSWERS203 = {IN_H: [OK202], OUT_H: [OK202], "AA" * 32: [act202(status="pending", ins=[{"address": EVM_ME, "coins": [{"amount": "1", "asset": "ETH.ETH"}], "txID": "AA" * 32}])]}
 
 
-def by_txid203(txid):
+def by_txid203(txid, protocol="thorchain"):
+    if protocol != "thorchain":
+        return []                     # MAYAChain knows none of these THORChain fixtures
     ASKED203.append(txid)
     return ANSWERS203.get(txid, [])
 
@@ -13483,7 +13485,7 @@ import chainrecon.cli as cli205
 ADDR_ASKED205 = []
 
 
-def by_addr205(address, pages):
+def by_addr205(address, pages, protocol="thorchain"):
     ADDR_ASKED205.append((address, pages))
     return {"actions": [OK202, act202(status="pending")], "more": True}
 
@@ -13493,7 +13495,7 @@ try:
     chains.transfers, prices.native_price = hist204, (lambda c="eth": None)
     mg201.actions_by_txid, mg201.actions_by_address = by_txid203, by_addr205
     out205 = " ".join(Runner205().invoke(cli205.app, ["crosschain", BTC_ME, "--chain", "btc"]).output.split())
-    check("crosschain on Bitcoin lists the THORChain swap with its source", "THORChain swaps" in out205
+    check("crosschain on Bitcoin lists the THORChain swap with its source", "THORChain and MAYAChain swaps" in out205
           and "came from a THORChain swap" in out205, out205[:400])
     h205 = Runner205().invoke(cli205.app, ["thorchain", "0x" + IN_H.lower()])
     o205 = " ".join(h205.output.split())
@@ -13527,6 +13529,323 @@ html206 = report204.render_html({**d204, "cross_chain_links": [f206]}, _raw, _di
 check("a hostile refund reason and memo are escaped in the case HTML",
       "<script>alert(1)" not in html206 and "&lt;script&gt;alert(1)" in html206)
 check("a reason starting with = becomes an inert CSV cell", untrusted206.csv(hostile206["reason"]).startswith("'="))
+
+# ---------------------------------------------------------------- add-mayachain-swaps
+section("207. MAYAChain routers: every entry names its protocol, MAYAChain's ETH and Arbitrum routers listed, curated labels of entity mayaprotocol (add-mayachain-swaps 1.1)")
+MAYA_ETH = "0xe3985e6b61b814f7cdb188766562ba71b446b46d"
+MAYA_ARB = "0x700e97ef07219440487840dc472e7120a7ff11f4"
+check("every router entry names thorchain or mayachain; the file has a source per protocol",
+      all(r.get("protocol") in ("thorchain", "mayachain") for r in r199)
+      and set((doc199.get("sources") or {})) == {"thorchain", "mayachain"}, str([r.get("protocol") for r in r199]))
+check("MAYAChain's current ETH and Arbitrum routers are listed and known as MAYAChain's",
+      any(r["address"] == MAYA_ETH and r["chain"] == "eth" and r.get("current") for r in r199)
+      and tc199.router_protocol(MAYA_ETH, "eth") == "mayachain" and tc199.router_protocol(MAYA_ARB, "arbitrum") == "mayachain"
+      and tc199.router_protocol(ETH_ROUTER, "eth") == "thorchain" and tc199.router_protocol(MAYA_ARB, "eth") is None)
+check("routers() filters by protocol", MAYA_ETH in tc199.routers("eth", "mayachain")
+      and MAYA_ETH not in tc199.routers("eth", "thorchain") and ETH_ROUTER in tc199.routers("eth"))
+hit207 = labels199.lookup(MAYA_ETH)
+check("labels: 'MAYAChain: Router', a curated bridge of entity mayaprotocol, its source naming MAYAChain's node",
+      hit207 and hit207["type"] == "bridge" and hit207["name"] == "MAYAChain: Router"
+      and (hit207.get("entity") or {}).get("id") == "mayaprotocol" and "mayanode.mayachain.info" in (hit207.get("source") or ""),
+      str(hit207)[:300])
+ARB_ME = "0x" + "6b" * 20
+check("an Arbitrum row to MAYAChain's router is a deposit, from it a payout; its protocol is MAYAChain",
+      tc199.row_kind({"from": ARB_ME, "to": MAYA_ARB}, "arbitrum", ARB_ME) == "deposit"
+      and tc199.row_kind({"from": MAYA_ARB, "to": ARB_ME}, "arbitrum", ARB_ME) == "payout"
+      and tc199.row_protocol({"from": ARB_ME, "to": MAYA_ARB}, "arbitrum", "deposit") == "mayachain"
+      and tc199.row_protocol({"from": VAULT, "to": BTC_ME}, "btc", "payout") is None)
+
+section("208. Which Midgard is asked: a router's protocol only; a memo THORChain first, MAYAChain only on no record; failures do not fall through; per-host stop; one lookup per transaction (add-mayachain-swaps 2.1)")
+M_IN, M_OUT = "94" * 32, "9C" * 32
+EVM_DEST = "0x" + "5b" * 20
+
+
+def mact208(ins=None, outs=None, status="success", typ="swap", memo="=:e:" + "0x" + "5b" * 20 + ":0/1/1:ej:75", reason=None):
+    meta = {"refund": {"memo": memo, "reason": reason, "affiliateAddress": ""}} if typ == "refund" else \
+        {"swap": {"memo": memo, "affiliateAddress": "ej", "affiliateFee": "75", "isStreamingSwap": True}}
+    return {"date": "1795850247497419534", "height": "19469297", "type": typ, "status": status, "pools": ["BTC.BTC", "ETH.ETH"],
+            "in": ins if ins is not None else [{"address": BTC_ME, "coins": [{"amount": "167060", "asset": "BTC.BTC"}], "txID": M_IN}],
+            "out": outs if outs is not None else
+            [{"address": "maya1kp68vjldscfw5ke6gktyaufkvq8gzh2ky76sjr", "affiliate": True,
+              "coins": [{"amount": "89089824431", "asset": "MAYA.CACAO"}], "height": "19469290", "txID": ""},
+             {"address": EVM_DEST, "coins": [{"amount": "5953971", "asset": "ETH.ETH"}], "height": "19469297", "txID": M_OUT}],
+            "metadata": meta}
+
+
+MOK208 = mact208()
+ASK208 = []
+FAIL208 = {}
+TC_ANS208 = {IN_H: [OK202], OUT_H: [OK202]}
+MAYA_ANS208 = {M_IN: [MOK208], M_OUT: [MOK208]}
+
+
+def by_txid208(txid, protocol="thorchain"):
+    ASK208.append((protocol, txid))
+    if protocol in FAIL208:
+        raise mg201.MidgardError(FAIL208[protocol])
+    return (MAYA_ANS208 if protocol == "mayachain" else TC_ANS208).get(txid, [])
+
+
+def clear208():
+    c = store200._conn(); c.execute("DELETE FROM thorchain_swaps"); c.commit(); c.close()
+    ASK208.clear(); FAIL208.clear(); tc199.reset()
+
+
+real_by_txid208 = mg201.actions_by_txid
+try:
+    mg201.actions_by_txid = by_txid208
+    clear208()
+    r208 = tc199.lookup("0x" + M_IN.lower(), "mayachain")
+    check("a MAYAChain router's deposit is asked of MAYAChain's Midgard only",
+          ASK208 == [("mayachain", M_IN)] and r208["status"] == "found" and r208["protocol"] == "mayachain"
+          and r208["host"] == "midgard.mayachain.info", str((ASK208, r208.get("reason"))))
+    clear208()
+    u208 = tc199.lookup(M_OUT.lower())
+    check("a memo hash unknown to THORChain is asked of MAYAChain next and shown as MAYAChain's record",
+          ASK208 == [("thorchain", M_OUT), ("mayachain", M_OUT)] and u208["status"] == "found"
+          and u208["protocol"] == "mayachain" and u208["swaps"][0]["protocol"] == "mayachain", str(ASK208))
+    st208 = store200.swap_get(M_IN)
+    check("... stored under both hashes with protocol mayachain", st208 and st208["protocol"] == "mayachain"
+          and (store200.swap_get(M_OUT) or {}).get("protocol") == "mayachain")
+    tc199.reset(); ASK208.clear()
+    again208 = tc199.lookup(M_OUT)
+    check("a second run asks neither Midgard", ASK208 == [] and again208["protocol"] == "mayachain" and again208["reason"] == "stored")
+    t208 = tc199.lookup(M_OUT, "thorchain")
+    check("asking THORChain by name ignores a MAYAChain row stored for the hash",
+          t208["status"] == "none" and t208["reason"] == "THORChain's Midgard has no record of this transaction"
+          and ASK208 == [("thorchain", M_OUT)], str((t208, ASK208)))
+    clear208()
+    tc208 = tc199.lookup(IN_H)
+    check("a memo hash THORChain knows is not asked of MAYAChain", ASK208 == [("thorchain", IN_H)] and tc208["protocol"] == "thorchain")
+    clear208()
+    n208 = tc199.lookup("77" * 32)
+    check("neither knows it: both asked, the line says neither has a record, nothing stored",
+          n208["status"] == "none" and n208["reason"] == "neither THORChain's nor MAYAChain's Midgard has a record of this transaction"
+          and len(ASK208) == 2 and store200.swap_get("77" * 32) is None, str(n208))
+    clear208()
+    FAIL208["thorchain"] = "Midgard: 503"
+    f208 = tc199.lookup(M_OUT)
+    check("THORChain failing (503) does not fall through to MAYAChain",
+          ASK208 == [("thorchain", M_OUT)] and f208["status"] == "not_looked_up" and f208["reason"] == "Midgard: 503"
+          and tc199.not_looked_up_text(f208) == "THORChain swap not looked up (Midgard: 503)", str(f208))
+    clear208()
+    FAIL208["mayachain"] = "MAYAChain Midgard: 503"
+    m208 = tc199.lookup(M_IN, "mayachain")
+    ok208 = tc199.lookup(IN_H, "thorchain")
+    m2_208 = tc199.lookup(M_OUT, "mayachain")
+    check("MAYAChain down: its lines say so, THORChain lookups go on, no second MAYAChain request",
+          m208["status"] == "not_looked_up" and tc199.not_looked_up_text(m208) == "MAYAChain swap not looked up (MAYAChain Midgard: 503)"
+          and ok208["status"] == "found" and m2_208["status"] == "not_looked_up"
+          and ASK208 == [("mayachain", M_IN), ("thorchain", IN_H)], str(ASK208))
+    fall208 = tc199.lookup("55" * 32)
+    check("a memo hash THORChain has no record of, with MAYAChain down, says both",
+          fall208["status"] == "not_looked_up"
+          and fall208["reason"] == "THORChain's Midgard has no record of this transaction; MAYAChain Midgard: 503", str(fall208))
+    clear208()
+    tc199.reset(cap=1)
+    c1_208 = tc199.lookup("66" * 32)
+    c2_208 = tc199.lookup("67" * 32)
+    check("the cap counts transactions: a hash asked of both Midgards is one lookup",
+          len(ASK208) == 2 and c1_208["status"] == "none" and c2_208["reason"] == "cap 1 reached; --max-swaps", str(ASK208))
+finally:
+    mg201.actions_by_txid = real_by_txid208
+    clear208()
+
+CALLS208 = []
+
+
+def net208(url, params=None, timeout=None, headers=None):
+    CALLS208.append(url)
+    raise requests201.ConnectionError(f"selftest: cannot reach {url}")
+
+
+saved208 = (requests201.get, os.environ.get("CHAINRECON_MAYA_MIDGARD_URL"))
+try:
+    requests201.get = net208
+    time201.sleep = lambda s: None
+    check("MAYAChain's default host", mg201.host("mayachain") == "midgard.mayachain.info"
+          and mg201.base_url("mayachain") == "https://midgard.mayachain.info/v2")
+    check("CHAINRECON_MAYA_MIDGARD_URL is an endpoint variable (redacted in errors)",
+          "CHAINRECON_MAYA_MIDGARD_URL" in config162.ENDPOINT_VARS)
+    os.environ["CHAINRECON_MAYA_MIDGARD_URL"] = "https://maya.example/SECRETPATH/v2?key=SECRETQ"
+    tc199.reset()
+    e208 = tc199.lookup("0x" + "ab" * 32, "mayachain")
+    check("a custom MAYAChain Midgard replaces the host; its failure names MAYAChain, without path or query",
+          CALLS208 and CALLS208[0].startswith("https://maya.example/") and e208["reason"] == "MAYAChain Midgard: unreachable"
+          and "SECRET" not in str(e208), str((e208, CALLS208[:1])))
+finally:
+    requests201.get = saved208[0]
+    time201.sleep = real_sleep201
+    if saved208[1] is None:
+        os.environ.pop("CHAINRECON_MAYA_MIDGARD_URL", None)
+    else:
+        os.environ["CHAINRECON_MAYA_MIDGARD_URL"] = saved208[1]
+    tc199.reset()
+
+section("209. MAYAChain legs: affiliate payout flagged apart, CACAO in 1e10 and MAYA in 1e4, trade assets stay on MAYAChain, RUNE and ZEC not read, ARB.ETH traced on arbitrum, pending refund (add-mayachain-swaps 2.2)")
+l209 = tc199.legs(MOK208, "mayachain")
+check("BTC → ETH: one payout on eth with its tx; the flagged affiliate CACAO payout kept apart",
+      l209["protocol"] == "mayachain" and len(l209["out"]) == 1 and l209["out"][0]["chain"] == "eth"
+      and l209["out"][0]["txid"] == M_OUT and len(l209["affiliate"]) == 1
+      and abs(l209["affiliate"][0]["amount"] - 8.9089824431) < 1e-9, str(l209)[:300])
+t209 = tc199.swap_text(l209)
+check("the line names MAYAChain", t209.startswith(f"MAYAChain swap: 0.0016706 BTC → 0.05953971 ETH to {EVM_DEST} on eth, tx 9C9C")
+      and t209.endswith("(success, streaming)"), t209)
+check("the payout gets a trace command on eth", tc199.follow_command(l209["out"][0]) == f"chainrecon trace {EVM_DEST} --chain eth")
+units209 = tc199.legs(mact208(ins=[{"address": "maya1x", "coins": [{"amount": "50000", "asset": "MAYA.MAYA"}], "txID": "01" * 32}],
+                              outs=[{"address": "maya1x", "coins": [{"amount": "1352175459168", "asset": "MAYA.CACAO"}], "txID": ""}]),
+                      "mayachain")
+check("MAYA in 1e4 and CACAO in 1e10; native CACAO to maya1 stays on MAYAChain",
+      abs(units209["in"][0]["amount"] - 5.0) < 1e-12 and abs(units209["out"][0]["amount"] - 135.2175459168) < 1e-9
+      and "stays on MAYAChain at maya1x (native)" in tc199.swap_text(units209), tc199.swap_text(units209))
+check("the same amounts read as THORChain's stay in 1e8 (the divisors are MAYAChain's)",
+      tc199._amount({"amount": "100000000", "asset": "MAYA.CACAO"}, "thorchain") == 1.0)
+tr209 = tc199.legs(mact208(outs=[{"address": "maya18p3z7p9", "coins": [{"amount": "93894", "asset": "BTC~BTC"}], "txID": ""},
+                                 {"address": "maya18p3z7p9", "coins": [{"amount": "93894", "asset": "BTC~BTC"}], "txID": M_IN}]),
+                   "mayachain")
+check("a trade asset stays on MAYAChain, said once, no command",
+      len(tr209["out"]) == 1 and "stays on MAYAChain at maya18p3z7p9 (trade asset)" in tc199.swap_text(tr209)
+      and tc199.follow_command(tr209["out"][0]) is None, tc199.swap_text(tr209))
+rune209 = tc199.legs(mact208(outs=[{"address": "thor1abc", "coins": [{"amount": "100000000", "asset": "THOR.RUNE"}], "txID": "EE" * 32},
+                                   {"address": "t1NCVaxtK1SPSCrEHSREdAJmeVZDJtV91S1", "coins": [{"amount": "17500587", "asset": "ZEC.ZEC"}], "txID": "ED" * 32}]),
+                     "mayachain")
+check("RUNE on THORChain and ZEC are legs on chains ChainRecon does not read, with no command",
+      "1 RUNE to thor1abc on THOR (not read by ChainRecon)" in tc199.swap_text(rune209)
+      and "on ZEC (not read by ChainRecon)" in tc199.swap_text(rune209)
+      and all(tc199.follow_command(x) is None for x in rune209["out"]), tc199.swap_text(rune209))
+check("the same RUNE payout read as THORChain's stays on THORChain (its native asset)",
+      "stays on THORChain at thor1abc" in tc199.swap_text(tc199.legs(mact208(outs=[{"address": "thor1abc", "coins": [{"amount": "1", "asset": "THOR.RUNE"}], "txID": ""}]))))
+arb209 = tc199.legs(mact208(outs=[{"address": ARB_ME, "coins": [{"amount": "39037", "asset": "ARB.ETH"}], "txID": "AC" * 32}]), "mayachain")
+check("an ARB.ETH payout is on arbitrum and traced there",
+      arb209["out"][0]["chain"] == "arbitrum" and tc199.follow_command(arb209["out"][0]) == f"chainrecon trace {ARB_ME} --chain arbitrum")
+pr209 = tc199.legs(mact208(typ="refund", status="pending", outs=[], reason="emit asset 6729232 less than price limit 6733941"), "mayachain")
+check("a pending refund with no payout says pending and quotes the reason",
+      tc199.swap_text(pr209) == "MAYAChain swap refunded: 0.0016706 BTC back to " + BTC_ME
+      + ' (reason: "emit asset 6729232 less than price limit 6733941")', tc199.swap_text(pr209))
+
+section("210. Store version 17: thorchain_swaps gains a protocol column, rows stored before stay THORChain's (add-mayachain-swaps 2.3)")
+import sqlite3 as sqlite210
+real_db210 = store200.DB_PATH
+dir210 = Path198(tempfile.mkdtemp(prefix="cr210-"))
+try:
+    store200.DB_PATH = dir210 / "transfers.sqlite"
+    c210 = sqlite210.connect(store200.DB_PATH)
+    c210.executescript("CREATE TABLE thorchain_swaps (txid TEXT PRIMARY KEY, status TEXT, fetched_at INTEGER, payload TEXT) WITHOUT ROWID;"
+                       "INSERT INTO thorchain_swaps VALUES ('OLD', 'success', 1, '[]');")
+    c210.execute("PRAGMA user_version=16"); c210.commit(); c210.close()
+    c210 = store200._conn()
+    v210 = c210.execute("PRAGMA user_version").fetchone()[0]
+    cols210 = [r[1] for r in c210.execute("PRAGMA table_info(thorchain_swaps)")]
+    c210.close()
+    check("a version-16 store is upgraded to 17 with the protocol column",
+          v210 >= 17 and "protocol" in cols210, str((v210, cols210)))
+    check("a row stored before reads as THORChain's", (store200.swap_get("OLD") or {}).get("protocol") == "thorchain")
+    store200.swap_put(["NEW"], "success", [], "mayachain")
+    check("a MAYAChain row keeps its protocol", store200.swap_get("NEW")["protocol"] == "mayachain")
+    store200.DB_PATH = dir210 / "fresh.sqlite"
+    c210 = store200._conn()
+    cols210 = [r[1] for r in c210.execute("PRAGMA table_info(thorchain_swaps)")]
+    c210.close()
+    check("a new store has the column too", "protocol" in cols210)
+finally:
+    store200.DB_PATH = real_db210
+
+section("211. Outputs: trace through MAYAChain's router, --direction in on a MAYAChain payout, crosschain, report and investigate; mayachain HASH/ADDRESS; thorchain HASH does not fall through (add-mayachain-swaps 3.1–3.2)")
+D_IN, D_OUT = "4D" * 32, "5E" * 32
+MDEP211 = mact208(ins=[{"address": EVM_ME, "coins": [{"amount": "100000000", "asset": "ETH.ETH"}], "txID": D_IN}],
+                  outs=[{"address": BTC_ME, "coins": [{"amount": "3000000", "asset": "BTC.BTC"}], "txID": D_OUT}],
+                  memo="=:b:" + BTC_ME)
+MAYA_ANS208.update({D_IN: [MDEP211], D_OUT: [MDEP211]})
+ROWS211 = {"eth": [{"from": EVM_ME, "to": MAYA_ETH, "value": 1.0, "timestamp": 1_795_847_000, "hash": "0x" + D_IN.lower(), "symbol": "ETH"}],
+           "btc": [{"from": VAULT, "to": BTC_ME, "value": 0.03, "timestamp": 1_795_848_000, "hash": D_OUT.lower(), "symbol": "BTC", "thorchain": "payout"}]}
+
+
+def hist211(addr, chain="eth", limit=1000, asset=None, **kw):
+    if asset:
+        return []
+    return [r for r in ROWS211.get(chain, []) if addr in (r["from"], r["to"])]
+
+
+ADDR211 = []
+
+
+def by_addr211(address, pages, protocol="thorchain"):
+    ADDR211.append((protocol, address, pages))
+    return {"actions": [MOK208], "more": False}
+
+
+saved211 = (chains.transfers, prices.native_price, mg201.actions_by_txid, mg201.actions_by_address)
+try:
+    chains.transfers, prices.native_price = hist211, (lambda c="eth": None)
+    mg201.actions_by_txid, mg201.actions_by_address = by_txid208, by_addr211
+    clear208()
+    tree211, f211 = trace204.build(EVM_ME, "eth", 3, 3)
+    text211 = report204._tree_text(tree211)
+    check("the edge into MAYAChain's router shows the MAYAChain swap and the command on Bitcoin; only MAYAChain asked",
+          f"MAYAChain swap: 1 ETH → 0.03 BTC to {BTC_ME} on btc" in text211
+          and f"continue there: chainrecon trace {BTC_ME} --chain btc" in text211
+          and "MAYAChain router" in text211 and ASK208 == [("mayachain", D_IN)], text211 + str(ASK208))
+    links211 = [f for f in f211 if f.get("kind") == "link"]
+    check("the finding: kind link, method mayachain-midgard, risk 0, source names MAYAChain's record and host",
+          len(links211) == 1 and links211[0]["method"] == "mayachain-midgard" and links211[0]["risk"] == 0
+          and links211[0]["protocol"] == "mayachain" and links211[0]["type"] == "mayachain-swap"
+          and links211[0]["source"] == "MAYAChain's own record of the swap, read from Midgard (midgard.mayachain.info)",
+          str(links211)[:300])
+    clear208()
+    treein211, _ = trace204.build(BTC_ME, "btc", 2, 3, direction="in")
+    con211 = Console204(record=True, width=400)
+    con211.print(treein211)
+    textin211 = " ".join(con211.export_text().split())
+    check("--direction in: a Bitcoin payout THORChain does not know is found in MAYAChain; its vault named as MAYAChain's",
+          f"came from a MAYAChain swap: 1 ETH from {EVM_ME} on eth" in textin211 and "MAYAChain vault — not followed" in textin211
+          and ASK208 == [("thorchain", D_OUT), ("mayachain", D_OUT)], textin211 + str(ASK208))
+    clear208()
+    d211, raw211, dig211 = report204.build(EVM_ME, "eth", 3, 3)
+    html211 = report204.render_html(d211, raw211, dig211, "x.json")
+    check("report: the link in cross_chain_links, the HTML line names MAYAChain",
+          len(d211["cross_chain_links"]) == 1 and "MAYAChain swap: 1 ETH" in html211 and "MAYAChain" in report204._LINKS_INTRO)
+    clear208()
+    FAIL208["mayachain"] = "MAYAChain Midgard: 503"
+    dn211, rawn211, dign211 = report204.build(EVM_ME, "eth", 3, 3)
+    check("report: a failed MAYAChain lookup reads as MAYAChain's",
+          report204._link_lines(dn211["cross_chain_links"][0])[0] == "MAYAChain swap not looked up (MAYAChain Midgard: 503)",
+          str(report204._link_lines(dn211["cross_chain_links"][0])))
+    clear208()
+    g211 = inv204.build_guidance(inv204.analyse(EVM_ME, "eth", None, 3, 3))
+    check("investigate says the funds were swapped through MAYAChain", "swapped through MAYAChain to another blockchain" in g211["headline"],
+          g211["headline"])
+    clear208()
+    cc211 = " ".join(Runner205().invoke(cli205.app, ["crosschain", EVM_ME, "--chain", "eth"]).output.split())
+    check("crosschain lists the MAYAChain swap under the protocols' records",
+          "THORChain and MAYAChain swaps" in cc211 and "MAYAChain swap: 1 ETH" in cc211 and ASK208[0] == ("mayachain", D_IN), cc211[:400])
+    clear208()
+    mh211 = " ".join(Runner205().invoke(cli205.app, ["mayachain", "0x" + D_IN.lower()]).output.split())
+    check("mayachain HASH asks MAYAChain only", "Asking MAYAChain's Midgard (midgard.mayachain.info) about this transaction hash" in mh211
+          and "MAYAChain swap: 1 ETH" in mh211 and ASK208 == [("mayachain", D_IN)], mh211 + str(ASK208))
+    clear208()
+    th211 = " ".join(Runner205().invoke(cli205.app, ["thorchain", D_OUT]).output.split())
+    check("thorchain HASH of a MAYAChain swap asks THORChain only and says it has no record",
+          "THORChain's Midgard has no record of this transaction" in th211 and ASK208 == [("thorchain", D_OUT)], th211 + str(ASK208))
+    clear208()
+    ma211 = " ".join(Runner205().invoke(cli205.app, ["mayachain", BTC_ME, "--pages", "3"]).output.split())
+    check("mayachain ADDRESS says the address is sent to MAYAChain's Midgard and lists its swaps",
+          "Asking MAYAChain's Midgard (midgard.mayachain.info) about this address: the address is sent to that host" in ma211
+          and "MAYAChain swap: 0.0016706 BTC" in ma211 and ADDR211 == [("mayachain", BTC_ME, 3)], ma211[:400])
+    mj211 = json198.loads(Runner205().invoke(cli205.app, ["mayachain", BTC_ME, "--json"]).output)
+    check("mayachain --json names the protocol and its source", mj211["protocol"] == "mayachain"
+          and mj211["source"].startswith("MAYAChain's own record") and mj211["swaps"][0]["protocol"] == "mayachain")
+    ADDR211.clear()
+    mo211 = " ".join(Runner205().invoke(cli205.app, ["--offline", "mayachain", BTC_ME]).output.split())
+    check("mayachain ADDRESS --offline asks nothing", not ADDR211 and "working offline" in mo211)
+    hostile211 = tc199.legs(mact208(memo="=<script>alert(1)</script>", typ="refund", outs=[],
+                                    reason="=HYPERLINK(\"http://x\")<script>alert(1)</script>"), "mayachain")
+    fh211 = {**links211[0], "swaps": [hostile211], "looked_up": "found"}
+    hh211 = report204.render_html({**d211, "cross_chain_links": [fh211]}, raw211, dig211, "x.json")
+    check("hostile MAYAChain text is escaped in the case HTML", "<script>alert(1)" not in hh211 and "&lt;script&gt;alert(1)" in hh211)
+finally:
+    chains.transfers, prices.native_price, mg201.actions_by_txid, mg201.actions_by_address = saved211
+    clear208()
+
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

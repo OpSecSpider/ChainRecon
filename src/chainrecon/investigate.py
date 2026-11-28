@@ -17,6 +17,7 @@ from chainrecon import coinjoin, chains, deadend, prices, report as report_mod, 
 from chainrecon import freeze as freeze_mod, funder as funder_mod, heuristics, offramp as offramp_mod, poisoning
 from chainrecon.labels import labels
 from chainrecon import untrusted
+from chainrecon import thorchain as thorchain_mod
 
 
 def _dedupe(findings: List[dict]) -> List[dict]:
@@ -151,8 +152,10 @@ def build_guidance(r: dict) -> dict:
                     f"({methods}), not a label: it says nothing about who is on the other side.")
     elif any(f.get("looked_up") == "found" for f in r.get("links") or []):
         follows = list(dict.fromkeys(c for f in r["links"] for c in f.get("follow") or []))
-        headline = ("Some of the funds were swapped through THORChain to another blockchain. THORChain's "
-                    "own record of the swap (read from Midgard) names the address and transaction on the "
+        names = " and ".join(dict.fromkeys(thorchain_mod.pname(f.get("protocol")) for f in r["links"]
+                                           if f.get("looked_up") == "found"))
+        headline = (f"Some of the funds were swapped through {names} to another blockchain. The protocol's "
+                    "own record of the swap (read from its Midgard) names the address and transaction on the "
                     "other chain, so the trail continues there — a link, not a guess.")
         steps.append({
             "title": "Continue the trace on the other chain",

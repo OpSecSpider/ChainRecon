@@ -2,18 +2,18 @@
 
 ## 1. Recognising MAYAChain transactions
 
-- [ ] 1.1 Routers (design 3): `tools/refresh_thorchain_routers.py --protocol mayachain` (current from `mayanode.mayachain.info`, earlier from sampled deposits' receipts on eth and arbitrum); `protocol` field in `labels/thorchain_routers.json`; curated `bridge` labels "MAYAChain: Router" (entity if GraphSense's ActorPack has MAYAChain); `EVM_ROUTER_CHAINS` from the file. Run it live and commit the file. Verify: selftest — every entry has a protocol, addresses 0x+40 hex and unique per chain; `labels why` on the current ETH MAYAChain router names the source; an arbitrum router row is marked.
+- [x] 1.1 Routers (design 3): `tools/refresh_thorchain_routers.py --protocol mayachain` (current from `mayanode.mayachain.info`, earlier from sampled deposits' receipts on eth and arbitrum); `protocol` field in `labels/thorchain_routers.json`; curated `bridge` labels "MAYAChain: Router" (entity if GraphSense's ActorPack has MAYAChain); `EVM_ROUTER_CHAINS` from the file. Run it live and commit the file. Verify: selftest — every entry has a protocol, addresses 0x+40 hex and unique per chain; `labels why` on the current ETH MAYAChain router names the source; an arbitrum router row is marked.
 
 ## 2. Lookups and legs
 
-- [ ] 2.1 Protocol table and fetcher (design 1–2): base URL per protocol, `CHAINRECON_MAYA_MIDGARD_URL` in `ENDPOINT_VARS`, stop-after-failure per host, UTXO fall-through on "no record" only. Verify: selftest — ETH MAYAChain router row asks only MAYAChain; BTC `OUT:` unknown to THORChain found in MAYAChain with two requests; THORChain 503 does not fall through; both empty gives the two-protocol line; MAYAChain outage leaves THORChain lookups working; custom URL's path and query redacted.
-- [ ] 2.2 MAYAChain legs (design 4): asset map, stays-on-MAYAChain, `THOR.RUNE` leg, pending refund with reason, CACAO unit checked live against the pool price at a swap's height (result in HANDOFF.md). Verify: selftest on captured shapes; `maya1…` destination gets no "trace on" command; an `ARB.ETH` payout gives `--chain arbitrum`.
-- [ ] 2.3 Store v17 (design 5): `protocol` column, upgrade keeps v16 rows as THORChain, stored MAYAChain swap answers without a request. Verify: selftest — upgrade from a v16 file; second run makes zero requests.
+- [x] 2.1 Protocol table and fetcher (design 1–2): base URL per protocol, `CHAINRECON_MAYA_MIDGARD_URL` in `ENDPOINT_VARS`, stop-after-failure per host, UTXO fall-through on "no record" only. Verify: selftest — ETH MAYAChain router row asks only MAYAChain; BTC `OUT:` unknown to THORChain found in MAYAChain with two requests; THORChain 503 does not fall through; both empty gives the two-protocol line; MAYAChain outage leaves THORChain lookups working; custom URL's path and query redacted.
+- [x] 2.2 MAYAChain legs (design 4): asset map, stays-on-MAYAChain, `THOR.RUNE` leg, pending refund with reason, CACAO unit checked live against the pool price at a swap's height (result in HANDOFF.md). Verify: selftest on captured shapes; `maya1…` destination gets no "trace on" command; an `ARB.ETH` payout gives `--chain arbitrum`.
+- [x] 2.3 Store v17 (design 5): `protocol` column, upgrade keeps v16 rows as THORChain, stored MAYAChain swap answers without a request. Verify: selftest — upgrade from a v16 file; second run makes zero requests.
 
 ## 3. Outputs
 
-- [ ] 3.1 `trace` both directions, `crosschain`, findings with method `mayachain-midgard`, case files (design 6). Verify: selftest — lines name the protocol; finding has no risk score and no label; hostile memo stays inert in HTML and CSV.
-- [ ] 3.2 `mayachain ADDRESS_OR_TXHASH` command (`--json`, `--pages`, the line saying the address is sent to MAYAChain's Midgard); `thorchain TXHASH` does not fall through. Verify: selftest — hash vs address detection incl. `maya1…`; "more swaps exist" at the page cap; `--offline` said.
+- [x] 3.1 `trace` both directions, `crosschain`, findings with method `mayachain-midgard`, case files (design 6). Verify: selftest — lines name the protocol; finding has no risk score and no label; hostile memo stays inert in HTML and CSV.
+- [x] 3.2 `mayachain ADDRESS_OR_TXHASH` command (`--json`, `--pages`, the line saying the address is sent to MAYAChain's Midgard); `thorchain TXHASH` does not fall through. Verify: selftest — hash vs address detection incl. `maya1…`; "more swaps exist" at the page cap; `--offline` said.
 
 ## 4. Live, docs, checks
 

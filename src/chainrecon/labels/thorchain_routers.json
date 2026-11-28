@@ -1,13 +1,39 @@
 {
-  "source": "THORChain routers: the current one per chain from THORNode inbound_addresses (https://gateway.liquify.com/chain/thorchain_api/thorchain/inbound_addresses); earlier ones from the contract that emitted the memo of deposits recorded by Midgard (https://gateway.liquify.com/chain/thorchain_midgard/v2/actions), two deposits sampled every 750,000 THORChain blocks (ETH from height 2,000,000, BSC and Base from 13,000,000, to the latest), receipts read from the chains' public RPCs (ethereum-rpc.publicnode.com, bsc-dataseed.bnbchain.org, mainnet.base.org); tools/refresh_thorchain_routers.py",
+  "sources": {
+    "thorchain": "THORChain routers: the current one per chain from THORNode inbound_addresses (https://gateway.liquify.com/chain/thorchain_api/thorchain/inbound_addresses); earlier ones from the contract that emitted the memo of deposits recorded by Midgard (https://gateway.liquify.com/chain/thorchain_midgard/v2/actions), two deposits sampled every 750,000 THORChain blocks (ETH from height 2,000,000, BSC and Base from 13,000,000, to the latest), receipts read from the chains' public RPCs (ethereum-rpc.publicnode.com, bsc-dataseed.bnbchain.org, mainnet.base.org); tools/refresh_thorchain_routers.py",
+    "mayachain": "MAYAChain routers: the current one from its node's inbound_addresses (https://mayanode.mayachain.info/mayachain/inbound_addresses), earlier ones from the contracts that emitted the memo of deposits recorded by its Midgard (https://midgard.mayachain.info/v2/actions), sampled every 750,000 blocks between heights 1 and 19,469,436, receipts read from the chains' public RPCs (arb1.arbitrum.io/rpc, ethereum-rpc.publicnode.com); tools/refresh_thorchain_routers.py"
+  },
   "fetched": "2026-11-28",
+  "fetched_by_protocol": {
+    "thorchain": "2026-11-28",
+    "mayachain": "2026-11-28"
+  },
   "routers": [
+    {
+      "protocol": "mayachain",
+      "chain": "arbitrum",
+      "address": "0x700e97ef07219440487840dc472e7120a7ff11f4",
+      "first_seen": "2024-05-03",
+      "last_seen": "2026-11-28",
+      "deposits_checked": 31,
+      "current": true
+    },
+    {
+      "protocol": "mayachain",
+      "chain": "eth",
+      "address": "0xe3985e6b61b814f7cdb188766562ba71b446b46d",
+      "first_seen": "2023-06-16",
+      "last_seen": "2026-11-28",
+      "deposits_checked": 31,
+      "current": true
+    },
     {
       "chain": "base",
       "address": "0x68208d99746b805a1ae41421950a47b711e35681",
       "first_seen": "2025-02-13",
       "last_seen": "2026-02-26",
-      "deposits_checked": 11
+      "deposits_checked": 11,
+      "protocol": "thorchain"
     },
     {
       "chain": "base",
@@ -15,7 +41,8 @@
       "first_seen": "2026-04-21",
       "last_seen": "2026-11-19",
       "deposits_checked": 7,
-      "current": true
+      "current": true,
+      "protocol": "thorchain"
     },
     {
       "chain": "bsc",
@@ -23,21 +50,24 @@
       "first_seen": "2023-10-21",
       "last_seen": "2026-11-28",
       "deposits_checked": 40,
-      "current": true
+      "current": true,
+      "protocol": "thorchain"
     },
     {
       "chain": "eth",
       "address": "0xc145990e84155416144c532e31f89b840ca8c2ce",
       "first_seen": "2021-07-16",
       "last_seen": "2021-12-15",
-      "deposits_checked": 2
+      "deposits_checked": 2,
+      "protocol": "thorchain"
     },
     {
       "chain": "eth",
       "address": "0x3624525075b88b24ecc29ce226b0cec1ffcb6976",
       "first_seen": "2022-03-27",
       "last_seen": "2022-05-18",
-      "deposits_checked": 4
+      "deposits_checked": 4,
+      "protocol": "thorchain"
     },
     {
       "chain": "eth",
@@ -45,7 +75,8 @@
       "first_seen": "2022-07-09",
       "last_seen": "2026-11-28",
       "deposits_checked": 35,
-      "current": true
+      "current": true,
+      "protocol": "thorchain"
     }
   ]
 }
