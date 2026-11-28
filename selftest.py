@@ -12419,6 +12419,100 @@ finally:
     store185._TORNADO_V14_COPY = real_copy186
     store185.DB_PATH = real185
 
+# ---------------------------------------------------------------- Blockscout
+section("187. Optimism from Blockscout without a key or after Etherscan's paid-plan answer; no key sent there; other errors do not switch (add-blockscout-fallback 1.1)")
+import io as io187
+import contextlib as ctx187
+from chainrecon import config as config187
+from chainrecon.fetchers import etherscan as es187, http as http187
+class Resp187:
+    def __init__(self, payload, code=200): self.payload, self.status_code = payload, code
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise es187.requests.HTTPError(f"{self.status_code} Server Error")
+    def json(self): return self.payload
+sent187 = []          # (url, params)
+answers187 = []
+def get187(url, params=None, timeout=30):
+    sent187.append((url, dict(params or {})))
+    a = answers187.pop(0)
+    return a if isinstance(a, Resp187) else Resp187(a)
+real187 = (es187.requests.get, config187.ETHERSCAN_API_KEY, es187.time.sleep, http187.FRESH)
+es187.requests.get, es187.time.sleep, http187.FRESH = get187, (lambda s: None), True
+OK187 = {"status": "1", "message": "OK", "result": [{"hash": "0xop", "blockNumber": "5"}]}
+NOT_ON_PLAN187 = {"status": "0", "message": "NOTOK",
+                  "result": "Free API access is not supported for this chain. Please upgrade your api plan"}
+W187 = "0x" + "87" * 20
+def run187(fn):
+    err = io187.StringIO()
+    with ctx187.redirect_stderr(err):
+        try:
+            return fn(), err.getvalue()
+        except es187.EtherscanError as e:
+            return e, err.getvalue()
+try:
+    # no key: Blockscout only, no apikey, no chainid
+    config187.ETHERSCAN_API_KEY = ""
+    es187._switched.clear(); sent187.clear(); answers187[:] = [OK187]
+    got, err = run187(lambda: es187.get_txs(W187, "optimism"))
+    check("without a key Optimism is read from explorer.optimism.io",
+          got == OK187["result"] and [u for u, _ in sent187] == ["https://explorer.optimism.io/api"], str(sent187))
+    check("no apikey and no chainid go to Blockscout",
+          all("apikey" not in q and "chainid" not in q for _, q in sent187), str(sent187))
+    check("without a key, other chains still stop before any request",
+          isinstance(run187(lambda: es187.get_txs(W187, "eth"))[0], es187.EtherscanError) and len(sent187) == 1)
+    # free key: Etherscan, paid-plan answer, switch once, repeat there
+    config187.ETHERSCAN_API_KEY = "SECRET187KEY"
+    es187._switched.clear(); sent187.clear(); answers187[:] = [NOT_ON_PLAN187, OK187, OK187]
+    got, err = run187(lambda: es187.get_txs(W187, "optimism"))
+    got2, err2 = run187(lambda: es187.get_internal_txs(W187, "optimism"))
+    hosts = [u.split("/")[2] for u, _ in sent187]
+    check("a free key: Etherscan's paid-plan answer moves Optimism to Blockscout, the request is repeated there",
+          got == OK187["result"] and got2 == OK187["result"]
+          and hosts == ["api.etherscan.io", "explorer.optimism.io", "explorer.optimism.io"], str(hosts))
+    check("the switch is said once on stderr", "explorer.optimism.io" in err and err2 == "", repr((err, err2)))
+    check("the Etherscan key is never sent to Blockscout",
+          all("SECRET187KEY" not in str(q) for u, q in sent187 if "optimism.io" in u), str(sent187))
+    check("source_name says Blockscout after the switch",
+          es187.source_name("optimism") == "Blockscout (explorer.optimism.io)" and es187.source_name("eth") == "Etherscan")
+    # paid plan: Etherscan serves it, Blockscout untouched
+    es187._switched.clear(); sent187.clear(); answers187[:] = [OK187]
+    got, _ = run187(lambda: es187.get_txs(W187, "optimism"))
+    check("a paid plan keeps Etherscan", got == OK187["result"]
+          and [u.split("/")[2] for u, _ in sent187] == ["api.etherscan.io"], str(sent187))
+    # Etherscan outage does not switch
+    es187._switched.clear(); sent187.clear(); answers187[:] = [Resp187({}, 502)]
+    got, _ = run187(lambda: es187.get_txs(W187, "optimism"))
+    check("an Etherscan 502 on Optimism is reported, Blockscout is not asked",
+          isinstance(got, es187.EtherscanError) and "502" in str(got) and "SECRET187KEY" not in str(got)
+          and len(sent187) == 1 and "optimism" not in es187._switched, str(got))
+    # Base: no keyless source
+    sent187.clear(); answers187[:] = [NOT_ON_PLAN187]
+    got, _ = run187(lambda: es187.get_txs(W187, "base"))
+    check("Base's paid-plan error says no keyless source is available, no other host asked",
+          isinstance(got, es187.EtherscanError) and "No keyless source" in str(got) and len(sent187) == 1, str(got))
+    # 429 five times
+    config187.ETHERSCAN_API_KEY = ""
+    sent187.clear(); answers187[:] = [Resp187({}, 429) for _ in range(5)]
+    got, _ = run187(lambda: es187.get_txs(W187, "optimism"))
+    check("Blockscout answering 429 five times is an error naming the host, not an empty history",
+          isinstance(got, es187.EtherscanError) and "explorer.optimism.io" in str(got) and len(sent187) == 5, str(got))
+    # cache keys
+    http187.FRESH = False
+    sent187.clear(); answers187[:] = [OK187]
+    W187b = "0x" + "88" * 20
+    a1, _ = run187(lambda: es187.get_txs(W187b, "optimism"))
+    a2, _ = run187(lambda: es187.get_txs(W187b, "optimism"))
+    conn187 = es187._db()
+    keys187 = [k for (k,) in conn187.execute("SELECT key FROM cache WHERE key LIKE ?", (f"%{W187b}%",))]
+    conn187.close()
+    check("Blockscout answers are cached under blockscout:optimism:, without a key",
+          a1 == a2 == OK187["result"] and len(sent187) == 1
+          and keys187 and all(k.startswith("blockscout:optimism:") and "apikey" not in k for k in keys187), str(keys187))
+finally:
+    es187.requests.get, config187.ETHERSCAN_API_KEY, es187.time.sleep, http187.FRESH = real187
+    es187._switched.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

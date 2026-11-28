@@ -41,6 +41,14 @@ CHAINS = {
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
 PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}
 
+# Keyless Etherscan-compatible APIs (Blockscout) for chains Etherscan's free plan
+# leaves out, used without a key or after Etherscan's paid-plan answer
+# (add-blockscout-fallback). Checked live 2026-11-27: Base's instance answers
+# scripts with a Cloudflare challenge, BNB Chain has no official one.
+BLOCKSCOUT_API = {
+    "optimism": "https://explorer.optimism.io/api",
+}
+
 WEI = 10 ** 18
 
 

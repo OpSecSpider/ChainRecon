@@ -7,6 +7,11 @@ Etherscan's free plan does not cover every chain: BNB Chain, Base and Optimism
 need a paid plan. Etherscan says so in an error, which used to pass for an
 empty history — a wallet there looked untouched. Now any error Etherscan
 returns is raised (and never cached); only "No transactions found" is empty.
+
+Optimism is read from a keyless Blockscout instance instead (config.BLOCKSCOUT_API)
+when there is no Etherscan key or Etherscan answers that the chain needs a paid
+plan (add-blockscout-fallback). Its API takes the same parameters and answers in
+the same shape; no key and no chainid are sent to it.
 """
 import json
 import sqlite3
@@ -67,6 +72,76 @@ def _failed(data: dict) -> bool:
 MIN_INTERVAL = 0.22        # the free plan allows 5 calls a second
 _last_call = 0.0
 
+MIN_INTERVAL_BLOCKSCOUT = 0.25
+_last_blockscout = 0.0
+_switched = set()          # chains moved to Blockscout in this run after Etherscan's paid-plan answer
+RETRIES = 4
+
+
+def _host(url: str) -> str:
+    return url.split("//", 1)[-1].split("/", 1)[0]
+
+
+def uses_blockscout(chain: str) -> bool:
+    """Whether `chain` is read from its Blockscout instance in this run."""
+    return chain in config.BLOCKSCOUT_API and (not config.ETHERSCAN_API_KEY or chain in _switched)
+
+
+def source_name(chain: str) -> str:
+    """The service a chain's EVM data comes from in this run, for notes and errors."""
+    if uses_blockscout(chain):
+        return f"Blockscout ({_host(config.BLOCKSCOUT_API[chain])})"
+    return "Etherscan"
+
+
+def _blockscout(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
+                _tries: int = 0) -> dict:
+    """One request to the chain's Blockscout instance: no apikey, no chainid.
+    status "2" (rows, but some not yet indexed) is a valid answer, never cached,
+    marked `_incomplete` (decision 4)."""
+    url = config.BLOCKSCOUT_API[chain]
+    q = dict(params)
+    key = f"blockscout:{chain}:" + "&".join(f"{k}={v}" for k, v in sorted(q.items()))
+    from chainrecon.fetchers import http
+    cached = None if (http.FRESH or not cache) else _cache_get(key, cache_age)
+    if cached is not None and not _failed(cached) and str(cached.get("status")) != "2":
+        return cached
+    where = f"Blockscout ({_host(url)})"
+
+    global _last_blockscout
+    wait = MIN_INTERVAL_BLOCKSCOUT - (time.time() - _last_blockscout)
+    if wait > 0:
+        time.sleep(wait)
+    _last_blockscout = time.time()
+    try:
+        resp = requests.get(url, params=q, timeout=30)
+        if getattr(resp, "status_code", 200) == 429 and _tries < RETRIES:
+            time.sleep(1 + _tries)
+            return _blockscout(chain, params, cache_age, cache, _tries + 1)
+        resp.raise_for_status()
+        data = resp.json()
+    except (requests.RequestException, ValueError) as e:
+        raise EtherscanError(config.redact(f"{where} request failed: {e}")) from None
+    if str(data.get("status")) == "2":
+        data["_incomplete"] = True
+        return data
+    if _failed(data):
+        said = str(data.get("result") or data.get("message") or "")
+        if "rate limit" in said.lower() and _tries < RETRIES:
+            time.sleep(1 + _tries)
+            return _blockscout(chain, params, cache_age, cache, _tries + 1)
+        raise EtherscanError(f"{where} answered: {said}")
+    if cache:
+        _cache_put(key, data)
+    return data
+
+
+def _switch(chain: str) -> None:
+    import sys
+    _switched.add(chain)
+    print(f"Etherscan's free plan does not cover {chain}; reading it from "
+          f"{_host(config.BLOCKSCOUT_API[chain])} (Blockscout), no key sent.", file=sys.stderr)
+
 
 def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int = 0,
           cache: bool = True) -> dict:
@@ -74,6 +149,8 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
     (pool event pages: large, and stored in their own table instead)."""
     if chain not in config.CHAINS:
         raise EtherscanError(f"unsupported chain '{chain}'. Options: {list(config.CHAINS)}")
+    if uses_blockscout(chain):
+        return _blockscout(chain, params, cache_age, cache)
     if not config.ETHERSCAN_API_KEY:
         raise EtherscanError(
             "No API key. Get a free one at https://etherscan.io/myapikey "
@@ -104,14 +181,18 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
         raise EtherscanError(config.redact(f"Etherscan request failed: {e}")) from None
     if _failed(data):
         said = str(data.get("result") or data.get("message") or "")
-        if "rate limit" in said.lower() and _tries < 4:
+        if "rate limit" in said.lower() and _tries < RETRIES:
             time.sleep(1 + _tries)
             return _call(chain, params, cache_age, _tries + 1, cache)
         if "not supported for this chain" in said:
+            if chain in config.BLOCKSCOUT_API:
+                _switch(chain)
+                return _blockscout(chain, params, cache_age, cache)
             raise EtherscanError(
                 f"Etherscan's free plan does not cover {chain}: its history needs a paid "
                 "Etherscan API plan (https://etherscan.io/apis). Without one, ChainRecon "
-                f"cannot read {chain} — it is not that the wallet is empty.")
+                f"cannot read {chain} — it is not that the wallet is empty. No keyless "
+                f"source is available for {chain}.")
         raise EtherscanError(f"Etherscan answered: {said}")
     if cache:
         _cache_put(key, data)
