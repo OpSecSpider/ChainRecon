@@ -10268,9 +10268,9 @@ try:
     c155.commit()
     c155.close()
     cols155 = [r[1] for r in store._conn().execute("PRAGMA table_info(clusters)")]
-    check("a 4.6-era store gains clusters.seed_entity, seeds and meets, keeps its cluster, version 13",
+    check("a 4.6-era store gains clusters.seed_entity, seeds and meets, keeps its cluster, version 13 or later",
           cols155[-3:] == ["seed_entity", "seeds", "meets"]
-          and store._conn().execute("PRAGMA user_version").fetchone()[0] == 13
+          and store._conn().execute("PRAGMA user_version").fetchone()[0] >= 13
           and store.cluster_load(1)["seed"] == "OLD155" and store.cluster_load(1)["seed_entity"] is None)
     seeds155 = json155.dumps([{"address": "S1", "source": "os-us_ofac_sdn"}, {"address": "S2", "source": "os-us_ofac_sdn"}])
     k155 = store.cluster_create("btc", "common-input", "S1", "{}", 1000, seed_entity="cr:blender", seeds=seeds155)
@@ -11032,13 +11032,13 @@ try:
           "one deposit without a sender counted",
           st163["senders"] == 2 and p163.get("no_sender") == 1, str(st163))
     c163 = sqlite163.connect(store163.DB_PATH)
-    w163 = c163.execute("SELECT recipient, relayer, fee, gas_price, note FROM tornado_events WHERE kind='withdrawal' "
+    w163 = c163.execute("SELECT recipient, relayer, fee, gas_price FROM tornado_events WHERE kind='withdrawal' "
                         "ORDER BY block").fetchall()
     s163 = dict(c163.execute("SELECT tx, sender FROM tornado_senders").fetchall())
     c163.close()
     check("a withdrawal keeps its recipient (lower case), relayer ('' when none), fee in wei and gas price",
-          w163 == [(BOB163, "", "0", str(31 * 10 ** 9), "0x" + "ab" * 32),
-                   (BOB163, REL163, str(5 * 10 ** 15), str(31 * 10 ** 9), "0x" + "ab" * 32)], str(w163))
+          w163 == [(BOB163, "", "0", str(31 * 10 ** 9)),
+                   (BOB163, REL163, str(5 * 10 ** 15), str(31 * 10 ** 9))], str(w163))
     check("deposit 1's sender from the router's note, deposit 2's from the pool's txlist; no other tx stored",
           s163 == {f"0x{9_200_000:062x}00": ALICE163, f"0x{9_200_001:062x}00": ALICE163}, str(s163))
     zero163 = tn163.parse_log(dict(dep163(9_200_000, 0, "1"), logIndex="0x", transactionIndex="0x"), P163)
@@ -11116,7 +11116,7 @@ def ev164(pool, kind, dt, sender=None, recipient=None, relayer="", gas=None, blo
     seq164[0] += 1
     n = seq164[0]
     e = {"pool": pool, "kind": kind, "block": block or (B164 + dt // 13), "time": T164 + dt,
-         "tx": f"0x{n:064x}", "log_index": 0, "note": "0x" + "cd" * 32,
+         "tx": f"0x{n:064x}", "log_index": 0,
          "recipient": recipient if kind == "withdrawal" else None, "relayer": relayer if kind == "withdrawal" else None,
          "fee": "0" if kind == "withdrawal" else None,
          "gas_price": str(gas if gas is not None else 10 ** 9 + n)}       # unique unless given
@@ -11234,7 +11234,7 @@ try:
           "no stored Tornado Cash deposit or withdrawal" in tn164.link(a164("55")).get("note", ""))
     # 6. caps
     many = [{"pool": P01_164, "kind": "withdrawal", "block": B164 + 10 + i, "time": T164 + 10 + i, "tx": f"0x{(10**6 + i):064x}",
-             "log_index": 0, "note": "0x", "recipient": a164("99"), "relayer": a164("ee"), "fee": "0",
+             "log_index": 0, "recipient": a164("99"), "relayer": a164("ee"), "fee": "0",
              "gas_price": str(5 * 10 ** 9 + i)} for i in range(1200)]
     ev164(P01_164, "deposit", 0, sender=a164("98"))
     store164.tornado_save_events("eth", P01_164, many, B164 + 2000)
@@ -12279,6 +12279,145 @@ check("an unknown incident id is a problem of the case", any("incident 'nope-202
 check("a case without an incident is still valid and prints no line",
       rc72.problems({k: v for k, v in c184.items() if k != "incident"}, data={}) == []
       and rc72.incident_line({k: v for k, v in c184.items() if k != "incident"}) == "")
+
+section("185. Tornado tables laid out for size: no note, key (chain, tx, log_index), recipient index for withdrawals, senders WITHOUT ROWID (shrink-tornado-tables 1.1)")
+from chainrecon import store as store185
+import sqlite3 as sqlite185
+real185 = store185.DB_PATH
+dir185 = Path(tempfile.mkdtemp())
+try:
+    store185.DB_PATH = dir185 / "transfers.sqlite"
+    c185 = store185._conn()
+    cols185 = [r[1] for r in c185.execute("PRAGMA table_info(tornado_events)")]
+    pk185 = [r[1] for r in sorted(c185.execute("PRAGMA table_info(tornado_events)"), key=lambda r: r[5]) if r[5]]
+    sql185 = dict(c185.execute("SELECT name, sql FROM sqlite_master WHERE name LIKE '%tornado%'").fetchall())
+    ver185 = c185.execute("PRAGMA user_version").fetchone()[0]
+    check("a new store: events without note, keyed by (chain, tx, log_index), schema version 14",
+          "note" not in cols185 and pk185 == ["chain", "tx", "log_index"] and ver185 == 14, str((cols185, pk185, ver185)))
+    check("no separate index on the transaction; the recipient index covers withdrawals only; senders WITHOUT ROWID",
+          "ix_tornado_tx" not in sql185 and "WHERE kind='withdrawal'" in (sql185.get("ix_tornado_recipient") or "")
+          and "WITHOUT ROWID" in sql185["tornado_senders"], str(sorted(sql185)))
+    def plan185(sql, args):
+        return " ".join(r[-1] for r in c185.execute("EXPLAIN QUERY PLAN " + sql, args))
+    by_tx185 = plan185(store185._TORNADO_SELECT + "WHERE e.chain=? AND e.tx=? ORDER BY e.log_index", ("eth", "0x1"))
+    by_to185 = plan185(store185._TORNADO_SELECT + "WHERE e.chain=? AND e.recipient=? AND e.kind='withdrawal' "
+                       "ORDER BY e.block, e.log_index", ("eth", "0x2"))
+    check("a lookup by transaction uses the primary key (no scan)",
+          "sqlite_autoindex_tornado_events_1" in by_tx185 and "SCAN e" not in by_tx185, by_tx185)
+    check("withdrawals to a recipient use the partial recipient index", "ix_tornado_recipient" in by_to185, by_to185)
+    c185.close()
+    ev185 = {"pool": "0x" + "12" * 20, "kind": "withdrawal", "block": 100, "time": 1_600_000_000, "tx": "0x" + "ab" * 32,
+             "log_index": 3, "recipient": "0x" + "34" * 20, "relayer": "", "fee": "0", "gas_price": "7"}
+    store185.tornado_save_events("eth", ev185["pool"], [ev185], 100)
+    store185.tornado_save_events("eth", ev185["pool"], [ev185], 100)
+    got185 = store185.tornado_events_by("eth", tx=ev185["tx"])
+    check("the same event stored twice is one row, read back without a note",
+          len(got185) == 1 and "note" not in got185[0] and got185[0]["recipient"] == ev185["recipient"]
+          and got185[0]["sender"] is None, str(got185))
+    check("withdrawals to the recipient are found", len(store185.tornado_events_by("eth", recipient=ev185["recipient"])) == 1)
+    tn185 = __import__("chainrecon.tornado", fromlist=["x"])
+    p185 = tn185.parse_log({"topics": [tn185.DEPOSIT_TOPIC, "0x" + "cd" * 32], "data": "0x", "blockNumber": "0x1",
+                            "timeStamp": "0x2", "gasPrice": "0x3", "logIndex": "0x0", "transactionHash": "0xAB"}, "0xp")
+    check("a parsed deposit carries no commitment", p185 and p185["kind"] == "deposit" and "note" not in p185, str(p185))
+finally:
+    store185.DB_PATH = real185
+
+section("186. Upgrade to schema 14: a version-13 store's Tornado tables are rebuilt from their rows, cursors kept, compacted once; a failed copy changes nothing (shrink-tornado-tables 1.2)")
+import contextlib as ctx186, io as io186
+OLD186 = """
+CREATE TABLE tornado_events (chain TEXT NOT NULL, pool TEXT NOT NULL, kind TEXT NOT NULL, block INTEGER NOT NULL,
+  time INTEGER, tx TEXT NOT NULL, log_index INTEGER NOT NULL, note TEXT, recipient TEXT, relayer TEXT, fee TEXT,
+  gas_price TEXT, PRIMARY KEY (chain, pool, tx, log_index));
+CREATE INDEX ix_tornado_events ON tornado_events(chain, pool, kind, block);
+CREATE INDEX ix_tornado_recipient ON tornado_events(chain, recipient);
+CREATE INDEX ix_tornado_tx ON tornado_events(chain, tx);
+CREATE TABLE tornado_senders (chain TEXT NOT NULL, tx TEXT NOT NULL, sender TEXT NOT NULL, block INTEGER, via TEXT,
+  PRIMARY KEY (chain, tx));
+CREATE INDEX ix_tornado_sender ON tornado_senders(chain, sender);
+CREATE TABLE tornado_sync (chain TEXT NOT NULL, source TEXT NOT NULL, stream TEXT NOT NULL, last_block INTEGER NOT NULL,
+  updated INTEGER, PRIMARY KEY (chain, source, stream));
+"""
+P186 = "0x" + "12" * 20
+def old186(path, rows=True):
+    c = sqlite185.connect(path)
+    c.executescript(OLD186)
+    if rows:
+        c.executemany("INSERT INTO tornado_events VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                      [("eth", P186, "deposit", 100 + i, 1_600_000_000 + i, f"0x{i:064x}", 0, "0x" + "cd" * 32,
+                        None, None, None, str(10 ** 9 + i)) for i in range(5)]
+                      + [("eth", P186, "withdrawal", 200 + i, 1_600_001_000 + i, f"0x{100 + i:064x}", 2, "0x" + "ef" * 32,
+                          "0x" + "34" * 20, "", "0", str(2 * 10 ** 9)) for i in range(3)])
+        c.executemany("INSERT INTO tornado_senders VALUES (?,?,?,?,?)",
+                      [("eth", f"0x{i:064x}", "0x" + "56" * 20, 100 + i, "0x" + "78" * 20) for i in range(4)])
+        c.executemany("INSERT INTO tornado_sync VALUES (?,?,?,?,?)",
+                      [("eth", P186, "events", 250, 1), ("eth", "0x" + "78" * 20, "senders", 240, 2)])
+    c.execute("PRAGMA user_version=13")
+    c.commit(); c.close()
+def counts186(c):
+    return (c.execute("SELECT kind, COUNT(*) FROM tornado_events GROUP BY kind ORDER BY kind").fetchall(),
+            c.execute("SELECT COUNT(*) FROM tornado_senders").fetchone()[0],
+            c.execute("SELECT source, stream, last_block, updated FROM tornado_sync ORDER BY source").fetchall())
+real_copy186 = store185._TORNADO_V14_COPY
+try:
+    # 1. a failed copy: nothing changes, the next open tries again
+    store185.DB_PATH = dir185 / "v13.sqlite"
+    old186(store185.DB_PATH)
+    raw186 = sqlite185.connect(store185.DB_PATH); before186 = counts186(raw186); raw186.close()
+    store185._TORNADO_V14_COPY = real_copy186 + ("SELECT * FROM no_such_table_186",)
+    err186 = None
+    try:
+        with ctx186.redirect_stderr(io186.StringIO()):
+            store185._conn().close()
+    except sqlite185.Error as e:
+        err186 = e
+    store185._TORNADO_V14_COPY = real_copy186
+    raw186 = sqlite185.connect(store185.DB_PATH)
+    left186 = (raw186.execute("PRAGMA user_version").fetchone()[0],
+               "note" in [r[1] for r in raw186.execute("PRAGMA table_info(tornado_events)")],
+               [n for (n,) in raw186.execute("SELECT name FROM sqlite_master WHERE name LIKE '%v14%'")],
+               counts186(raw186))
+    raw186.close()
+    check("a copy that fails is rolled back: version 13, the old tables with their rows, no half-built table",
+          err186 is not None and left186 == (13, True, [], before186), str((err186, left186)))
+    # 2. the upgrade
+    out186 = io186.StringIO()
+    with ctx186.redirect_stderr(out186):
+        c186 = store185._conn()
+    after186 = counts186(c186)
+    cols186 = [r[1] for r in c186.execute("PRAGMA table_info(tornado_events)")]
+    names186 = {n for (n,) in c186.execute("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'ix_tornado%'")}
+    ver186 = c186.execute("PRAGMA user_version").fetchone()[0]
+    c186.close()
+    check("a version-13 store opens as version 14 with the same events per kind, depositors and cursors",
+          ver186 == 14 and after186 == before186 and before186[0] == [("deposit", 5), ("withdrawal", 3)], str((ver186, after186)))
+    check("no note column; the new indexes, no ix_tornado_tx",
+          "note" not in cols186 and names186 == {"ix_tornado_events", "ix_tornado_recipient", "ix_tornado_sender"},
+          str((cols186, names186)))
+    check("one line says the store is being compacted, once", out186.getvalue().count("compacting the stored Tornado Cash tables (12 rows") == 1,
+          out186.getvalue())
+    out186b = io186.StringIO()
+    with ctx186.redirect_stderr(out186b):
+        store185._conn().close()
+    check("the next open says nothing and changes nothing", out186b.getvalue() == "", out186b.getvalue())
+    check("the sync goes on from the stored cursors", store185.tornado_cursor("eth", P186, "events") == 250
+          and store185.tornado_cursor("eth", "0x" + "78" * 20, "senders") == 240)
+    got186 = store185.tornado_events_by("eth", tx=f"0x{1:064x}")
+    check("an upgraded deposit is read with its sender", len(got186) == 1 and got186[0]["sender"] == "0x" + "56" * 20
+          and "note" not in got186[0], str(got186))
+    # 3. an old store with no Tornado rows upgrades silently
+    store185.DB_PATH = dir185 / "v13-empty.sqlite"
+    old186(store185.DB_PATH, rows=False)
+    out186c = io186.StringIO()
+    with ctx186.redirect_stderr(out186c):
+        c186 = store185._conn()
+    empty186 = (c186.execute("PRAGMA user_version").fetchone()[0],
+                "note" in [r[1] for r in c186.execute("PRAGMA table_info(tornado_events)")])
+    c186.close()
+    check("an empty version-13 store upgrades without the message", empty186 == (14, False) and out186c.getvalue() == "",
+          str((empty186, out186c.getvalue())))
+finally:
+    store185._TORNADO_V14_COPY = real_copy186
+    store185.DB_PATH = real185
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

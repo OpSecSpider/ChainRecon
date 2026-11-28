@@ -107,10 +107,10 @@ def parse_log(row: dict, pool_address: str) -> Optional[dict]:
             "gas_price": str(_int(row.get("gasPrice")))}
     data = str(row.get("data") or "0x")[2:]
     if topics[0] == DEPOSIT_TOPIC and len(topics) >= 2:
-        return dict(base, kind="deposit", note=topics[1].lower(), recipient=None, relayer=None, fee=None)
+        return dict(base, kind="deposit", recipient=None, relayer=None, fee=None)
     if topics[0] == WITHDRAWAL_TOPIC and len(data) >= 192:
         relayer = _addr(topics[1]) if len(topics) >= 2 else ""
-        return dict(base, kind="withdrawal", recipient=_addr(data[0:64]), note="0x" + data[64:128].lower(),
+        return dict(base, kind="withdrawal", recipient=_addr(data[0:64]),
                     relayer="" if int(relayer, 16) == 0 else relayer, fee=str(int(data[128:192], 16)))
     return None
 
