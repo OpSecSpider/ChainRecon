@@ -144,6 +144,17 @@ def _conn() -> sqlite3.Connection:
             PRIMARY KEY (chain, method, address)
         );
         CREATE INDEX IF NOT EXISTS ix_cluster_members ON cluster_members(cluster_id, distance);
+
+        -- a token's name and the indexer's scam flag, once per contract (keep-token-names):
+        -- a name belongs to the contract, so one read fills it for every stored row of it
+        CREATE TABLE IF NOT EXISTS token_meta (
+            chain    TEXT NOT NULL,
+            contract TEXT NOT NULL,            -- lower-case, as matched against transfers.contract
+            name     TEXT,                     -- as the source gave it (untrusted), at most NAME_MAX
+            flagged  INTEGER,                  -- 1/0 from a source that flags (TON); NULL: never said
+            seen_at  INTEGER,
+            PRIMARY KEY (chain, contract)
+        ) WITHOUT ROWID;
 """ + _TORNADO_TABLES.format(events="tornado_events", senders="tornado_senders") + """
         CREATE TABLE IF NOT EXISTS tornado_sync (
             chain      TEXT NOT NULL,
@@ -262,6 +273,14 @@ def _conn() -> sqlite3.Connection:
         c.commit()
     if c.execute("PRAGMA user_version").fetchone()[0] < 14:
         _tornado_compact(c)
+    if c.execute("PRAGMA user_version").fetchone()[0] < 15:
+        # token names and scam flags are kept (keep-token-names decision 4): rows stored
+        # before have none. Nothing is deleted; every token history is made stale and
+        # read from the top on its next online read, which fills token_meta.
+        _add_history_columns(c)        # a store some test or tool built by hand may lack them
+        c.execute("UPDATE fetched SET fetched_at=0, newest_block=NULL, newest_ts=NULL WHERE asset!=''")
+        c.execute("PRAGMA user_version=15")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
 
@@ -309,6 +328,33 @@ def _tornado_compact(c: sqlite3.Connection) -> None:
             c.execute("VACUUM")
         except sqlite3.Error as e:              # e.g. no room for the copy: correct, just not smaller
             print(f"could not compact transfers.sqlite ({e}); the data is intact", file=sys.stderr)
+
+
+# a stored token name is cut to this many characters (keep-token-names decision 2)
+NAME_MAX = 1000
+
+
+def _token_meta(rows: List[dict]) -> Dict[str, tuple]:
+    """Per lower-case contract: (name or None, flag 1/0 or None when the source never flags).
+    The first non-empty name of the batch wins; Solana's old "spl" placeholder is skipped."""
+    out: Dict[str, tuple] = {}
+    for r in rows:
+        con = (r.get("contract") or "").lower()
+        if not con or con == "spl":
+            continue
+        name = (r.get("name") or "")[:NAME_MAX] or None
+        flag = (1 if r["flagged"] else 0) if "flagged" in r else None
+        old = out.get(con, (None, None))
+        out[con] = (old[0] or name, flag if flag is not None else old[1])
+    return {k: v for k, v in out.items() if v != (None, None)}
+
+
+_TOKEN_META_UPSERT = (
+    "INSERT INTO token_meta(chain, contract, name, flagged, seen_at) VALUES (?,?,?,?,?) "
+    "ON CONFLICT(chain, contract) DO UPDATE SET "
+    "name = COALESCE(excluded.name, token_meta.name), "          # an empty name never erases one
+    "flagged = COALESCE(excluded.flagged, token_meta.flagged), "  # only a flagging source says
+    "seen_at = excluded.seen_at")
 
 
 # what a paged read covered (chains.History), kept beside the fetch record
@@ -374,6 +420,9 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
               r.get("kind") or None, 1 if r.get("internal") else None,
               r.get("coinjoin") or None, r.get("confidence") or None,
               r.get("denomination")) for r in rows])
+        now = int(time.time())
+        c.executemany(_TOKEN_META_UPSERT, [(chain, con, name, flag, now)
+                                           for con, (name, flag) in _token_meta(rows).items()])
         if not asset_key:
             # the latest read of the address decides; rows of an address carry one mark
             mark = next((r for r in rows if r.get("deadend")), None)
@@ -445,26 +494,28 @@ def is_complete(chain: str, address: str, asset_key: str = "") -> bool:
 def load(chain: str, address: str, contract: str = "", native_symbol: str = "") -> List[dict]:
     """Every stored transfer touching this address, newest first."""
     c = _conn()
-    cols = ("SELECT from_addr,to_addr,value,symbol,contract,ts,tx_hash,fee_share,memo,kind,internal,"
-            "coinjoin,confidence,denomination FROM transfers")
+    # token names and scam flags live once per contract in token_meta (keep-token-names)
+    cols = ("SELECT t.from_addr,t.to_addr,t.value,t.symbol,t.contract,t.ts,t.tx_hash,t.fee_share,t.memo,t.kind,"
+            "t.internal,t.coinjoin,t.confidence,t.denomination,m.name,m.flagged FROM transfers t"
+            " LEFT JOIN token_meta m ON m.chain=t.chain AND m.contract=lower(t.contract)")
     try:
         if contract == "*":
             # every token, whatever its contract (address-poisoning checks need fakes too)
             # (Solana rows filed as "spl" by 0.5-0.10 name token accounts, not wallets)
-            q = (f"{cols} WHERE chain=? AND (from_addr=? OR to_addr=?)"
-                 " AND contract IS NOT NULL AND contract!='' AND contract!='spl'"
-                 " ORDER BY ts DESC")
+            q = (f"{cols} WHERE t.chain=? AND (t.from_addr=? OR t.to_addr=?)"
+                 " AND t.contract IS NOT NULL AND t.contract!='' AND t.contract!='spl'"
+                 " ORDER BY t.ts DESC")
             args = (chain, address, address)
         elif contract:
-            q = (f"{cols} WHERE chain=? AND (from_addr=? OR to_addr=?)"
-                 " AND lower(contract)=lower(?) ORDER BY ts DESC")
+            q = (f"{cols} WHERE t.chain=? AND (t.from_addr=? OR t.to_addr=?)"
+                 " AND lower(t.contract)=lower(?) ORDER BY t.ts DESC")
             args = (chain, address, address, contract)
         else:
             # native asset: rows carry no contract. Older stores filed Solana
             # SPL rows without one too, so the symbol is checked as well.
-            q = (f"{cols} WHERE chain=? AND (from_addr=? OR to_addr=?)"
-                 " AND (contract IS NULL OR contract='')"
-                 + (" AND symbol=?" if native_symbol else "") + " ORDER BY ts DESC")
+            q = (f"{cols} WHERE t.chain=? AND (t.from_addr=? OR t.to_addr=?)"
+                 " AND (t.contract IS NULL OR t.contract='')"
+                 + (" AND t.symbol=?" if native_symbol else "") + " ORDER BY t.ts DESC")
             args = (chain, address, address) + ((native_symbol,) if native_symbol else ())
         # Stores written before 0.5.0 hold Tron Approval events read as transfers of
         # ~1e59 tokens (an unlimited allowance). No real transfer comes near 1e30.
@@ -475,11 +526,15 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
     finally:
         c.close()
     out = []
-    for f, t, v, sym, con, ts, h, fee, memo, kind, internal, cj, conf, denom in rows:
+    for f, t, v, sym, con, ts, h, fee, memo, kind, internal, cj, conf, denom, name, flagged in rows:
         r = {"from": f, "to": t, "value": v, "symbol": sym,
              "timestamp": ts, "hash": h}
         if con:
             r["contract"] = con
+            if name:
+                r["name"] = name
+            if flagged:
+                r["flagged"] = True
         if fee:
             r["fee_share"] = fee
         if memo:

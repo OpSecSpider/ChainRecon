@@ -846,6 +846,14 @@ trace — or revisiting an address within one trace — costs no requests. Non-E
 fetchers additionally throttle per host and retry with exponential backoff on
 HTTP 429, so free endpoints degrade gracefully instead of erroring out.
 
+Transfers already read are kept in `~/.chainrecon/transfers.sqlite` and reused for
+24 hours, and with `--offline`. Token transfers keep the token's name and, on TON,
+the indexer's scam flag (once per token contract), so a token whose name is a
+phishing link or bait is hidden the same way whether its history came from the
+network or from the store. A store written by an older ChainRecon keeps its rows;
+its token histories are read again from the newest transfers on the next online
+run, which fills the names (until then, `--offline` judges those tokens by symbol).
+
 ---
 
 ## Labels and sources

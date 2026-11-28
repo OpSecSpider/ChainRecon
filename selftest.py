@@ -12301,8 +12301,8 @@ try:
     pk185 = [r[1] for r in sorted(c185.execute("PRAGMA table_info(tornado_events)"), key=lambda r: r[5]) if r[5]]
     sql185 = dict(c185.execute("SELECT name, sql FROM sqlite_master WHERE name LIKE '%tornado%'").fetchall())
     ver185 = c185.execute("PRAGMA user_version").fetchone()[0]
-    check("a new store: events without note, keyed by (chain, tx, log_index), schema version 14",
-          "note" not in cols185 and pk185 == ["chain", "tx", "log_index"] and ver185 == 14, str((cols185, pk185, ver185)))
+    check("a new store: events without note, keyed by (chain, tx, log_index), schema version 14 or later",
+          "note" not in cols185 and pk185 == ["chain", "tx", "log_index"] and ver185 >= 14, str((cols185, pk185, ver185)))
     check("no separate index on the transaction; the recipient index covers withdrawals only; senders WITHOUT ROWID",
           "ix_tornado_tx" not in sql185 and "WHERE kind='withdrawal'" in (sql185.get("ix_tornado_recipient") or "")
           and "WITHOUT ROWID" in sql185["tornado_senders"], str(sorted(sql185)))
@@ -12397,8 +12397,8 @@ try:
     names186 = {n for (n,) in c186.execute("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'ix_tornado%'")}
     ver186 = c186.execute("PRAGMA user_version").fetchone()[0]
     c186.close()
-    check("a version-13 store opens as version 14 with the same events per kind, depositors and cursors",
-          ver186 == 14 and after186 == before186 and before186[0] == [("deposit", 5), ("withdrawal", 3)], str((ver186, after186)))
+    check("a version-13 store opens as version 14 or later with the same events per kind, depositors and cursors",
+          ver186 >= 14 and after186 == before186 and before186[0] == [("deposit", 5), ("withdrawal", 3)], str((ver186, after186)))
     check("no note column; the new indexes, no ix_tornado_tx",
           "note" not in cols186 and names186 == {"ix_tornado_events", "ix_tornado_recipient", "ix_tornado_sender"},
           str((cols186, names186)))
@@ -12422,7 +12422,7 @@ try:
     empty186 = (c186.execute("PRAGMA user_version").fetchone()[0],
                 "note" in [r[1] for r in c186.execute("PRAGMA table_info(tornado_events)")])
     c186.close()
-    check("an empty version-13 store upgrades without the message", empty186 == (14, False) and out186c.getvalue() == "",
+    check("an empty version-13 store upgrades without the message", empty186[0] >= 14 and not empty186[1] and out186c.getvalue() == "",
           str((empty186, out186c.getvalue())))
 finally:
     store185._TORNADO_V14_COPY = real_copy186
@@ -12657,6 +12657,223 @@ check("the case JSON carries listed_by and both sources",
       fd190["domains"]["domains"][2]["listed_by"][0]["title"] == "ScamSniffer" and len(fd190["domains"]["sources"]) == 2)
 check("the PDF case file renders", casefile178.render_pdf(fd190)[:4] == b"%PDF")
 drop187()
+
+# ---------------------------------------------------------------- keep-token-names
+section("191. Token names: table token_meta; upgrade to version 15 makes stored token histories stale and read from the top, deleting nothing (keep-token-names 1.1)")
+from chainrecon import store as store191
+import sqlite3 as sqlite191
+real191 = store191.DB_PATH
+dir191 = Path(tempfile.mkdtemp())
+try:
+    store191.DB_PATH = dir191 / "new.sqlite"
+    c191 = store191._conn()
+    sql191 = (c191.execute("SELECT sql FROM sqlite_master WHERE name='token_meta'").fetchone() or [""])[0]
+    pk191 = [r[1] for r in sorted(c191.execute("PRAGMA table_info(token_meta)"), key=lambda r: r[5]) if r[5]]
+    ver191 = c191.execute("PRAGMA user_version").fetchone()[0]
+    c191.close()
+    check("a new store has token_meta keyed by (chain, contract), WITHOUT ROWID, at version 15",
+          pk191 == ["chain", "contract"] and "WITHOUT ROWID" in sql191 and ver191 == 15, str((pk191, ver191)))
+    # a version-14 store with token rows and fetch records (native and token)
+    store191.DB_PATH = dir191 / "v14.sqlite"
+    c191 = store191._conn()
+    c191.execute("DROP TABLE token_meta")
+    c191.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,contract,ts) VALUES (?,?,?,?,?,?,?,?,?)",
+                     [(f"id{i}", "eth", f"0x{i:064x}", "0xa", "0xb", 1.0, "USDT" if i else "ETH",
+                       ("0x" + "c1" * 20) if i else "", 1_700_000_000 + i) for i in range(4)])
+    c191.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete,newest_block,oldest_block,newest_ts) "
+                     "VALUES (?,?,?,?,?,?,?,?,?)",
+                     [("eth", "0xa", "", 1_800_000_000, 1, 1, 500, 100, None),
+                      ("eth", "0xa", "*", 1_800_000_000, 3, 1, 500, 100, None),
+                      ("tron", "TA", "*", 1_800_000_000, 2, 0, None, None, 1_700_000_000_000)])
+    c191.execute("PRAGMA user_version=14")
+    c191.commit(); c191.close()
+    c191 = store191._conn()
+    ver191b = c191.execute("PRAGMA user_version").fetchone()[0]
+    rows191 = c191.execute("SELECT COUNT(*) FROM transfers").fetchone()[0]
+    rec191 = c191.execute("SELECT chain, asset, fetched_at, newest_block, newest_ts, oldest_block, rows "
+                          "FROM fetched ORDER BY chain, asset").fetchall()
+    has191 = c191.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='token_meta'").fetchone()[0]
+    c191.close()
+    check("the version-14 store opens as version 15 with token_meta and every transfer kept",
+          ver191b == 15 and rows191 == 4 and has191 == 1, str((ver191b, rows191, has191)))
+    check("token fetch records are stale and read from the top; the native record is untouched",
+          rec191 == [("eth", "", 1_800_000_000, 500, None, 100, 1), ("eth", "*", 0, None, None, 100, 3),
+                     ("tron", "*", 0, None, None, None, 2)], str(rec191))
+    check("a stale upgraded record is not fresh, but its rows are still there for --offline",
+          not store191.is_fresh("eth", "0xa", "*") and len(store191.load("eth", "0xa", "*")) == 3
+          and store191.history("eth", "0xa", "*")["newest_block"] is None)
+    store191._conn().close()
+    check("the next open changes nothing", store191.history("eth", "0xa", "")["fetched_at"] == 1_800_000_000)
+finally:
+    store191.DB_PATH = real191
+
+section("192. Token names are written per contract by store.save: latest non-empty name wins, an empty one never erases, only a flagging source sets the flag, names cut at 1,000 (keep-token-names 1.2)")
+real192 = store191.DB_PATH
+try:
+    store191.DB_PATH = dir191 / "meta.sqlite"
+    K192, T192, J192 = "0x" + "c2" * 20, "0x" + "c3" * 20, "EQJettonMaster192"
+    def row192(i, con, sym, **kw):
+        return {"from": "0xa", "to": "0xb", "value": 1.0 + i, "timestamp": 1_700_000_000 + i,
+                "hash": f"0x{i:064x}", "symbol": sym, "contract": con, **kw}
+    store191.save("eth", "0xb", [row192(1, K192, "USDT", name="Visit usdtunlock.com to claim"),
+                                 row192(2, K192, "USDT", name="Visit usdtunlock.com to claim"),
+                                 row192(3, T192, "AAA", name=""),
+                                 row192(4, "", "ETH")], "*")
+    store191.save("ton", "UQb", [row192(5, J192, "TON", name="Toncoin", flagged=True)], "*")
+    def meta192():
+        c = sqlite191.connect(store191.DB_PATH)
+        try:
+            return {(ch, con): (n, f) for ch, con, n, f in
+                    c.execute("SELECT chain, contract, name, flagged FROM token_meta ORDER BY chain, contract")}
+        finally:
+            c.close()
+    m192 = meta192()
+    check("one row per contract with a name or a flag; no row for a nameless contract or a native coin",
+          m192 == {("eth", K192): ("Visit usdtunlock.com to claim", None), ("ton", J192.lower()): ("Toncoin", 1)}, str(m192))
+    store191.save("eth", "0xc", [row192(6, K192.upper().replace("0X", "0x"), "USDT", name="")], "*")
+    check("an empty name from a later read does not erase the stored one (contract matched lower-case)",
+          meta192()[("eth", K192)][0] == "Visit usdtunlock.com to claim", str(meta192()))
+    store191.save("eth", "0xc", [row192(7, K192, "USDT", name="USDT claim at usdt-gift.dev")], "*")
+    check("a later non-empty name replaces it", meta192()[("eth", K192)][0] == "USDT claim at usdt-gift.dev")
+    store191.save("ton", "UQc", [row192(8, J192, "TON", name="Toncoin")], "*")
+    check("a read without a flag keeps the stored TON flag", meta192()[("ton", J192.lower())][1] == 1)
+    store191.save("ton", "UQc", [row192(9, J192, "TON", name="Toncoin", flagged=False)], "*")
+    check("a TON read that says 'not flagged' clears it", meta192()[("ton", J192.lower())][1] == 0)
+    store191.save("eth", "0xd", [row192(10, T192, "AAA", name="x" * 5000)], "*")
+    check("a 5,000-character name is stored as 1,000", len(meta192()[("eth", T192)][0]) == 1000)
+finally:
+    store191.DB_PATH = real192
+
+section("193. Stored reads return token names and scam flags: every load form, native rows without, one read names other addresses' rows (keep-token-names 1.3)")
+real193 = store191.DB_PATH
+try:
+    store191.DB_PATH = dir191 / "meta.sqlite"          # the store section 192 wrote
+    all193 = store191.load("eth", "0xb", "*")
+    one193 = store191.load("eth", "0xb", K192.upper().replace("0X", "0x"))
+    check("an all-token read carries the stored name per contract, whatever case the row's contract has",
+          {(r["contract"].lower(), r.get("name")) for r in all193} ==
+          {(K192, "USDT claim at usdt-gift.dev"), (T192, "x" * 1000)} and len(all193) == 6,
+          str([(r["contract"], r.get("name", "")[:30]) for r in all193]))
+    check("a one-contract read carries it too, whatever the case of the contract asked for",
+          len(one193) == 4 and all(r["name"] == "USDT claim at usdt-gift.dev" for r in one193), str(one193)[:300])
+    nat193 = store191.load("eth", "0xb", "", native_symbol="ETH")
+    check("a native row carries neither a name nor a flag",
+          len(nat193) == 1 and "name" not in nat193[0] and "flagged" not in nat193[0], str(nat193))
+    store191.save("eth", "0xf", [dict(row192(12, K192, "USDT", name=""), **{"from": "0xe", "to": "0xf"})], "*")
+    check("a nameless row stored for another address reads back with the name another read gave the contract",
+          store191.load("eth", "0xf", "*")[0].get("name") == "USDT claim at usdt-gift.dev",
+          str(store191.load("eth", "0xf", "*")))
+    ton193 = store191.load("ton", "0xb", "*")
+    check("a cleared TON flag reads back as no flag; a set one as flagged=True",
+          "flagged" not in ton193[0] and ton193[0]["name"] == "Toncoin", str(ton193))
+    store191.save("ton", "UQd", [row192(11, J192, "TON", name="Toncoin", flagged=True)], "*")
+    check("a flagged jetton reads back flagged, also on the other address holding it",
+          store191.load("ton", "0xb", "*")[0].get("flagged") is True)
+    c193 = sqlite191.connect(store191.DB_PATH)
+    plan193 = " ".join(r[-1] for r in c193.execute(
+        "EXPLAIN QUERY PLAN SELECT m.name FROM transfers t LEFT JOIN token_meta m ON m.chain=t.chain "
+        "AND m.contract=lower(t.contract) WHERE t.chain=? AND t.to_addr=?", ("eth", "0xb")))
+    c193.close()
+    check("the join looks names up by token_meta's primary key", "SEARCH m USING PRIMARY KEY" in plan193, plan193)
+finally:
+    store191.DB_PATH = real193
+
+section("194. One junk verdict per token on every read path: network, store within 24 hours, --offline, the stored part of an extended read; step trace, drain, paging counter, TON flag (keep-token-names 2.1)")
+from chainrecon import steptrace as steptrace194, drain as drain194, spam as spammod194
+real194 = store.DB_PATH
+saved194 = (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+            chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr194-")) / "transfers.sqlite"
+SEED194 = "0x" + "e9" * 20
+LINK194, WORD194 = "0x" + "b1" * 20, "0x" + "b2" * 20
+HIST194 = [tok83(i, "0x" + "d1" * 20, SEED194, 500, 100 + i) for i in range(3)]                       # real USDT
+HIST194 += [tok83(10 + i, "0x" + "d2" * 20, SEED194, 1000, 200 + i, contract=LINK194, symbol="GIFT",
+                  name="Visit usdtunlock.com to claim", dec=18) for i in range(3)]
+HIST194 += [tok83(20 + i, "0x" + "d3" * 20, SEED194, 1000, 300 + i, contract=WORD194, symbol="RWD",
+                  name="Reward voucher", dec=18) for i in range(3)]
+def spam194():
+    return {h["contract"]: h["spam"] for h in chains.token_holdings(SEED194, "eth")}
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
+    chains._READS.clear()
+    prices73.native_price = lambda chain: None
+    es73.get_txs, es73.get_internal_txs = server75([], []), no_internal73
+    es73.get_token_txs = server83(HIST194, [])
+    net194 = spam194()
+    check("from the network: the link-bait and bait-word tokens are junk, USDT is not",
+          (net194.get(LINK194) or "").startswith("link in its name (usdtunlock.com)")
+          and net194.get(WORD194) == "bait word in its name (Reward)" and net194.get(USDT83) is None, str(net194))
+    es73.get_token_txs = es73.get_txs = es73.get_internal_txs = dead75
+    check("from the store within 24 hours: the same verdicts, no request", spam194() == net194, str(spam194()))
+    chains.OFFLINE = True
+    age75(2 * 86400)
+    check("--offline on an aged record: the same verdicts, no request", spam194() == net194, str(spam194()))
+    stored194 = store.load("eth", SEED194, "*")
+    chains.OFFLINE = False
+    NEW194 = [tok83(40, "0x" + "d1" * 20, SEED194, 7, 900)]
+    calls194 = []
+    es73.get_token_txs = server83(HIST194 + NEW194, calls194)
+    es73.get_txs, es73.get_internal_txs = server75([], []), no_internal73
+    ext194 = spam194()
+    check("an extended read (only blocks from the stored newest on): stored junk keeps its verdict",
+          calls194 and calls194[0]["startblock"] == 302 and ext194 == net194, str((calls194[:1], ext194)))
+    rows194 = [dict(r, direction="in", counterparty=r["from"]) for r in stored194]
+    steptrace194.classify(rows194, "eth")
+    check("step trace: stored rows of both junk tokens are fake_token, USDT rows are not",
+          {(r["contract"], r["noise"]) for r in rows194} ==
+          {(LINK194, "fake_token"), (WORD194, "fake_token"), (USDT83, None)}, str({(r["contract"], r["noise"]) for r in rows194}))
+    chains.OFFLINE = True
+    dr194 = drain194._history(SEED194, "eth", 1000)
+    chains.OFFLINE = False
+    check("drain: stored junk rows are left out, USDT rows kept",
+          {r.get("contract") for r in dr194} == {USDT83}, str({r.get("contract") for r in dr194}))
+    counts194 = chains._token_counter(SEED194, "eth")
+    check("paging counter: stored junk rows do not count toward --limit, USDT rows do",
+          [counts194(r) for r in stored194 if r["contract"] != USDT83] == [False] * 6
+          and all(counts194(r) for r in stored194 if r["contract"] == USDT83))
+    store.save("tron", "TVictim194", [{"from": "TSpam194", "to": "TVictim194", "value": 5.0, "timestamp": 1_700_000_000,
+                                      "hash": "h194", "symbol": "USDT", "contract": "tbait194",
+                                      "name": "USDT airdrop claim"}], "*")
+    tr194 = store.load("tron", "TVictim194", "*")[0]
+    check("TRC-20: a stored row keeps its name and is junk by it",
+          spammod194.verdict("tron", tr194["contract"], tr194["symbol"], tr194.get("name", ""),
+                                       bool(tr194.get("flagged"))) == "bait word in its name (airdrop)", str(tr194))
+    store.save("ton", "UQVictim194", [{"from": "UQSpam194", "to": "UQVictim194", "value": 1.0, "timestamp": 1_700_000_000,
+                                       "hash": "t194", "symbol": "JET", "contract": "EQScam194", "name": "Jetton",
+                                       "flagged": True}], "*")
+    ton194 = store.load("ton", "UQVictim194", "*")[0]
+    check("TON: a jetton the indexer flagged is junk when read from the store",
+          spammod194.verdict("ton", ton194["contract"], ton194["symbol"], ton194.get("name", ""), bool(ton194.get("flagged")))
+          == "flagged as scam by the indexer", str(ton194))
+finally:
+    store.DB_PATH = real194
+    (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+     chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, reads194) = saved194
+    chains._READS.clear(); chains._READS.update(reads194)
+
+section("195. A stored token name stays untrusted text: `tokens --all` from the store prints the symbol literally, names the matched domain, shows no markup of the name (keep-token-names 2.2)")
+real195 = store.DB_PATH
+saved195 = (chains.USE_STORE, chains.OFFLINE, dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr195-")) / "transfers.sqlite"
+SEED195, BAIT195 = "0x" + "e8" * 20, "0x" + "b8" * 20
+try:
+    chains.USE_STORE, chains.OFFLINE = True, True
+    chains._READS.clear()
+    store.save("eth", SEED195, [{"from": "0x" + "d8" * 20, "to": SEED195, "value": 1000.0, "timestamp": 1_700_000_000,
+                                 "hash": "0x" + "95" * 32, "symbol": "[b]GIFT", "contract": BAIT195,
+                                 "name": "<img src=x onerror=alert(1)> [red]claim[/red] at evil-bait.com"}], "*")
+    hidden195 = " ".join(Runner178().invoke(cli178.app, ["tokens", SEED195, "--chain", "eth"],
+                                            env={"COLUMNS": "200"}).output.split())
+    all195 = " ".join(Runner178().invoke(cli178.app, ["tokens", SEED195, "--chain", "eth", "--all"],
+                                         env={"COLUMNS": "200"}).output.split())
+    check("without --all the stored junk token is hidden", "1 spam or counterfeit token(s) hidden" in hidden195, hidden195[-300:])
+    check("--all: the symbol is printed literally, the reason names the domain, no markup of the name appears",
+          "[b]GIFT" in all195 and "link in its name (evil-bait.com)" in all195
+          and "<img" not in all195 and "[red]" not in all195 and "onerror" not in all195, all195[-400:])
+finally:
+    store.DB_PATH = real195
+    chains.USE_STORE, chains.OFFLINE, reads195 = saved195
+    chains._READS.clear(); chains._READS.update(reads195)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
