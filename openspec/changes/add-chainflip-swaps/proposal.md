@@ -4,7 +4,7 @@
 
 Follow-up of `add-thorchain-swaps` and `add-mayachain-swaps` (both archived 2026-11-28). Chainflip is the third large cross-chain swap protocol: native BTC, ETH, USDT/USDC on Ethereum, Arbitrum, BSC, Tron and Solana in and out. Today a deposit to Chainflip ends the trail at an unlabelled contract or one-off address, and a payout from Chainflip arrives from an unknown vault.
 
-Chainflip does not write memos. Its marks are its vaults and its deposit addresses. Checked live on 2026-11-28 / 29:
+Chainflip does not write memos. Its marks are its vaults and its deposit addresses. Checked live on 2026-11-28:
 
 - **Status API.** `https://chainflip-swap.chainflip.io/v2/swaps/{id}` (the backend of the SDK's `getStatusV2`) answers keyless. `{id}` may be a swap id, a deposit channel id or a **deposit transaction hash**: an Ethereum vault-swap hash (`0x7020c416…`), an Ethereum channel-deposit hash (`0x7210d095…`) and a Tron channel-deposit hash (`ebe70d85…`, no `0x`) each returned their swap. A **payout (egress) hash is not found** (`0xeaba3d9d…` → 404 "resource not found"). The answer holds `srcChain/srcAsset`, `destChain/destAsset/destAddress`, `deposit.{amount,txRef}`, `swap.*Amount`, `swapEgress.{amount,txRef}`, `refundEgress`, `fallbackEgress`, `fees`, `brokers`, `depositChannel.{id,depositAddress}`, `state` (`WAITING`, `RECEIVING`, `SWAPPING`, `SENDING`, `SENT`, `COMPLETED`, `FAILED`). There is no endpoint that lists swaps by address.
 - **Rate limit.** About 45 requests in a burst got HTTP 429 from Cloudflare for about 12 minutes; one request every 4 seconds for 40 requests was fine. No limit is documented.

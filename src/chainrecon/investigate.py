@@ -155,7 +155,7 @@ def build_guidance(r: dict) -> dict:
         names = " and ".join(dict.fromkeys(thorchain_mod.pname(f.get("protocol")) for f in r["links"]
                                            if f.get("looked_up") == "found"))
         headline = (f"Some of the funds were swapped through {names} to another blockchain. The protocol's "
-                    "own record of the swap (read from its Midgard) names the address and transaction on the "
+                    "own record of the swap (read from its Midgard or status API) names the address and transaction on the "
                     "other chain, so the trail continues there — a link, not a guess.")
         steps.append({
             "title": "Continue the trace on the other chain",

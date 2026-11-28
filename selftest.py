@@ -13495,7 +13495,7 @@ try:
     chains.transfers, prices.native_price = hist204, (lambda c="eth": None)
     mg201.actions_by_txid, mg201.actions_by_address = by_txid203, by_addr205
     out205 = " ".join(Runner205().invoke(cli205.app, ["crosschain", BTC_ME, "--chain", "btc"]).output.split())
-    check("crosschain on Bitcoin lists the THORChain swap with its source", "THORChain and MAYAChain swaps" in out205
+    check("crosschain on Bitcoin lists the THORChain swap with its source", "Cross-chain swaps" in out205
           and "came from a THORChain swap" in out205, out205[:400])
     h205 = Runner205().invoke(cli205.app, ["thorchain", "0x" + IN_H.lower()])
     o205 = " ".join(h205.output.split())
@@ -13817,7 +13817,7 @@ try:
     clear208()
     cc211 = " ".join(Runner205().invoke(cli205.app, ["crosschain", EVM_ME, "--chain", "eth"]).output.split())
     check("crosschain lists the MAYAChain swap under the protocols' records",
-          "THORChain and MAYAChain swaps" in cc211 and "MAYAChain swap: 1 ETH" in cc211 and ASK208[0] == ("mayachain", D_IN), cc211[:400])
+          "Cross-chain swaps" in cc211 and "MAYAChain swap: 1 ETH" in cc211 and ASK208[0] == ("mayachain", D_IN), cc211[:400])
     clear208()
     mh211 = " ".join(Runner205().invoke(cli205.app, ["mayachain", "0x" + D_IN.lower()]).output.split())
     check("mayachain HASH asks MAYAChain only", "Asking MAYAChain's Midgard (midgard.mayachain.info) about this transaction hash" in mh211
@@ -13845,6 +13845,405 @@ try:
 finally:
     chains.transfers, prices.native_price, mg201.actions_by_txid, mg201.actions_by_address = saved211
     clear208()
+
+
+# ---------------------------------------------------------------- add-chainflip-swaps
+section("212. Chainflip vaults: shipped list loads, EVM and Tron Vaults from the docs, Bitcoin vaults with first/last seen, curated labels of entity chainflip (add-chainflip-swaps 1.1)")
+from chainrecon import chainflip as cf212
+from chainrecon.fetchers import chainflip as cff212
+doc212 = json198.loads((Path198(cf212.__file__).parent / "labels" / "chainflip_vaults.json").read_text(encoding="utf-8"))
+v212 = doc212.get("vaults") or []
+CF_ETH = "0xf5e10380213880111522dd0efd3dbb45b9f62bcc"
+CF_ARB = "0x79001a5e762f3befc8e5871b42f6734e00498920"
+CF_TRON = "TEcDijvKSXcfWT7S6rd44H5vNgufm7Y4XC"
+check("chainflip_vaults.json has a source, a date, and Vaults on eth, arbitrum, bsc and tron",
+      doc212.get("source") and doc212.get("fetched")
+      and {(v["chain"], v["address"]) for v in v212} >= {("eth", CF_ETH), ("arbitrum", CF_ARB), ("bsc", CF_ARB), ("tron", CF_TRON)},
+      str(doc212)[:300])
+btc212 = [v for v in v212 if v["chain"] == "btc"]
+check("Bitcoin vaults: valid bc1p addresses, unique, each with first and last seen, exactly one current",
+      btc212 and all(addresses.validate(v["address"], "btc")[0] and v["address"].startswith("bc1p")
+                     and v.get("first_seen") and v.get("last_seen") for v in btc212)
+      and len({v["address"] for v in btc212}) == len(btc212) and sum(1 for v in btc212 if v.get("current")) == 1,
+      str(btc212[:2]))
+check("every entry is unique per chain; EVM addresses lower-case 0x + 40 hex; the Tron Vault valid",
+      len({(v["chain"], v["address"]) for v in v212}) == len(v212)
+      and all(len(v["address"]) == 42 and v["address"] == v["address"].lower() for v in v212 if v["chain"] in ("eth", "arbitrum", "bsc"))
+      and addresses.validate(CF_TRON, "tron")[0])
+check("a Vault is recognised on its own chain only, in any letter case on EVM",
+      cf212.is_vault(CF_ETH.upper().replace("0X", "0x"), "eth") and cf212.is_vault(CF_TRON, "tron")
+      and not cf212.is_vault(CF_ETH, "polygon") and not cf212.is_vault("0x" + "1" * 40, "eth")
+      and cf212.is_vault(btc212[0]["address"], "btc"))
+hit212 = labels199.lookup(CF_ETH)
+check("labels: the Ethereum Vault is a curated bridge label 'Chainflip: Vault' of entity chainflip, its source naming the docs",
+      hit212 and hit212["type"] == "bridge" and hit212["name"] == "Chainflip: Vault"
+      and (hit212.get("entity") or {}).get("id") == "chainflip" and "docs.chainflip.io" in (hit212.get("source") or ""),
+      str(hit212)[:300])
+hitb212 = labels199.lookup(btc212[0]["address"])
+check("labels: a Bitcoin vault says it is one epoch's vault and when it was seen",
+      hitb212 and hitb212["name"] == "Chainflip: Vault" and "one Chainflip epoch" in (hitb212.get("source") or "")
+      and "seen " in (hitb212.get("source") or ""), str(hitb212)[:300])
+
+section("213. Chainflip marks: a row to a Vault is a deposit, from it a payout; a Bitcoin vault swap by its OP_RETURN version byte, stored and found offline; a channel only when the next hop passes the funds to a Vault (add-chainflip-swaps 1.2)")
+CF_BTC_VAULT = "bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94"
+cf212._load()
+had213 = CF_BTC_VAULT in cf212._vaults.get("btc", set())
+cf212._vaults.setdefault("btc", set()).add(CF_BTC_VAULT)
+CHAN = "0x08db13fc27eca8d04ac91b135e168f15e81eb045"
+check("EVM: a row to the Vault is a deposit, from it a payout, elsewhere nothing",
+      cf212.row_kind({"from": EVM_ME, "to": CF_ETH, "value": 1}, "eth", EVM_ME) == "deposit"
+      and cf212.row_kind({"from": CF_ETH, "to": EVM_ME, "value": 1}, "eth", EVM_ME) == "payout"
+      and cf212.row_kind({"from": EVM_ME, "to": CHAN, "value": 1}, "eth", EVM_ME) is None
+      and cf212.row_kind({"from": EVM_ME, "to": CF_ETH, "value": 1}, "polygon", EVM_ME) is None)
+
+
+def cfopret213(hexdata):
+    return {"scriptpubkey_type": "op_return", "value": 0,
+            "scriptpubkey_asm": f"OP_RETURN OP_PUSHBYTES_{len(hexdata) // 2} {hexdata}"}
+
+
+CF_PAYLOAD = "0103d56fb87c1ca6d711242b9e5ccfa379fe1070977064003fce8d5c0100000000000000000000003201000200000000"
+CF_DEP_ADDR = "bc1pz608jj4uj4z2ev2eccm06yvaftc7p0u24dxz82fepyu63nlnyr6qjwmkfe"
+CF_TX, TC_TX, TXT_TX, V2_TX = "f1" * 32, "f2" * 32, "f3" * 32, "f4" * 32
+TXS213 = [tx200(CF_TX, BTC_ME, CF_DEP_ADDR, 9_998_996, [cfopret213(CF_PAYLOAD)]),
+          tx200(TC_TX, BTC_ME, VAULT, 5_000_000, [opret200("=:ETH.ETH:0x" + "ab" * 20)]),
+          tx200(TXT_TX, BTC_ME, CF_DEP_ADDR, 1_000_000, [opret200("hello")]),
+          tx200(V2_TX, BTC_ME, CF_DEP_ADDR, 1_000_000, [cfopret213("02" + CF_PAYLOAD[2:])])]
+check("tx_mark: version byte 0x01 in output 1 is a vault swap; a THORChain memo, plain text, another version, or an OP_RETURN in output 0 are not",
+      [cf212.tx_mark(t) for t in TXS213] == ["deposit", None, None, None]
+      and cf212.tx_mark({"vout": [cfopret213(CF_PAYLOAD), {"scriptpubkey_type": "v0_p2wpkh"}]}) is None)
+saved213 = (btc200.raw_txs, chains.transfers, chains.OFFLINE)
+try:
+    btc200.raw_txs = lambda address, max_txs=500, chain="btc": TXS213
+    chains.transfers = real_transfers
+    rows213 = REAL_UTXO["transfers"](BTC_ME, 1000, chain="btc")
+    by213 = {r["hash"]: (r.get("chainflip"), r.get("thorchain")) for r in rows213}
+    check("Bitcoin rows: the vault swap is marked chainflip, the THORChain deposit keeps its own mark only",
+          by213[CF_TX] == ("deposit", None) and by213[TC_TX] == (None, "deposit") and by213[TXT_TX] == (None, None)
+          and by213[V2_TX] == (None, None), str(by213))
+    ltc213 = REAL_UTXO["transfers"](BTC_ME, 1000, chain="ltc")
+    check("Litecoin rows are never marked as Chainflip's", not any(r.get("chainflip") for r in ltc213))
+    store200.save("btc", BTC_ME, rows213)
+    c213 = store200._conn()
+    m213 = dict(c213.execute("SELECT tx_hash, kind FROM thorchain_marks WHERE chain='btc' AND tx_hash IN (?,?)", (CF_TX, TC_TX)).fetchall())
+    c213.close()
+    check("the vault swap is stored in the marks table under kind chainflip", m213 == {CF_TX: "chainflip", TC_TX: "deposit"}, str(m213))
+    chains.OFFLINE = True
+    st213 = {r["hash"]: r for r in chains.transfers(BTC_ME, "btc")}
+    check("offline, stored rows are recognised: the vault swap is Chainflip's deposit and not THORChain's",
+          cf212.row_kind(st213[CF_TX], "btc", BTC_ME) == "deposit" and tc199.row_kind(st213[CF_TX], "btc", BTC_ME) is None
+          and cf212.row_kind(st213[TC_TX], "btc", BTC_ME) is None, str(st213.get(CF_TX)))
+finally:
+    btc200.raw_txs, chains.transfers, chains.OFFLINE = saved213
+
+ROWS213 = [{"from": CHAN, "to": CF_ETH, "value": 5000.0, "timestamp": 2_000, "hash": "0x" + "a6" * 32, "symbol": "USDT"},
+           {"from": "0x" + "99" * 20, "to": CHAN, "value": 5000.0, "timestamp": 1_900, "hash": "0x" + "92" * 32, "symbol": "USDT"}]
+OTHER213 = "0x" + "44" * 20
+saved213b = chains.transfers
+try:
+    chains.transfers = lambda addr, chain="eth", limit=1000, asset=None, **kw: [r for r in ROWS213 if addr in (r["from"], r["to"])]
+    dep213 = [{"from": EVM_ME, "to": CHAN, "value": 5000.0, "timestamp": 1_950, "hash": "0x" + "72" * 32}]
+    late213 = [{"from": EVM_ME, "to": CHAN, "value": 5000.0, "timestamp": 2_100, "hash": "0x" + "73" * 32}]
+    check("a deposit the next hop passed on to the Vault afterwards is a channel deposit; one after the last pass-on is not",
+          cf212.channel_rows(dep213, CHAN, "eth") == dep213 and cf212.channel_rows(late213, CHAN, "eth") == [])
+    check("an address that passes funds elsewhere is no channel; a Vault itself is no channel",
+          cf212.channel_rows(dep213, OTHER213, "eth") == [] and cf212.channel_rows(dep213, CF_ETH, "eth") == [])
+finally:
+    chains.transfers = saved213b
+from chainrecon import cluster as cluster213
+check("a Chainflip Vault is a service to clustering: kept as a member, never read further",
+      "bridge" in cluster213.SERVICE_TYPES and cluster213._service(CF_ETH) != "")
+
+section("214. Chainflip status API: hash forms, no record on 404/400, 429 stops Chainflip for the run while THORChain goes on, pacing, shared --max-swaps, custom URL redacted (add-chainflip-swaps 2.1)")
+check("hash forms: 0x on EVM chains, bare lower-case hex on Bitcoin and Tron",
+      cf212.lookup_hash("AB" * 32, "eth") == "0x" + "ab" * 32 and cf212.lookup_hash("0x" + "AB" * 32, "btc") == "ab" * 32
+      and cf212.lookup_hash("EB" * 32, "tron") == "eb" * 32)
+CALLS214, ANS214 = [], {}
+
+
+class Resp214:
+    def __init__(self, code, body):
+        self.status_code, self._body, self.headers = code, body, {}
+
+    def json(self):
+        return self._body
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests201.HTTPError(response=self)
+
+
+def net214(url, params=None, timeout=None, headers=None):
+    CALLS214.append(url)
+    code, body = ANS214.get(url.rsplit("/", 1)[-1], (404, {"message": "resource not found"}))
+    return Resp214(code, body)
+
+
+saved214 = (requests201.get, os.environ.get("CHAINRECON_CHAINFLIP_URL"), os.environ.get("CHAINRECON_CHAINFLIP_PACE"),
+            http201.MIN_INTERVAL.copy(), time201.sleep, mg201.actions_by_txid)
+try:
+    requests201.get = net214
+    time201.sleep = lambda s: None
+    chains.OFFLINE = chains.FORCE_FRESH = False      # an earlier CLI run may have left --offline set
+    tc199.reset()
+    check("default host and pace", cff212.host() == "chainflip-swap.chainflip.io" and cff212.pace() == 4.0)
+    os.environ["CHAINRECON_CHAINFLIP_PACE"] = "0.2"
+    check("a pace under one second is raised to one", cff212.pace() == 1.0)
+    os.environ.pop("CHAINRECON_CHAINFLIP_PACE")
+    check("404 and 400 are no record; the request carries only the id",
+          cff212.swap("0x" + "11" * 32) is None and CALLS214[-1] == "https://chainflip-swap.chainflip.io/v2/swaps/0x" + "11" * 32
+          and (ANS214.update({"123": (400, {"message": "invalid swap id"})}) or cff212.swap("123") is None))
+    check("requests to the host are spaced at the pace by the shared HTTP layer",
+          http201.MIN_INTERVAL.get("chainflip-swap.chainflip.io") == 4.0)
+    ANS214["0x" + "22" * 32] = (429, {"message": "Too many requests, please try again later"})
+    CALLS214.clear()
+    r214 = cf212.lookup("0x" + "22" * 32, "eth")
+    r214b = cf212.lookup("0x" + "33" * 32, "eth")
+    check("429: said as rate-limited, not retried, and later Chainflip swaps are not asked in this run",
+          r214["status"] == "not_looked_up" and r214["reason"] == "rate-limited" and len(CALLS214) == 1
+          and r214b["reason"] == "rate-limited" and cf212.not_looked_up_text(r214b) == "Chainflip swap not looked up (rate-limited)",
+          str((r214, CALLS214)))
+    TC214 = []
+    mg201.actions_by_txid = lambda txid, protocol="thorchain": TC214.append(txid) or []
+    t214 = tc199.lookup("0x" + "44" * 32, "thorchain")
+    check("THORChain lookups go on after Chainflip is rate-limited", TC214 == [("44" * 32).upper()] and t214["status"] == "none", str(TC214))
+    tc199.reset(cap=1)
+    tc199.lookup("0x" + "55" * 32, "thorchain")
+    c214 = cf212.lookup("0x" + "66" * 32, "eth")
+    check("--max-swaps is shared: a THORChain lookup uses the cap and the Chainflip swap says so",
+          c214["status"] == "not_looked_up" and "cap 1 reached" in c214["reason"] and tc199.unasked() == 1, str(c214))
+    tc199.reset()
+    os.environ["CHAINRECON_CHAINFLIP_URL"] = "https://cf.example/SECRETPATH?key=SECRETQ"
+
+    def down214(url, params=None, timeout=None, headers=None):
+        CALLS214.append(url)
+        raise requests201.ConnectionError(f"selftest: cannot reach {url}")
+    requests201.get = down214
+    CALLS214.clear()
+    e214 = cf212.lookup("0x" + "77" * 32, "eth")
+    check("a custom endpoint replaces the host; its failure says unreachable, without path or query",
+          CALLS214 and CALLS214[0].startswith("https://cf.example/") and e214["reason"] == "Chainflip status API: unreachable"
+          and "SECRET" not in json198.dumps(e214), str(e214))
+finally:
+    requests201.get = saved214[0]
+    for k214, v214 in (("CHAINRECON_CHAINFLIP_URL", saved214[1]), ("CHAINRECON_CHAINFLIP_PACE", saved214[2])):
+        if v214 is None:
+            os.environ.pop(k214, None)
+        else:
+            os.environ[k214] = v214
+    http201.MIN_INTERVAL.clear(); http201.MIN_INTERVAL.update(saved214[3])
+    time201.sleep, mg201.actions_by_txid = saved214[4], saved214[5]
+    tc199.reset()
+
+section("215. Chainflip legs from live answers: decimals per chain and asset, channel and vault swaps, Tron and Bitcoin, Polkadot not read, refund and failure said (add-chainflip-swaps 2.2)")
+CF_ANS = {
+    "eth_vault": {"state": "COMPLETED", "swapId": "2100000", "srcChain": "Ethereum", "srcAsset": "USDT", "destChain": "Ethereum", "destAsset": "ETH", "destAddress": "0x29cf41956fc4d95e9129d3c999ff9e029b73e6e6", "deposit": {"amount": "780000000", "txRef": "0x7020c416342c826d92ce26cc48daad683f40b8acc717e532c36b20c26536aa92"}, "swapEgress": {"amount": "425204263782313004", "txRef": "0xeaba3d9df91156322571a2c91ed188ff28015a05bbfb57ca48967f3779d41bc4"}},
+    "eth_chan": {"state": "COMPLETED", "swapId": "2126115", "srcChain": "Ethereum", "srcAsset": "USDT", "destChain": "Bitcoin", "destAsset": "BTC", "destAddress": "bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m", "deposit": {"amount": "5000000000", "txRef": "0x7210d095dc5fc9909dc91251d710c839cf6a6d24ff33bd39b897ef8f3c85faef", "witnessedAt": 1795203000000}, "swapEgress": {"amount": "8550786", "txRef": "403e9d4c291d3b518439bb8d3f1db3940b30ae8930ef103bf99d1ff2600e3fe8"}, "depositChannel": {"id": "15781253-Ethereum-49488", "depositAddress": "0x08db13fc27eca8d04ac91b135e168f15e81eb045", "createdAt": 1795202898000}, "estimatedDurationsSeconds": {"swap": 12}, "brokers": [{"account": "cF" + "x" * 40}]},
+    "tron_chan": {"state": "COMPLETED", "swapId": "2128141", "srcChain": "Tron", "srcAsset": "USDT", "destChain": "Bitcoin", "destAsset": "BTC", "destAddress": "bc1qfdzzzs2gw3vw6lxc25uqr5eh9phvjynj89n0zy", "deposit": {"amount": "10096015317", "txRef": "ebe70d8534ac4845bcb0c6d62b67859b1cc8dbb329d02f7dda5550d84f70e069"}, "swapEgress": {"amount": "16968812", "txRef": "05c0b44c4d8e44f6a95eb6ab360c58ca4cd51d2597e1c463193943f0381aac40"}, "depositChannel": {"id": "15783197-Tron-21637", "depositAddress": "TCRvphrFSLFKBFwXeeztMAFEKpCPdBJkZb", "createdAt": 1795214568000}},
+    "btc_vault": {"state": "COMPLETED", "swapId": "2128500", "srcChain": "Bitcoin", "srcAsset": "BTC", "destChain": "Ethereum", "destAsset": "USDC", "destAddress": "0xd56fb87c1ca6d711242b9e5ccfa379fe10709770", "deposit": {"amount": "9998996", "txRef": "49819c78930498ae45a355175b0ff5270d5563a147a49dfe29105e7659c74fe5"}, "swapEgress": {"amount": "5874757225", "txRef": "0x5bc40fb0bb9a19e4f253722dfbfaf24a3c7896f617755191a581dea9134d71c8"}},
+    "dot": {"state": "COMPLETED", "swapId": "1", "srcChain": "Ethereum", "srcAsset": "ETH", "destChain": "Polkadot", "destAsset": "DOT", "destAddress": "5DiCAYLA9A64eEBshNctWGeiNxaSE2qW2qBXiNTxzbSqqbqT", "deposit": {"amount": "100000000000000000"}, "swapEgress": {"amount": "311327384979"}, "depositChannel": {"id": "516265-Ethereum-18", "depositAddress": "0x854b80a7f8854a882c0ee6452e84a433fabb3590", "createdAt": 1703013847119}},
+}
+L215 = {k: cf212.legs(v) for k, v in CF_ANS.items()}
+t215 = {k: tc199.swap_text(v) for k, v in L215.items()}
+check("ETH vault swap: 780 USDT → 0.425… ETH on eth, completed",
+      t215["eth_vault"].startswith("Chainflip swap: 780 USDT → 0.42520426 ETH to 0x29cf41956fc4d95e9129d3c999ff9e029b73e6e6 on eth, tx 0xeaba3d9df9…")
+      and t215["eth_vault"].endswith("(completed)"), t215["eth_vault"])
+check("ETH channel deposit to BTC: 5,000 USDT → 0.08550786 BTC, the trace command uses --chain btc",
+      t215["eth_chan"].startswith("Chainflip swap: 5000 USDT → 0.08550786 BTC to bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m on btc")
+      and tc199.follow_command(L215["eth_chan"]["out"][0]) == "chainrecon trace bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m --chain btc"
+      and L215["eth_chan"]["in"][0]["address"] == CHAN, t215["eth_chan"])
+check("Tron USDT in 1e6, BTC vault swap in 1e8 to USDC in 1e6 on eth",
+      t215["tron_chan"].startswith("Chainflip swap: 10096.015317 USDT → 0.16968812 BTC")
+      and t215["btc_vault"].startswith("Chainflip swap: 0.09998996 BTC → 5874.757225 USDC to 0xd56fb87c1ca6d711242b9e5ccfa379fe10709770 on eth"),
+      str((t215["tron_chan"], t215["btc_vault"])))
+check("Polkadot leg: DOT in 1e10, named, not read by ChainRecon, no trace command",
+      "31.1327385 DOT to 5DiCAYLA9A64eEBshNctWGeiNxaSE2qW2qBXiNTxzbSqqbqT on Polkadot (not read by ChainRecon)" in t215["dot"]
+      and tc199.follow_command(L215["dot"]["out"][0]) is None, t215["dot"])
+unk215 = cf212.legs({**CF_ANS["eth_vault"], "destChain": "Newchain", "destAsset": "NEW"})
+check("an unknown chain and asset keep the raw amount and say the units are unknown",
+      "425204263782313004 (units unknown) NEW to" in tc199.swap_text(unk215) and "on Newchain (not read by ChainRecon)" in tc199.swap_text(unk215),
+      tc199.swap_text(unk215))
+ref215 = cf212.legs({**CF_ANS["eth_vault"], "swapEgress": None, "refundEgress": {"amount": "779000000", "txRef": "0x" + "88" * 32},
+                     "fillOrKillParams": {"refundAddress": EVM_ME}})
+check("a refund goes back to the refund address and says so",
+      ref215["status"] == "refund" and tc199.swap_text(ref215).startswith(f"Chainflip swap refunded: 780 USDT back to {EVM_ME}"),
+      tc199.swap_text(ref215))
+fail215 = cf212.legs({**CF_ANS["eth_vault"], "state": "FAILED", "swapEgress": None, "depositFailure": {"reason": "x" * 500}})
+pend215 = cf212.legs({**CF_ANS["eth_vault"], "state": "SWAPPING", "swapEgress": None})
+check("a failed swap says failed with its reason cut to 200 characters; a swapping one is pending with no payout",
+      fail215["status"] == "failed" and len(fail215["reason"]) == 200 and "failed" in tc199.swap_text(fail215)
+      and pend215["status"] == "pending" and "no payout yet (pending" in tc199.swap_text(pend215), tc199.swap_text(fail215))
+check("decimals: the table names BSC USDT and Arbitrum ETH as checked live", cf212.DECIMALS[("Bsc", "USDT")] == 18
+      and cf212.DECIMALS[("Arbitrum", "ETH")] == 18 and cf212.DECIMALS[("Solana", "SOL")] == 9)
+tr215 = cf212.trimmed(CF_ANS["eth_chan"])
+check("what is stored drops durations and brokers' accounts", "estimatedDurationsSeconds" not in tr215 and "brokers" not in tr215
+      and tr215["depositChannel"]["depositAddress"] == CHAN)
+
+section("216. Chainflip store v18: upgrade from v17 keeps old data, finished swaps answer without a request, --offline reads only the store, pending not stored (add-chainflip-swaps 2.3)")
+import sqlite3 as sqlite216
+tmp216 = Path198(tempfile.mkdtemp(prefix="cr216-")) / "transfers.sqlite"
+c216 = sqlite216.connect(tmp216)
+c216.executescript("CREATE TABLE fetched (chain TEXT, address TEXT, asset TEXT, fetched_at INTEGER, PRIMARY KEY (chain,address,asset));"
+                   "INSERT INTO fetched VALUES ('btc','bc1qold','',123),('eth','0xold','',456);"
+                   "CREATE TABLE thorchain_swaps (txid TEXT PRIMARY KEY, status TEXT, fetched_at INTEGER, payload TEXT, protocol TEXT NOT NULL DEFAULT 'thorchain') WITHOUT ROWID;"
+                   "INSERT INTO thorchain_swaps VALUES ('ABC','success',1,'[]','thorchain'); PRAGMA user_version=17;")
+c216.commit(); c216.close()
+saved216 = store200.DB_PATH
+try:
+    store200.DB_PATH = tmp216
+    c216 = store200._conn()
+    ver216 = c216.execute("PRAGMA user_version").fetchone()[0]
+    tabs216 = {r[0] for r in c216.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    f216 = dict(c216.execute("SELECT chain, fetched_at FROM fetched").fetchall())
+    old216 = c216.execute("SELECT status FROM thorchain_swaps WHERE txid='ABC'").fetchone()
+    c216.close()
+    check("v17 → v18: chainflip_swaps exists, THORChain rows kept, Bitcoin histories made stale (only Bitcoin)",
+          ver216 >= 18 and "chainflip_swaps" in tabs216 and old216 == ("success",) and f216 == {"btc": 0, "eth": 456}, str((ver216, f216)))
+finally:
+    store200.DB_PATH = saved216
+REQ216 = []
+saved216b = cff212.swap
+chains.OFFLINE = chains.FORCE_FRESH = False
+try:
+    cff212.swap = lambda ident: REQ216.append(ident) or {
+        ("0x" + "72" * 32): CF_ANS["eth_chan"], ("0x" + "73" * 32): {**CF_ANS["eth_vault"], "state": "SENDING"}}.get(ident)
+    c216 = store200._conn(); c216.execute("DELETE FROM chainflip_swaps"); c216.commit(); c216.close()
+    tc199.reset()
+    a216 = cf212.lookup("0x" + "72" * 32, "eth")
+    b216 = cf212.lookup("0x" + "72" * 32, "eth")
+    check("a finished swap is stored and the second lookup makes no request",
+          a216["status"] == "found" and b216["reason"] == "stored" and REQ216 == ["0x" + "72" * 32]
+          and tc199.swap_text(b216["swaps"][0]) == tc199.swap_text(a216["swaps"][0]), str(REQ216))
+    check("it is also stored under the deposit hash the answer names",
+          store200.chainflip_get("0x7210d095dc5fc9909dc91251d710c839cf6a6d24ff33bd39b897ef8f3c85faef") is not None)
+    cf212.lookup("0x" + "73" * 32, "eth")
+    check("a pending swap is not stored", store200.chainflip_get("0x" + "73" * 32) is None)
+    REQ216.clear()
+    chains.OFFLINE = True
+    o216 = cf212.lookup("0x" + "72" * 32, "eth")
+    n216 = cf212.lookup("0x" + "74" * 32, "eth")
+    check("--offline: a stored swap is shown, an unknown one says offline, no request",
+          o216["status"] == "found" and n216["reason"] == "offline" and REQ216 == [])
+    chains.OFFLINE = False
+    chains.FORCE_FRESH = True
+    cf212.lookup("0x" + "72" * 32, "eth")
+    check("--fresh asks again", REQ216 == ["0x" + "72" * 32])
+finally:
+    cff212.swap, chains.OFFLINE, chains.FORCE_FRESH = saved216b, False, False
+    tc199.reset()
+
+section("217. Chainflip in trace, report, crosschain and the chainflip command: Vault and channel deposits looked up by hash, payouts said without a request, links without label or risk (add-chainflip-swaps 3.1, 3.2)")
+CF_IN = "0x" + "72" * 32
+ROWS217 = {"eth": [{"from": EVM_ME, "to": CHAN, "value": 5000.0, "timestamp": 1_950, "hash": CF_IN, "symbol": "ETH"},
+                   {"from": CHAN, "to": CF_ETH, "value": 5000.0, "timestamp": 2_000, "hash": "0x" + "a6" * 32, "symbol": "ETH"},
+                   {"from": EVM_ME, "to": CF_ETH, "value": 0.5, "timestamp": 1_960, "hash": "0x" + "7a" * 32, "symbol": "ETH"},
+                   {"from": EVM_ME, "to": OTHER213, "value": 1.0, "timestamp": 1_970, "hash": "0x" + "7b" * 32, "symbol": "ETH"}],
+           "btc": [{"from": CF_BTC_VAULT, "to": BTC_ME, "value": 0.08550786, "timestamp": 3_000, "hash": "40" * 32, "symbol": "BTC"},
+                   {"from": CF_DEP_ADDR, "to": BTC_ME, "value": 0.001, "timestamp": 3_000, "hash": "40" * 32, "symbol": "BTC"}]}
+
+
+def hist217(addr, chain="eth", limit=1000, asset=None, **kw):
+    if asset:
+        return []
+    return [r for r in ROWS217.get(chain, []) if addr in (r["from"], r["to"])]
+
+
+REQ217 = []
+CF_ANS["eth_vault2"] = {**CF_ANS["eth_vault"], "deposit": {"amount": "500000000000000000", "txRef": "0x" + "7a" * 32},
+                        "srcAsset": "ETH", "destAsset": "USDT", "destAddress": "0x" + "5c" * 20,
+                        "swapEgress": {"amount": "900000000", "txRef": "0x" + "7c" * 32}}
+ANS217 = {CF_IN: CF_ANS["eth_chan"], "0x" + "7a" * 32: CF_ANS["eth_vault2"], "2126115": CF_ANS["eth_chan"],
+          "15781253-Ethereum-49488": CF_ANS["eth_chan"]}
+saved217 = (chains.transfers, prices.native_price, cff212.swap)
+
+
+def clear217():
+    c = store200._conn(); c.execute("DELETE FROM chainflip_swaps"); c.commit(); c.close()
+    REQ217.clear(); tc199.reset()
+    chains.OFFLINE = chains.FORCE_FRESH = False      # a CLI run with --offline leaves it set
+
+
+try:
+    chains.transfers, prices.native_price = hist217, (lambda c="eth": None)
+    cff212.swap = lambda ident: REQ217.append(ident) or ANS217.get(ident)
+    clear217()
+    tree217, f217 = trace204.build(EVM_ME, "eth", 3, 3)
+    con217 = Console204(record=True, width=400)
+    con217.print(tree217)
+    text217 = " ".join(con217.export_text().split())
+    check("a channel deposit (seen through the next hop) shows Chainflip's swap and the command on Bitcoin",
+          "Chainflip swap: 5000 USDT → 0.08550786 BTC to bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m on btc" in text217
+          and "continue there: chainrecon trace bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m --chain btc" in text217
+          and "Chainflip deposit address — not followed" in text217, text217)
+    check("a deposit straight to the Vault is looked up too; the Vault node is not expanded as a generic bridge",
+          "Chainflip swap: 0.5 ETH → 900 USDT" in text217 and "Chainflip Vault" in text217 and "crosschain" not in text217, text217)
+    check("only the two deposit hashes were sent, not the plain transfer's or any address",
+          sorted(REQ217) == sorted([CF_IN, "0x" + "7a" * 32]), str(REQ217))
+    links217 = [f for f in f217 if f.get("kind") == "link"]
+    check("findings: kind link, method chainflip-status, risk 0, source naming the host, no label on the addresses",
+          len(links217) == 2 and all(f["method"] == "chainflip-status" and f["risk"] == 0 and f["protocol"] == "chainflip"
+                                     and f["source"] == "Chainflip's own record of the swap, read from its status API (chainflip-swap.chainflip.io)"
+                                     for f in links217) and labels199.lookup(CHAN) is None, str(links217)[:300])
+    clear217()
+    tsh217, _ = trace204.build(EVM_ME, "eth", 1, 3)
+    check("at the depth limit the channel's history is not read: no channel lookup",
+          CF_IN not in REQ217 and "0x" + "7a" * 32 in REQ217, str(REQ217))
+    clear217()
+    treein217, fin217 = trace204.build(BTC_ME, "btc", 2, 3, direction="in")
+    conin217 = Console204(record=True, width=400)
+    conin217.print(treein217)
+    textin217 = " ".join(conin217.export_text().split())
+    check("--direction in on Bitcoin: the vault's payout is said as one-sided, the swept deposit address not followed, nothing sent",
+          "Chainflip payout — the source swap cannot be looked up by payout hash" in textin217
+          and "swept together with the Chainflip vault's payout — not followed" in textin217 and REQ217 == [], textin217)
+    check("the payout finding is a link with no request and no risk",
+          any(f.get("method") == "chainflip-status" and f["direction"] == "payout" and f["looked_up"] == "none" for f in fin217))
+    clear217()
+    d217, raw217, dig217 = report204.build(EVM_ME, "eth", 3, 3)
+    html217 = report204.render_html(d217, raw217, dig217, "x.json")
+    check("report: both swaps in cross_chain_links, the HTML names Chainflip's record and the trace command",
+          len(d217["cross_chain_links"]) == 2 and "Chainflip swap: 5000 USDT" in html217
+          and "chainrecon trace bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m --chain btc" in html217 and "Chainflip" in report204._LINKS_INTRO)
+    clear217()
+    g217 = inv204.build_guidance(inv204.analyse(EVM_ME, "eth", None, 3, 3))
+    check("investigate says the funds were swapped through Chainflip", "swapped through Chainflip to another blockchain" in g217["headline"],
+          g217["headline"])
+    clear217()
+    cc217 = " ".join(Runner205().invoke(cli205.app, ["crosschain", EVM_ME, "--chain", "eth"]).output.split())
+    check("crosschain lists the Vault deposit's Chainflip swap under the protocol records",
+          "Cross-chain swaps" in cc217 and "Chainflip swap: 0.5 ETH → 900 USDT" in cc217 and REQ217 == ["0x" + "7a" * 32], cc217[:500])
+    for arg217, want217 in ((CF_IN, "this transaction hash"), ("2126115", "this swap id"), ("15781253-Ethereum-49488", "this deposit channel id")):
+        clear217()
+        o217 = " ".join(Runner205().invoke(cli205.app, ["chainflip", arg217]).output.split())
+        check(f"chainflip {arg217[:20]}: asks about {want217} and shows the swap",
+              f"Asking Chainflip's status API (chainflip-swap.chainflip.io) about {want217}" in o217
+              and "Chainflip swap: 5000 USDT → 0.08550786 BTC" in o217 and REQ217 == [arg217], o217 + str(REQ217))
+    clear217()
+    ad217 = Runner205().invoke(cli205.app, ["chainflip", BTC_ME])
+    check("chainflip ADDRESS is refused and nothing is sent", ad217.exit_code == 1 and "an address is not accepted" in " ".join(ad217.output.split())
+          and REQ217 == [], ad217.output)
+    clear217()
+    j217 = json198.loads(Runner205().invoke(cli205.app, ["chainflip", "2126115", "--json"]).output)
+    check("chainflip --json names the protocol, query kind and source", j217["protocol"] == "chainflip" and j217["query"] == "swap"
+          and j217["source"].startswith("Chainflip's own record") and j217["swaps"][0]["swap_id"] == "2126115")
+    clear217()
+    off217 = " ".join(Runner205().invoke(cli205.app, ["--offline", "chainflip", "2126115"]).output.split())
+    check("chainflip --offline asks nothing", REQ217 == [] and "not looked up (offline)" in off217, off217)
+    hostile217 = cf212.legs({**CF_ANS["eth_vault"], "destAddress": "<script>alert(1)</script>", "state": "FAILED",
+                             "depositFailure": {"reason": "=HYPERLINK(\"http://x\")<script>alert(1)</script>"}})
+    fh217 = {**links217[0], "swaps": [hostile217], "looked_up": "found"}
+    hh217 = report204.render_html({**d217, "cross_chain_links": [fh217]}, raw217, dig217, "x.json")
+    check("hostile Chainflip text is escaped in the case HTML", "<script>alert(1)" not in hh217 and "&lt;script&gt;alert(1)" in hh217)
+    g217b = trace204.build_graph(EVM_ME, "eth", 3, 3)
+    check("graph: the channel node is terminal with its note, the edges carry the Chainflip hashes",
+          any(n["id"] == CHAN and n["terminal"] and "Chainflip deposit address" in (n.get("note") or "") for n in g217b["nodes"])
+          and any(e.get("chainflip") == [CF_IN] for e in g217b["edges"]), str(g217b["nodes"])[:300])
+finally:
+    chains.transfers, prices.native_price, cff212.swap = saved217
+    clear217()
+    if not had213:
+        cf212._vaults["btc"].discard(CF_BTC_VAULT)
+
 
 
 print("\n" + "=" * 72)

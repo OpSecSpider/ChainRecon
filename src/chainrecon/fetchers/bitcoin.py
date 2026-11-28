@@ -24,7 +24,7 @@ from typing import List, Dict, Optional, Tuple
 
 import requests
 
-from chainrecon import coinjoin, deadend, thorchain
+from chainrecon import chainflip, coinjoin, deadend, thorchain
 from chainrecon.config import redact
 
 NETWORKS = {
@@ -370,6 +370,11 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
         if tc:
             for r in rows[start:]:
                 r["thorchain"] = tc
+        elif chain == "btc":
+            # a Chainflip vault swap carries a binary payload in output 1 (spec chainflip-swaps)
+            cf = chainflip.tx_mark(tx)
+            for r in rows[start:]:
+                r["chainflip"] = cf
         if len(rows) >= limit:
             break
     if dead:

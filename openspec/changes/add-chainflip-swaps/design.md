@@ -20,7 +20,15 @@ THORChain and MAYAChain share `thorchain.py`: memo marks, Midgard lookups, legs,
             {"chain": "btc", "address": "bc1pypc0…", "kind": "btc-vault", "first_seen": "...", "last_seen": null, "found_by": "egress inputs of swaps …"}]}
 ```
 
-EVM: eth, arbitrum, bsc (same address on arbitrum and bsc, two entries). Tron: `TEcDij…`. Earlier EVM vaults, if Chainflip ever replaced them, are found the same way as Bitcoin's (payout senders). Bitcoin: `tools/refresh_chainflip_vaults.py` samples swaps across the swap id range at the pacing of decision 4, reads each BTC payout's inputs from mempool.space and keeps the addresses that paid out. Every vault address must pay at least two sampled payouts to be kept (one could be a user's). Curated labels: category `bridge`, name "Chainflip: Vault", source line naming the file and how the address was found; entity "Chainflip" if GraphSense's ActorPack has it (checked in task 1.1).
+EVM: eth, arbitrum, bsc (same address on arbitrum and bsc, two entries). Tron: `TEcDij…`. These are fixed contracts.
+
+Bitcoin's vault rotates with every Chainflip epoch. Checked live 2026-11-28 on mempool.space: `bc1pypc0kf38…syssp94` lived from 2026-11-18 21:54 to 2026-11-21 11:24 (1,845 transactions); its first transaction has one input, 127.27 BTC from the previous vault `bc1px306unwf…3nspa` (1,841 transactions). Payout transactions spend the vault (often together with swept deposit addresses) and return the change to the vault. So `tools/refresh_chainflip_vaults.py`:
+
+1. reads one recent BTC payout hash from the status API (a few sampled swaps at the pacing of decision 4) and takes as the current vault the input address that also receives an output (the change);
+2. walks back: pages the vault's history on mempool.space to its first transaction; when that transaction has exactly one input from another `bc1p…` address, that address is the previous vault; repeats for `--epochs` steps (default 40, about 100 days);
+3. writes each vault with its first and last transaction time; stops early (and says so) at the first step that breaks the rule.
+
+Older vaults are not in the file; a payout or a channel sweep through one is not recognised (README says so). A vault swap and a deposit to an EVM or Tron Vault are unaffected. Curated labels: category `bridge`, name "Chainflip: Vault", source line naming the file and how the address was found; entity "Chainflip" if GraphSense's ActorPack has it (checked in task 1.1).
 
 ### 3. Marks from chain data
 

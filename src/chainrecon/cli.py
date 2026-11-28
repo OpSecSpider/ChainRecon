@@ -42,14 +42,14 @@ def _max_swaps(n: int) -> int:
 
 MAX_SWAPS_OPT = typer.Option(
     thorchain_mod.DEFAULT_CAP, "--max-swaps", callback=_max_swaps,
-    help=f"THORChain/MAYAChain swaps to look up on Midgard in this command (0–{thorchain_mod.MAX_CAP}); "
+    help=f"THORChain/MAYAChain/Chainflip swaps to look up in this command (0–{thorchain_mod.MAX_CAP}); "
          "only transactions the chain shows as theirs are sent, never an address")
 
 
 def _swaps_unasked_note() -> None:
     n = thorchain_mod.unasked()
     if n:
-        console.print(f"[yellow]{n} THORChain/MAYAChain swap(s) not looked up: cap {thorchain_mod._state['cap']} "
+        console.print(f"[yellow]{n} THORChain/MAYAChain/Chainflip swap(s) not looked up: cap {thorchain_mod._state['cap']} "
                       "reached (--max-swaps).[/yellow]")
 
 # Output redirected to a file or run from Task Scheduler on Windows gets the ANSI
@@ -88,7 +88,7 @@ def _main(
     chains_mod.OFFLINE = offline
     chains_mod.HISTORY_PAGES = history_pages
     prices.reset_status()          # why a price is unknown is said per command
-    thorchain_mod.reset()          # THORChain/MAYAChain lookups are counted and capped per command
+    thorchain_mod.reset()          # THORChain/MAYAChain/Chainflip lookups are counted and capped per command
 
 from chainrecon import chains as chains_mod
 
@@ -331,7 +331,7 @@ def trace(
     console.print(
         "\n[dim]Legend: \U0001F7E2 exchange  \U0001F7E3 mixer  \U0001F534 sanctioned/scam"
         "  \U0001F309 bridge  \U0001F504 DEX  \U0001F537 service  ⚪ unknown"
-        "  ↳ CoinJoin = trail obscured (heuristic)  ↳ THORChain/MAYAChain swap = the protocol's own record[/dim]"
+        "  ↳ CoinJoin = trail obscured (heuristic)  ↳ THORChain/MAYAChain/Chainflip swap = the protocol's own record[/dim]"
     )
     _swaps_unasked_note()
     if export:
@@ -416,27 +416,36 @@ def crosschain(
     tol: float = typer.Option(0.05, "--tol", help="Amount tolerance (0.05 = 5%, for bridge fees)"),
     max_swaps: int = MAX_SWAPS_OPT,
 ):
-    """Follow funds across chains: THORChain and MAYAChain swaps from the protocols' own
-    records, then likely arrivals after bridges (EVM chains, heuristic)."""
+    """Follow funds across chains: THORChain, MAYAChain and Chainflip swaps from the protocols'
+    own records, then likely arrivals after bridges (EVM chains, heuristic)."""
+    from chainrecon import chainflip as chainflip_mod
     try:
         swaps = thorchain_mod.history_txs(address, chain)
+        cf_swaps = chainflip_mod.history_txs(address, chain)
     except (chains_mod.ChainError, etherscan.EtherscanError) as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
-    if swaps:
-        console.print("[bold]THORChain and MAYAChain swaps[/bold] [dim](the protocols' own records, "
-                      "read from their Midgard)[/dim]")
+    if swaps or cf_swaps:
+        console.print("[bold]Cross-chain swaps[/bold] [dim](protocol records: THORChain's and MAYAChain's "
+                      "Midgard, Chainflip's status API)[/dim]")
         for h, kind, proto in swaps:
             res = thorchain_mod.lookup(h, proto)
             f = thorchain_mod.finding(address, chain, h, kind, res)
             console.print(f"  [dim]{_t(chains_mod.tx_url(h, chain))}[/dim]")
             for line in report_mod._link_lines(f):
                 console.print(f"    [magenta]{_t(line)}[/magenta]")
+        for h, kind in cf_swaps:
+            res = chainflip_mod.lookup(h, chain) if kind == chainflip_mod.DEPOSIT else None
+            f = chainflip_mod.finding(address, chain, h, kind, res)
+            console.print(f"  [dim]{_t(chains_mod.tx_url(h, chain))}[/dim]")
+            for line in report_mod._link_lines(f):
+                console.print(f"    [magenta]{_t(line)}[/magenta]")
         _swaps_unasked_note()
         console.print()
+    swaps = swaps or cf_swaps
     if not chains_mod.is_evm(chain):
         if not swaps:
-            console.print("[dim]No THORChain or MAYAChain swap found in this address's history; bridge matching "
+            console.print("[dim]No THORChain, MAYAChain or Chainflip swap found in this address's history; bridge matching "
                           "covers EVM chains only.[/dim]")
         return
     unread = {}
@@ -549,6 +558,55 @@ def _swap_query(target: str, pages: int, as_json: bool, protocol: str) -> None:
         console.print(f"  {when}  [magenta]{_t(thorchain_mod.swap_text(sw))}[/magenta]")
     if got["more"]:
         console.print(f"[yellow]More swaps exist ({len(got['actions'])} read; use --pages).[/yellow]")
+
+
+@app.command(name="chainflip")
+def chainflip_cmd(
+    target: str = typer.Argument(..., help="A deposit transaction hash, a swap id or a deposit channel id "
+                                           "(e.g. 15781253-Ethereum-49488)"),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON"),
+):
+    """Ask Chainflip's status API about one swap.
+
+    Sends only what you give: a deposit transaction hash, a swap id or a channel id, to
+    chainflip-swap.chainflip.io (or CHAINRECON_CHAINFLIP_URL). It does not take an address:
+    the API cannot search by address, and no address is ever sent to Chainflip. A payout
+    hash is not known to the API."""
+    from chainrecon import chainflip as chainflip_mod
+    target = target.strip()
+    kind = chainflip_mod.looks_like_id(target)
+    if kind is None:
+        msg = ("not sent: give a deposit transaction hash (64 hex, 0x for EVM), a swap id (a number) or a "
+               "deposit channel id (<block>-<Chain>-<n>); an address is not accepted")
+        if as_json:
+            print(json.dumps({"query": None, "protocol": "chainflip", "status": "refused", "reason": msg}, indent=2))
+        else:
+            console.print(f"[red]Error:[/red] {msg}")
+        raise typer.Exit(1)
+    if kind == "hash":
+        h = target[2:] if target[:2].lower() == "0x" else target
+        ident = ("0x" + h.lower()) if target[:2].lower() == "0x" else h.lower()
+    else:
+        ident = target
+    res = chainflip_mod.lookup("", None, ident=ident)
+    out = {"query": kind, "protocol": "chainflip", "id": ident, "host": res["host"], "status": res["status"],
+           "reason": res["reason"], "swaps": res["swaps"], "source": chainflip_mod.SOURCE}
+    if as_json:
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+        return
+    what = {"hash": "this transaction hash", "swap": "this swap id", "channel": "this deposit channel id"}[kind]
+    console.print(f"[dim]Asking Chainflip's status API ({_t(res['host'])}) about {what}.[/dim]")
+    if res["status"] == "found":
+        for sw in res["swaps"]:
+            console.print(f"  [magenta]{_t(thorchain_mod.swap_text(sw))}[/magenta]")
+            for leg in sw["out"]:
+                cmd = thorchain_mod.follow_command(leg)
+                if cmd:
+                    console.print(f"    [dim]continue there: {_t(cmd)}[/dim]")
+    elif res["status"] == "none":
+        console.print(f"  {_t(res['reason'])}")
+    else:
+        console.print(f"  [yellow]{_t(chainflip_mod.not_looked_up_text(res))}[/yellow]")
 
 
 @app.command()
