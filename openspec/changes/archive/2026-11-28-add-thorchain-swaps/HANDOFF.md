@@ -1,6 +1,6 @@
 # Handoff — add-thorchain-swaps
 
-Phase-4 item 4.16 of the archived change `2026-11-19-add-open-attribution-sources`. Branch `feat/thorchain-swaps` off `main` 2d4839f.
+Phase-4 item 4.16 of the archived change `2026-11-19-add-open-attribution-sources`. Branch `feat/thorchain-swaps` off `main` 2d4839f. Archived 2026-11-28: `openspec/specs/thorchain-swaps/spec.md` created (7 requirements, Purpose written by hand), `network-access` "Known hosts only" updated; merged into `main` the same day.
 
 ## State (2026-11-28)
 
