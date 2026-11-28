@@ -224,6 +224,12 @@ def maybe_full(n: int, asked: int) -> bool:
     return n >= asked or n * 10 >= asked * 9
 
 
+class Rows(list):
+    """A page of a list. `incomplete`: the explorer said some entries in the range are
+    not yet indexed (Blockscout status "2"), so the page may lack recent rows."""
+    incomplete = False
+
+
 def _history(action: str, address: str, chain: str, limit: int, sort: str,
              startblock: Optional[int], endblock: Optional[int],
              contract: Optional[str] = None, cache: bool = True) -> List[dict]:
@@ -242,7 +248,9 @@ def _history(action: str, address: str, chain: str, limit: int, sort: str,
         params["contractaddress"] = str(contract)
     data = _call(chain, params, cache=cache)
     result = data.get("result")
-    return result if isinstance(result, list) else []
+    rows = Rows(result if isinstance(result, list) else [])
+    rows.incomplete = bool(data.get("_incomplete"))
+    return rows
 
 
 def get_txs(address: str, chain: str = "eth", limit: int = 1000,

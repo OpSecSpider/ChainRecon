@@ -12513,6 +12513,84 @@ finally:
     es187.requests.get, config187.ETHERSCAN_API_KEY, es187.time.sleep, http187.FRESH = real187
     es187._switched.clear()
 
+section("188. Blockscout status 2 (internal transactions not yet indexed): rows kept, list cut with the indexing note, not cached, not stored; pages stay at 1,000 (add-blockscout-fallback 1.2)")
+from chainrecon import chains as chains188, store as store188, config as config188
+from chainrecon.fetchers import etherscan as es188, http as http188
+sent188 = []
+W188 = "0x" + "18" * 20
+def internal188(n, start=100):
+    return [{"hash": f"0xi{i:04x}", "blockNumber": str(start + i), "timeStamp": str(1_700_000_000 + i),
+             "from": "0x" + "aa" * 20, "to": W188, "value": str(10 ** 18), "isError": "0",
+             "traceId": "0"} for i in range(n)]
+def normal188(n):
+    return [{"hash": f"0xn{i:05x}", "blockNumber": str(10_000 + i), "timeStamp": str(1_700_100_000 + i),
+             "from": "0x" + "bb" * 20, "to": W188, "value": str(10 ** 18), "isError": "0"} for i in range(n)]
+mode188 = {"internal_status": "2", "normal_rows": 300}
+class Resp188:
+    status_code = 200
+    def __init__(self, p): self.p = p
+    def raise_for_status(self): pass
+    def json(self): return self.p
+def get188(url, params=None, timeout=30):
+    params = dict(params or {})
+    sent188.append((url, params))
+    if params.get("action") == "txlistinternal":
+        rows = internal188(40)
+        st = mode188["internal_status"]
+        msg = ("Some internal transactions within this block range have not yet been processed"
+               if st == "2" else "OK")
+        return Resp188({"status": st, "message": msg, "result": rows})
+    n = mode188["normal_rows"]
+    end = int(params.get("endblock", "99999999"))
+    rows = [r for r in normal188(n) if int(r["blockNumber"]) <= end][::-1]
+    return Resp188({"status": "1", "message": "OK", "result": rows[:int(params.get("offset", "1000"))]})
+real188 = (es188.requests.get, config188.ETHERSCAN_API_KEY, es188.time.sleep, http188.FRESH, chains188.USE_STORE)
+es188.requests.get, es188.time.sleep = get188, (lambda s: None)
+config188.ETHERSCAN_API_KEY = ""
+es188._switched.clear()
+try:
+    http188.FRESH = False
+    chains188._READS.clear()
+    rows188 = chains188.transfers(W188, "optimism")
+    internal_rows = [r for r in rows188 if r.get("internal")]
+    check("the 40 rows of an unfinished internal list are used", len(internal_rows) == 40, str(len(internal_rows)))
+    cut188 = chains188.history_cut(W188, "optimism")
+    summ188 = chains188.cut_summary(cut188) if cut188 else {}
+    check("the history is cut with the indexing reason",
+          bool(cut188) and cut188.get("indexing") and "not finished indexing" in summ188.get("note", ""), str(summ188))
+    check("the read is not stored (no fetch record)", store188.history("optimism", W188.lower(), "") is None)
+    sent188.clear()
+    mode188["internal_status"] = "1"
+    chains188.transfers(W188, "optimism")
+    check("a later read asks the explorer again for the internal list",
+          any(q.get("action") == "txlistinternal" for _, q in sent188), str([q.get("action") for _, q in sent188]))
+    rec188 = store188.history("optimism", W188.lower(), "")
+    check("once indexed, the history is stored complete and no longer cut",
+          bool(rec188) and rec188.get("complete") and not chains188.history_cut(W188, "optimism"), str(rec188))
+    conn188 = es188._db()
+    st2 = [k for (k, p) in conn188.execute("SELECT key, payload FROM cache WHERE key LIKE 'blockscout:%'")
+           if '"status": "2"' in p]
+    conn188.close()
+    check("a status-2 answer is never in cache.sqlite", st2 == [], str(st2))
+    # the indexing flag also reaches an oldest-first read
+    mode188["internal_status"] = "2"
+    http188.FRESH = True
+    _, h188 = chains188._evm_native(W188, "optimism", 200, oldest=True)
+    check("an oldest-first read of an unfinished list is cut with the indexing flag", h188.cut and h188.indexing)
+    # page size on Blockscout
+    sent188.clear()
+    W188b = "0x" + "19" * 20
+    mode188["normal_rows"], mode188["internal_status"] = 6000, "1"
+    chains188.transfers(W188b, "optimism", limit=5000)
+    offs = [int(q["offset"]) for u, q in sent188 if q.get("action") == "txlist"]
+    check("with --limit 5000 every txlist request to Blockscout asks for at most 1,000 rows",
+          offs and max(offs) <= 1000 and all("explorer.optimism.io" in u for u, _ in sent188), str(offs))
+finally:
+    (es188.requests.get, config188.ETHERSCAN_API_KEY, es188.time.sleep, http188.FRESH,
+     chains188.USE_STORE) = real188
+    es188._switched.clear()
+    chains188._READS.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

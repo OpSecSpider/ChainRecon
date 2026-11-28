@@ -27,7 +27,7 @@ Blockscout returns up to 10,000 rows per `txlist` call. ChainRecon keeps asking 
 
 ### 4. `status: "2"` (internal transactions not processed)
 
-Blockscout indexes internal transactions after blocks; for recent blocks `txlistinternal` answers status 2 with the rows it has. `_call` treats status 2 as a valid answer (not an error), never caches it, and marks it (`data["_incomplete"] = True`). `_history` passes the flag up; `_evm_list` then sets the list `cut` (never `complete`) with the note "the explorer has not finished indexing internal transactions". A stored history from such a read is therefore not trusted as complete and is extended on the next read.
+Blockscout indexes internal transactions after blocks; for recent blocks `txlistinternal` answers status 2 with the rows it has. `_call` treats status 2 as a valid answer (not an error), never caches it, and marks it (`data["_incomplete"] = True`); `_history` returns the page as `etherscan.Rows` with `incomplete` set. `_evm_list` and `_evm_forward` then mark the list cut (never `complete`) and `History.indexing`; `cut_note` gives the reason ("the explorer has not finished indexing internal transactions for recent blocks — recent transfers may be missing; read again later") instead of the page-cap text. Such a read is not saved to `transfers.sqlite` at all (implementation, 1.2): storing it as cut would let the incremental read (`_extend`) carry the cut forward from the stored record and would need a new column for the reason. Not storing it means the next read asks the explorer again, from the earlier stored record if there is one. The lag concerns recent blocks only, so this costs a re-read for minutes, not days.
 
 ### 5. Cache keys
 
