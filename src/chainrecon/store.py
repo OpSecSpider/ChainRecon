@@ -18,6 +18,7 @@ ends of it stores one copy.
 """
 import hashlib
 import sqlite3
+import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -259,8 +260,55 @@ def _conn() -> sqlite3.Connection:
                 c.execute(f"ALTER TABLE clusters ADD COLUMN {col} TEXT")
         c.execute("PRAGMA user_version=13")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 14:
+        _tornado_compact(c)
     c.executescript(_TORNADO_INDEXES)
     return c
+
+
+# The version-14 upgrade (shrink-tornado-tables decision 5): the Tornado tables as
+# laid out before are rebuilt from their own rows, in one transaction, then the file
+# is compacted once. No network; the sync cursors (tornado_sync) are not touched.
+_TORNADO_V14_COPY = (
+    "INSERT INTO tornado_events_v14(chain, pool, kind, block, time, tx, log_index, recipient, relayer, fee, "
+    "gas_price) SELECT chain, pool, kind, block, time, tx, log_index, recipient, relayer, fee, gas_price "
+    "FROM tornado_events",
+    "INSERT OR IGNORE INTO tornado_senders_v14(chain, tx, sender, block, via) "
+    "SELECT chain, tx, sender, block, via FROM tornado_senders",
+    "DROP TABLE tornado_events",
+    "DROP TABLE tornado_senders",
+    "ALTER TABLE tornado_events_v14 RENAME TO tornado_events",
+    "ALTER TABLE tornado_senders_v14 RENAME TO tornado_senders",
+)
+
+
+def _tornado_compact(c: sqlite3.Connection) -> None:
+    cols = [r[1] for r in c.execute("PRAGMA table_info(tornado_events)")]
+    if "note" not in cols:                       # created in the new layout: nothing to rebuild
+        c.execute("PRAGMA user_version=14")
+        c.commit()
+        return
+    rows = c.execute("SELECT COUNT(*) FROM tornado_events").fetchone()[0] + \
+        c.execute("SELECT COUNT(*) FROM tornado_senders").fetchone()[0]
+    if rows:
+        print(f"compacting the stored Tornado Cash tables ({rows:,} rows, once; this takes a few seconds)…",
+              file=sys.stderr, flush=True)
+    c.commit()
+    try:
+        c.execute("BEGIN")
+        for stmt in _TORNADO_TABLES.format(events="tornado_events_v14", senders="tornado_senders_v14") \
+                .split(";")[:-1] + list(_TORNADO_V14_COPY):
+            c.execute(stmt)
+        c.execute("PRAGMA user_version=14")
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    if rows:
+        try:
+            c.execute("VACUUM")
+        except sqlite3.Error as e:              # e.g. no room for the copy: correct, just not smaller
+            print(f"could not compact transfers.sqlite ({e}); the data is intact", file=sys.stderr)
 
 
 # what a paged read covered (chains.History), kept beside the fetch record

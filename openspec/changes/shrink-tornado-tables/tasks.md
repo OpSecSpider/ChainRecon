@@ -3,7 +3,7 @@
 ## 1. Schema
 
 - [x] 1.1 New schema in `store.py`: `tornado_events` without `note`, key `(chain, tx, log_index)`, no `ix_tornado_tx`, recipient index for withdrawals; `tornado_senders WITHOUT ROWID`; `TORNADO_EVENT_FIELDS`, `_TORNADO_SELECT` and the sender query without `note`; `tornado.py` event parsing without `note` (decisions 1–4). Verify: selftest — Tornado sections pass unchanged; `EXPLAIN QUERY PLAN` uses the primary key for a by-transaction lookup and `ix_tornado_recipient` for withdrawals to a recipient; the same event stored twice is one row.
-- [ ] 1.2 Upgrade to version 14 (decision 5): copy rows, keep cursors, compact once, one line on stderr. Verify: selftest — a version-13 store with events (including `note`), senders and cursors opens as version 14 with the same rows (minus `note`), the same cursors and the new indexes; a failure in the copy leaves version 13 and the old tables; an empty store upgrades without the message.
+- [x] 1.2 Upgrade to version 14 (decision 5): copy rows, keep cursors, compact once, one line on stderr. Verify: selftest — a version-13 store with events (including `note`), senders and cursors opens as version 14 with the same rows (minus `note`), the same cursors and the new indexes; a failure in the copy leaves version 13 and the old tables; an empty store upgrades without the message.
 
 ## 2. Owner's database
 
