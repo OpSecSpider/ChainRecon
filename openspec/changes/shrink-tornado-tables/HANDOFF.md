@@ -62,6 +62,16 @@ The by-transaction lookup now uses the primary key instead of `ix_tornado_tx` wi
 
 No window differs, no row read twice. The sync made before `fix-etherscan-page-size` lost nothing besides the 10 ETH gap already repaired in add-tornado-linking; no cursor rewind needed.
 
+## 3.1 Docs (2026-11-27)
+
+`tasks.md` had been emptied by mistake in the 2.2 commit; restored from the 2.1 commit with 2.2 and 2.3 ticked.
+
+Table sizes on the owner's store after the upgrade (`dbstat`, `immutable=1`): events 127.3 MB, primary key 50.2 MB, senders 52.4 MB, `ix_tornado_events` 42.0 MB, `ix_tornado_sender` 37.0 MB, `ix_tornado_recipient` 16.2 MB — 325.1 MB in all.
+
+- `openspec/docs/architecture.md`: schema 14 in the `transfers.sqlite` row (rebuild + one `VACUUM`, older versions cannot open the store), the tables' key and `WITHOUT ROWID`; the Tornado paragraph gives the new sizes instead of 456 MB.
+- `README.md`: about 325 MB instead of 450 MB; one-off rebuild on first open, older versions cannot open the store afterwards.
+- `ЛОКАЛЬНІ-ЗМІНИ.md`: new section in Ukrainian (what changed, one-off compaction, backup, numbers from 2.1–2.3). The 456 MB in the add-tornado-linking section is left as history.
+
 ## Next
 
-3.1 Docs (architecture schema 14 and size, README, ЛОКАЛЬНІ-ЗМІНИ.md), 3.2 full checks.
+3.2 full checks.

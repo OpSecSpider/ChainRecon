@@ -351,7 +351,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | File | Written by | Holds |
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
-| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from); tables `tornado_events`, `tornado_senders`, `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
+| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from; 14: the Tornado tables are rebuilt from their own rows in a compact layout, then the file is compacted once with `VACUUM` — one stderr line, nothing read again, cursors kept, and ChainRecon versions before it cannot open the store); tables `tornado_events` (key `(chain, tx, log_index)`, no commitment or nullifier hash), `tornado_senders` (`WITHOUT ROWID`), `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
 | `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only); MetaMask's phishing domain list (`phishing_domains`, `phishing_sources`, written by `labels/domains.py`, about 8 MB) |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
@@ -573,9 +573,12 @@ with at least 90 % of the rows asked is read on from (`etherscan.maybe_full`, as
 history paging), since Etherscan can leave a few rows out of a page. Rows
 never change, so `--fresh` re-reads nothing and `--offline` refuses the sync.
 Measured 2026-11-27: 307,891 deposits and 291,916 withdrawals, 306,629 depositors (171
-deposits without one), about 975 requests and 25 minutes for a first sync, 456 MB in
-`transfers.sqlite` (events 163 MB, senders 52 MB, the rest indexes: by pool and kind,
-by recipient, by tx, by sender). `tornado link` reads the table and stored transfers only: per
+deposits without one), about 975 requests and 25 minutes for a first sync. Since schema
+14 (`shrink-tornado-tables`) they take 325 MB in `transfers.sqlite` (events 127 MB, their
+primary key `(chain, tx, log_index)` 50 MB, which also serves lookups by transaction;
+senders 52 MB, `WITHOUT ROWID`; indexes by pool and kind 42 MB, by sender 37 MB, by
+recipient over withdrawals only 16 MB), about 130 MB less than the earlier layout; the
+owner's store went from 478.7 MB to 326.9 MB in 7.8 s. `tornado link` reads the table and stored transfers only: per
 deposit (or withdrawal) the other side within `--window` 30 days (max 365), at
 most 1,000 events scored (the nearest; the rest counted), `--max-candidates` 10
 (max 50); `--read-histories N` (max 25) reads histories through

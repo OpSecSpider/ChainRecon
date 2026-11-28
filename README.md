@@ -732,10 +732,13 @@ chainrecon tornado link 0xADDRESS --read-histories 5   # read 5 recipients' hist
   the routers' `EncryptedNote` events, into `transfers.sqlite`. About 600,000 events
   (November 2026); Etherscan answers these pages slowly (about 1.7 s each), so the
   first download is about a thousand requests and 25 minutes, and the tables take
-  about 450 MB. A run makes at
+  about 325 MB. A run makes at
   most 500 requests (`--max-requests`, up to 5,000), prints where it stopped and the
   next run continues; Ctrl-C keeps what was stored. Later runs read only new blocks.
   Nothing else — `trace`, `profile`, `link`, the web — reads pool events from the network.
+  A store synced with an older ChainRecon is rebuilt into the smaller layout the first
+  time it is opened (one line on stderr, a few seconds, nothing downloaded again); older
+  versions cannot open it afterwards.
 - **Methods.** Each candidate names the methods that matched, with their evidence,
   and a confidence:
   - `tornado-address-match` (high): the depositor received the withdrawal
