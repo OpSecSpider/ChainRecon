@@ -30,6 +30,43 @@ DB_PATH: Path = config.DATA_DIR / "transfers.sqlite"
 DEFAULT_MAX_AGE = 24 * 3600
 
 
+# Tornado Cash pool events and depositors (spec tornado-linking). Laid out for size
+# (shrink-tornado-tables): no commitment or nullifier hash (nothing reads it); the key
+# (chain, tx, log_index) also serves lookups by transaction; only withdrawals have a
+# recipient, so only they are indexed; senders are keyed by their transaction alone.
+# {events} and {senders} are the table names (the version-14 upgrade builds them aside).
+_TORNADO_TABLES = """
+        CREATE TABLE IF NOT EXISTS {events} (
+            chain      TEXT NOT NULL,
+            pool       TEXT NOT NULL,
+            kind       TEXT NOT NULL,          -- 'deposit' | 'withdrawal'
+            block      INTEGER NOT NULL,
+            time       INTEGER,
+            tx         TEXT NOT NULL,
+            log_index  INTEGER NOT NULL,
+            recipient  TEXT,                   -- withdrawals: the 'to' of the event
+            relayer    TEXT,                   -- withdrawals: '' when none
+            fee        TEXT,                   -- withdrawals: wei, as text
+            gas_price  TEXT,                   -- wei, as text (the effective price)
+            PRIMARY KEY (chain, tx, log_index)
+        );
+        CREATE TABLE IF NOT EXISTS {senders} (
+            chain   TEXT NOT NULL,
+            tx      TEXT NOT NULL,
+            sender  TEXT NOT NULL,
+            block   INTEGER,
+            via     TEXT,                      -- the contract the transaction called
+            PRIMARY KEY (chain, tx)
+        ) WITHOUT ROWID;
+"""
+_TORNADO_INDEXES = """
+        CREATE INDEX IF NOT EXISTS ix_tornado_events ON tornado_events(chain, pool, kind, block);
+        CREATE INDEX IF NOT EXISTS ix_tornado_recipient ON tornado_events(chain, recipient)
+            WHERE kind='withdrawal';
+        CREATE INDEX IF NOT EXISTS ix_tornado_sender ON tornado_senders(chain, sender);
+"""
+
+
 def _conn() -> sqlite3.Connection:
     c = sqlite3.connect(DB_PATH)
     c.execute("PRAGMA journal_mode=WAL")
@@ -106,33 +143,7 @@ def _conn() -> sqlite3.Connection:
             PRIMARY KEY (chain, method, address)
         );
         CREATE INDEX IF NOT EXISTS ix_cluster_members ON cluster_members(cluster_id, distance);
-        CREATE TABLE IF NOT EXISTS tornado_events (
-            chain      TEXT NOT NULL,
-            pool       TEXT NOT NULL,
-            kind       TEXT NOT NULL,          -- 'deposit' | 'withdrawal'
-            block      INTEGER NOT NULL,
-            time       INTEGER,
-            tx         TEXT NOT NULL,
-            log_index  INTEGER NOT NULL,
-            note       TEXT,                   -- commitment or nullifier hash
-            recipient  TEXT,                   -- withdrawals: the 'to' of the event
-            relayer    TEXT,                   -- withdrawals: '' when none
-            fee        TEXT,                   -- withdrawals: wei, as text
-            gas_price  TEXT,                   -- wei, as text (the effective price)
-            PRIMARY KEY (chain, pool, tx, log_index)
-        );
-        CREATE INDEX IF NOT EXISTS ix_tornado_events ON tornado_events(chain, pool, kind, block);
-        CREATE INDEX IF NOT EXISTS ix_tornado_recipient ON tornado_events(chain, recipient);
-        CREATE INDEX IF NOT EXISTS ix_tornado_tx ON tornado_events(chain, tx);
-        CREATE TABLE IF NOT EXISTS tornado_senders (
-            chain   TEXT NOT NULL,
-            tx      TEXT NOT NULL,
-            sender  TEXT NOT NULL,
-            block   INTEGER,
-            via     TEXT,                      -- the contract the transaction called
-            PRIMARY KEY (chain, tx)
-        );
-        CREATE INDEX IF NOT EXISTS ix_tornado_sender ON tornado_senders(chain, sender);
+""" + _TORNADO_TABLES.format(events="tornado_events", senders="tornado_senders") + """
         CREATE TABLE IF NOT EXISTS tornado_sync (
             chain      TEXT NOT NULL,
             source     TEXT NOT NULL,          -- a pool (events) or a contract (senders)
@@ -248,6 +259,7 @@ def _conn() -> sqlite3.Connection:
                 c.execute(f"ALTER TABLE clusters ADD COLUMN {col} TEXT")
         c.execute("PRAGMA user_version=13")
         c.commit()
+    c.executescript(_TORNADO_INDEXES)
     return c
 
 
@@ -695,7 +707,7 @@ def cluster_list() -> List[Dict[str, Any]]:
 # `store clear` leaves these tables alone: they are public, immutable and slow to
 # download again.
 
-TORNADO_EVENT_FIELDS = ("pool", "kind", "block", "time", "tx", "log_index", "note",
+TORNADO_EVENT_FIELDS = ("pool", "kind", "block", "time", "tx", "log_index",
                         "recipient", "relayer", "fee", "gas_price")
 
 
@@ -777,7 +789,7 @@ def tornado_status(chain: str = "eth") -> Dict[str, Any]:
     return {"pools": pools, "cursors": cursors, "senders": senders}
 
 
-_TORNADO_SELECT = ("SELECT e.pool, e.kind, e.block, e.time, e.tx, e.log_index, e.note, e.recipient, e.relayer, "
+_TORNADO_SELECT = ("SELECT e.pool, e.kind, e.block, e.time, e.tx, e.log_index, e.recipient, e.relayer, "
                    "e.fee, e.gas_price, s.sender FROM tornado_events e LEFT JOIN tornado_senders s "
                    "ON s.chain=e.chain AND s.tx=e.tx ")
 
@@ -795,7 +807,7 @@ def tornado_events_by(chain: str, *, tx: str = "", sender: str = "", recipient: 
             return _tornado_rows(c, _TORNADO_SELECT + "WHERE e.chain=? AND e.tx=? ORDER BY e.log_index", (chain, tx))
         if sender:
             # from the sender's index to the events by tx (not a scan of every event)
-            return _tornado_rows(c, "SELECT e.pool, e.kind, e.block, e.time, e.tx, e.log_index, e.note, e.recipient, "
+            return _tornado_rows(c, "SELECT e.pool, e.kind, e.block, e.time, e.tx, e.log_index, e.recipient, "
                                  "e.relayer, e.fee, e.gas_price, s.sender FROM tornado_senders s CROSS JOIN tornado_events e "
                                  "ON e.chain=s.chain AND e.tx=s.tx WHERE s.chain=? AND s.sender=? AND e.kind='deposit' "
                                  "ORDER BY e.block, e.log_index", (chain, sender))

@@ -11032,13 +11032,13 @@ try:
           "one deposit without a sender counted",
           st163["senders"] == 2 and p163.get("no_sender") == 1, str(st163))
     c163 = sqlite163.connect(store163.DB_PATH)
-    w163 = c163.execute("SELECT recipient, relayer, fee, gas_price, note FROM tornado_events WHERE kind='withdrawal' "
+    w163 = c163.execute("SELECT recipient, relayer, fee, gas_price FROM tornado_events WHERE kind='withdrawal' "
                         "ORDER BY block").fetchall()
     s163 = dict(c163.execute("SELECT tx, sender FROM tornado_senders").fetchall())
     c163.close()
     check("a withdrawal keeps its recipient (lower case), relayer ('' when none), fee in wei and gas price",
-          w163 == [(BOB163, "", "0", str(31 * 10 ** 9), "0x" + "ab" * 32),
-                   (BOB163, REL163, str(5 * 10 ** 15), str(31 * 10 ** 9), "0x" + "ab" * 32)], str(w163))
+          w163 == [(BOB163, "", "0", str(31 * 10 ** 9)),
+                   (BOB163, REL163, str(5 * 10 ** 15), str(31 * 10 ** 9))], str(w163))
     check("deposit 1's sender from the router's note, deposit 2's from the pool's txlist; no other tx stored",
           s163 == {f"0x{9_200_000:062x}00": ALICE163, f"0x{9_200_001:062x}00": ALICE163}, str(s163))
     zero163 = tn163.parse_log(dict(dep163(9_200_000, 0, "1"), logIndex="0x", transactionIndex="0x"), P163)
@@ -11116,7 +11116,7 @@ def ev164(pool, kind, dt, sender=None, recipient=None, relayer="", gas=None, blo
     seq164[0] += 1
     n = seq164[0]
     e = {"pool": pool, "kind": kind, "block": block or (B164 + dt // 13), "time": T164 + dt,
-         "tx": f"0x{n:064x}", "log_index": 0, "note": "0x" + "cd" * 32,
+         "tx": f"0x{n:064x}", "log_index": 0,
          "recipient": recipient if kind == "withdrawal" else None, "relayer": relayer if kind == "withdrawal" else None,
          "fee": "0" if kind == "withdrawal" else None,
          "gas_price": str(gas if gas is not None else 10 ** 9 + n)}       # unique unless given
@@ -11234,7 +11234,7 @@ try:
           "no stored Tornado Cash deposit or withdrawal" in tn164.link(a164("55")).get("note", ""))
     # 6. caps
     many = [{"pool": P01_164, "kind": "withdrawal", "block": B164 + 10 + i, "time": T164 + 10 + i, "tx": f"0x{(10**6 + i):064x}",
-             "log_index": 0, "note": "0x", "recipient": a164("99"), "relayer": a164("ee"), "fee": "0",
+             "log_index": 0, "recipient": a164("99"), "relayer": a164("ee"), "fee": "0",
              "gas_price": str(5 * 10 ** 9 + i)} for i in range(1200)]
     ev164(P01_164, "deposit", 0, sender=a164("98"))
     store164.tornado_save_events("eth", P01_164, many, B164 + 2000)
@@ -12279,6 +12279,48 @@ check("an unknown incident id is a problem of the case", any("incident 'nope-202
 check("a case without an incident is still valid and prints no line",
       rc72.problems({k: v for k, v in c184.items() if k != "incident"}, data={}) == []
       and rc72.incident_line({k: v for k, v in c184.items() if k != "incident"}) == "")
+
+section("185. Tornado tables laid out for size: no note, key (chain, tx, log_index), recipient index for withdrawals, senders WITHOUT ROWID (shrink-tornado-tables 1.1)")
+from chainrecon import store as store185
+import sqlite3 as sqlite185
+real185 = store185.DB_PATH
+dir185 = Path(tempfile.mkdtemp())
+try:
+    store185.DB_PATH = dir185 / "transfers.sqlite"
+    c185 = store185._conn()
+    cols185 = [r[1] for r in c185.execute("PRAGMA table_info(tornado_events)")]
+    pk185 = [r[1] for r in sorted(c185.execute("PRAGMA table_info(tornado_events)"), key=lambda r: r[5]) if r[5]]
+    sql185 = dict(c185.execute("SELECT name, sql FROM sqlite_master WHERE name LIKE '%tornado%'").fetchall())
+    ver185 = c185.execute("PRAGMA user_version").fetchone()[0]
+    check("a new store: events without note, keyed by (chain, tx, log_index), schema version 13",
+          "note" not in cols185 and pk185 == ["chain", "tx", "log_index"] and ver185 == 13, str((cols185, pk185, ver185)))
+    check("no separate index on the transaction; the recipient index covers withdrawals only; senders WITHOUT ROWID",
+          "ix_tornado_tx" not in sql185 and "WHERE kind='withdrawal'" in (sql185.get("ix_tornado_recipient") or "")
+          and "WITHOUT ROWID" in sql185["tornado_senders"], str(sorted(sql185)))
+    def plan185(sql, args):
+        return " ".join(r[-1] for r in c185.execute("EXPLAIN QUERY PLAN " + sql, args))
+    by_tx185 = plan185(store185._TORNADO_SELECT + "WHERE e.chain=? AND e.tx=? ORDER BY e.log_index", ("eth", "0x1"))
+    by_to185 = plan185(store185._TORNADO_SELECT + "WHERE e.chain=? AND e.recipient=? AND e.kind='withdrawal' "
+                       "ORDER BY e.block, e.log_index", ("eth", "0x2"))
+    check("a lookup by transaction uses the primary key (no scan)",
+          "sqlite_autoindex_tornado_events_1" in by_tx185 and "SCAN e" not in by_tx185, by_tx185)
+    check("withdrawals to a recipient use the partial recipient index", "ix_tornado_recipient" in by_to185, by_to185)
+    c185.close()
+    ev185 = {"pool": "0x" + "12" * 20, "kind": "withdrawal", "block": 100, "time": 1_600_000_000, "tx": "0x" + "ab" * 32,
+             "log_index": 3, "recipient": "0x" + "34" * 20, "relayer": "", "fee": "0", "gas_price": "7"}
+    store185.tornado_save_events("eth", ev185["pool"], [ev185], 100)
+    store185.tornado_save_events("eth", ev185["pool"], [ev185], 100)
+    got185 = store185.tornado_events_by("eth", tx=ev185["tx"])
+    check("the same event stored twice is one row, read back without a note",
+          len(got185) == 1 and "note" not in got185[0] and got185[0]["recipient"] == ev185["recipient"]
+          and got185[0]["sender"] is None, str(got185))
+    check("withdrawals to the recipient are found", len(store185.tornado_events_by("eth", recipient=ev185["recipient"])) == 1)
+    tn185 = __import__("chainrecon.tornado", fromlist=["x"])
+    p185 = tn185.parse_log({"topics": [tn185.DEPOSIT_TOPIC, "0x" + "cd" * 32], "data": "0x", "blockNumber": "0x1",
+                            "timeStamp": "0x2", "gasPrice": "0x3", "logIndex": "0x0", "transactionHash": "0xAB"}, "0xp")
+    check("a parsed deposit carries no commitment", p185 and p185["kind"] == "deposit" and "note" not in p185, str(p185))
+finally:
+    store185.DB_PATH = real185
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
