@@ -14,7 +14,7 @@
 ## 3. Live, docs, checks
 
 - [x] 3.1 Live on the owner's store (copy of `transfers.sqlite` first): upgrade, then `tokens` on one stored Ethereum address with spam tokens; rows and size before and after, how many contracts got names, a junk token hidden by name. Verify: results in HANDOFF.md.
-- [ ] 3.2 Docs: README "Local store", `openspec/docs/architecture.md` (`transfers.sqlite` tables, version 15), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: no doc says the store keeps only symbols.
+- [x] 3.2 Docs: README "Local store", `openspec/docs/architecture.md` (`transfers.sqlite` tables, version 15), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: no doc says the store keeps only symbols.
 - [ ] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate keep-token-names --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up

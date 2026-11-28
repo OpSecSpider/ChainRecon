@@ -37,7 +37,7 @@ Address: `0xd8da6bf26964af9d7eed9e03e53415d37aa96045`, all-token record `*`.
 ## Found, not in scope
 
 - **`--offline tokens` makes network requests.** The command took 75–77 s both offline and online. Profile: `render.holdings_table` → `prices.token_price` makes 752 HTTP requests (DefiLlama by contract) even under `--offline`. This predates this change (prices are not touched here); proposed as its own change.
-- "link in its name (www.)" for the token whose symbol is `www.softcrypt.com`: the link pattern stops at `www.` and the reason does not show the domain (so the phishing lists are not consulted for it). Pre-existing, small; worth a line in a later spam.py change.
+- "link in its name (www.)" for the token whose symbol is `www.softcrypt.com`: the link pattern stops at `www.` and the reason does not show the domain (the phishing lists still see the whole text). Pre-existing, small; worth a line in a later spam.py change.
 
 ## Next
 
