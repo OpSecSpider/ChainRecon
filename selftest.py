@@ -12778,6 +12778,79 @@ try:
 finally:
     store191.DB_PATH = real193
 
+section("194. One junk verdict per token on every read path: network, store within 24 hours, --offline, the stored part of an extended read; step trace, drain, paging counter, TON flag (keep-token-names 2.1)")
+from chainrecon import steptrace as steptrace194, drain as drain194, spam as spammod194
+real194 = store.DB_PATH
+saved194 = (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+            chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr194-")) / "transfers.sqlite"
+SEED194 = "0x" + "e9" * 20
+LINK194, WORD194 = "0x" + "b1" * 20, "0x" + "b2" * 20
+HIST194 = [tok83(i, "0x" + "d1" * 20, SEED194, 500, 100 + i) for i in range(3)]                       # real USDT
+HIST194 += [tok83(10 + i, "0x" + "d2" * 20, SEED194, 1000, 200 + i, contract=LINK194, symbol="GIFT",
+                  name="Visit usdtunlock.com to claim", dec=18) for i in range(3)]
+HIST194 += [tok83(20 + i, "0x" + "d3" * 20, SEED194, 1000, 300 + i, contract=WORD194, symbol="RWD",
+                  name="Reward voucher", dec=18) for i in range(3)]
+def spam194():
+    return {h["contract"]: h["spam"] for h in chains.token_holdings(SEED194, "eth")}
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
+    chains._READS.clear()
+    prices73.native_price = lambda chain: None
+    es73.get_txs, es73.get_internal_txs = server75([], []), no_internal73
+    es73.get_token_txs = server83(HIST194, [])
+    net194 = spam194()
+    check("from the network: the link-bait and bait-word tokens are junk, USDT is not",
+          (net194.get(LINK194) or "").startswith("link in its name (usdtunlock.com)")
+          and net194.get(WORD194) == "bait word in its name (Reward)" and net194.get(USDT83) is None, str(net194))
+    es73.get_token_txs = es73.get_txs = es73.get_internal_txs = dead75
+    check("from the store within 24 hours: the same verdicts, no request", spam194() == net194, str(spam194()))
+    chains.OFFLINE = True
+    age75(2 * 86400)
+    check("--offline on an aged record: the same verdicts, no request", spam194() == net194, str(spam194()))
+    stored194 = store.load("eth", SEED194, "*")
+    chains.OFFLINE = False
+    NEW194 = [tok83(40, "0x" + "d1" * 20, SEED194, 7, 900)]
+    calls194 = []
+    es73.get_token_txs = server83(HIST194 + NEW194, calls194)
+    es73.get_txs, es73.get_internal_txs = server75([], []), no_internal73
+    ext194 = spam194()
+    check("an extended read (only blocks from the stored newest on): stored junk keeps its verdict",
+          calls194 and calls194[0]["startblock"] == 302 and ext194 == net194, str((calls194[:1], ext194)))
+    rows194 = [dict(r, direction="in", counterparty=r["from"]) for r in stored194]
+    steptrace194.classify(rows194, "eth")
+    check("step trace: stored rows of both junk tokens are fake_token, USDT rows are not",
+          {(r["contract"], r["noise"]) for r in rows194} ==
+          {(LINK194, "fake_token"), (WORD194, "fake_token"), (USDT83, None)}, str({(r["contract"], r["noise"]) for r in rows194}))
+    chains.OFFLINE = True
+    dr194 = drain194._history(SEED194, "eth", 1000)
+    chains.OFFLINE = False
+    check("drain: stored junk rows are left out, USDT rows kept",
+          {r.get("contract") for r in dr194} == {USDT83}, str({r.get("contract") for r in dr194}))
+    counts194 = chains._token_counter(SEED194, "eth")
+    check("paging counter: stored junk rows do not count toward --limit, USDT rows do",
+          [counts194(r) for r in stored194 if r["contract"] != USDT83] == [False] * 6
+          and all(counts194(r) for r in stored194 if r["contract"] == USDT83))
+    store.save("tron", "TVictim194", [{"from": "TSpam194", "to": "TVictim194", "value": 5.0, "timestamp": 1_700_000_000,
+                                      "hash": "h194", "symbol": "USDT", "contract": "tbait194",
+                                      "name": "USDT airdrop claim"}], "*")
+    tr194 = store.load("tron", "TVictim194", "*")[0]
+    check("TRC-20: a stored row keeps its name and is junk by it",
+          spammod194.verdict("tron", tr194["contract"], tr194["symbol"], tr194.get("name", ""),
+                                       bool(tr194.get("flagged"))) == "bait word in its name (airdrop)", str(tr194))
+    store.save("ton", "UQVictim194", [{"from": "UQSpam194", "to": "UQVictim194", "value": 1.0, "timestamp": 1_700_000_000,
+                                       "hash": "t194", "symbol": "JET", "contract": "EQScam194", "name": "Jetton",
+                                       "flagged": True}], "*")
+    ton194 = store.load("ton", "UQVictim194", "*")[0]
+    check("TON: a jetton the indexer flagged is junk when read from the store",
+          spammod194.verdict("ton", ton194["contract"], ton194["symbol"], ton194.get("name", ""), bool(ton194.get("flagged")))
+          == "flagged as scam by the indexer", str(ton194))
+finally:
+    store.DB_PATH = real194
+    (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+     chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, reads194) = saved194
+    chains._READS.clear(); chains._READS.update(reads194)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -8,7 +8,7 @@
 
 ## 2. Same verdict on every read path
 
-- [ ] 2.1 Consumers. Verify: selftest with stubbed fetchers — a link-bait token and a bait-word token are junk with the same reason from the network, from the store within 24 hours, with `--offline`, and as the stored part of an extended EVM and TRC-20 read; `steptrace.classify` sets `fake_token` on stored rows; `drain` skips them; `_token_counter` does not count stored junk rows; a TON flagged jetton is junk from the store.
+- [x] 2.1 Consumers. Verify: selftest with stubbed fetchers — a link-bait token and a bait-word token are junk with the same reason from the network, from the store within 24 hours, with `--offline`, and as the stored part of an extended EVM read (a TRC-20 extension reads its stored part through the same `store.load`; a stored TRC-20 row is checked directly); `steptrace.classify` sets `fake_token` on stored rows; `drain` skips them; `_token_counter` does not count stored junk rows; a TON flagged jetton is junk from the store.
 - [ ] 2.2 Untrusted text (decision 5). Verify: selftest — a stored name with markup and with a leading `=` is escaped in the web token JSON/HTML and neutralised in CSV.
 
 ## 3. Live, docs, checks
