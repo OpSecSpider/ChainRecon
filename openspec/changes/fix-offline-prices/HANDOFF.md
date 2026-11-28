@@ -1,31 +1,31 @@
 # Handoff — fix-offline-prices
 
-Branch `fix/offline-prices` (worktree `../chainrecon-offline-prices`), off `main` 9b18cd4.
+Branch `fix/offline-prices` (worktree `../chainrecon-offline-prices`), off `main` 9b18cd4. All tasks done; not archived, not merged.
 
 ## Done
 
-- 1.1–1.3, 2.1–2.3 (commits 8530edd, 4dadc2a, f17c5b8, b85556f). Selftest 1709 passed, 0 failed (sections 196–198 new).
-- Docs: README, `openspec/docs/architecture.md`, `openspec/docs/security.md` updated (3.2 partly: README's "up to 100 per request" depends on the decision below; `ЛОКАЛЬНІ-ЗМІНИ.md` not yet written).
+- 1.1–1.3, 2.1–2.4, 3.1–3.3. Selftest 1710 passed, 0 failed (sections 196–198 new). `openspec validate fix-offline-prices --strict` and `openspec validate --specs --strict` pass.
+- Token prices moved to DefiLlama (coins.llama.fi) on the owner's choice, 2026-11-27, after keyless CoinGecko refused more than one contract per request: `HTTP 400 {"error_code":10012,"status":{"error_message":"Number of contract addresses in the request exceeds the allowed limit of 1 contract address. …"}}`. Native prices stay on CoinGecko.
 
-## Live, 2026-11-27 (owner's machine, `0xd8da6bf26964af9d7eed9e03e53415d37aa96045`)
+## Live, 2026-11-27 (owner's machine, `0xd8da6bf26964af9d7eed9e03e53415d37aa96045`, store within 24 hours so no Etherscan request)
 
-- `--offline tokens`: **0.4 s, 0 requests** (was ~75 s and 752 requests to CoinGecko). 733 tokens "not fetched, working offline", 19 "CoinGecko has no price" (cached from the online run below), 16 junk hidden, "Total (priced tokens)" $92.92 (stablecoins at $1).
-- Online `tokens` with batches of 100: stopped after 10 min. CoinGecko without a key refuses any request with more than one contract:
-  `HTTP 400 {"error_code":10012,"status":{"error_message":"Number of contract addresses in the request exceeds the allowed limit of 1 contract address. ... subscribe to Demo plan or a paid plan ..."}}`
-  (its reference page says 515; that is the paid figure). The first build halved refused batches down to single contracts and paced them 2.5 s apart, so 752 tokens would take well over 30 minutes. Fixed in b85556f: the stated limit is read from the answer and used at once (one refused request, then one per token).
-- With one contract per request, 752 tokens cost 752 requests whatever the code does. The old code made them in ~75 s because most came back 429 and were shown as "—" without a word.
-- DefiLlama (`coins.llama.fi/prices/current/ethereum:0x…,ethereum:0x…,coingecko:ethereum`), checked with WETH, UNI and ETH: HTTP 200, no key, several coins in one request (WETH and ETH priced; UNI absent from the answer).
+| Run | Time | Requests |
+|---|---|---|
+| before (main) | ~75 s | 752 to CoinGecko, online and offline |
+| `tokens`, cold price cache | 7.6 s | 8 to coins.llama.fi (7 × 100, 1 × 52), all HTTP 200 |
+| `tokens` again within the hour | 0.3 s | 0 |
+| `--offline tokens` | 0.3 s | 0 |
 
-## Open: owner's decision on online token prices
+59 tokens priced, 693 "DefiLlama has no price", 16 junk hidden, "Total (priced tokens)" $220.9K. Offline caption: "prices from local cache, oldest 2026-11-28 06:29 UTC".
 
-Batching as proposed cannot work on keyless CoinGecko. Options:
+DefiLlama chain ids checked live: ethereum, bsc, polygon, arbitrum, optimism, base, tron (base58), solana, ton (friendly `EQ…` and raw `0:…`).
 
-1. **DefiLlama for token prices** (keyless, many contracts per request): new host coins.llama.fi, which receives token contracts (as CoinGecko does now). Needs the proposal and the `network-access` "Known hosts only" requirement amended.
-2. **Optional CoinGecko Demo key** (`COINGECKO_API_KEY`, header `x-cg-demo-api-key`): new key; the Demo per-request limit is not published on the pages read.
-3. **Stay keyless CoinGecko, one contract per request**, with a much smaller cap (for example 30 tokens priced per command, about 75 s at 2.5 s apart); the rest "not priced: over the cap".
+## For the owner
 
-Until then `TOKEN_PRICE_BATCH = 100` and `TOKEN_PRICE_CAP = 2000` are in place; online `tokens` on a large wallet is slow (one request per token, paced).
+- SNOWMOON (`0xa314…b5b8`, 40,000,000 airdropped) is priced at $0.0035 with DefiLlama confidence 0.99 → $141K, most of the total. Quoted price, not a sale value; README says so. Filtering by liquidity is not in this change.
+- 18 `price:token:…` rows in `~/.chainrecon/cache.sqlite` from the first (CoinGecko) live run are never read (new key prefix `price:llama:`); harmless.
+- Still a known gap under `--offline`: balances and tonapi/Tronscan enrichment.
 
-## Left
+## Workflow follow-up
 
-- 3.1 online numbers after the decision; 3.2 `ЛОКАЛЬНІ-ЗМІНИ.md` and the README sentence; 3.3 final checks.
+- Archive the change and merge `fix/offline-prices` into `main` when the owner asks.

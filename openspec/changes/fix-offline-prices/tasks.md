@@ -15,9 +15,9 @@
 
 ## 3. Live, docs, checks
 
-- [ ] 3.1 Live on the owner's machine: `chainrecon tokens 0xd8da6bf26964af9d7eed9e03e53415d37aa96045 --chain eth` online twice (requests counted, time; second run 0 price requests), then with `--offline` (0 requests, time); confirm DefiLlama accepts a batch of 100. Verify: numbers in HANDOFF.md.
-- [ ] 3.2 Docs: `openspec/docs/architecture.md` (global modes: prices offline from cache; other hosts: CoinGecko batched, cached), `openspec/docs/security.md` (known gap now balances and enrichment only), README, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: no doc says prices are fetched under `--offline`.
-- [ ] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no keys, 0 failed), `openspec validate fix-offline-prices --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 3.1 Live on the owner's machine: `chainrecon tokens 0xd8da6bf26964af9d7eed9e03e53415d37aa96045 --chain eth` online twice (requests counted, time; second run 0 price requests), then with `--offline` (0 requests, time); confirm DefiLlama accepts a batch of 100. Verify: numbers in HANDOFF.md.
+- [x] 3.2 Docs: `openspec/docs/architecture.md` (global modes: prices offline from cache; other hosts: CoinGecko batched, cached), `openspec/docs/security.md` (known gap now balances and enrichment only), README, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: no doc says prices are fetched under `--offline`.
+- [x] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no keys, 0 failed), `openspec validate fix-offline-prices --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
