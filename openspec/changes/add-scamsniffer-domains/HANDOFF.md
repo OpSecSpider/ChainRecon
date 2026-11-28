@@ -4,8 +4,8 @@ Branch `feat/scamsniffer-domains` off main c08993c. One commit per step; find th
 
 ## State
 
-- 1.1–1.3, 2.1, 2.2 done in one commit (the code is one module; the split would not build on its own). 2.3 done. 3.1 done (below). 3.2, 3.3: see tasks.md.
-- Selftest 1646/0 after 2.3 (sections 31 extended, 173–176 wording updated, 187–190 new).
+- All tasks done. 1.1–1.3, 2.1, 2.2 in one commit (the code is one module; the split would not build on its own); 2.3, 3.1, 3.2, 3.3 one commit each.
+- 3.3: selftest 1646/0 (offline; sections 31 extended, 173–176 wording updated, 187–190 new); `openspec validate add-scamsniffer-domains --strict` valid; `openspec validate --specs --strict` 22/22.
 
 ## Upstream checked (task 1.1)
 
@@ -47,5 +47,5 @@ Labels database: 214,331,392 → 237,568,000 bytes (+23.2 MB, the MetaMask refre
 ## Notes
 
 - `phishing_sources.version` for ScamSniffer is empty: the raw file carries no date or commit, and asking the GitHub API would be one more host.
-- Next: 3.2 docs, 3.3 checks; then archive (`phishing-domains` Purpose by hand: two lists) and merge on the owner's word.
+- Next: archive (`phishing-domains` Purpose by hand: two lists) and merge on the owner's word.
 - Still paused: `feat/blockscout-fallback` until `BLOCKSCOUT_API_KEY` is in `~/.zshrc`.

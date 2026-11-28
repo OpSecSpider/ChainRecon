@@ -16,7 +16,7 @@
 
 - [x] 3.1 Live: `update-labels` on the owner's machine (copy of the labels database first): both lines, counts, database size before and after; `domain check` on a ScamSniffer-only host, a host on both, `metamask.com`, and `example-unknown.xyz`. Verify: results in HANDOFF.md.
 - [x] 3.2 Docs: README (sources, GPL credit, 7-day delay, where to report wrong entries, frozen address list), `openspec/docs/architecture.md` (sources, lookup, size), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: no doc says the domain list is MetaMask's alone or that `address.json` changes daily.
-- [ ] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-scamsniffer-domains --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-scamsniffer-domains --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
