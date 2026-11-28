@@ -408,7 +408,7 @@ def _md_cuts(d: dict) -> List[str]:
             + [f"- {_code(c['address'])}: {_cut_text(c)}\n" for c in cuts])
 
 
-_LINKS_INTRO = ("THORChain's own record of each swap, read from Midgard: where the funds went on the "
+_LINKS_INTRO = ("THORChain's or MAYAChain's own record of each swap, read from its Midgard: where the funds went on the "
                 "other chain. A link, not a heuristic and not a label; no address gets risk points from it. "
                 "Check the payout transaction on the destination chain before relying on it.")
 
@@ -422,7 +422,7 @@ def _link_lines(f: dict) -> List[str]:
     elif f.get("looked_up") == "none":
         lines = [str(f.get("reason") or "")]
     else:
-        lines = [f"THORChain swap not looked up ({f.get('reason')})"]
+        lines = [thorchain.not_looked_up_text({"protocol": f.get("protocol"), "reason": f.get("reason")})]
     return lines + [f"continue there: {c}" for c in f.get("follow") or []]
 
 

@@ -95,16 +95,17 @@ Finished swaps (success, refund) SHALL be stored and reused without a request; p
 - **THEN** the line says the swap was not looked up (offline) and no request is made
 
 ### Requirement: Midgard failures are said
-When Midgard cannot be reached or answers an error, each affected swap SHALL say it was not looked up with the error, with no secret from `CHAINRECON_MIDGARD_URL` in it, and no further Midgard request SHALL be made in that command. A failure SHALL NOT be shown as "no swap".
+When THORChain's Midgard cannot be reached or answers an error, each affected swap SHALL say it was not looked up with the error, with no secret from `CHAINRECON_MIDGARD_URL` in it, and no further request to that Midgard SHALL be made in that command. A failure SHALL NOT be shown as "no swap" and SHALL NOT be treated as "no record".
 
 #### Scenario: Gateway down
 - **WHEN** Midgard answers HTTP 503 three times during a trace
 - **THEN** the THORChain lines say "not looked up (Midgard: 503)" and the rest of the trace is shown
+- **AND** a Bitcoin memo transaction is not asked of MAYAChain's Midgard because of that failure
 
 #### Scenario: No record in THORChain's Midgard
 - **GIVEN** a Bitcoin payout carries an `OUT:` memo written by MAYAChain, which uses the same memos
-- **WHEN** Midgard answers with no action for its hash
-- **THEN** the line says THORChain's Midgard has no record of the transaction and that MAYAChain is not covered, and nothing is stored
+- **WHEN** THORChain's Midgard answers with no action for its hash
+- **THEN** MAYAChain's Midgard is asked about the same hash and nothing is stored from THORChain's empty answer
 
 ### Requirement: Untrusted Midgard text kept inert
 Memos, addresses, asset names and refund reasons from Midgard SHALL be treated as untrusted: escaped in HTML, neutralised in CSV, cut to 200 characters, and a "trace on" command SHALL be printed only for an address valid on its chain.

@@ -354,12 +354,13 @@ chainrecon victims bc1qADDRESS --chain btc --depth 1 -o victims.csv
 # When did the money move? Spots automated sweeps vs ordinary use
 chainrecon timeline bc1qADDRESS --chain btc
 
-# Follow funds across chains: THORChain swaps (THORChain's own record), then bridges
+# Follow funds across chains: THORChain/MAYAChain swaps (their own records), then bridges
 chainrecon crosschain 0xADDRESS --window 48
 
-# Ask THORChain's Midgard about one swap (hash) or one address (the address is sent)
+# Ask THORChain's or MAYAChain's Midgard about one swap (hash) or one address (the address is sent)
 chainrecon thorchain 0xTXHASH
 chainrecon thorchain bc1qADDRESS --pages 4 --json
+chainrecon mayachain bc1qTXHASH
 
 # Watch addresses; alert loudly the moment funds head for an exchange
 chainrecon watch add TADDRESS --chain tron --note "my stolen USDT"
@@ -831,8 +832,7 @@ it, so the other side of a swap is a **link, not a guess**:
   label "THORChain: Router"), or a Bitcoin, Litecoin or Dogecoin transaction
   whose OP_RETURN starts with a THORChain memo (`=:`, `SWAP:`, `s:` … for
   deposits; `OUT:`, `REFUND:` for payouts). Tron and Solana deposits are not
-  recognised yet. MAYAChain uses the same memos and is not covered: such a
-  transaction says "THORChain's Midgard has no record of this transaction".
+  recognised yet. MAYAChain (below) uses the same memos.
 - **What is sent, and where.** Only the hashes of transactions recognised that
   way, to THORChain's Midgard at `gateway.liquify.com` (keyless; Liquify states
   50,000 requests a day per IP). No address under investigation and no key.
@@ -859,6 +859,27 @@ it, so the other side of a swap is a **link, not a guess**:
   shown as "no swap".
 - Check the payout transaction on the destination chain before relying on it:
   Midgard is THORChain's record, served by a third-party gateway.
+
+**MAYAChain**, a THORChain fork with its own vaults and its own Midgard, is
+read the same way, and its swaps are shown as MAYAChain's record
+(`MAYAChain swap: 0.0016706 BTC → 0.05953971 ETH to 0x… on eth, …`):
+
+- Its routers on Ethereum and Arbitrum (one each since 2023 and 2024, in the
+  same shipped list, label "MAYAChain: Router") mark its EVM deposits and
+  payouts; only MAYAChain's Midgard is asked about those.
+- A Bitcoin, Litecoin or Dogecoin memo does not say which protocol wrote it.
+  ChainRecon asks THORChain's Midgard first and MAYAChain's only when THORChain
+  has no record; when neither knows it, the line says so for both. A THORChain
+  failure is said as such and is not passed on to MAYAChain.
+- What is sent: the same transaction hashes, to `midgard.mayachain.info`
+  (MAYAChain's own public Midgard, keyless); `CHAINRECON_MAYA_MIDGARD_URL`
+  replaces it. `chainrecon mayachain ADDRESS_OR_TXHASH` asks MAYAChain only
+  (and sends the address when you give one, saying so); `chainrecon thorchain`
+  asks THORChain only.
+- Funds that stay on MAYAChain (trade assets, CACAO, MAYA at a `maya1…`
+  address) are said as such; payouts on chains ChainRecon does not read (Zcash,
+  Dash, Cardano, RUNE on THORChain) carry that note and no trace command.
+  The `--max-swaps` cap counts transactions across both protocols.
 
 ### Assets & USD values
 
@@ -1283,8 +1304,8 @@ victim.
   `heuristic` with its method (`offramp-forwarding`, `bridge-timing`,
   `first-funder`, `gas-funding`, `common-input`) in the terminal, the `/api/*`
   JSON and the case files.
-- **Cross-chain swaps are covered for THORChain only.** Other swap services
-  (MAYAChain, Chainflip, instant exchangers) end the trail at their deposit
+- **Cross-chain swaps are covered for THORChain and MAYAChain only.** Other
+  swap services (Chainflip, instant exchangers) end the trail at their deposit
   address; THORChain deposits on Tron and Solana are not recognised yet.
 - **Labels are only as good as the database.** Unlabelled ≠ innocent.
 - **Recovery depends on others.** ChainRecon can tell you *when* and *where* to

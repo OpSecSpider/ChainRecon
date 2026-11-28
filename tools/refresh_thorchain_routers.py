@@ -1,4 +1,5 @@
-"""Refresh the THORChain router list — a maintainer tool (add-thorchain-swaps decision 2).
+"""Refresh the THORChain and MAYAChain router list — a maintainer tool
+(add-thorchain-swaps decision 2, add-mayachain-swaps decision 3).
 
 On EVM chains a THORChain deposit is a call to the router contract, which emits
 an event carrying the swap memo. ChainRecon recognises deposits and payouts by
@@ -20,6 +21,10 @@ investigation is involved.
 
     python tools/refresh_thorchain_routers.py            # show the list found
     python tools/refresh_thorchain_routers.py --write    # and write the file
+    python tools/refresh_thorchain_routers.py --protocol mayachain --write
+
+MAYAChain, a THORChain fork, works the same way (its own Midgard and node, routers
+on ETH and ARB). `--write` replaces only the chosen protocol's entries.
 
 Review the diff and run selftest.py before committing.
 """
@@ -36,14 +41,31 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "src" / "chainrecon" / "labels" / "thorchain_routers.json"
 
-MIDGARD = "https://gateway.liquify.com/chain/thorchain_midgard/v2"
-THORNODE = "https://gateway.liquify.com/chain/thorchain_api/thorchain"
-CHAINS = {   # THORChain name -> (ChainRecon chain, Midgard pool filter, public RPC)
-    "ETH": ("eth", "ETH.ETH", "https://ethereum-rpc.publicnode.com"),
-    "BSC": ("bsc", "BSC.BNB", "https://bsc-dataseed.bnbchain.org"),
-    "BASE": ("base", "BASE.ETH", "https://mainnet.base.org"),
+PROTOCOLS = {
+    "thorchain": {
+        "name": "THORChain",
+        "midgard": "https://gateway.liquify.com/chain/thorchain_midgard/v2",
+        "node": "https://gateway.liquify.com/chain/thorchain_api/thorchain",
+        "to_height": 2_000_000,
+        "chains": {   # protocol's chain name -> (ChainRecon chain, Midgard pool filter, public RPC)
+            "ETH": ("eth", "ETH.ETH", "https://ethereum-rpc.publicnode.com"),
+            "BSC": ("bsc", "BSC.BNB", "https://bsc-dataseed.bnbchain.org"),
+            "BASE": ("base", "BASE.ETH", "https://mainnet.base.org"),
+        },
+    },
+    "mayachain": {
+        "name": "MAYAChain",
+        "midgard": "https://midgard.mayachain.info/v2",
+        "node": "https://mayanode.mayachain.info/mayachain",
+        "to_height": 1,
+        "chains": {
+            "ETH": ("eth", "ETH.ETH", "https://ethereum-rpc.publicnode.com"),
+            "ARB": ("arbitrum", "ARB.ETH", "https://arb1.arbitrum.io/rpc"),
+        },
+    },
 }
-STEP = 750_000           # THORChain blocks between samples (~6 weeks)
+PROTO = PROTOCOLS["thorchain"]
+STEP = 750_000           # protocol blocks between samples (~6 weeks)
 PER_SAMPLE = 2           # deposits checked per sample
 PAUSE = 0.6
 TIMEOUT = 40
@@ -75,20 +97,20 @@ def _rpc(url: str, method: str, params: list):
 
 
 def latest_height() -> int:
-    return int(_get(f"{MIDGARD}/health")["lastAggregated"]["height"])
+    return int(_get(f"{PROTO['midgard']}/health")["lastAggregated"]["height"])
 
 
 def current_routers() -> Dict[str, str]:
     out = {}
-    for x in _get(f"{THORNODE}/inbound_addresses"):
-        if x.get("chain") in CHAINS and x.get("router"):
+    for x in _get(f"{PROTO['node']}/inbound_addresses"):
+        if x.get("chain") in PROTO["chains"] and x.get("router"):
             out[x["chain"]] = x["router"].lower()
     return out
 
 
 def deposits(pool: str, chain: str, height: int) -> List[dict]:
     """Inbound legs on `chain` of swaps before `height`: [{txid, memo, date}]."""
-    d = _get(f"{MIDGARD}/actions", type="swap", asset=pool, limit=50,
+    d = _get(f"{PROTO['midgard']}/actions", type="swap", asset=pool, limit=50,
              nextPageToken=str(height * 10 ** 10))
     out = []
     for a in d.get("actions") or []:
@@ -117,9 +139,10 @@ ONLY: List[str] = []
 
 
 def collect(start: int, stop: int) -> List[dict]:
+    """Routers of the protocol in PROTO, sampled from height `start` down to `stop`."""
     found: Dict[tuple, dict] = {}
     cur = current_routers()
-    for tc, (chain, pool, rpc) in CHAINS.items():
+    for tc, (chain, pool, rpc) in PROTO["chains"].items():
         if ONLY and tc not in ONLY:
             continue
         for h in range(start, stop, -STEP):
@@ -135,7 +158,8 @@ def collect(start: int, stop: int) -> List[dict]:
                     r = None
                 if not r:
                     continue
-                e = found.setdefault((chain, r), {"chain": chain, "address": r, "first_seen": leg["date"],
+                e = found.setdefault((chain, r), {"protocol": PROTO["key"], "chain": chain, "address": r,
+                                                  "first_seen": leg["date"],
                                                   "last_seen": leg["date"], "deposits_checked": 0})
                 e["first_seen"] = min(e["first_seen"], leg["date"])
                 e["last_seen"] = max(e["last_seen"], leg["date"])
@@ -143,7 +167,8 @@ def collect(start: int, stop: int) -> List[dict]:
             print(f"  {tc} @{h}: {len(legs)} deposits, routers so far "
                   f"{sorted({a for (c, a) in found if c == chain})}", file=sys.stderr)
         if tc in cur:
-            e = found.setdefault((chain, cur[tc]), {"chain": chain, "address": cur[tc], "first_seen": "",
+            e = found.setdefault((chain, cur[tc]), {"protocol": PROTO["key"], "chain": chain,
+                                                    "address": cur[tc], "first_seen": "",
                                                     "last_seen": "", "deposits_checked": 0})
             e["current"] = True
     return sorted(found.values(), key=lambda e: (e["chain"], e["first_seen"] or "9999"))
@@ -152,28 +177,46 @@ def collect(start: int, stop: int) -> List[dict]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--write", action="store_true", help=f"write {OUT.relative_to(ROOT)}")
-    ap.add_argument("--from-height", type=int, default=None, help="newest THORChain height to sample")
-    ap.add_argument("--to-height", type=int, default=2_000_000, help="oldest THORChain height to sample")
-    ap.add_argument("--chain", action="append", default=[], choices=sorted(CHAINS),
-                    help="sample only this THORChain chain (repeatable)")
+    ap.add_argument("--protocol", choices=sorted(PROTOCOLS), default="thorchain")
+    ap.add_argument("--from-height", type=int, default=None, help="newest protocol height to sample")
+    ap.add_argument("--to-height", type=int, default=None, help="oldest protocol height to sample")
+    ap.add_argument("--chain", action="append", default=[],
+                    help="sample only this chain, by the protocol's name (ETH, BSC, BASE, ARB; repeatable)")
     ap.add_argument("--timeout", type=int, default=40, help="seconds per Midgard request")
     args = ap.parse_args(argv)
-    global TIMEOUT
+    global TIMEOUT, PROTO
+    PROTO = dict(PROTOCOLS[args.protocol], key=args.protocol)
+    bad = [c for c in args.chain if c not in PROTO["chains"]]
+    if bad:
+        ap.error(f"{PROTO['name']} has no router chain {', '.join(bad)} (known: {', '.join(PROTO['chains'])})")
     ONLY[:] = args.chain
     TIMEOUT = args.timeout
     start = args.from_height or latest_height()
-    routers = collect(start, args.to_height)
+    stop = args.to_height if args.to_height is not None else PROTO["to_height"]
+    routers = collect(start, stop)
     today = dt.date.today().isoformat()
-    doc = {
-        "source": ("THORChain routers: the current one from THORNode inbound_addresses "
-                   f"({THORNODE}/inbound_addresses), earlier ones from the contracts that emitted the "
-                   f"memo of deposits recorded by Midgard ({MIDGARD}/actions), sampled every {STEP:,} "
-                   f"THORChain blocks between heights {args.to_height:,} and {start:,}, receipts read "
-                   "from the chains' public RPCs (" + ", ".join(sorted({v[2].split('//')[1] for v in CHAINS.values()}))
-                   + ")"),
-        "fetched": today,
-        "routers": routers,
-    }
+    source = (f"{PROTO['name']} routers: the current one from its node's inbound_addresses "
+              f"({PROTO['node']}/inbound_addresses), earlier ones from the contracts that emitted the "
+              f"memo of deposits recorded by its Midgard ({PROTO['midgard']}/actions), sampled every "
+              f"{STEP:,} blocks between heights {stop:,} and {start:,}, receipts read from the chains' "
+              "public RPCs (" + ", ".join(sorted({v[2].split('//')[1] for v in PROTO["chains"].values()}))
+              + "); tools/refresh_thorchain_routers.py")
+    try:
+        doc = json.loads(OUT.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {}
+    sources = dict(doc.get("sources") or {})
+    if doc.get("source") and "thorchain" not in sources:
+        sources["thorchain"] = doc["source"]
+    sources[args.protocol] = source
+    fetched = dict(doc.get("fetched_by_protocol") or {})
+    if doc.get("fetched") and "thorchain" not in fetched:
+        fetched["thorchain"] = doc["fetched"]
+    fetched[args.protocol] = today
+    kept = [dict(r, protocol=r.get("protocol") or "thorchain") for r in doc.get("routers") or []
+            if (r.get("protocol") or "thorchain") != args.protocol]
+    doc = {"sources": sources, "fetched": max(fetched.values()), "fetched_by_protocol": fetched,
+           "routers": sorted(kept + routers, key=lambda e: (e["protocol"], e["chain"], e["first_seen"] or "9999"))}
     print(json.dumps(doc, indent=2))
     if args.write:
         OUT.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")

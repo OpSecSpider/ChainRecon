@@ -30,6 +30,7 @@ MIN_INTERVAL = {
     "api.coingecko.com": 2.5,         # keyless: a few calls a minute; native prices only
     "coins.llama.fi": 1.0,            # token prices, up to 100 a request (prices.py)
     "gateway.liquify.com": 0.5,       # THORChain Midgard: 50,000 a day per IP (thorchain.py)
+    "midgard.mayachain.info": 0.5,    # MAYAChain Midgard (no published limit; paced like THORChain's)
 }
 DEFAULT_INTERVAL = 0.25
 

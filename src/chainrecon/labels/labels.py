@@ -396,17 +396,20 @@ def _load() -> None:
             if chain == "ton":        # lookups use the canonical "UQ…" spelling; an "EQ…" key never matched
                 k = addresses.ton_friendly(k) or k
             merged[k.lower()] = v
-    # THORChain routers (spec thorchain-swaps): curated bridge labels from the shipped
-    # router list, unless known.json already says something about the address
+    # THORChain and MAYAChain routers (specs thorchain-swaps, mayachain-swaps): curated
+    # bridge labels from the shipped router list, unless known.json already says something
+    # about the address. Entities are GraphSense ActorPack ids.
     from chainrecon import thorchain
+    entity = {thorchain.THORCHAIN: "thorchain", thorchain.MAYACHAIN: "mayaprotocol"}
     for r in thorchain.router_entries():
         a = str(r.get("address") or "").lower()
-        if a not in merged and _valid(a):
+        proto = r.get("protocol") or thorchain.THORCHAIN
+        if a not in merged and _valid(a) and proto in entity:
             seen = f"seen {r['first_seen']} to {r['last_seen']}" if r.get("first_seen") else ""
             cur = "current router" if r.get("current") else ""
-            merged[a] = {"name": "THORChain: Router", "type": "bridge", "chain": r.get("chain"),
-                         "entity": "thorchain", "source_kind": "research",
-                         "source": "; ".join(x for x in (thorchain.router_source(), seen, cur) if x),
+            merged[a] = {"name": f"{thorchain.pname(proto)}: Router", "type": "bridge", "chain": r.get("chain"),
+                         "entity": entity[proto], "source_kind": "research",
+                         "source": "; ".join(x for x in (thorchain.router_source(proto), seen, cur) if x),
                          "added": thorchain._router_doc.get("fetched") or ""}
     _KNOWN = merged
     _PARTIAL = _load_partials()

@@ -120,8 +120,9 @@ def _conn() -> sqlite3.Connection:
             PRIMARY KEY (chain, tx_hash)
         ) WITHOUT ROWID;
 
-        -- THORChain swaps as Midgard returned them, one row per inbound or outbound
-        -- hash (upper-case, no 0x); success/refund are final, pending is asked again
+        -- THORChain and MAYAChain swaps as their Midgard returned them, one row per
+        -- inbound or outbound hash (upper-case, no 0x); success/refund are final,
+        -- pending is asked again; `protocol` (added in version 17) says whose record
         CREATE TABLE IF NOT EXISTS thorchain_swaps (
             txid       TEXT PRIMARY KEY,
             status     TEXT,
@@ -308,8 +309,22 @@ def _conn() -> sqlite3.Connection:
         c.execute("UPDATE fetched SET fetched_at=0 WHERE asset='' AND chain IN ('btc','ltc','doge')")
         c.execute("PRAGMA user_version=16")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 17:
+        # MAYAChain swaps share the table (add-mayachain-swaps decision 5); rows stored
+        # before are THORChain's, which the column's default says
+        _add_swap_protocol(c)
+        c.execute("PRAGMA user_version=17")
+        c.commit()
+    else:
+        _add_swap_protocol(c)          # a store some test or tool built by hand may lack it
     c.executescript(_TORNADO_INDEXES)
     return c
+
+
+def _add_swap_protocol(c: sqlite3.Connection) -> None:
+    cols = [r[1] for r in c.execute("PRAGMA table_info(thorchain_swaps)")]
+    if "protocol" not in cols:
+        c.execute("ALTER TABLE thorchain_swaps ADD COLUMN protocol TEXT NOT NULL DEFAULT 'thorchain'")
 
 
 # The version-14 upgrade (shrink-tornado-tables decision 5): the Tornado tables as
@@ -697,11 +712,11 @@ def thorchain_unmarked(chain: str, address: str) -> bool:
 
 
 def swap_get(txid: str) -> Optional[Dict[str, Any]]:
-    """{status, fetched_at, actions} stored for a Midgard hash, or None."""
+    """{status, fetched_at, actions, protocol} stored for a Midgard hash, or None."""
     try:
         c = _conn()
         try:
-            row = c.execute("SELECT status, fetched_at, payload FROM thorchain_swaps WHERE txid=?",
+            row = c.execute("SELECT status, fetched_at, payload, protocol FROM thorchain_swaps WHERE txid=?",
                             (txid,)).fetchone()
         finally:
             c.close()
@@ -713,10 +728,10 @@ def swap_get(txid: str) -> Optional[Dict[str, Any]]:
         actions = json.loads(row[2] or "[]")
     except ValueError:
         return None
-    return {"status": row[0], "fetched_at": row[1], "actions": actions}
+    return {"status": row[0], "fetched_at": row[1], "actions": actions, "protocol": row[3] or "thorchain"}
 
 
-def swap_put(txids: List[str], status: str, actions: List[dict]) -> bool:
+def swap_put(txids: List[str], status: str, actions: List[dict], protocol: str = "thorchain") -> bool:
     """Store the actions under every hash given; False when the payload is over the cap."""
     payload = json.dumps(actions, separators=(",", ":"))
     if len(payload.encode("utf-8")) > SWAP_PAYLOAD_MAX:
@@ -724,8 +739,9 @@ def swap_put(txids: List[str], status: str, actions: List[dict]) -> bool:
     now = int(time.time())
     c = _conn()
     try:
-        c.executemany("INSERT OR REPLACE INTO thorchain_swaps(txid,status,fetched_at,payload) VALUES (?,?,?,?)",
-                      [(t, status, now, payload) for t in dict.fromkeys(x for x in txids if x)])
+        c.executemany("INSERT OR REPLACE INTO thorchain_swaps(txid,status,fetched_at,payload,protocol) "
+                      "VALUES (?,?,?,?,?)",
+                      [(t, status, now, payload, protocol) for t in dict.fromkeys(x for x in txids if x)])
         c.commit()
     finally:
         c.close()
