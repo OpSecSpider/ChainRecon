@@ -28,3 +28,11 @@ Approved by the owner 2026-11-27 ("Так, починай").
 Blockscout's multichain API (docs.blockscout.com/devs/migrate-from-etherscan, /rate-limits): `https://api.blockscout.com/v2/api?chain_id=…&module=account&action=txlist…&apikey=proapi_…`, Etherscan-compatible. Free key at dev.blockscout.com (no card): 5 RPS, 100K credits/day (≈20 credits a call, ≈5,000 calls/day). Without a key: `{"error":"Proceed with API key or make a X402 payment to continue"}` (402). `/api/json/featured-chains` (keyless): 8453 Base, 137, 324, 300, 84532 are Builder/Pro/Business only — Base is not on the free tier. Docs list BNB Chain (56) as not supported. OP Mainnet (10) supported.
 
 Awaiting the owner's decision on scope: optional free `BLOCKSCOUT_API_KEY` → api.blockscout.com for Optimism (keyless explorer.optimism.io kept for small lookups, 429 reported at once with its reset time), or keyless only, or drop.
+
+Owner's choice 2026-11-27: add an optional `BLOCKSCOUT_API_KEY` (proposal revised, design decision 9, task 1.3).
+
+## 1.3 Blockscout key (2026-11-27)
+
+`config.BLOCKSCOUT_API_KEY` (in `SECRET_VARS` and `redact`), `BLOCKSCOUT_PRO = https://api.blockscout.com/v2/api`, `BLOCKSCOUT_CHAIN_ID = {"optimism": 10}`. `_blockscout_url` picks Pro with the key, the public instance without. Keyed: `chain_id` + `apikey` added after the cache key is built (key `blockscout:{chain}:…` without either), interval 0.22 s, 429 retried 4×, 401/402/403 → "refused the request (HTTP n): check BLOCKSCOUT_API_KEY, or {chain} needs a paid Blockscout plan". Keyless 429 → one request, error with the minutes from `x-ratelimit-reset` and the key hint. Selftest 187 updated (keyless 429 ×2 checks), new section 189 (9 checks). Selftest 1638/0.
+
+Live check 2.1 needs the owner's free key from dev.blockscout.com, exported as `BLOCKSCOUT_API_KEY` in the shell profile.

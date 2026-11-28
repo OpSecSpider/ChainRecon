@@ -72,7 +72,8 @@ def _failed(data: dict) -> bool:
 MIN_INTERVAL = 0.22        # the free plan allows 5 calls a second
 _last_call = 0.0
 
-MIN_INTERVAL_BLOCKSCOUT = 0.25
+MIN_INTERVAL_BLOCKSCOUT = 0.25     # keyless public instance
+MIN_INTERVAL_BLOCKSCOUT_KEY = 0.22 # api.blockscout.com, free key: 5 a second
 _last_blockscout = 0.0
 _switched = set()          # chains moved to Blockscout in this run after Etherscan's paid-plan answer
 RETRIES = 4
@@ -87,21 +88,40 @@ def uses_blockscout(chain: str) -> bool:
     return chain in config.BLOCKSCOUT_API and (not config.ETHERSCAN_API_KEY or chain in _switched)
 
 
+def _blockscout_url(chain: str) -> str:
+    """api.blockscout.com with BLOCKSCOUT_API_KEY, else the chain's public instance."""
+    return config.BLOCKSCOUT_PRO if config.BLOCKSCOUT_API_KEY else config.BLOCKSCOUT_API[chain]
+
+
 def source_name(chain: str) -> str:
     """The service a chain's EVM data comes from in this run, for notes and errors."""
     if uses_blockscout(chain):
-        return f"Blockscout ({_host(config.BLOCKSCOUT_API[chain])})"
+        return f"Blockscout ({_host(_blockscout_url(chain))})"
     return "Etherscan"
+
+
+def _reset_minutes(resp) -> Optional[int]:
+    """Minutes until a Blockscout limit resets (x-ratelimit-reset, milliseconds), or None."""
+    try:
+        ms = int(str((getattr(resp, "headers", None) or {}).get("x-ratelimit-reset", "")))
+    except ValueError:
+        return None
+    return max(1, -(-ms // 60_000)) if ms > 0 else None
 
 
 def _blockscout(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
                 _tries: int = 0) -> dict:
-    """One request to the chain's Blockscout instance: no apikey, no chainid.
-    status "2" (rows, but some not yet indexed) is a valid answer, never cached,
-    marked `_incomplete` (decision 4)."""
-    url = config.BLOCKSCOUT_API[chain]
+    """One Blockscout request: with BLOCKSCOUT_API_KEY to api.blockscout.com with
+    chain_id and the key, without it to the chain's public instance with neither
+    (decision 9). status "2" (rows, but some not yet indexed) is a valid answer,
+    never cached, marked `_incomplete` (decision 4). Keyless 429 is not retried."""
+    keyed = bool(config.BLOCKSCOUT_API_KEY)
+    url = _blockscout_url(chain)
+    key = f"blockscout:{chain}:" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
     q = dict(params)
-    key = f"blockscout:{chain}:" + "&".join(f"{k}={v}" for k, v in sorted(q.items()))
+    if keyed:
+        q["chain_id"] = str(config.BLOCKSCOUT_CHAIN_ID[chain])
+        q["apikey"] = config.BLOCKSCOUT_API_KEY
     from chainrecon.fetchers import http
     cached = None if (http.FRESH or not cache) else _cache_get(key, cache_age)
     if cached is not None and not _failed(cached) and str(cached.get("status")) != "2":
@@ -109,15 +129,28 @@ def _blockscout(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
     where = f"Blockscout ({_host(url)})"
 
     global _last_blockscout
-    wait = MIN_INTERVAL_BLOCKSCOUT - (time.time() - _last_blockscout)
+    interval = MIN_INTERVAL_BLOCKSCOUT_KEY if keyed else MIN_INTERVAL_BLOCKSCOUT
+    wait = interval - (time.time() - _last_blockscout)
     if wait > 0:
         time.sleep(wait)
     _last_blockscout = time.time()
     try:
         resp = requests.get(url, params=q, timeout=30)
-        if getattr(resp, "status_code", 200) == 429 and _tries < RETRIES:
+        code = getattr(resp, "status_code", 200)
+        if code == 429 and not keyed:
+            mins = _reset_minutes(resp)
+            when = f" about {mins} min until it resets." if mins else ""
+            raise EtherscanError(
+                f"{where} limit reached: the public instance allows few requests without a key;"
+                f"{when} A free BLOCKSCOUT_API_KEY (https://dev.blockscout.com) lifts it, "
+                "then run: export BLOCKSCOUT_API_KEY=xxxx")
+        if code == 429 and _tries < RETRIES:
             time.sleep(1 + _tries)
             return _blockscout(chain, params, cache_age, cache, _tries + 1)
+        if code in (401, 402, 403) and keyed:
+            raise EtherscanError(
+                f"{where} refused the request (HTTP {code}): check BLOCKSCOUT_API_KEY, "
+                f"or {chain} needs a paid Blockscout plan.")
         resp.raise_for_status()
         data = resp.json()
     except (requests.RequestException, ValueError) as e:

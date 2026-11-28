@@ -12426,7 +12426,8 @@ import contextlib as ctx187
 from chainrecon import config as config187
 from chainrecon.fetchers import etherscan as es187, http as http187
 class Resp187:
-    def __init__(self, payload, code=200): self.payload, self.status_code = payload, code
+    def __init__(self, payload, code=200, headers=None):
+        self.payload, self.status_code, self.headers = payload, code, headers or {}
     def raise_for_status(self):
         if self.status_code >= 400:
             raise es187.requests.HTTPError(f"{self.status_code} Server Error")
@@ -12437,8 +12438,10 @@ def get187(url, params=None, timeout=30):
     sent187.append((url, dict(params or {})))
     a = answers187.pop(0)
     return a if isinstance(a, Resp187) else Resp187(a)
-real187 = (es187.requests.get, config187.ETHERSCAN_API_KEY, es187.time.sleep, http187.FRESH)
+real187 = (es187.requests.get, config187.ETHERSCAN_API_KEY, es187.time.sleep, http187.FRESH,
+           config187.BLOCKSCOUT_API_KEY)
 es187.requests.get, es187.time.sleep, http187.FRESH = get187, (lambda s: None), True
+config187.BLOCKSCOUT_API_KEY = ""
 OK187 = {"status": "1", "message": "OK", "result": [{"hash": "0xop", "blockNumber": "5"}]}
 NOT_ON_PLAN187 = {"status": "0", "message": "NOTOK",
                   "result": "Free API access is not supported for this chain. Please upgrade your api plan"}
@@ -12491,12 +12494,18 @@ try:
     got, _ = run187(lambda: es187.get_txs(W187, "base"))
     check("Base's paid-plan error says no keyless source is available, no other host asked",
           isinstance(got, es187.EtherscanError) and "No keyless source" in str(got) and len(sent187) == 1, str(got))
-    # 429 five times
+    # keyless 429: one request, reported with the reset time and the key hint
     config187.ETHERSCAN_API_KEY = ""
-    sent187.clear(); answers187[:] = [Resp187({}, 429) for _ in range(5)]
+    sent187.clear(); answers187[:] = [Resp187({}, 429, {"x-ratelimit-reset": "1077434"})]
     got, _ = run187(lambda: es187.get_txs(W187, "optimism"))
-    check("Blockscout answering 429 five times is an error naming the host, not an empty history",
-          isinstance(got, es187.EtherscanError) and "explorer.optimism.io" in str(got) and len(sent187) == 5, str(got))
+    check("keyless 429: one request, error names the host, ~18 min to reset and BLOCKSCOUT_API_KEY",
+          isinstance(got, es187.EtherscanError) and "explorer.optimism.io" in str(got)
+          and "18 min" in str(got) and "BLOCKSCOUT_API_KEY" in str(got) and len(sent187) == 1, str(got))
+    sent187.clear(); answers187[:] = [Resp187({}, 429)]
+    got, _ = run187(lambda: es187.get_txs(W187, "optimism"))
+    check("keyless 429 without a reset header still says what to do, no time given",
+          isinstance(got, es187.EtherscanError) and "BLOCKSCOUT_API_KEY" in str(got)
+          and "min until" not in str(got), str(got))
     # cache keys
     http187.FRESH = False
     sent187.clear(); answers187[:] = [OK187]
@@ -12510,7 +12519,8 @@ try:
           a1 == a2 == OK187["result"] and len(sent187) == 1
           and keys187 and all(k.startswith("blockscout:optimism:") and "apikey" not in k for k in keys187), str(keys187))
 finally:
-    es187.requests.get, config187.ETHERSCAN_API_KEY, es187.time.sleep, http187.FRESH = real187
+    (es187.requests.get, config187.ETHERSCAN_API_KEY, es187.time.sleep, http187.FRESH,
+     config187.BLOCKSCOUT_API_KEY) = real187
     es187._switched.clear()
 
 section("188. Blockscout status 2 (internal transactions not yet indexed): rows kept, list cut with the indexing note, not cached, not stored; pages stay at 1,000 (add-blockscout-fallback 1.2)")
@@ -12544,9 +12554,10 @@ def get188(url, params=None, timeout=30):
     end = int(params.get("endblock", "99999999"))
     rows = [r for r in normal188(n) if int(r["blockNumber"]) <= end][::-1]
     return Resp188({"status": "1", "message": "OK", "result": rows[:int(params.get("offset", "1000"))]})
-real188 = (es188.requests.get, config188.ETHERSCAN_API_KEY, es188.time.sleep, http188.FRESH, chains188.USE_STORE)
+real188 = (es188.requests.get, config188.ETHERSCAN_API_KEY, es188.time.sleep, http188.FRESH, chains188.USE_STORE,
+           config188.BLOCKSCOUT_API_KEY)
 es188.requests.get, es188.time.sleep = get188, (lambda s: None)
-config188.ETHERSCAN_API_KEY = ""
+config188.ETHERSCAN_API_KEY = config188.BLOCKSCOUT_API_KEY = ""
 es188._switched.clear()
 try:
     http188.FRESH = False
@@ -12587,9 +12598,76 @@ try:
           offs and max(offs) <= 1000 and all("explorer.optimism.io" in u for u, _ in sent188), str(offs))
 finally:
     (es188.requests.get, config188.ETHERSCAN_API_KEY, es188.time.sleep, http188.FRESH,
-     chains188.USE_STORE) = real188
+     chains188.USE_STORE, config188.BLOCKSCOUT_API_KEY) = real188
     es188._switched.clear()
     chains188._READS.clear()
+
+section("189. BLOCKSCOUT_API_KEY: api.blockscout.com with chain_id and the key; keys stay with their service; keyed 429 retried; 401/402 named (add-blockscout-fallback 1.3)")
+from chainrecon import config as config189
+from chainrecon.fetchers import etherscan as es189, http as http189
+sent189, answers189 = [], []
+def get189(url, params=None, timeout=30):
+    sent189.append((url, dict(params or {})))
+    a = answers189.pop(0)
+    return a if isinstance(a, Resp187) else Resp187(a)
+real189 = (es189.requests.get, config189.ETHERSCAN_API_KEY, config189.BLOCKSCOUT_API_KEY, es189.time.sleep, http189.FRESH)
+es189.requests.get, es189.time.sleep, http189.FRESH = get189, (lambda s: None), True
+W189 = "0x" + "89" * 20
+try:
+    es189._switched.clear()
+    config189.ETHERSCAN_API_KEY, config189.BLOCKSCOUT_API_KEY = "", "proapi_SECRET189"
+    answers189[:] = [OK187]
+    got, _ = run187(lambda: es189.get_txs(W189, "optimism"))
+    u, q = sent189[0]
+    check("with a Blockscout key Optimism goes to api.blockscout.com with chain_id=10 and the key",
+          got == OK187["result"] and len(sent189) == 1 and u == "https://api.blockscout.com/v2/api"
+          and q.get("chain_id") == "10" and q.get("apikey") == "proapi_SECRET189" and "chainid" not in q, str(sent189))
+    check("source_name names api.blockscout.com", es189.source_name("optimism") == "Blockscout (api.blockscout.com)")
+    # both keys: Etherscan first, then Blockscout; neither key at the other service
+    config189.ETHERSCAN_API_KEY = "ETHSECRET189"
+    es189._switched.clear(); sent189.clear(); answers189[:] = [NOT_ON_PLAN187, OK187]
+    run187(lambda: es189.get_txs(W189, "optimism"))
+    hosts189 = [(u.split("/")[2], q.get("apikey")) for u, q in sent189]
+    check("each key goes only to its own service",
+          hosts189 == [("api.etherscan.io", "ETHSECRET189"), ("api.blockscout.com", "proapi_SECRET189")], str(hosts189))
+    # keyed 429: retried, then an error without the key
+    sent189.clear(); answers189[:] = [Resp187({}, 429) for _ in range(5)]
+    got, _ = run187(lambda: es189.get_txs("0x" + "90" * 20, "optimism"))
+    check("keyed 429 is retried four times, then an error naming api.blockscout.com without the key",
+          isinstance(got, es189.EtherscanError) and len(sent189) == 5 and "api.blockscout.com" in str(got)
+          and "proapi_SECRET189" not in str(got), str(got))
+    sent189.clear(); answers189[:] = [Resp187({"error": "Proceed with API key"}, 402)]
+    got, _ = run187(lambda: es189.get_txs("0x" + "91" * 20, "optimism"))
+    check("402 from api.blockscout.com names the key or a paid plan, not the key's value",
+          isinstance(got, es189.EtherscanError) and "BLOCKSCOUT_API_KEY" in str(got) and "402" in str(got)
+          and "proapi_SECRET189" not in str(got), str(got))
+    sent189.clear(); answers189[:] = [Resp187({}, 500)]
+    got, _ = run187(lambda: es189.get_txs("0x" + "92" * 20, "optimism"))
+    check("a server error's text has the key redacted", isinstance(got, es189.EtherscanError)
+          and "proapi_SECRET189" not in str(got), str(got))
+    check("the Blockscout key is redacted by config.redact", "proapi_SECRET189" not in config189.redact(
+          "https://api.blockscout.com/v2/api?apikey=proapi_SECRET189 and proapi_SECRET189"))
+    # cache key holds neither key nor chain_id
+    http189.FRESH = False
+    sent189.clear(); answers189[:] = [OK187]
+    W189b = "0x" + "93" * 20
+    run187(lambda: es189.get_txs(W189b, "optimism"))
+    conn189 = es189._db()
+    keys189 = [k for (k,) in conn189.execute("SELECT key FROM cache WHERE key LIKE ?", (f"%{W189b}%",))]
+    conn189.close()
+    check("the cache key holds no key and no chain_id",
+          keys189 and all(k.startswith("blockscout:optimism:") and "SECRET" not in k and "chain_id" not in k
+                          for k in keys189), str(keys189))
+    # a chain without a Blockscout source still needs Etherscan's key
+    config189.ETHERSCAN_API_KEY = ""
+    sent189.clear()
+    got, _ = run187(lambda: es189.get_txs(W189, "base"))
+    check("Base without an Etherscan key stops before any request, Blockscout key or not",
+          isinstance(got, es189.EtherscanError) and sent189 == [], str(got))
+finally:
+    (es189.requests.get, config189.ETHERSCAN_API_KEY, config189.BLOCKSCOUT_API_KEY, es189.time.sleep,
+     http189.FRESH) = real189
+    es189._switched.clear()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

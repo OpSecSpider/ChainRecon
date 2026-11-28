@@ -48,6 +48,12 @@ PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}
 BLOCKSCOUT_API = {
     "optimism": "https://explorer.optimism.io/api",
 }
+# The public instances allow few keyless requests (explorer.optimism.io: 10 per ~30 min
+# per IP, 2026-11-27). With a free key from dev.blockscout.com (5 a second, 100,000
+# credits a day) the same calls go to Blockscout's multichain API instead.
+BLOCKSCOUT_API_KEY = env("BLOCKSCOUT_API_KEY")
+BLOCKSCOUT_PRO = "https://api.blockscout.com/v2/api"
+BLOCKSCOUT_CHAIN_ID = {"optimism": 10}
 
 WEI = 10 ** 18
 
@@ -60,7 +66,7 @@ WEI = 10 ** 18
 # and case files never show one. See openspec/specs/network-access/spec.md.
 
 # environment variables whose values are secrets wherever they appear
-SECRET_VARS = ("ETHERSCAN_API_KEY", "TRONGRID_API_KEY", "TONCENTER_API_KEY", "TONAPI_KEY",
+SECRET_VARS = ("ETHERSCAN_API_KEY", "BLOCKSCOUT_API_KEY", "TRONGRID_API_KEY", "TONCENTER_API_KEY", "TONAPI_KEY",
                "TRONSCAN_API_KEY", "CHAINRECON_TG_TOKEN")
 # user-supplied endpoints whose path and query may hold a key
 ENDPOINT_VARS = ("CHAINRECON_SOLANA_RPC", "CHAINRECON_ETH_RPC")
@@ -93,7 +99,7 @@ def redact(text) -> str:
             s = s.replace(tail, "/" + REDACTED)
 
     # 2. known key values, wherever they appear
-    values = {ETHERSCAN_API_KEY} | {env(v) for v in SECRET_VARS}
+    values = {ETHERSCAN_API_KEY, BLOCKSCOUT_API_KEY} | {env(v) for v in SECRET_VARS}
     for value in sorted((v for v in values if v and len(v) >= MIN_SECRET_LEN), key=len, reverse=True):
         s = s.replace(value, REDACTED)
 
