@@ -40,3 +40,7 @@ Live check 2.1 needs the owner's free key from dev.blockscout.com, exported as `
 ## 3.1 Docs (2026-11-27)
 
 `chainrecon chains` names Blockscout for optimism; README (key table, export line, chain table), architecture.md (sources table row, switch/cache note), security.md (where addresses go), ЛОКАЛЬНІ-ЗМІНИ.md section. Done before 2.1/2.2, which wait for the owner's Blockscout key. Selftest 1638/0.
+
+## Paused (2026-11-27)
+
+Owner will add `BLOCKSCOUT_API_KEY` to ~/.zshrc later. Open: 2.1, 2.2 (live, with that key via zsh -ic), 3.2, then archive + merge on the owner's word. Branch is clean.
