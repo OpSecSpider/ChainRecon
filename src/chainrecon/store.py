@@ -330,6 +330,33 @@ def _tornado_compact(c: sqlite3.Connection) -> None:
             print(f"could not compact transfers.sqlite ({e}); the data is intact", file=sys.stderr)
 
 
+# a stored token name is cut to this many characters (keep-token-names decision 2)
+NAME_MAX = 1000
+
+
+def _token_meta(rows: List[dict]) -> Dict[str, tuple]:
+    """Per lower-case contract: (name or None, flag 1/0 or None when the source never flags).
+    The first non-empty name of the batch wins; Solana's old "spl" placeholder is skipped."""
+    out: Dict[str, tuple] = {}
+    for r in rows:
+        con = (r.get("contract") or "").lower()
+        if not con or con == "spl":
+            continue
+        name = (r.get("name") or "")[:NAME_MAX] or None
+        flag = (1 if r["flagged"] else 0) if "flagged" in r else None
+        old = out.get(con, (None, None))
+        out[con] = (old[0] or name, flag if flag is not None else old[1])
+    return {k: v for k, v in out.items() if v != (None, None)}
+
+
+_TOKEN_META_UPSERT = (
+    "INSERT INTO token_meta(chain, contract, name, flagged, seen_at) VALUES (?,?,?,?,?) "
+    "ON CONFLICT(chain, contract) DO UPDATE SET "
+    "name = COALESCE(excluded.name, token_meta.name), "          # an empty name never erases one
+    "flagged = COALESCE(excluded.flagged, token_meta.flagged), "  # only a flagging source says
+    "seen_at = excluded.seen_at")
+
+
 # what a paged read covered (chains.History), kept beside the fetch record
 HISTORY_COLUMNS = ("newest_block", "oldest_block", "pages", "cut", "dust", "oldest_ts", "calls",
                    "newest_ts")
@@ -393,6 +420,9 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
               r.get("kind") or None, 1 if r.get("internal") else None,
               r.get("coinjoin") or None, r.get("confidence") or None,
               r.get("denomination")) for r in rows])
+        now = int(time.time())
+        c.executemany(_TOKEN_META_UPSERT, [(chain, con, name, flag, now)
+                                           for con, (name, flag) in _token_meta(rows).items()])
         if not asset_key:
             # the latest read of the address decides; rows of an address carry one mark
             mark = next((r for r in rows if r.get("deadend")), None)

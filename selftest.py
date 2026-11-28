@@ -12707,6 +12707,43 @@ try:
 finally:
     store191.DB_PATH = real191
 
+section("192. Token names are written per contract by store.save: latest non-empty name wins, an empty one never erases, only a flagging source sets the flag, names cut at 1,000 (keep-token-names 1.2)")
+real192 = store191.DB_PATH
+try:
+    store191.DB_PATH = dir191 / "meta.sqlite"
+    K192, T192, J192 = "0x" + "c2" * 20, "0x" + "c3" * 20, "EQJettonMaster192"
+    def row192(i, con, sym, **kw):
+        return {"from": "0xa", "to": "0xb", "value": 1.0 + i, "timestamp": 1_700_000_000 + i,
+                "hash": f"0x{i:064x}", "symbol": sym, "contract": con, **kw}
+    store191.save("eth", "0xb", [row192(1, K192, "USDT", name="Visit usdtunlock.com to claim"),
+                                 row192(2, K192, "USDT", name="Visit usdtunlock.com to claim"),
+                                 row192(3, T192, "AAA", name=""),
+                                 row192(4, "", "ETH")], "*")
+    store191.save("ton", "UQb", [row192(5, J192, "TON", name="Toncoin", flagged=True)], "*")
+    def meta192():
+        c = sqlite191.connect(store191.DB_PATH)
+        try:
+            return {(ch, con): (n, f) for ch, con, n, f in
+                    c.execute("SELECT chain, contract, name, flagged FROM token_meta ORDER BY chain, contract")}
+        finally:
+            c.close()
+    m192 = meta192()
+    check("one row per contract with a name or a flag; no row for a nameless contract or a native coin",
+          m192 == {("eth", K192): ("Visit usdtunlock.com to claim", None), ("ton", J192.lower()): ("Toncoin", 1)}, str(m192))
+    store191.save("eth", "0xc", [row192(6, K192.upper().replace("0X", "0x"), "USDT", name="")], "*")
+    check("an empty name from a later read does not erase the stored one (contract matched lower-case)",
+          meta192()[("eth", K192)][0] == "Visit usdtunlock.com to claim", str(meta192()))
+    store191.save("eth", "0xc", [row192(7, K192, "USDT", name="USDT claim at usdt-gift.dev")], "*")
+    check("a later non-empty name replaces it", meta192()[("eth", K192)][0] == "USDT claim at usdt-gift.dev")
+    store191.save("ton", "UQc", [row192(8, J192, "TON", name="Toncoin")], "*")
+    check("a read without a flag keeps the stored TON flag", meta192()[("ton", J192.lower())][1] == 1)
+    store191.save("ton", "UQc", [row192(9, J192, "TON", name="Toncoin", flagged=False)], "*")
+    check("a TON read that says 'not flagged' clears it", meta192()[("ton", J192.lower())][1] == 0)
+    store191.save("eth", "0xd", [row192(10, T192, "AAA", name="x" * 5000)], "*")
+    check("a 5,000-character name is stored as 1,000", len(meta192()[("eth", T192)][0]) == 1000)
+finally:
+    store191.DB_PATH = real192
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
