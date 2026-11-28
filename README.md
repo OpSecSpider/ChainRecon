@@ -90,11 +90,13 @@ chainrecon serve                               # web UI at http://127.0.0.1:8000
 
 | | Needed? | How to get it |
 |---|---|---|
-| **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base) | **Required** | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon and Arbitrum. BSC, Optimism and Base need a paid Etherscan plan; on a free key ChainRecon says so instead of showing an empty wallet. |
+| **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base) | **Required** (Optimism: see next row) | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon and Arbitrum. BSC and Base need a paid Etherscan plan; on a free key ChainRecon says so instead of showing an empty wallet. |
+| **Optimism** without a paid Etherscan plan | Recommended | Read from Blockscout instead. With a free key from [dev.blockscout.com](https://dev.blockscout.com) (`BLOCKSCOUT_API_KEY`; 5 requests a second, 100,000 credits a day) it goes to api.blockscout.com. Without it, the public explorer.optimism.io allows only about 10 requests per half hour — enough for a balance, not for a trace; ChainRecon says when the limit is reached and when it resets. |
 | **Bitcoin, Litecoin, Dogecoin, Tron, Solana, TON** | **Not required** | Work out of the box via public endpoints. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. |
 
 ```bash
 export ETHERSCAN_API_KEY=xxxx           # required for EVM chains only
+export BLOCKSCOUT_API_KEY=proapi_xxxx   # optional: Optimism without a paid Etherscan plan
 ```
 
 On Windows (PowerShell):
@@ -131,7 +133,7 @@ the number either way.
 
 | Chain | `--chain` | Data source | Model |
 |---|---|---|---|
-| Ethereum, BSC, Polygon, Arbitrum, Optimism, Base | `eth` `bsc` `polygon` `arbitrum` `optimism` `base` | Etherscan v2 (BSC, Optimism, Base: paid plan) | account |
+| Ethereum, BSC, Polygon, Arbitrum, Optimism, Base | `eth` `bsc` `polygon` `arbitrum` `optimism` `base` | Etherscan v2 (BSC, Base: paid plan); Optimism: Etherscan paid plan or Blockscout | account |
 | Bitcoin | `btc` | mempool.space | UTXO |
 | Litecoin | `ltc` | litecoinspace.org | UTXO |
 | Dogecoin | `doge` | BlockCypher | UTXO |

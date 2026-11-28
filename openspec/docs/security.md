@@ -75,7 +75,9 @@ Any web page in the user's browser can send requests to 127.0.0.1. So:
 
 ## Privacy
 
-Every address the user investigates is sent to the chain's API and, for prices
+Every address the user investigates is sent to the chain's API (for Optimism without
+a paid Etherscan plan: api.blockscout.com with `BLOCKSCOUT_API_KEY`, else
+explorer.optimism.io) and, for prices
 and labels, to CoinGecko, tonapi and Tronscan. `update-labels` sends no address:
 it only downloads from raw.githubusercontent.com, github.com / codeload.github.com,
 zenodo.org, with `--okx`, www.okx.com / static.okx.com and, with `--opensanctions`,

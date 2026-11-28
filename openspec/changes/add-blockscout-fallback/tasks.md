@@ -14,7 +14,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 `chainrecon chains` output; docs: `openspec/docs/architecture.md` ("Chains and their sources", host list), `openspec/docs/security.md` if it lists hosts, `README.md` (chain table, Optimism without a paid plan), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: no doc says Optimism needs a paid plan without mentioning Blockscout.
+- [x] 3.1 `chainrecon chains` output; docs: `openspec/docs/architecture.md` ("Chains and their sources", host list), `openspec/docs/security.md` if it lists hosts, `README.md` (chain table, Optimism without a paid plan), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: no doc says Optimism needs a paid plan without mentioning Blockscout.
 - [ ] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-blockscout-fallback --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up

@@ -36,3 +36,7 @@ Owner's choice 2026-11-27: add an optional `BLOCKSCOUT_API_KEY` (proposal revise
 `config.BLOCKSCOUT_API_KEY` (in `SECRET_VARS` and `redact`), `BLOCKSCOUT_PRO = https://api.blockscout.com/v2/api`, `BLOCKSCOUT_CHAIN_ID = {"optimism": 10}`. `_blockscout_url` picks Pro with the key, the public instance without. Keyed: `chain_id` + `apikey` added after the cache key is built (key `blockscout:{chain}:…` without either), interval 0.22 s, 429 retried 4×, 401/402/403 → "refused the request (HTTP n): check BLOCKSCOUT_API_KEY, or {chain} needs a paid Blockscout plan". Keyless 429 → one request, error with the minutes from `x-ratelimit-reset` and the key hint. Selftest 187 updated (keyless 429 ×2 checks), new section 189 (9 checks). Selftest 1638/0.
 
 Live check 2.1 needs the owner's free key from dev.blockscout.com, exported as `BLOCKSCOUT_API_KEY` in the shell profile.
+
+## 3.1 Docs (2026-11-27)
+
+`chainrecon chains` names Blockscout for optimism; README (key table, export line, chain table), architecture.md (sources table row, switch/cache note), security.md (where addresses go), ЛОКАЛЬНІ-ЗМІНИ.md section. Done before 2.1/2.2, which wait for the owner's Blockscout key. Selftest 1638/0.

@@ -1714,6 +1714,9 @@ def chains():
     console.print("[bold]EVM[/bold] (Etherscan v2, needs ETHERSCAN_API_KEY):")
     for name, cid in config.CHAINS.items():
         paid = "  (paid Etherscan plan only)" if name in config.PAID_PLAN_CHAINS else ""
+        if name in config.BLOCKSCOUT_API:
+            paid = ("  (paid Etherscan plan, or Blockscout: api.blockscout.com with BLOCKSCOUT_API_KEY, "
+                    "else " + config.BLOCKSCOUT_API[name].split("/")[2] + ")")
         console.print(f"  {name:<10} chainid {cid}{paid}")
     console.print("\n[bold]Non-EVM[/bold] (no API key needed):")
     console.print("  btc        Bitcoin — mempool.space (UTXO)")

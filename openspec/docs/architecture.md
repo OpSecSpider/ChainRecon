@@ -319,11 +319,19 @@ and filters still read the type).
 | Chain | Fetcher | Host | Key |
 |---|---|---|---|
 | eth, bsc, polygon, arbitrum, optimism, base | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan |
+| optimism without Etherscan's paid plan | `etherscan.py` (`_blockscout`) | api.blockscout.com (`chain_id=10`) with `BLOCKSCOUT_API_KEY`; else explorer.optimism.io | `BLOCKSCOUT_API_KEY`, optional; keyless ≈10 requests per 30 min |
 | btc, ltc | `bitcoin.py` (Esplora) | mempool.space, litecoinspace.org | none |
 | doge | `bitcoin.py` (BlockCypher) | api.blockcypher.com | none, ~100 calls/hour |
 | tron | `tron.py` | api.trongrid.io | `TRONGRID_API_KEY`, optional |
 | sol | `solana.py` | api.mainnet-beta.solana.com or `CHAINRECON_SOLANA_RPC` | none |
 | ton | `ton.py` | toncenter.com | `TONCENTER_API_KEY`, optional |
+
+Optimism goes to Blockscout when there is no `ETHERSCAN_API_KEY` or Etherscan answers
+that the chain needs a paid plan (then for the rest of the run, one stderr line);
+any other Etherscan error does not switch. Blockscout answers are cached in
+`cache.sqlite` under `blockscout:optimism:…`; an answer saying internal transactions
+are not yet indexed (status 2) is not cached and its read is not stored
+(add-blockscout-fallback). Base's Blockscout is paid-only and BNB Chain has none.
 
 Other hosts: api.coingecko.com (prices), tonapi.io and apilist.tronscanapi.com
 (explorer tags; Tronscan only with `TRONSCAN_API_KEY`), ethereum-rpc.publicnode.com
