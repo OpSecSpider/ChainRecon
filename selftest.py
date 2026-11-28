@@ -1506,8 +1506,15 @@ try:
           labels.type_of("0x" + "f" * 40) == "sanctioned"
           and labels.lookup("0x" + "f" * 40)["dataset"] == "ofac-0xb10c")
     answers31.update({SS_URL: json.dumps([PHISH, BOTH, "not-an-address"]), OFAC_URL: f"# list\n{BOTH}\n{SANC}\n"})
-    res31 = dict((n, c) for n, c, e, _ in labels.update())
+    up31 = labels.update()
+    res31 = dict((n, c) for n, c, e, _ in up31)
     labels._KNOWN.clear()
+    check("ScamSniffer's address list is said to be frozen upstream since February 2024 (add-scamsniffer-domains 2.3)",
+          "not updated upstream since February 2024" in up31[0][3]
+          and "not updated upstream since February 2024" in labels.lookup(PHISH)["source"]
+          and labels.lookup(PHISH)["strength"] == 2 and labels.type_of(PHISH) == "scam", str((up31[0], labels.lookup(PHISH))))
+    why31 = " ".join(CliRunner().invoke(__import__("chainrecon.cli").cli.app, ["labels", "why", PHISH]).output.split())
+    check("labels why shows the frozen-list source line", "not updated upstream since February 2024" in why31, why31[:600])
     check("ScamSniffer's JSON list and OFAC's text list are both read",
           list(res31.values())[:2] == [2, 2], str(res31))
     check("a phishing address is labelled as such, with its source",

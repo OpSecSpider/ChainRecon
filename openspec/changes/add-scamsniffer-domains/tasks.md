@@ -10,7 +10,7 @@
 
 - [x] 2.1 `domain check` text and `--json` (decision 6). Verify: selftest — JSON `sources` and `listed_by`; text names each list and date; stale age per source.
 - [x] 2.2 Token reasons and case domains (decisions 4–6): `spam.verdict` names the matching lists; `disputed` never makes a token junk; `case show`/`case export` rank and show `disputed`, case JSON `listed_by` and `sources`. Verify: selftest — a ScamSniffer-only domain in a token name hides it with a reason naming ScamSniffer; a disputed one does not; case ordering.
-- [ ] 2.3 Frozen address list (decision 7). Verify: selftest — `labels why` on a ScamSniffer address shows the new source text; label and risk score unchanged.
+- [x] 2.3 Frozen address list (decision 7). Verify: selftest — `labels why` on a ScamSniffer address shows the new source text; label and risk score unchanged.
 
 ## 3. Live, docs, checks
 
