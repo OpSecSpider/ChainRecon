@@ -44,3 +44,9 @@ Own `_last_call` timer for Blockscout with `MIN_INTERVAL_BLOCKSCOUT = 0.25`. HTT
 ### 8. Base and BSC
 
 Base's official instance answers a Cloudflare JS challenge to non-browser clients (checked with curl and a requests user agent); passing it would mean bypassing bot detection, which ChainRecon will not do. BNB Chain has no official Blockscout instance; third-party Etherscan-compatible APIs for it (e.g. NodeReal) need a key. Both are left out; the table makes adding a working instance a one-line change plus a live check.
+
+### 9. Blockscout key (revision after task 2.1)
+
+`config.BLOCKSCOUT_API_KEY = env("BLOCKSCOUT_API_KEY")`, in `SECRET_VARS`. `config.BLOCKSCOUT_PRO = "https://api.blockscout.com/v2/api"` and `config.BLOCKSCOUT_CHAIN_ID = {"optimism": 10}`. `_blockscout` picks the URL per call: with the key, the Pro URL with `chain_id` and `apikey`; without, `BLOCKSCOUT_API[chain]` with neither. Both answer in Etherscan's shape, so everything after the request is shared. The cache key stays `blockscout:{chain}:{params}` without `apikey`/`chain_id`: the same Blockscout data either way.
+
+429 without a key: no retry (the window is ~30 min; retrying only burns time), `EtherscanError("Blockscout (explorer.optimism.io) limit reached: about N min until it resets. A free BLOCKSCOUT_API_KEY (dev.blockscout.com) lifts it.")`, N from `x-ratelimit-reset` (ms, rounded up), omitted when the header is missing or not a number. With a key: retries as in decision 6, interval 0.22 s (5 a second, like Etherscan). HTTP 402 / 401 from the Pro API name the key ("Blockscout refused the key or the chain needs a paid Blockscout plan") without showing it.

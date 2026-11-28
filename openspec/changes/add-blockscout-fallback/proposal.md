@@ -33,13 +33,22 @@ Affected: every command that reads EVM data on `--chain optimism` (`trace`, `pro
 
 **Caps:** unchanged. One request at most every 0.25 s to explorer.optimism.io (its header says 10 a window; ChainRecon stays below 5 a second like Etherscan); HTTP 429 is retried up to four times with backoff, then reported as an error, never as an empty history.
 
+## Revision after the live check (2026-11-27, owner's choice)
+
+The first live run (task 2.1) showed explorer.optimism.io allows about **10 keyless requests per ~30 minutes per IP** (`x-ratelimit-limit: 10`, reset 18–25 min, `bypass-429-option: no_bypass`), too few for a trace. Blockscout's multichain API, `https://api.blockscout.com/v2/api?chain_id=10&…&apikey=proapi_…`, is Etherscan-compatible and takes a free key from dev.blockscout.com (no card; 5 requests a second, 100,000 credits a day, about 20 credits a call). Without a key it answers 402. Base (8453) is on paid Blockscout plans only; BNB Chain is not supported. The owner chose to add the key:
+
+- **New optional key `BLOCKSCOUT_API_KEY`.** Set → Optimism (when Blockscout is used, rules above unchanged) goes to api.blockscout.com with `chain_id=10` and the key. Not set → explorer.optimism.io keyless, as before.
+- **Keyless 429 is reported at once**, not retried: the error names the host, the minutes until the limit resets (`x-ratelimit-reset`) and suggests the free key. With a key, 429 is retried up to four times as with Etherscan.
+- **Network:** adds api.blockscout.com, contacted only with `BLOCKSCOUT_API_KEY` and only for chains in the table. It receives the address under investigation and the key. **Key:** `BLOCKSCOUT_API_KEY`, optional, a secret in `config.SECRET_VARS` (redacted in errors, never in cache keys or case files). Reason: the only way to read Optimism at a usable rate without a paid Etherscan plan.
+- Base stays out: its Blockscout access is paid either way.
+
 ## Capabilities
 
 ### New Capabilities
 None.
 
 ### Modified Capabilities
-- `network-access`: a new requirement "Keyless explorer for chains outside Etherscan's free plan" (which host, when, what is sent, no key).
+- `network-access`: new requirements "Blockscout for chains outside Etherscan's free plan", "The keyless Blockscout limit is reported at once" and "Chains without a keyless explorer say so"; "API keys go only to their own service" gains `BLOCKSCOUT_API_KEY` and its missing-key scenario excludes chains with a Blockscout source.
 - `evm-history`: a new requirement "An explorer that has not finished indexing does not give a complete history".
 
 ## Impact
