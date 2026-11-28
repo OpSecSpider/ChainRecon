@@ -39,6 +39,9 @@ Address: `0xd8da6bf26964af9d7eed9e03e53415d37aa96045`, all-token record `*`.
 - **`--offline tokens` makes network requests.** The command took 75–77 s both offline and online. Profile: `render.holdings_table` → `prices.token_price` makes 752 HTTP requests (DefiLlama by contract) even under `--offline`. This predates this change (prices are not touched here); proposed as its own change.
 - "link in its name (www.)" for the token whose symbol is `www.softcrypt.com`: the link pattern stops at `www.` and the reason does not show the domain (the phishing lists still see the whole text). Pre-existing, small; worth a line in a later spam.py change.
 
+- 3.2 docs: README "Caching & rate limits", architecture.md (version 15, `token_meta`), ЛОКАЛЬНІ-ЗМІНИ.md.
+- 3.3 full checks 2026-11-27: selftest 1675 passed, 0 failed; `openspec validate keep-token-names --strict` valid; `openspec validate --specs --strict` 22/22.
+
 ## Next
 
-3.2 docs, 3.3 full checks; then archive (new spec `token-names`, Purpose by hand) and merge on the owner's word.
+All tasks done. Archive (new spec `token-names`, Purpose by hand) and merge `feat/token-names` into `main` on the owner's word; then the backup `transfers.sqlite.before-token-names` can be deleted (ask).
