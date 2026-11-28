@@ -149,7 +149,14 @@ def request_json(url: str, params: dict = None, *, body: dict = None,
                 "or set an API key for a higher quota.")
 
         if r.status_code in (400, 404):
-            return {"__status__": r.status_code}
+            out = {"__status__": r.status_code}
+            try:
+                body = r.json()          # some services say in the body why (prices.py reads it)
+            except ValueError:
+                body = None
+            if isinstance(body, dict):
+                out["__body__"] = body
+            return out
 
         r.raise_for_status()
         try:

@@ -17,7 +17,7 @@
 
 ### 1. One price path through `fetchers/http.py`
 
-`prices._get_json` is removed. `prices._lookup(url, params, keys)` calls `http.request_json` with `ttl=3600` and stores the answer per coin under its own cache key:
+`prices._get_json` is removed. `prices._get` calls `http.request_json(..., cache=False)` (a new flag: the response cache is neither read nor written, because `prices` stores the answer per coin under its own key with `http.cache_put`, `TTL = 3600`):
 
 - native: `price:native:{coingecko_id}`
 - token: `price:token:{platform}:{contract_lower}`
@@ -28,7 +28,7 @@ A batched answer is split and each requested contract is written with `http.cach
 
 ### 2. Offline
 
-`prices` reads `chains.OFFLINE` at call time. Offline, it only calls `http.cache_get(key, max_age=None)` (a new "any age" form; online callers keep their TTL) and never `request_json`. A miss records reason `offline`. `--offline --fresh` together: offline wins, as for transfers.
+`prices` reads `chains.OFFLINE` at call time. Offline, it only reads `http.cache_entry(key)` (new: the stored time and payload at any age; online callers keep `cache_get` with their TTL) and never `request_json`. A miss records reason `offline`. `--offline --fresh` together: offline wins, as for transfers.
 
 Why any age: an offline run re-reads an old investigation; a week-old price with its date is more useful than none, and the date is shown (decision 4). Online the one-hour TTL is unchanged.
 
@@ -42,7 +42,7 @@ Why any age: an offline run re-reads an old investigation; a week-old price with
 - `over_cap`: past `TOKEN_PRICE_CAP`
 - `oldest_cached`: oldest cache timestamp used under `--offline`
 
-Public functions keep returning `Optional[float]`; the reason is looked up with `prices.why(key)` / `prices.summary()`. Errors still never raise out of `prices`: a missing price must not stop a trace, but it is now said.
+Public functions keep returning `Optional[float]`; the reason is looked up with `prices.token_reason(chain, contract)` / `prices.native_reason(chain)` (reason, words), `prices.price_note(chain, asset)` (the one-line note for offline and failed) and `prices.oldest_cached()`. Errors still never raise out of `prices`: a missing price must not stop a trace, but it is now said.
 
 ### 4. Words in output
 

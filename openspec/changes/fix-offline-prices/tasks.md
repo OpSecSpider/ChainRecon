@@ -3,8 +3,8 @@
 ## 1. Price path
 
 - [x] 1.1 Prices through `fetchers/http.py` (decision 1): per-coin cache keys, `ttl=3600`, `--fresh` honoured, `MIN_INTERVAL["api.coingecko.com"]`, `_get_json` removed. Verify: selftest with a stubbed `requests.get` — a second `native_price` / `token_price` in a new process (in-memory cache cleared) makes no request; `http.FRESH` makes one; an HTTP 502 answer is not cached; a `{}` answer is cached as no price.
-- [x] 1.2 Offline (decision 2): `cache_get` any-age form; offline never calls `request_json`. Verify: selftest with `chains.OFFLINE = True` and a `requests.get` stub that fails the test if called — `native_price`, `token_price`, `token_prices` return cached values of any age, `None` otherwise; `--offline --fresh` still makes no request.
-- [x] 1.3 Reasons (decision 3): `prices.STATUS`, `reset_status()`, `why()`, `summary()`; reset at each CLI command and web request. Verify: selftest — offline miss → `offline`; `{}` → `no_price`; `RateLimited` / connection error → `failed` naming CoinGecko without the URL query.
+- [x] 1.2 Offline (decision 2): `http.cache_entry` (any age); offline never calls `request_json`. Verify: selftest with `chains.OFFLINE = True` and a `requests.get` stub that fails the test if called — `native_price`, `token_price`, `token_prices` return cached values of any age, `None` otherwise; `--offline --fresh` still makes no request.
+- [x] 1.3 Reasons (decision 3): `prices.STATUS`, `reset_status()`, `token_reason()`, `native_reason()`, `price_note()`, `oldest_cached()`; reset at each CLI command and web request. Verify: selftest — offline miss → `offline`; `{}` → `no_price`; `RateLimited` / connection error → `failed` naming CoinGecko without the URL query.
 
 ## 2. Batching and outputs
 

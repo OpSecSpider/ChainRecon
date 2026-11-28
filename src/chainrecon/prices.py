@@ -11,6 +11,7 @@ and never counted as 0; why it is unknown is kept per command (`reason`,
 `price_note`) so the output can say it (change fix-offline-prices).
 """
 import math
+import re
 import time
 from typing import Dict, Iterable, List, Optional, Tuple
 
@@ -44,6 +45,9 @@ _cache: Dict[str, Tuple[float, Optional[float]]] = {}
 # per command: cache key -> (reason, detail)
 STATUS: Dict[str, Tuple[str, str]] = {}
 _state = {"blocked": None, "oldest": None}   # failure that stops further requests; oldest offline hit
+# contracts per request CoinGecko said it allows (keyless: 1, checked 2026-11-27); kept for the process
+_learned = {"batch": None}
+_LIMIT_RE = re.compile(r"allowed limit of (\d+) contract")
 
 
 def reset_status() -> None:
@@ -226,9 +230,20 @@ def token_prices(items: Iterable[dict], chain: str = "eth") -> Dict[str, Optiona
             _note(_token_key(chain, low), OFFLINE)
         return out
     platform = _PLATFORM.get(chain, "ethereum")
-    for i in range(0, len(ask), TOKEN_PRICE_BATCH):
-        _ask_batch(platform, chain, ask[i:i + TOKEN_PRICE_BATCH], out)
+    while ask:
+        n = min(TOKEN_PRICE_BATCH, _learned["batch"] or TOKEN_PRICE_BATCH)
+        chunk, ask = ask[:n], ask[n:]
+        _ask_batch(platform, chain, chunk, out)
     return out
+
+
+def _stated_limit(data) -> Optional[int]:
+    """The per-request contract limit CoinGecko names when it refuses a batch."""
+    if isinstance(data, dict) and "__body__" in data:
+        data = data["__body__"]
+    status = data.get("status") if isinstance(data, dict) else None
+    m = _LIMIT_RE.search(str(status.get("error_message", ""))) if isinstance(status, dict) else None
+    return int(m.group(1)) if m and int(m.group(1)) >= 1 else None
 
 
 def _ask_batch(platform: str, chain: str, chunk: List[str], out: dict) -> None:
@@ -245,6 +260,12 @@ def _ask_batch(platform: str, chain: str, chunk: List[str], out: dict) -> None:
     refused = not isinstance(data, dict) or "__status__" in data or "error" in data \
         or isinstance(data.get("status"), dict)
     if refused:
+        limit = _stated_limit(data)
+        if limit and limit < len(chunk):
+            _learned["batch"] = limit           # ask in the size it allows from now on
+            for i in range(0, len(chunk), limit):
+                _ask_batch(platform, chain, chunk[i:i + limit], out)
+            return
         if len(chunk) > 1:
             half = len(chunk) // 2
             _ask_batch(platform, chain, chunk[:half], out)

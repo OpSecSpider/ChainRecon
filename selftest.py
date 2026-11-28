@@ -13055,6 +13055,24 @@ try:
     check("a batch refused above 10 contracts is split until it is accepted, every token priced",
           all(got[c] == 1.5 for c in c197), sum(1 for v in got.values() if v is None))
     CALLS196.clear(); fresh_process196()
+
+    def keyless197(u, p):          # CoinGecko without a key, as answered on 2026-11-27
+        if len(p["contract_addresses"].split(",")) > 1:
+            return Resp196(400, {"error_code": 10012, "status": {"error_message":
+                "Number of contract addresses in the request exceeds the allowed limit of 1 contract address."}})
+        return priced197(u, p)
+    requests196.get = stub196(keyless197)
+    k197 = tok197(5, 2500)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in k197], "eth")
+    check("a batch refused with 'allowed limit of 1 contract address': one refused request, then one per token",
+          all(got[c] == 1.5 for c in k197) and len(CALLS196) == 1 + 5, len(CALLS196))
+    CALLS196.clear(); fresh_process196()
+    k197b = tok197(3, 2600)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in k197b], "eth")
+    check("... the stated limit is kept: the next lookup asks one per request straight away",
+          all(got[c] == 1.5 for c in k197b) and len(CALLS196) == 3, len(CALLS196))
+    prices196._learned["batch"] = None
+    CALLS196.clear(); fresh_process196()
     prices196.TOKEN_PRICE_CAP = 20
     requests196.get = stub196(priced197)
     d197 = tok197(25, 3000)
@@ -13112,6 +13130,7 @@ try:
 finally:
     (requests196.get, time196.sleep, mi197, http196.FRESH, chains196.OFFLINE, chains196.FORCE_FRESH,
      prices196.TOKEN_PRICE_CAP) = saved197
+    prices196._learned["batch"] = None
     http196.MIN_INTERVAL.clear(); http196.MIN_INTERVAL.update(mi197)
     fresh_process196()
 
