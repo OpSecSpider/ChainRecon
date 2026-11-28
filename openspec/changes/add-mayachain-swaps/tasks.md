@@ -17,9 +17,9 @@
 
 ## 4. Live, docs, checks
 
-- [ ] 4.1 Live on the owner's machine: `mayachain <hash>` of a public BTC→ETH swap; `trace` of its ETH payout address `--direction in` and of a BTC sender through an `OUT:`/deposit; `--offline` re-run with 0 Midgard requests; whether any FBI PSA 250226 Bybit address has MAYAChain swaps (`actions?address=…&type=swap`); request counts per host in HANDOFF.md.
-- [ ] 4.2 Docs: README (command, what is sent to midgard.mayachain.info, the env variable, chains not read), `openspec/docs/architecture.md` (host row, store v17), `openspec/docs/security.md`, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
-- [ ] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-mayachain-swaps --strict`, `openspec validate --specs --strict`; HANDOFF.md.
+- [x] 4.1 Live on the owner's machine: `mayachain <hash>` of a public BTC→ETH swap; `trace` of its ETH payout address `--direction in` and of a BTC sender through an `OUT:`/deposit; `--offline` re-run with 0 Midgard requests; whether any FBI PSA 250226 Bybit address has MAYAChain swaps (`actions?address=…&type=swap`); request counts per host in HANDOFF.md.
+- [x] 4.2 Docs: README (command, what is sent to midgard.mayachain.info, the env variable, chains not read), `openspec/docs/architecture.md` (host row, store v17), `openspec/docs/security.md`, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
+- [x] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-mayachain-swaps --strict`, `openspec validate --specs --strict`; HANDOFF.md.
 
 ## Workflow follow-up
 

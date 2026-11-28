@@ -102,6 +102,12 @@ before it asks. Midgard's answer (memos, addresses, asset names, refund reasons)
 untrusted text: cut to 200 characters, escaped in HTML and neutralised in CSV, and a
 "continue there" command is printed only for an address that validates on its chain.
 
+MAYAChain's Midgard (`midgard.mayachain.info`, or `CHAINRECON_MAYA_MIDGARD_URL`) receives
+the same kind of hash: a transaction to or from a MAYAChain router, or a Bitcoin-like memo
+transaction that THORChain's Midgard has no record of — so such a hash reaches both
+hosts. No address under investigation is sent; `chainrecon mayachain ADDRESS` sends the
+address the user typed and says so first. Its answers are treated like THORChain's.
+
 **Known gap:** `--offline` covers transfer histories, freeze checks and prices
 (cache only, change `fix-offline-prices`). Balances (`chains.balance`) and
 tonapi/Tronscan enrichment still contact the network, so an "offline" run can
