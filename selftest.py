@@ -12876,7 +12876,7 @@ finally:
     chains._READS.clear(); chains._READS.update(reads195)
 
 # ---------------------------------------------------------------- prices
-section("196. Prices go through the HTTP cache: one entry per coin, --fresh, errors not cached, no request offline, a reason for each unknown price (fix-offline-prices 1.1-1.3)")
+section("196. Prices go through the HTTP cache: one entry per coin, --fresh, errors not cached, no request offline, a reason for each unknown price; tokens from DefiLlama (fix-offline-prices 1.1-1.3, 2.4)")
 import time as time196
 import requests as requests196
 from chainrecon import prices as prices196, chains as chains196
@@ -12910,6 +12910,17 @@ def stub196(answer):
     return get
 
 
+def llama196(prices_by_contract):
+    """DefiLlama's answer shape: coins it knows, keyed '{chain}:{contract}'; others left out."""
+    return Resp196(200, {"coins": {f"ethereum:{c}": {"price": v, "symbol": "X", "confidence": 0.99}
+                                   for c, v in prices_by_contract.items()}})
+
+
+def coins196(url):
+    """The contracts in a DefiLlama request URL."""
+    return [c.split(":", 1)[1] for c in url.rsplit("/", 1)[1].split(",")]
+
+
 def fresh_process196():
     prices196._cache.clear()
     prices196.reset_status()
@@ -12919,7 +12930,7 @@ saved196 = (requests196.get, time196.sleep, dict(http196.MIN_INTERVAL), http196.
             chains196.OFFLINE, chains196.FORCE_FRESH)
 T196 = ["0x" + f"{i:02x}" * 20 for i in range(0x60, 0x66)]
 try:
-    http196.MIN_INTERVAL["api.coingecko.com"] = 0
+    http196.MIN_INTERVAL["api.coingecko.com"] = http196.MIN_INTERVAL["coins.llama.fi"] = 0
     time196.sleep = lambda s: None
     chains196.OFFLINE = chains196.FORCE_FRESH = False
     http196.FRESH = False
@@ -12945,20 +12956,22 @@ try:
     CALLS196.clear(); fresh_process196()
     requests196.get = stub196(lambda u, p: Resp196(502, {"error": "bad gateway"}))
     bad = prices196.token_price(T196[0], "eth", "AAA")
-    check("an HTTP 502 gives an unknown price with a reason naming CoinGecko and the status, not the URL",
-          bad is None and prices196.token_reason("eth", T196[0]) == ("failed", "price lookup failed (CoinGecko HTTP 502)"),
+    check("a token price is asked from DefiLlama as ethereum:{contract}, nothing else in the request",
+          CALLS196[0] == (f"https://coins.llama.fi/prices/current/ethereum:{T196[0]}", {}), CALLS196)
+    check("an HTTP 502 gives an unknown price with a reason naming DefiLlama and the status, not the URL",
+          bad is None and prices196.token_reason("eth", T196[0]) == ("failed", "price lookup failed (DefiLlama HTTP 502)"),
           prices196.token_reason("eth", T196[0]))
     check("... and no second request in the same command", prices196.token_price(T196[1], "eth", "BBB") is None
           and len(CALLS196) == 1 and prices196.token_reason("eth", T196[1])[0] == "failed", CALLS196)
     fresh_process196()
-    requests196.get = stub196(lambda u, p: Resp196(200, {T196[0]: {"usd": 2.5}}))
+    requests196.get = stub196(lambda u, p: llama196({T196[0]: 2.5}))
     check("the failed answer was not cached: the next command asks again",
           prices196.token_price(T196[0], "eth", "AAA") == 2.5, CALLS196[-1:])
     CALLS196.clear(); fresh_process196()
-    requests196.get = stub196(lambda u, p: Resp196(200, {}))
+    requests196.get = stub196(lambda u, p: llama196({}))
     check("an answer without a price is cached as no price, with its reason",
           prices196.token_price(T196[2], "eth", "CCC") is None
-          and prices196.token_reason("eth", T196[2]) == ("no_price", "CoinGecko has no price"))
+          and prices196.token_reason("eth", T196[2]) == ("no_price", "DefiLlama has no price"))
     fresh_process196()
     check("... and not asked again within the hour", prices196.token_price(T196[2], "eth", "CCC") is None
           and len(CALLS196) == 1 and prices196.token_reason("eth", T196[2])[0] == "no_price", CALLS196)
@@ -13016,7 +13029,7 @@ def tok197(n, start=0):
 
 
 def priced197(u, p):
-    return Resp196(200, {c: {"usd": 1.5} for c in p["contract_addresses"].split(",")})
+    return llama196({c: 1.5 for c in coins196(u)})
 
 
 def table197(held, chain="eth"):
@@ -13028,7 +13041,7 @@ def table197(held, chain="eth"):
 saved197 = (requests196.get, time196.sleep, dict(http196.MIN_INTERVAL), http196.FRESH,
             chains196.OFFLINE, chains196.FORCE_FRESH, prices196.TOKEN_PRICE_CAP)
 try:
-    http196.MIN_INTERVAL["api.coingecko.com"] = 0
+    http196.MIN_INTERVAL["api.coingecko.com"] = http196.MIN_INTERVAL["coins.llama.fi"] = 0
     time196.sleep = lambda s: None
     chains196.OFFLINE = chains196.FORCE_FRESH = http196.FRESH = False
     CALLS196.clear(); fresh_process196()
@@ -13036,19 +13049,19 @@ try:
     a197 = tok197(250)
     got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in a197], "eth")
     check("250 uncached tokens: 3 requests of at most 100 contracts, all priced",
-          len(CALLS196) == 3 and max(len(p["contract_addresses"].split(",")) for _, p in CALLS196) == 100
+          len(CALLS196) == 3 and max(len(coins196(u)) for u, _ in CALLS196) == 100
           and all(got[c] == 1.5 for c in a197), len(CALLS196))
     CALLS196.clear(); fresh_process196()
     b197 = a197[:150] + tok197(100, 1000)
     got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in b197], "eth")
     check("150 cached and 100 new: one request, for the new ones only",
-          len(CALLS196) == 1 and len(CALLS196[0][1]["contract_addresses"].split(",")) == 100
-          and a197[0] not in CALLS196[0][1]["contract_addresses"], len(CALLS196))
+          len(CALLS196) == 1 and len(coins196(CALLS196[0][0])) == 100
+          and a197[0] not in CALLS196[0][0], len(CALLS196))
     CALLS196.clear(); fresh_process196()
 
     def picky197(u, p):
-        n = len(p["contract_addresses"].split(","))
-        return Resp196(400, {"error": "too many"}) if n > 10 else priced197(u, p)
+        n = len(coins196(u))
+        return Resp196(400, {"message": "too many"}) if n > 10 else priced197(u, p)
     requests196.get = stub196(picky197)
     c197 = tok197(40, 2000)
     got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in c197], "eth")
@@ -13056,22 +13069,16 @@ try:
           all(got[c] == 1.5 for c in c197), sum(1 for v in got.values() if v is None))
     CALLS196.clear(); fresh_process196()
 
-    def keyless197(u, p):          # CoinGecko without a key, as answered on 2026-11-27
-        if len(p["contract_addresses"].split(",")) > 1:
-            return Resp196(400, {"error_code": 10012, "status": {"error_message":
-                "Number of contract addresses in the request exceeds the allowed limit of 1 contract address."}})
-        return priced197(u, p)
-    requests196.get = stub196(keyless197)
-    k197 = tok197(5, 2500)
-    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in k197], "eth")
-    check("a batch refused with 'allowed limit of 1 contract address': one refused request, then one per token",
-          all(got[c] == 1.5 for c in k197) and len(CALLS196) == 1 + 5, len(CALLS196))
     CALLS196.clear(); fresh_process196()
-    k197b = tok197(3, 2600)
-    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in k197b], "eth")
-    check("... the stated limit is kept: the next lookup asks one per request straight away",
-          all(got[c] == 1.5 for c in k197b) and len(CALLS196) == 3, len(CALLS196))
-    prices196._learned["batch"] = None
+    WTRX197 = "TNUC9Qb1rRpS5CbWLmNMxXBjyFoydXjWFR"
+    requests196.get = stub196(lambda u, p: Resp196(200, {"coins": {"tron:" + WTRX197.lower(): {"price": 0.3}}}))
+    got = prices196.token_price(WTRX197, "tron", "WTRX")
+    check("a Tron token is sent as stored (base58 is case-sensitive) and its answer matched whatever the case",
+          got == 0.3 and CALLS196[-1][0].endswith("/tron:" + WTRX197), CALLS196[-1:])
+    CALLS196.clear(); fresh_process196()
+    got = prices196.token_price("0x" + "77" * 20, "doge", "X")
+    check("a chain DefiLlama is not asked for gets no token price and no request",
+          got is None and CALLS196 == [] and prices196.token_reason("doge", "0x" + "77" * 20)[0] == "no_price")
     CALLS196.clear(); fresh_process196()
     prices196.TOKEN_PRICE_CAP = 20
     requests196.get = stub196(priced197)
@@ -13079,7 +13086,7 @@ try:
     got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in d197], "eth")
     check("over the cap: the first ones are priced, the last 5 are not and are not asked",
           [got[c] for c in d197[20:]] == [None] * 5 and all(got[c] == 1.5 for c in d197[:20])
-          and all(c not in CALLS196[0][1]["contract_addresses"] for c in d197[20:])
+          and all(c not in CALLS196[0][0] for c in d197[20:])
           and prices196.token_reason("eth", d197[-1]) == ("over_cap", "over the 20-token cap"))
     prices196.TOKEN_PRICE_CAP = saved197[-1]
     CALLS196.clear(); fresh_process196()
@@ -13091,7 +13098,7 @@ try:
     check("a rate limit on the second batch: no request for the third, those tokens said to have failed",
           len(CALLS196) == 1 + 4 and all(got[c] == 1.5 for c in e197[:100])
           and all(got[c] is None for c in e197[100:])
-          and prices196.token_reason("eth", e197[-1]) == ("failed", "price lookup failed (CoinGecko rate limit)"),
+          and prices196.token_reason("eth", e197[-1]) == ("failed", "price lookup failed (DefiLlama rate limit)"),
           len(CALLS196))
 
     # the table, offline with nothing cached
@@ -13118,10 +13125,10 @@ try:
     chains196.OFFLINE = False
     fresh_process196()
     http196.cache_put(prices196._token_key("eth", f197[0]), {"usd": 2.0})     # within the hour now
-    requests196.get = stub196(lambda u, p: Resp196(200, {f197[1]: {"usd": 3.0}}))
+    requests196.get = stub196(lambda u, p: llama196({f197[1]: 3.0}))
     out = table197(held197)
-    check("online, mixed: one priced from the cache, one from CoinGecko, one CoinGecko has no price",
-          "$20.00" in out and "$30.00" in out and "1 token(s) without a price: CoinGecko has no price" in out
+    check("online, mixed: one priced from the cache, one from DefiLlama, one DefiLlama has no price",
+          "$20.00" in out and "$30.00" in out and "1 token(s) without a price: DefiLlama has no price" in out
           and "Total (priced tokens)" in out and "$54.00" in out, out[-400:])
     fresh_process196()
     out = table197(held197[:2])
@@ -13130,7 +13137,6 @@ try:
 finally:
     (requests196.get, time196.sleep, mi197, http196.FRESH, chains196.OFFLINE, chains196.FORCE_FRESH,
      prices196.TOKEN_PRICE_CAP) = saved197
-    prices196._learned["batch"] = None
     http196.MIN_INTERVAL.clear(); http196.MIN_INTERVAL.update(mi197)
     fresh_process196()
 
@@ -13158,8 +13164,8 @@ try:
     page198 = paths198["html"].read_text(encoding="utf-8")
     md198 = paths198["md"].read_text(encoding="utf-8")
     j198 = json198.loads(paths198["json"].read_text(encoding="utf-8"))
-    check("--offline report: no request to CoinGecko",
-          not any("coingecko" in u for u, _ in CALLS196), CALLS196)
+    check("--offline report: no request to CoinGecko or DefiLlama",
+          not any("coingecko" in u or "llama" in u for u, _ in CALLS196), CALLS196)
     check("... the HTML, Markdown and JSON say prices were not fetched",
           NOTE198 in page198 and NOTE198 in md198 and j198.get("price_note") == NOTE198
           and f"prices: {NOTE198}" in j198["errors"], j198.get("errors"))

@@ -1,17 +1,18 @@
-"""USD price lookups from CoinGecko (keyless), cached, paced, and silent offline.
+"""USD price lookups, cached, paced, and silent offline.
 
-Stablecoins on their real contract are pinned to $1. Everything else comes from
-api.coingecko.com through the shared HTTP layer (fetchers/http.py): one cache
-entry per coin in cache.sqlite for an hour, the host's pacing and 429 retries,
-and `--fresh` reads again. Token prices are asked in batches (`token_prices`).
+Stablecoins on their real contract are pinned to $1. Native coins are priced by
+CoinGecko (api.coingecko.com, keyless), tokens by DefiLlama (coins.llama.fi,
+keyless, many coins per request: keyless CoinGecko takes one contract per
+request). Both go through the shared HTTP layer (fetchers/http.py): one cache
+entry per coin in cache.sqlite for an hour, per-host pacing and 429 retries,
+and `--fresh` reads again.
 
 With `--offline` (chains.OFFLINE) no price request is sent: a price comes from
 cache.sqlite at any age or is unknown. An unknown price is None, shown as '—'
-and never counted as 0; why it is unknown is kept per command (`reason`,
-`price_note`) so the output can say it (change fix-offline-prices).
+and never counted as 0; why it is unknown is kept per command (`token_reason`,
+`native_reason`, `price_note`) so the output can say it (change fix-offline-prices).
 """
 import math
-import re
 import time
 from typing import Dict, Iterable, List, Optional, Tuple
 
@@ -20,18 +21,18 @@ import requests
 from chainrecon import assets
 from chainrecon.fetchers import http
 
-BASE = "https://api.coingecko.com/api/v3"
+COINGECKO = "https://api.coingecko.com/api/v3"
+LLAMA = "https://coins.llama.fi/prices/current"
 TTL = 3600                      # seconds a price is reused online
-TOKEN_PRICE_BATCH = 100         # contracts per token_price request (CoinGecko: up to 515)
+TOKEN_PRICE_BATCH = 100         # token contracts per DefiLlama request
 TOKEN_PRICE_CAP = 2000          # tokens priced per command; the rest are said to be over it
 
 # symbols treated as ~$1
 _STABLE = {"usdt", "usdc", "dai", "busd", "tusd", "usdp", "gusd", "frax", "lusd"}
 
-# CoinGecko platform id per chain
-_PLATFORM = {"eth": "ethereum", "bsc": "binance-smart-chain", "polygon": "polygon-pos",
-             "arbitrum": "arbitrum-one", "optimism": "optimistic-ethereum", "base": "base",
-             "tron": "tron", "sol": "solana", "ton": "the-open-network"}
+# DefiLlama chain id per chain (checked live 2026-11-27, TON in raw and friendly form)
+_LLAMA_CHAIN = {"eth": "ethereum", "bsc": "bsc", "polygon": "polygon", "arbitrum": "arbitrum",
+                "optimism": "optimism", "base": "base", "tron": "tron", "sol": "solana", "ton": "ton"}
 _COINGECKO_NATIVE = {"eth": "ethereum", "bsc": "binancecoin", "polygon": "matic-network",
                      "arbitrum": "ethereum", "optimism": "ethereum", "base": "ethereum",
                      "btc": "bitcoin", "ltc": "litecoin", "doge": "dogecoin",
@@ -44,16 +45,14 @@ OFFLINE, NO_PRICE, FAILED, OVER_CAP = "offline", "no_price", "failed", "over_cap
 _cache: Dict[str, Tuple[float, Optional[float]]] = {}
 # per command: cache key -> (reason, detail)
 STATUS: Dict[str, Tuple[str, str]] = {}
-_state = {"blocked": None, "oldest": None}   # failure that stops further requests; oldest offline hit
-# contracts per request CoinGecko said it allows (keyless: 1, checked 2026-11-27); kept for the process
-_learned = {"batch": None}
-_LIMIT_RE = re.compile(r"allowed limit of (\d+) contract")
+# per command: service -> failure that stops further requests to it; oldest offline hit
+_state = {"blocked": {}, "oldest": None}
 
 
 def reset_status() -> None:
-    """Start a new command or web request: forget reasons and a past failure."""
+    """Start a new command or web request: forget reasons and past failures."""
     STATUS.clear()
-    _state["blocked"] = None
+    _state["blocked"] = {}
     _state["oldest"] = None
 
 
@@ -72,7 +71,11 @@ def _native_key(cid: str) -> str:
 
 
 def _token_key(chain: str, contract: str) -> str:
-    return f"price:token:{_PLATFORM.get(chain, 'ethereum')}:{(contract or '').lower()}"
+    return f"price:llama:{_LLAMA_CHAIN.get(chain, chain)}:{(contract or '').lower()}"
+
+
+def _source(key: str) -> str:
+    return "CoinGecko" if key.startswith("price:native:") else "DefiLlama"
 
 
 def _number(v) -> Optional[float]:
@@ -83,7 +86,7 @@ def _number(v) -> Optional[float]:
 
 
 def _note(key: str, reason: str, detail: str = "") -> None:
-    STATUS[key] = (reason, detail)
+    STATUS[key] = (reason, detail or _source(key))
 
 
 def _cached(key: str) -> Tuple[bool, Optional[float]]:
@@ -119,32 +122,32 @@ def _store(key: str, price: Optional[float]) -> None:
         STATUS.pop(key, None)
 
 
-def _failure(e: Exception) -> str:
-    """Short cause naming CoinGecko; never a URL or query string."""
+def _failure(e: Exception, service: str) -> str:
+    """Short cause naming the service; never a URL or query string."""
     if isinstance(e, http.RateLimited):
-        return "CoinGecko rate limit"
+        return f"{service} rate limit"
     if isinstance(e, requests.HTTPError) and e.response is not None:
-        return f"CoinGecko HTTP {e.response.status_code}"
+        return f"{service} HTTP {e.response.status_code}"
     if isinstance(e, requests.Timeout):
-        return "CoinGecko timed out"
+        return f"{service} timed out"
     if isinstance(e, requests.ConnectionError):
-        return "CoinGecko unreachable"
+        return f"{service} unreachable"
     if isinstance(e, ValueError):
-        return "CoinGecko answered with something that is not JSON"
-    return "CoinGecko request failed"
+        return f"{service} answered with something that is not JSON"
+    return f"{service} request failed"
 
 
-def _get(url: str, params: dict):
-    """One paced request; None and the command blocked from further requests on failure."""
+def _get(service: str, url: str, params: Optional[dict] = None):
+    """One paced request; None, and no further request to the service this command, on failure."""
     try:
         return http.request_json(url, params, cache=False, timeout=15)
     except (http.RateLimited, requests.RequestException, ValueError) as e:
-        _state["blocked"] = _failure(e)
+        _state["blocked"][service] = _failure(e, service)
         return None
 
 
 def native_price(chain: str = "eth") -> Optional[float]:
-    """USD price of the chain's native coin (ETH, BTC, TRX, SOL, …).
+    """USD price of the chain's native coin (ETH, BTC, TRX, SOL, …) from CoinGecko.
 
     Unknown chains return None rather than guessing — pricing a BTC balance with
     ETH's price would silently corrupt an investigation.
@@ -159,12 +162,12 @@ def native_price(chain: str = "eth") -> Optional[float]:
     if _offline():
         _note(key, OFFLINE)
         return None
-    if _state["blocked"]:
-        _note(key, FAILED, _state["blocked"])
+    if "CoinGecko" in _state["blocked"]:
+        _note(key, FAILED, _state["blocked"]["CoinGecko"])
         return None
-    data = _get(f"{BASE}/simple/price", {"ids": cid, "vs_currencies": "usd"})
-    if data is None or "__status__" in data or not isinstance(data, dict):
-        _note(key, FAILED, _state["blocked"] or "CoinGecko refused the request")
+    data = _get("CoinGecko", f"{COINGECKO}/simple/price", {"ids": cid, "vs_currencies": "usd"})
+    if not isinstance(data, dict) or "__status__" in data:
+        _note(key, FAILED, _state["blocked"].get("CoinGecko") or "CoinGecko refused the request")
         return None
     entry = data.get(cid)
     _store(key, _number(entry.get("usd")) if isinstance(entry, dict) else None)
@@ -198,19 +201,21 @@ def token_prices(items: Iterable[dict], chain: str = "eth") -> Dict[str, Optiona
 
     Stablecoins answer without a request. Of the rest, the first TOKEN_PRICE_CAP
     distinct contracts are priced: cached answers first, then (online only)
-    TOKEN_PRICE_BATCH contracts per request; a refused batch is split in halves.
-    After a failed request (rate limit, no connection) no further request is sent
-    in this command."""
+    TOKEN_PRICE_BATCH contracts per DefiLlama request; a refused batch is split
+    in halves. After a failed request (rate limit, no connection) no further
+    token price request is sent in this command."""
     out: Dict[str, Optional[float]] = {}
     todo: List[str] = []
+    original: Dict[str, str] = {}       # base58 and TON addresses are sent as stored
     for it in items:
         contract = it.get("contract") or ""
         low = contract.lower()
-        if low in out or low in todo:
+        if low in out:
             continue
         s = _stable(contract, chain, it.get("symbol", ""))
         if s is _NOT_STABLE:
             todo.append(low)
+            original[low] = contract
             out[low] = None
         else:
             out[low] = s
@@ -229,73 +234,56 @@ def token_prices(items: Iterable[dict], chain: str = "eth") -> Dict[str, Optiona
         for low in ask:
             _note(_token_key(chain, low), OFFLINE)
         return out
-    platform = _PLATFORM.get(chain, "ethereum")
-    while ask:
-        n = min(TOKEN_PRICE_BATCH, _learned["batch"] or TOKEN_PRICE_BATCH)
-        chunk, ask = ask[:n], ask[n:]
-        _ask_batch(platform, chain, chunk, out)
+    if chain not in _LLAMA_CHAIN:
+        for low in ask:
+            _note(_token_key(chain, low), NO_PRICE)
+        return out
+    for i in range(0, len(ask), TOKEN_PRICE_BATCH):
+        _ask_batch(chain, ask[i:i + TOKEN_PRICE_BATCH], original, out)
     return out
 
 
-def _stated_limit(data) -> Optional[int]:
-    """The per-request contract limit CoinGecko names when it refuses a batch."""
-    if isinstance(data, dict) and "__body__" in data:
-        data = data["__body__"]
-    status = data.get("status") if isinstance(data, dict) else None
-    m = _LIMIT_RE.search(str(status.get("error_message", ""))) if isinstance(status, dict) else None
-    return int(m.group(1)) if m and int(m.group(1)) >= 1 else None
-
-
-def _ask_batch(platform: str, chain: str, chunk: List[str], out: dict) -> None:
-    if _state["blocked"]:
+def _ask_batch(chain: str, chunk: List[str], original: Dict[str, str], out: dict) -> None:
+    blocked = _state["blocked"].get("DefiLlama")
+    if blocked:
         for low in chunk:
-            _note(_token_key(chain, low), FAILED, _state["blocked"])
+            _note(_token_key(chain, low), FAILED, blocked)
         return
-    data = _get(f"{BASE}/simple/token_price/{platform}",
-                {"contract_addresses": ",".join(chunk), "vs_currencies": "usd"})
+    lc = _LLAMA_CHAIN[chain]
+    data = _get("DefiLlama", f"{LLAMA}/" + ",".join(f"{lc}:{original[low]}" for low in chunk))
     if data is None:
         for low in chunk:
-            _note(_token_key(chain, low), FAILED, _state["blocked"])
+            _note(_token_key(chain, low), FAILED, _state["blocked"].get("DefiLlama"))
         return
-    refused = not isinstance(data, dict) or "__status__" in data or "error" in data \
-        or isinstance(data.get("status"), dict)
-    if refused:
-        limit = _stated_limit(data)
-        if limit and limit < len(chunk):
-            _learned["batch"] = limit           # ask in the size it allows from now on
-            for i in range(0, len(chunk), limit):
-                _ask_batch(platform, chain, chunk[i:i + limit], out)
-            return
+    coins = data.get("coins") if isinstance(data, dict) else None
+    if not isinstance(coins, dict):
         if len(chunk) > 1:
             half = len(chunk) // 2
-            _ask_batch(platform, chain, chunk[:half], out)
-            _ask_batch(platform, chain, chunk[half:], out)
+            _ask_batch(chain, chunk[:half], original, out)
+            _ask_batch(chain, chunk[half:], original, out)
             return
-        if isinstance(data, dict) and data.get("__status__") == 404:
-            _store(_token_key(chain, chunk[0]), None)        # CoinGecko knows no such token
-        else:
-            _note(_token_key(chain, chunk[0]), FAILED, "CoinGecko refused the request")
+        _note(_token_key(chain, chunk[0]), FAILED, "DefiLlama refused the request")
         return
-    answers = {str(k).lower(): v for k, v in data.items()}
+    answers = {str(k).lower(): v for k, v in coins.items()}
     for low in chunk:
-        entry = answers.get(low)
-        price = _number(entry.get("usd")) if isinstance(entry, dict) else None
+        entry = answers.get(f"{lc}:{low}")
+        price = _number(entry.get("price")) if isinstance(entry, dict) else None
         _store(_token_key(chain, low), price)
         out[low] = price
 
 
 # ------------------------------------------------------------- why unknown
 
-_WORDS = {OFFLINE: "not fetched, working offline",
-          NO_PRICE: "CoinGecko has no price"}
-
-
 def _words(reason: str, detail: str) -> str:
     if reason == FAILED:
-        return f"price lookup failed ({detail or 'CoinGecko request failed'})"
+        return f"price lookup failed ({detail})"
     if reason == OVER_CAP:
         return f"over the {TOKEN_PRICE_CAP:,}-token cap"
-    return _WORDS.get(reason, reason)
+    if reason == OFFLINE:
+        return "not fetched, working offline"
+    if reason == NO_PRICE:
+        return f"{detail} has no price"
+    return reason
 
 
 def token_reason(chain: str, contract: str) -> Optional[Tuple[str, str]]:

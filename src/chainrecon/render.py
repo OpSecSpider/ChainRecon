@@ -483,7 +483,7 @@ def holdings_table(address: str, chain: str, holdings: list, show_all: bool = Fa
     for h in real:
         if price_of.get((h["contract"] or "").lower()) is None:
             why = prices.token_reason(chain, h["contract"])
-            words = why[1] if why else "CoinGecko has no price"
+            words = why[1] if why else "DefiLlama has no price"
             unpriced[words] = unpriced.get(words, 0) + 1
     caption = []
     if hidden and not show_all:

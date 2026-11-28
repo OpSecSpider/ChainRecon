@@ -27,7 +27,8 @@ MIN_INTERVAL = {
     "litecoinspace.org": 0.25,
     "api.blockcypher.com": 0.4,       # free tier: 3 a second, ~100 an hour
     "api.mainnet-beta.solana.com": 0.3,
-    "api.coingecko.com": 2.5,         # keyless: a few calls a minute (prices.py batches tokens)
+    "api.coingecko.com": 2.5,         # keyless: a few calls a minute; native prices only
+    "coins.llama.fi": 1.0,            # token prices, up to 100 a request (prices.py)
 }
 DEFAULT_INTERVAL = 0.25
 
@@ -149,14 +150,7 @@ def request_json(url: str, params: dict = None, *, body: dict = None,
                 "or set an API key for a higher quota.")
 
         if r.status_code in (400, 404):
-            out = {"__status__": r.status_code}
-            try:
-                body = r.json()          # some services say in the body why (prices.py reads it)
-            except ValueError:
-                body = None
-            if isinstance(body, dict):
-                out["__body__"] = body
-            return out
+            return {"__status__": r.status_code}
 
         r.raise_for_status()
         try:
