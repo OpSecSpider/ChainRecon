@@ -19,9 +19,9 @@
 
 ## 4. Live, docs, checks
 
-- [ ] 4.1 Live on the owner's machine: `thorchain` by a cited Bybit-exploiter address or swap hash from a public post-mortem (sources in HANDOFF.md), `trace` through one ETH→BTC swap, `--offline` re-run with 0 Midgard requests; request counts and times in HANDOFF.md.
+- [x] 4.1 Live on the owner's machine: `thorchain` by a cited Bybit-exploiter address or swap hash from a public post-mortem (sources in HANDOFF.md), `trace` through one ETH→BTC swap, `--offline` re-run with 0 Midgard requests; request counts and times in HANDOFF.md.
 - [x] 4.2 Docs: README (command, what is sent to Liquify, `CHAINRECON_MIDGARD_URL`, Tron/Solana not covered), `openspec/docs/architecture.md` (host row, tables, caps), `openspec/docs/security.md` (what is sent), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
-- [ ] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-thorchain-swaps --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-thorchain-swaps --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
