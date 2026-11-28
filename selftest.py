@@ -12301,8 +12301,8 @@ try:
     pk185 = [r[1] for r in sorted(c185.execute("PRAGMA table_info(tornado_events)"), key=lambda r: r[5]) if r[5]]
     sql185 = dict(c185.execute("SELECT name, sql FROM sqlite_master WHERE name LIKE '%tornado%'").fetchall())
     ver185 = c185.execute("PRAGMA user_version").fetchone()[0]
-    check("a new store: events without note, keyed by (chain, tx, log_index), schema version 14",
-          "note" not in cols185 and pk185 == ["chain", "tx", "log_index"] and ver185 == 14, str((cols185, pk185, ver185)))
+    check("a new store: events without note, keyed by (chain, tx, log_index), schema version 14 or later",
+          "note" not in cols185 and pk185 == ["chain", "tx", "log_index"] and ver185 >= 14, str((cols185, pk185, ver185)))
     check("no separate index on the transaction; the recipient index covers withdrawals only; senders WITHOUT ROWID",
           "ix_tornado_tx" not in sql185 and "WHERE kind='withdrawal'" in (sql185.get("ix_tornado_recipient") or "")
           and "WITHOUT ROWID" in sql185["tornado_senders"], str(sorted(sql185)))
@@ -12397,8 +12397,8 @@ try:
     names186 = {n for (n,) in c186.execute("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'ix_tornado%'")}
     ver186 = c186.execute("PRAGMA user_version").fetchone()[0]
     c186.close()
-    check("a version-13 store opens as version 14 with the same events per kind, depositors and cursors",
-          ver186 == 14 and after186 == before186 and before186[0] == [("deposit", 5), ("withdrawal", 3)], str((ver186, after186)))
+    check("a version-13 store opens as version 14 or later with the same events per kind, depositors and cursors",
+          ver186 >= 14 and after186 == before186 and before186[0] == [("deposit", 5), ("withdrawal", 3)], str((ver186, after186)))
     check("no note column; the new indexes, no ix_tornado_tx",
           "note" not in cols186 and names186 == {"ix_tornado_events", "ix_tornado_recipient", "ix_tornado_sender"},
           str((cols186, names186)))
@@ -12422,7 +12422,7 @@ try:
     empty186 = (c186.execute("PRAGMA user_version").fetchone()[0],
                 "note" in [r[1] for r in c186.execute("PRAGMA table_info(tornado_events)")])
     c186.close()
-    check("an empty version-13 store upgrades without the message", empty186 == (14, False) and out186c.getvalue() == "",
+    check("an empty version-13 store upgrades without the message", empty186[0] >= 14 and not empty186[1] and out186c.getvalue() == "",
           str((empty186, out186c.getvalue())))
 finally:
     store185._TORNADO_V14_COPY = real_copy186
@@ -12657,6 +12657,55 @@ check("the case JSON carries listed_by and both sources",
       fd190["domains"]["domains"][2]["listed_by"][0]["title"] == "ScamSniffer" and len(fd190["domains"]["sources"]) == 2)
 check("the PDF case file renders", casefile178.render_pdf(fd190)[:4] == b"%PDF")
 drop187()
+
+# ---------------------------------------------------------------- keep-token-names
+section("191. Token names: table token_meta; upgrade to version 15 makes stored token histories stale and read from the top, deleting nothing (keep-token-names 1.1)")
+from chainrecon import store as store191
+import sqlite3 as sqlite191
+real191 = store191.DB_PATH
+dir191 = Path(tempfile.mkdtemp())
+try:
+    store191.DB_PATH = dir191 / "new.sqlite"
+    c191 = store191._conn()
+    sql191 = (c191.execute("SELECT sql FROM sqlite_master WHERE name='token_meta'").fetchone() or [""])[0]
+    pk191 = [r[1] for r in sorted(c191.execute("PRAGMA table_info(token_meta)"), key=lambda r: r[5]) if r[5]]
+    ver191 = c191.execute("PRAGMA user_version").fetchone()[0]
+    c191.close()
+    check("a new store has token_meta keyed by (chain, contract), WITHOUT ROWID, at version 15",
+          pk191 == ["chain", "contract"] and "WITHOUT ROWID" in sql191 and ver191 == 15, str((pk191, ver191)))
+    # a version-14 store with token rows and fetch records (native and token)
+    store191.DB_PATH = dir191 / "v14.sqlite"
+    c191 = store191._conn()
+    c191.execute("DROP TABLE token_meta")
+    c191.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,contract,ts) VALUES (?,?,?,?,?,?,?,?,?)",
+                     [(f"id{i}", "eth", f"0x{i:064x}", "0xa", "0xb", 1.0, "USDT" if i else "ETH",
+                       ("0x" + "c1" * 20) if i else "", 1_700_000_000 + i) for i in range(4)])
+    c191.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete,newest_block,oldest_block,newest_ts) "
+                     "VALUES (?,?,?,?,?,?,?,?,?)",
+                     [("eth", "0xa", "", 1_800_000_000, 1, 1, 500, 100, None),
+                      ("eth", "0xa", "*", 1_800_000_000, 3, 1, 500, 100, None),
+                      ("tron", "TA", "*", 1_800_000_000, 2, 0, None, None, 1_700_000_000_000)])
+    c191.execute("PRAGMA user_version=14")
+    c191.commit(); c191.close()
+    c191 = store191._conn()
+    ver191b = c191.execute("PRAGMA user_version").fetchone()[0]
+    rows191 = c191.execute("SELECT COUNT(*) FROM transfers").fetchone()[0]
+    rec191 = c191.execute("SELECT chain, asset, fetched_at, newest_block, newest_ts, oldest_block, rows "
+                          "FROM fetched ORDER BY chain, asset").fetchall()
+    has191 = c191.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='token_meta'").fetchone()[0]
+    c191.close()
+    check("the version-14 store opens as version 15 with token_meta and every transfer kept",
+          ver191b == 15 and rows191 == 4 and has191 == 1, str((ver191b, rows191, has191)))
+    check("token fetch records are stale and read from the top; the native record is untouched",
+          rec191 == [("eth", "", 1_800_000_000, 500, None, 100, 1), ("eth", "*", 0, None, None, 100, 3),
+                     ("tron", "*", 0, None, None, None, 2)], str(rec191))
+    check("a stale upgraded record is not fresh, but its rows are still there for --offline",
+          not store191.is_fresh("eth", "0xa", "*") and len(store191.load("eth", "0xa", "*")) == 3
+          and store191.history("eth", "0xa", "*")["newest_block"] is None)
+    store191._conn().close()
+    check("the next open changes nothing", store191.history("eth", "0xa", "")["fetched_at"] == 1_800_000_000)
+finally:
+    store191.DB_PATH = real191
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

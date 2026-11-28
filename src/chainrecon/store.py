@@ -144,6 +144,17 @@ def _conn() -> sqlite3.Connection:
             PRIMARY KEY (chain, method, address)
         );
         CREATE INDEX IF NOT EXISTS ix_cluster_members ON cluster_members(cluster_id, distance);
+
+        -- a token's name and the indexer's scam flag, once per contract (keep-token-names):
+        -- a name belongs to the contract, so one read fills it for every stored row of it
+        CREATE TABLE IF NOT EXISTS token_meta (
+            chain    TEXT NOT NULL,
+            contract TEXT NOT NULL,            -- lower-case, as matched against transfers.contract
+            name     TEXT,                     -- as the source gave it (untrusted), at most NAME_MAX
+            flagged  INTEGER,                  -- 1/0 from a source that flags (TON); NULL: never said
+            seen_at  INTEGER,
+            PRIMARY KEY (chain, contract)
+        ) WITHOUT ROWID;
 """ + _TORNADO_TABLES.format(events="tornado_events", senders="tornado_senders") + """
         CREATE TABLE IF NOT EXISTS tornado_sync (
             chain      TEXT NOT NULL,
@@ -262,6 +273,14 @@ def _conn() -> sqlite3.Connection:
         c.commit()
     if c.execute("PRAGMA user_version").fetchone()[0] < 14:
         _tornado_compact(c)
+    if c.execute("PRAGMA user_version").fetchone()[0] < 15:
+        # token names and scam flags are kept (keep-token-names decision 4): rows stored
+        # before have none. Nothing is deleted; every token history is made stale and
+        # read from the top on its next online read, which fills token_meta.
+        _add_history_columns(c)        # a store some test or tool built by hand may lack them
+        c.execute("UPDATE fetched SET fetched_at=0, newest_block=NULL, newest_ts=NULL WHERE asset!=''")
+        c.execute("PRAGMA user_version=15")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
 
