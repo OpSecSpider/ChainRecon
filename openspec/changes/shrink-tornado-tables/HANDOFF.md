@@ -72,6 +72,12 @@ Table sizes on the owner's store after the upgrade (`dbstat`, `immutable=1`): ev
 - `README.md`: about 325 MB instead of 450 MB; one-off rebuild on first open, older versions cannot open the store afterwards.
 - `ЛОКАЛЬНІ-ЗМІНИ.md`: new section in Ukrainian (what changed, one-off compaction, backup, numbers from 2.1–2.3). The 456 MB in the add-tornado-linking section is left as history.
 
+## 3.2 Checks (2026-11-27)
+
+- `PYTHONPATH=src .venv/bin/python3 selftest.py` without API keys and with `CHAINRECON_HOME` in a scratch folder: 1608 passed, 0 failed (35 s).
+- `openspec validate shrink-tornado-tables --strict`: valid.
+- `openspec validate --specs --strict`: 22 passed, 0 failed.
+
 ## Next
 
-3.2 full checks.
+All tasks done. On the owner's word: archive the change (sync the ADDED requirement into `tornado-linking`), merge `feat/tornado-shrink` into `main`, push; then the v13 backup in `~/.chainrecon` can go. Next in the queue: Blockscout fallback.

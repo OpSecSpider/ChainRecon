@@ -14,7 +14,7 @@
 ## 3. Checks and docs
 
 - [x] 3.1 Docs: `openspec/docs/architecture.md` (schema version 14, tables, measured size), `README.md` where it states the store size, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian (one-off compaction, older versions cannot open the store). Verify: no "note" column or 456 MB figure left in docs.
-- [ ] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate shrink-tornado-tables --strict` and `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate shrink-tornado-tables --strict` and `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
