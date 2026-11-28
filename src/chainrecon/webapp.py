@@ -282,6 +282,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "address": addr, "chain": chain,
             "balance": round(bal, 8),
             "balance_usd": prices.usd(bal, price),
+            "price_note": prices.price_note(chain),
             "symbol": chains.symbol(chain),
             # rows of CoinJoin rounds are mixing, not transfers to counterparties
             "txs": sum(1 for r in rows if r.get("kind") != "coinjoin"),

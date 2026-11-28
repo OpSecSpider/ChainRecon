@@ -13115,6 +13115,63 @@ finally:
     http196.MIN_INTERVAL.clear(); http196.MIN_INTERVAL.update(mi197)
     fresh_process196()
 
+section("198. Offline: report, trace, profile and /api/profile send no price request and say USD is not shown because prices were not fetched (fix-offline-prices 2.3)")
+import json as json198
+from pathlib import Path as Path198
+
+
+def no_net198(url, params=None, timeout=None, headers=None):
+    CALLS196.append((url, dict(params or {})))
+    raise requests196.ConnectionError("selftest: no network")
+
+
+saved198 = (requests196.get, chains196.OFFLINE, chains196.transfers, chains196.balance, prices196.native_price)
+NOTE198 = "USD not shown: prices not fetched (working offline)"
+try:
+    requests196.get = no_net198
+    chains196.OFFLINE = True
+    chains196.transfers = report_history
+    chains196.balance = lambda a, c="eth", **kw: 1.5
+    prices196.native_price = real_price
+    conn = http196._db(); conn.execute("DELETE FROM cache WHERE key LIKE 'price:%'"); conn.commit(); conn.close()
+    CALLS196.clear(); fresh_process196()
+    paths198 = report.generate(SUBJ, "btc", 3, 3, Path198(tempfile.mkdtemp(prefix="cr198-")))
+    page198 = paths198["html"].read_text(encoding="utf-8")
+    md198 = paths198["md"].read_text(encoding="utf-8")
+    j198 = json198.loads(paths198["json"].read_text(encoding="utf-8"))
+    check("--offline report: no request to CoinGecko",
+          not any("coingecko" in u for u, _ in CALLS196), CALLS196)
+    check("... the HTML, Markdown and JSON say prices were not fetched",
+          NOTE198 in page198 and NOTE198 in md198 and j198.get("price_note") == NOTE198
+          and f"prices: {NOTE198}" in j198["errors"], j198.get("errors"))
+    check("... and no finding is valued at $0",
+          all(f.get("usd_reached") is None for f in j198["key_findings"]) and "$0.00" not in md198)
+    fresh_process196()
+    tr198 = " ".join(Runner178().invoke(cli178.app, ["--offline", "trace", SUBJ, "--chain", "btc"]).output.split())
+    check("--offline trace says USD is not shown", NOTE198 in tr198
+          and not any("coingecko" in u for u, _ in CALLS196), tr198[-300:])
+    pr198 = " ".join(Runner178().invoke(cli178.app, ["--offline", "profile", SUBJ, "--chain", "btc"]).output.split())
+    check("--offline profile says USD is not shown", NOTE198 in pr198
+          and not any("coingecko" in u for u, _ in CALLS196), pr198[-300:])
+    try:
+        from chainrecon import webapp as web198
+        j = web198.create_app().test_client().get(f"/api/profile?address={SUBJ}&chain=btc").get_json()
+        check("/api/profile offline: balance_usd is null and price_note says why",
+              j.get("balance_usd") is None and j.get("price_note") == NOTE198
+              and not any("coingecko" in u for u, _ in CALLS196), j)
+    except ImportError:
+        print("  SKIP  Flask is not installed")
+    chains196.OFFLINE = False
+    fresh_process196()
+    http196.cache_put("price:native:bitcoin", {"usd": 50000.0})
+    j = web198.create_app().test_client().get(f"/api/profile?address={SUBJ}&chain=btc").get_json()
+    check("online with a cached price: USD shown, no price_note",
+          j.get("balance_usd") == 75000.0 and j.get("price_note") is None, j)
+finally:
+    (requests196.get, chains196.OFFLINE, chains196.transfers, chains196.balance, prices196.native_price) = saved198
+    conn = http196._db(); conn.execute("DELETE FROM cache WHERE key LIKE 'price:%'"); conn.commit(); conn.close()
+    fresh_process196()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

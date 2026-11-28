@@ -113,6 +113,9 @@ def investigate(
     if usd is not None:
         bal += f"  ≈ {prices.fmt_usd(usd)}"
     console.print(f"  Balance still on this address: {bal}")
+    note = prices.price_note(chain)
+    if note and r["balance"] and note not in r["errors"]:
+        console.print(f"  [dim]{note}[/dim]")
     console.print(f"  Transfers analysed: {r['transfers']}")
     if r["label"]:
         console.print(f"  This address is known: [bold red]{_t(r['label'])}[/bold red]")
@@ -175,6 +178,8 @@ def profile(
     console.print(render.profile_rows_table(address, chain, bal, rows,
                                             prices.native_price(chain),
                                             chains_mod.symbol(chain)))
+    if prices.price_note(chain):
+        console.print(f"[dim]{prices.price_note(chain)}[/dim]")
     from chainrecon import mixers as mixers_mod
     lead = mixers_mod.lead(address, chain)
     if lead:
@@ -291,6 +296,8 @@ def trace(
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
     console.print(tree)
+    if prices.price_note(chain, asset_desc):
+        console.print(f"[dim]{prices.price_note(chain, asset_desc)}[/dim]")
     console.print(
         "\n[dim]Legend: \U0001F7E2 exchange  \U0001F7E3 mixer  \U0001F534 sanctioned/scam"
         "  \U0001F309 bridge  \U0001F504 DEX  \U0001F537 service  ⚪ unknown"

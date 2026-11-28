@@ -10,7 +10,7 @@
 
 - [x] 2.1 `prices.token_prices` with `TOKEN_PRICE_BATCH = 100`, `TOKEN_PRICE_CAP = 2000`, halving on refusal, stop on rate limit (decision 5); `holdings_table` uses it. Verify: selftest — 250 uncached contracts → 3 requests; 150 cached + 100 not → 1; a stub that answers 400 above 10 contracts still prices all; 2,005 holdings → 5 marked over the cap; a rate limit on chunk 2 makes no chunk-3 request and marks the rest `failed`.
 - [x] 2.2 `tokens` caption and total label (decision 4). Verify: selftest renders the table offline (cache empty: every non-junk token "—", caption "not fetched, working offline", "Total (priced tokens)"), offline with cached prices (oldest date shown), online with mixed reasons.
-- [ ] 2.3 Notes in `investigate`, `profile`, `trace`, `report` Markdown/HTML and `/api/profile` `price_note` (decisions 4, 6). Verify: selftest — `--offline report` on the stored fixture says prices were not fetched and has no USD figure of 0; `/api/profile` under offline has `balance_usd: null` and a `price_note`; existing report/trace checks still pass.
+- [x] 2.3 Notes in `investigate`, `profile`, `trace`, `report` Markdown/HTML and `/api/profile` `price_note` (decisions 4, 6). Verify: selftest — `--offline report` on the stored fixture says prices were not fetched and has no USD figure of 0; `/api/profile` under offline has `balance_usd: null` and a `price_note`; existing report/trace checks still pass.
 
 ## 3. Live, docs, checks
 
