@@ -6,11 +6,14 @@ Victims report phishing as a website, not an address. ChainRecon keeps two lists
 ## Requirements
 
 ### Requirement: Phishing domain list is downloaded with provenance
-`update-labels` SHALL download MetaMask's eth-phishing-detect `config.json` and ScamSniffer's `blacklist/domains.json` from raw.githubusercontent.com and store each list's entries locally with its source, download date and licence. Each source SHALL be checked and replaced on its own: a MetaMask download that fails, exceeds 50 MB, is not version 2 or has fewer than 10,000 blocked domains, or a ScamSniffer download that fails, exceeds 50 MB, is not a JSON array or has fewer than 100,000 entries, SHALL leave that source's previous copy in place, SHALL NOT change the other source's copy, and SHALL print the reason. ChainRecon SHALL NOT ship either list.
+`update-labels` SHALL download MetaMask's eth-phishing-detect `config.json` and ScamSniffer's `blacklist/domains.json` from raw.githubusercontent.com and store each list's entries locally with its source, download date and licence. ChainRecon SHALL NOT ship either list.
 
 #### Scenario: Successful download
 - **WHEN** `update-labels` runs and both lists download
 - **THEN** it prints "MetaMask eth-phishing-detect: N blocked domains" and "ScamSniffer: M blocked domains" and replaces both previous copies
+
+### Requirement: Each list is checked and replaced on its own
+A download that fails, exceeds 50 MB or fails its list's checks SHALL leave that list's previous copy in place, SHALL NOT change the other list's copy, and SHALL print the reason. MetaMask's list SHALL be version 2 with at least 10,000 blocked domains; ScamSniffer's SHALL be a JSON array with at least 100,000 entries.
 
 #### Scenario: Truncated list
 - **WHEN** the downloaded MetaMask list has 500 blocked domains
@@ -21,7 +24,22 @@ Victims report phishing as a website, not an address. ChainRecon keeps two lists
 - **THEN** the previous ScamSniffer copy stays, the MetaMask copy is replaced, and the ScamSniffer line names the error
 
 ### Requirement: Domain lookup is local and follows the list's rules
-`domain check` SHALL accept domains or URLs, normalise each to a host, and answer from the local copies only. A host or parent on MetaMask's allowlist SHALL answer allowlisted when no other source blocks it, and disputed when another source blocks it. Otherwise a host or parent blocked by any source SHALL answer blocked, then a matching path entry blocked page, then a look-alike (the host without its TLD and a leading `www.` within MetaMask's tolerance of a fuzzy target without its TLD), otherwise not on the lists. Each answer SHALL name every list that matched, its download date and the entry it matched. No domain SHALL be sent over the network.
+`domain check` SHALL accept domains or URLs, normalise each to a host, and answer from the local copies only. Each answer SHALL name every list that matched, its download date and the entry it matched. No domain SHALL be sent over the network.
+
+#### Scenario: No list
+- **WHEN** neither list was ever downloaded
+- **THEN** `domain check` says "phishing domain lists not downloaded: run chainrecon update-labels" and makes no request
+
+#### Scenario: One list missing
+- **WHEN** only the MetaMask list was downloaded and `domain check example-unknown.xyz` runs
+- **THEN** it answers not on the list and says the ScamSniffer list is not downloaded
+
+#### Scenario: Too many inputs
+- **WHEN** `domain check` is given 1,001 inputs
+- **THEN** it is refused before any lookup
+
+### Requirement: Lists are matched in a fixed order
+A host or parent on MetaMask's allowlist SHALL answer allowlisted when no other list blocks it, and disputed when another list blocks it. Otherwise a host or parent blocked by any list SHALL answer blocked, then a matching path entry blocked page, then a look-alike (the host without its TLD and a leading `www.` within MetaMask's tolerance of a fuzzy target without its TLD), otherwise not on the lists.
 
 #### Scenario: Subdomain of a blocked domain
 - **WHEN** `x.app` is blocked and `domain check https://login.x.app/claim` runs
@@ -54,18 +72,6 @@ Victims report phishing as a website, not an address. ChainRecon keeps two lists
 #### Scenario: Path entry
 - **WHEN** `sites.google.com/view/abc` is on the blocklist
 - **THEN** `domain check https://sites.google.com/view/abc/home` answers "known phishing page" and `domain check sites.google.com` answers not on the lists
-
-#### Scenario: No list
-- **WHEN** neither list was ever downloaded
-- **THEN** `domain check` says "phishing domain lists not downloaded: run chainrecon update-labels" and makes no request
-
-#### Scenario: One list missing
-- **WHEN** only the MetaMask list was downloaded and `domain check example-unknown.xyz` runs
-- **THEN** it answers not on the list and says the ScamSniffer list is not downloaded
-
-#### Scenario: Too many inputs
-- **WHEN** `domain check` is given 1,001 inputs
-- **THEN** it is refused before any lookup
 
 ### Requirement: Absence is not a clean bill
 A domain on no list SHALL be reported as "not on the lists", with the note that a site missing from them may still be phishing and that ScamSniffer's public list lags by 7 days. A list older than 30 days SHALL be reported with its name and age.
