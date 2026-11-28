@@ -200,9 +200,14 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
 - **Phishing domains** (`add-phishing-domains`, phase-4 item 4.21). Websites, not
   addresses. `labels/domains.py`; `update-labels` downloads MetaMask's
   `eth-phishing-detect` `src/config.json` (raw.githubusercontent.com, about 3.6 MB,
-  licence DBAD 1.2, never shipped) into `phishing_domains` (source, list `block` |
-  `path` | `allow` | `fuzzy`, domain) and `phishing_sources` (date, count, version,
-  tolerance) of `bulk_labels.sqlite`. It is not a `datasets` row: everything reading
+  licence DBAD 1.2, never shipped) and, since `add-scamsniffer-domains`, ScamSniffer's
+  `blacklist/domains.json` (same host, about 9 MB, licence GPL-3.0, 7-day delay,
+  blocked hosts only) into `phishing_domains` (source, list `block` | `path` |
+  `allow` | `fuzzy`, domain) and `phishing_sources` (one row per source: date, count,
+  version, tolerance) of `bulk_labels.sqlite`; `domains.SOURCES` / `ORDER` describe
+  them. Each source is replaced in its own transaction; one failing never touches
+  the other. A ScamSniffer download that is not a JSON array, has fewer than 100,000
+  entries or fewer than 90 % hosts keeps its previous copy. It is not a `datasets` row: everything reading
   `datasets` means address lists. A download that fails, is over 50 MB, is not version
   2, has a tolerance outside 0–3 or fewer than 10,000 blocked entries keeps the
   previous copy. `domains.check()` answers offline by MetaMask's rules
@@ -211,12 +216,19 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   matched on `host/path` prefixes), then look-alike (the host without its TLD and a
   leading `www.` within the list's tolerance of a fuzzy target without its TLD,
   distance 0 included). A host spelt with look-alike letters (`spam.plain`) is also
-  checked in Latin letters; an allowlisted site so spelt is a look-alike. Used by
+  checked in Latin letters; an allowlisted site so spelt is a look-alike. Across
+  sources: every list that blocks the host is named (`listed_by`); MetaMask's
+  allowlist overrules only MetaMask's blocklist, so a host it allowlists that
+  ScamSniffer lists is `disputed` (never token junk, ranked after look-alikes in a
+  case). Used by
   `domain check` (≤ 1,000 inputs), `spam.verdict` (a token name's link gets the
   verdict; a blocked domain whose TLD `spam._URL` misses makes the token junk) and
   case files (`domains.case_domains`: notes and address notes, ≤ 200 domains,
-  "Domains in notes" in `case show`, HTML, PDF and JSON `domains`). Lists are loaded
-  into sets once per process (0.07 s). A verdict never touches a label, a risk score
+  "Domains in notes" in `case show`, HTML, PDF and JSON `domains`). Blocklists stay
+  in SQLite and are looked up by primary key (`source, list, domain`) on one
+  connection held per process, about 13 µs per lookup; allow, fuzzy and path entries
+  (about 2,000) are loaded into sets once. Both lists add about 23 MB to the
+  database (owner's, 2026-11-27: 120,762 + 363,131 blocked entries). A verdict never touches a label, a risk score
   or `labels why`; no domain is sent anywhere.
 
 - **Hack incidents** (`add-hacks-catalogue`, phase-4 item 4.15). `labels/hacks.json`
@@ -337,7 +349,7 @@ investigation, and is the only command that reads pool events from the network.
 
 `update-labels` only downloads; it sends no address. It contacts
 raw.githubusercontent.com (ScamSniffer, OFAC/0xB10C, eth-labels, wallet-attribution,
-MetaMask eth-phishing-detect's domain list),
+MetaMask eth-phishing-detect's and ScamSniffer's domain lists),
 github.com and its redirect codeload.github.com (GraphSense TagPacks zip),
 zenodo.org (Ransomwhere), www.okx.com / static.okx.com (`--okx` only) and
 data.opensanctions.org (`--opensanctions` only: the catalog, six `index.json` files
@@ -597,12 +609,14 @@ about 1.5 s on a cold database and 0.1 s warm. `hacks show` prints or returns at
 1,000 address rows, then "and N more"; a case lists at most 50 incidents, then
 counts the rest.
 
-**Phishing domains** (`add-phishing-domains`, phase-4 item 4.21). One download per
-`update-labels`, streamed and refused above 50 MB; checked before it replaces the
+**Phishing domains** (`add-phishing-domains`, phase-4 item 4.21; `add-scamsniffer-domains`).
+One download per source per `update-labels`, streamed and refused above 50 MB; checked before it replaces the
 stored copy in one transaction. Lookups are local: at most 1,000 inputs per
 `domain check`, at most 20 domains taken from one piece of text, at most 200 listed
 per case (the rest counted); a look-alike check is at most 8 edit-distance
-comparisons. Largest structure in memory: the list as sets, about 121k strings.
+comparisons. Blocklists (about 480k hosts) are not held in memory: each host costs
+one primary-key query per stored list over its parents. In memory: the allow,
+fuzzy and path entries, about 2,000 strings.
 
 - **4.6 Clustering.** Cluster growth is bounded by addresses and by fetches per
   run (an exchange cluster is never expanded in full); a cluster that hit the cap is
