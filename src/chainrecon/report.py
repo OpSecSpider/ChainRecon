@@ -148,10 +148,14 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         errors.append(f"history: {e}")
 
     tree_text, findings, graph = "", [], {"nodes": [], "edges": [], "symbol": symbol}
+    links: List[dict] = []
     try:
         tree, found = trace_mod.build(address, chain, depth, branching, asset)
         tree_text = _tree_text(tree)
         best: Dict[tuple, dict] = {}
+        # THORChain swaps are links, not findings about an owner (spec thorchain-swaps)
+        links = list({(f["chain"], f["tx"]): f for f in found if f.get("kind") == "link"}.values())
+        found = [f for f in found if f.get("kind") != "link"]
         for f in found:
             # a CoinJoin step is its own finding beside whatever else the address is
             k = (f["address"], f.get("protocol") if f.get("method") == "coinjoin" else None)
@@ -238,6 +242,7 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         "freeze": live,
         "freeze_facts": freeze_facts,
         "key_findings": findings,
+        "cross_chain_links": links,
         "graph": graph,
         "history_cut": cuts,
         "label_evidence": evidence,
@@ -368,6 +373,7 @@ def _render_md(d: dict, json_name: str) -> str:
         L += _md_deadends(d)
     else:
         L.append("_None within the traced depth._\n")
+    L += _md_links(d)
     L += _md_cuts(d)
     L += ["\n## Top counterparties\n", "| Address | Label | In | Out | Txs |\n|---|---|---|---|---|\n"]
     for c in d["top_counterparties"]:
@@ -400,6 +406,36 @@ def _md_cuts(d: dict) -> List[str]:
         return []
     return (["\n## History cut\n\n", _CUT_INTRO + "\n\n"]
             + [f"- {_code(c['address'])}: {_cut_text(c)}\n" for c in cuts])
+
+
+_LINKS_INTRO = ("THORChain's own record of each swap, read from Midgard: where the funds went on the "
+                "other chain. A link, not a heuristic and not a label; no address gets risk points from it. "
+                "Check the payout transaction on the destination chain before relying on it.")
+
+
+def _link_lines(f: dict) -> List[str]:
+    """Plain text of a link finding: its swap lines (or why it was not looked up) and commands."""
+    from chainrecon import thorchain
+    direction = "in" if f.get("direction") == thorchain.PAYOUT else "out"
+    if f.get("looked_up") == "found":
+        lines = [thorchain.swap_text(sw, direction) for sw in f.get("swaps") or []]
+    elif f.get("looked_up") == "none":
+        lines = [str(f.get("reason") or "")]
+    else:
+        lines = [f"THORChain swap not looked up ({f.get('reason')})"]
+    return lines + [f"continue there: {c}" for c in f.get("follow") or []]
+
+
+def _md_links(d: dict) -> List[str]:
+    links = d.get("cross_chain_links") or []
+    if not links:
+        return []
+    L = ["\n## Cross-chain links\n\n", _LINKS_INTRO + "\n\n"]
+    for f in links:
+        tx = f"[{f['tx'][:16]}…]({chains.tx_url(f['tx'], d['chain'])})"
+        L.append(f"- {_code(f['address'])} ({tx}): " + "; ".join(_md(x) for x in _link_lines(f))
+                 + f" — {_md(f.get('source', ''))}\n")
+    return L
 
 
 def _coinjoins(d: dict) -> List[dict]:
@@ -692,6 +728,15 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
                     "the forwarding transactions before asking the exchange's compliance team.</div>")
     if acts:
         P.append("<h2>Act now</h2>" + "".join(acts))
+    links = d.get("cross_chain_links") or []
+    if links:
+        P.append(f"<h2>Cross-chain links</h2><p>{_e(_LINKS_INTRO)}</p><ul>")
+        for f in links:
+            P.append(f"<li>{_link(chains.explorer_url(f['address'], chain), f['address'])} "
+                     f"({_link(chains.tx_url(f['tx'], chain), f['tx'][:12] + '…')}): "
+                     + "<br>".join(_e(x) for x in _link_lines(f))
+                     + f" <span class='pill'>{_e(f.get('source', ''))}</span></li>")
+        P.append("</ul>")
     cjs = _coinjoins(d)
     if cjs:
         P.append("<h2>Where the trail is obscured</h2>"

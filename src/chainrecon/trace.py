@@ -5,7 +5,7 @@ from rich.text import Text
 
 from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
-from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin, deadend
+from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin, deadend, thorchain
 
 
 def _outflows(address, chain, top, asset, direction="out", rest=False):
@@ -173,6 +173,51 @@ def _tornado_lines(child, sender, to, ctx, findings):
             findings.append(tornado.finding(sender, item, ctx.symbol))
 
 
+def thorchain_edge(address, to, chain, asset=None, direction="out"):
+    """THORChain transactions on the edge address→to (out) or to→address (in), from the
+    chain's own data (spec thorchain-swaps): ([tx hashes], every tx on the edge is one)."""
+    if chain not in thorchain.EVM_ROUTER_CHAINS + thorchain.UTXO_MEMO_CHAINS:
+        return [], False
+    if chain in thorchain.EVM_ROUTER_CHAINS and not thorchain.is_router(to, chain):
+        return [], False            # on EVM chains only a router edge can be THORChain's
+    from chainrecon import chains
+    me = chains.norm_addr(address, chain)
+    want = thorchain.DEPOSIT if direction == "out" else thorchain.PAYOUT
+    near, far = ("from", "to") if direction == "out" else ("to", "from")
+    rows = [r for r in chains.transfers(address, chain, asset=asset)
+            if r.get(near) == me and r.get(far) == to and (r.get("value") or 0) > 0 and not r.get("kind")]
+    every = {r.get("hash") for r in rows}
+    hits = list(dict.fromkeys(r["hash"] for r in rows
+                              if r.get("hash") and thorchain.row_kind(r, chain, me) == want))
+    return hits, bool(hits) and set(hits) == every
+
+
+def _thorchain_lines(child, address, to, ctx, findings):
+    """Under an edge that is a THORChain deposit (out) or payout (in): the other side of
+    each swap as THORChain records it. True when the whole edge is THORChain's."""
+    hashes, whole = thorchain_edge(address, to, ctx.chain, ctx.asset, ctx.direction)
+    kind = thorchain.DEPOSIT if ctx.direction == "out" else thorchain.PAYOUT
+    for h in hashes:
+        res = thorchain.lookup(h)
+        if res["status"] == "found":
+            for sw in res["swaps"]:
+                child.add(Text(f"↳ {thorchain.swap_text(sw, ctx.direction)}", style="magenta"))
+                for leg in sw["out"] if ctx.direction == "out" else []:
+                    cmd = thorchain.follow_command(leg)
+                    if cmd:
+                        child.add(Text(f"  continue there: {cmd}", style="dim"))
+        elif res["status"] == "none":
+            child.add(Text(f"↳ {res['reason']} (tx {h[:16]}…)", style="dim"))
+        else:
+            child.add(Text(f"↳ {thorchain.not_looked_up_text(res)} (tx {h[:16]}…)", style="yellow"))
+        if findings is not None:
+            f = thorchain.finding(address, ctx.chain, h, kind, res)
+            amt = sum(x["amount"] or 0 for sw in res["swaps"] for x in sw["in"]) if ctx.direction == "out" else 0
+            f.update(risk=0, value_reached=round(amt, 8), symbol=ctx.symbol, usd_reached=None, tx_count=1)
+            findings.append(f)
+    return whole
+
+
 def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
     if depth <= 0:
         return
@@ -185,6 +230,10 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
     if not is_root and labels.type_of(address) == "dex":
         node.add(Text("↳ DEX swap — the funds come back to the sender in another token; "
                       "trace the sender with --asset to follow them", style="cyan"))
+        return
+    if not is_root and thorchain.is_router(address, ctx.chain):
+        node.add(Text("↳ THORChain router — the swaps are shown on the edge above; "
+                      "THORChain's vault pays out on the other chain", style="cyan"))
         return
     if not is_root and labels.type_of(address) == "bridge":
         node.add(Text("↳ bridge — funds leave this chain; run `chainrecon crosschain` "
@@ -235,6 +284,7 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
         if findings is not None:
             findings.append(coinjoin_finding(address, step, ctx.symbol, ctx.price))
     outs = _outflows(address, ctx.chain, ctx.branching, ctx.asset, ctx.direction)
+    _thorchain_unmarked_note(node, address, ctx)
     cut = history_cut(address, ctx.chain, ctx.asset)
     if cut:
         node.add(Text(f"↳ {cut['note']}", style="yellow"))
@@ -244,10 +294,24 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
         _record_finding(findings, ctx, to, val, cnt, memos)
         child = node.add(_edge_text(ctx, to, val, cnt))
         _tornado_lines(child, address, to, ctx, findings)
+        if _thorchain_lines(child, address, to, ctx, findings) and not thorchain.is_router(to, ctx.chain):
+            # a vault of THORChain's: its own history is everyone's swaps, not this trail
+            child.add(Text("↳ THORChain vault — not followed; the swap above says where the funds went",
+                           style="cyan"))
+            continue
         for memo in memos:
             child.add(Text(f"↳ deposit memo {memo} — names one account at "
                            f"{labels.company(labels.label_of(to), to)}, which holds its KYC", style="bold green"))
         _expand(child, to, ctx, depth - 1, seen, findings)
+
+
+def _thorchain_unmarked_note(node, address, ctx):
+    """Offline, a Bitcoin-like history stored before THORChain marks existed has none."""
+    from chainrecon import chains, store
+    if ctx.chain in thorchain.UTXO_MEMO_CHAINS and ctx.asset is None and chains.OFFLINE \
+            and store.thorchain_unmarked(ctx.chain, chains.norm_addr(address, ctx.chain)):
+        node.add(Text("↳ THORChain marks not available: this history was stored before they were "
+                      "kept; re-run without --offline", style="dim"))
 
 
 def build(address, chain, depth, branching, asset=None, direction="out"):
@@ -364,7 +428,13 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
                 memos = [m["memo"] for m in _ch.exchange_deposits(addr, chain, asset=asset, only_to=to)]
                 if memos:
                     edge["memo"] = ", ".join(memos)
+            hashes, whole = thorchain_edge(addr, to, chain, asset, direction)
+            if hashes:
+                edge["thorchain"] = hashes[:20]
             edges.append(edge)
+            if whole and not thorchain.is_router(to, chain):
+                nodes[_norm(to)].update(terminal=True, note="THORChain vault — not followed")
+                continue
             _walk(to, d - 1, seen, False, hop + 1)
 
     _walk(address, depth, set(), True, 0)

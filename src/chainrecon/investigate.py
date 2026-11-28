@@ -58,10 +58,12 @@ def analyse(address: str, chain: str = "eth", asset: Optional[dict] = None,
     try:
         tree, findings = trace_mod.build(address, chain, depth, branching, asset)
         result["tree"] = tree
-        result["findings"] = _dedupe(findings)
+        # THORChain swaps are links, kept apart from findings about owners (spec thorchain-swaps)
+        result["links"] = list({(f["chain"], f["tx"]): f for f in findings if f.get("kind") == "link"}.values())
+        result["findings"] = _dedupe([f for f in findings if f.get("kind") != "link"])
     except chains.ChainError as e:
         result["errors"].append(str(e))
-        result["tree"], result["findings"] = None, []
+        result["tree"], result["findings"], result["links"] = None, [], []
     note = prices.price_note(chain, asset)
     if note:
         result["errors"].append(note)
@@ -147,6 +149,17 @@ def build_guidance(r: dict) -> dict:
                     "(payments inside a Lightning channel are off-chain; the other side of a swap is on "
                     f"Monero), so it cannot be followed further with public data. That is a heuristic "
                     f"({methods}), not a label: it says nothing about who is on the other side.")
+    elif any(f.get("looked_up") == "found" for f in r.get("links") or []):
+        follows = list(dict.fromkeys(c for f in r["links"] for c in f.get("follow") or []))
+        headline = ("Some of the funds were swapped through THORChain to another blockchain. THORChain's "
+                    "own record of the swap (read from Midgard) names the address and transaction on the "
+                    "other chain, so the trail continues there — a link, not a guess.")
+        steps.append({
+            "title": "Continue the trace on the other chain",
+            "body": ("Run: " + "; ".join(follows[:5])) if follows else
+                    "The payout is on a chain ChainRecon does not read, or still pending; see the report.",
+            "urgent": False,
+        })
     elif r["sanctioned"]:
         headline = ("The funds moved to wallets on international sanctions lists, which "
                     "usually means an organised group. Law enforcement is the only "
