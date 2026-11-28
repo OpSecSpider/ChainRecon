@@ -13005,6 +13005,116 @@ finally:
     http196.MIN_INTERVAL.clear(); http196.MIN_INTERVAL.update(mi196)
     fresh_process196()
 
+section("197. Token prices in batches of 100, capped at 2,000, refused batches split, no request after a rate limit; the tokens table says why a price is missing (fix-offline-prices 2.1-2.2)")
+from rich.console import Console as Console197
+import io as io197
+from chainrecon import render as render197
+
+
+def tok197(n, start=0):
+    return ["0x" + f"{i:040x}" for i in range(0xa1970000 + start, 0xa1970000 + start + n)]
+
+
+def priced197(u, p):
+    return Resp196(200, {c: {"usd": 1.5} for c in p["contract_addresses"].split(",")})
+
+
+def table197(held, chain="eth"):
+    c = Console197(record=True, width=200, file=io197.StringIO())
+    c.print(render197.holdings_table("0x" + "a1" * 20, chain, held))
+    return " ".join(c.export_text().split())
+
+
+saved197 = (requests196.get, time196.sleep, dict(http196.MIN_INTERVAL), http196.FRESH,
+            chains196.OFFLINE, chains196.FORCE_FRESH, prices196.TOKEN_PRICE_CAP)
+try:
+    http196.MIN_INTERVAL["api.coingecko.com"] = 0
+    time196.sleep = lambda s: None
+    chains196.OFFLINE = chains196.FORCE_FRESH = http196.FRESH = False
+    CALLS196.clear(); fresh_process196()
+    requests196.get = stub196(priced197)
+    a197 = tok197(250)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in a197], "eth")
+    check("250 uncached tokens: 3 requests of at most 100 contracts, all priced",
+          len(CALLS196) == 3 and max(len(p["contract_addresses"].split(",")) for _, p in CALLS196) == 100
+          and all(got[c] == 1.5 for c in a197), len(CALLS196))
+    CALLS196.clear(); fresh_process196()
+    b197 = a197[:150] + tok197(100, 1000)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in b197], "eth")
+    check("150 cached and 100 new: one request, for the new ones only",
+          len(CALLS196) == 1 and len(CALLS196[0][1]["contract_addresses"].split(",")) == 100
+          and a197[0] not in CALLS196[0][1]["contract_addresses"], len(CALLS196))
+    CALLS196.clear(); fresh_process196()
+
+    def picky197(u, p):
+        n = len(p["contract_addresses"].split(","))
+        return Resp196(400, {"error": "too many"}) if n > 10 else priced197(u, p)
+    requests196.get = stub196(picky197)
+    c197 = tok197(40, 2000)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in c197], "eth")
+    check("a batch refused above 10 contracts is split until it is accepted, every token priced",
+          all(got[c] == 1.5 for c in c197), sum(1 for v in got.values() if v is None))
+    CALLS196.clear(); fresh_process196()
+    prices196.TOKEN_PRICE_CAP = 20
+    requests196.get = stub196(priced197)
+    d197 = tok197(25, 3000)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in d197], "eth")
+    check("over the cap: the first ones are priced, the last 5 are not and are not asked",
+          [got[c] for c in d197[20:]] == [None] * 5 and all(got[c] == 1.5 for c in d197[:20])
+          and all(c not in CALLS196[0][1]["contract_addresses"] for c in d197[20:])
+          and prices196.token_reason("eth", d197[-1]) == ("over_cap", "over the 20-token cap"))
+    prices196.TOKEN_PRICE_CAP = saved197[-1]
+    CALLS196.clear(); fresh_process196()
+    seq197 = iter([priced197, lambda u, p: Resp196(429, {}), lambda u, p: Resp196(429, {}),
+                   lambda u, p: Resp196(429, {}), lambda u, p: Resp196(429, {})])
+    requests196.get = stub196(lambda u, p: next(seq197)(u, p))
+    e197 = tok197(300, 4000)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in e197], "eth")
+    check("a rate limit on the second batch: no request for the third, those tokens said to have failed",
+          len(CALLS196) == 1 + 4 and all(got[c] == 1.5 for c in e197[:100])
+          and all(got[c] is None for c in e197[100:])
+          and prices196.token_reason("eth", e197[-1]) == ("failed", "price lookup failed (CoinGecko rate limit)"),
+          len(CALLS196))
+
+    # the table, offline with nothing cached
+    CALLS196.clear(); fresh_process196()
+    chains196.OFFLINE = True
+    f197 = tok197(3, 5000)
+    held197 = [{"symbol": f"T{i}", "name": "", "contract": c, "net": 10.0, "txs": 1, "spam": None}
+               for i, c in enumerate(f197)]
+    held197.append({"symbol": "USDT", "name": "", "contract": assets.resolve_asset("usdt", "eth")["contract"],
+                    "net": 4.0, "txs": 1, "spam": None})
+    out = table197(held197)
+    check("offline, nothing cached: no request, three tokens '—', the reason and the priced-only total said",
+          CALLS196 == [] and "3 token(s) without a price: not fetched, working offline" in out
+          and "Total (priced tokens)" in out and "$4.00" in out and "prices from local cache" not in out, out[-400:])
+    fresh_process196()
+    http196.cache_put(prices196._token_key("eth", f197[0]), {"usd": 2.0})
+    conn = http196._db()
+    conn.execute("UPDATE cache SET ts=? WHERE key=?", (1_795_000_000, prices196._token_key("eth", f197[0])))
+    conn.commit(); conn.close()
+    out = table197(held197)
+    check("offline with one cached price: it is used, the cache date is given, the others still said",
+          CALLS196 == [] and "$20.00" in out and "2 token(s) without a price: not fetched, working offline" in out
+          and "prices from local cache, oldest 2026-11-18 " in out, out[-400:])
+    chains196.OFFLINE = False
+    fresh_process196()
+    http196.cache_put(prices196._token_key("eth", f197[0]), {"usd": 2.0})     # within the hour now
+    requests196.get = stub196(lambda u, p: Resp196(200, {f197[1]: {"usd": 3.0}}))
+    out = table197(held197)
+    check("online, mixed: one priced from the cache, one from CoinGecko, one CoinGecko has no price",
+          "$20.00" in out and "$30.00" in out and "1 token(s) without a price: CoinGecko has no price" in out
+          and "Total (priced tokens)" in out and "$54.00" in out, out[-400:])
+    fresh_process196()
+    out = table197(held197[:2])
+    check("every token priced: the total is plain 'Total'", "Total (priced tokens)" not in out and "Total" in out
+          and "without a price" not in out, out[-300:])
+finally:
+    (requests196.get, time196.sleep, mi197, http196.FRESH, chains196.OFFLINE, chains196.FORCE_FRESH,
+     prices196.TOKEN_PRICE_CAP) = saved197
+    http196.MIN_INTERVAL.clear(); http196.MIN_INTERVAL.update(mi197)
+    fresh_process196()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

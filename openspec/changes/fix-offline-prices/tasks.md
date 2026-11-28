@@ -2,14 +2,14 @@
 
 ## 1. Price path
 
-- [ ] 1.1 Prices through `fetchers/http.py` (decision 1): per-coin cache keys, `ttl=3600`, `--fresh` honoured, `MIN_INTERVAL["api.coingecko.com"]`, `_get_json` removed. Verify: selftest with a stubbed `requests.get` — a second `native_price` / `token_price` in a new process (in-memory cache cleared) makes no request; `http.FRESH` makes one; an HTTP 502 answer is not cached; a `{}` answer is cached as no price.
-- [ ] 1.2 Offline (decision 2): `cache_get` any-age form; offline never calls `request_json`. Verify: selftest with `chains.OFFLINE = True` and a `requests.get` stub that fails the test if called — `native_price`, `token_price`, `token_prices` return cached values of any age, `None` otherwise; `--offline --fresh` still makes no request.
-- [ ] 1.3 Reasons (decision 3): `prices.STATUS`, `reset_status()`, `why()`, `summary()`; reset at each CLI command and web request. Verify: selftest — offline miss → `offline`; `{}` → `no_price`; `RateLimited` / connection error → `failed` naming CoinGecko without the URL query.
+- [x] 1.1 Prices through `fetchers/http.py` (decision 1): per-coin cache keys, `ttl=3600`, `--fresh` honoured, `MIN_INTERVAL["api.coingecko.com"]`, `_get_json` removed. Verify: selftest with a stubbed `requests.get` — a second `native_price` / `token_price` in a new process (in-memory cache cleared) makes no request; `http.FRESH` makes one; an HTTP 502 answer is not cached; a `{}` answer is cached as no price.
+- [x] 1.2 Offline (decision 2): `cache_get` any-age form; offline never calls `request_json`. Verify: selftest with `chains.OFFLINE = True` and a `requests.get` stub that fails the test if called — `native_price`, `token_price`, `token_prices` return cached values of any age, `None` otherwise; `--offline --fresh` still makes no request.
+- [x] 1.3 Reasons (decision 3): `prices.STATUS`, `reset_status()`, `why()`, `summary()`; reset at each CLI command and web request. Verify: selftest — offline miss → `offline`; `{}` → `no_price`; `RateLimited` / connection error → `failed` naming CoinGecko without the URL query.
 
 ## 2. Batching and outputs
 
-- [ ] 2.1 `prices.token_prices` with `TOKEN_PRICE_BATCH = 100`, `TOKEN_PRICE_CAP = 2000`, halving on refusal, stop on rate limit (decision 5); `holdings_table` uses it. Verify: selftest — 250 uncached contracts → 3 requests; 150 cached + 100 not → 1; a stub that answers 400 above 10 contracts still prices all; 2,005 holdings → 5 marked over the cap; a rate limit on chunk 2 makes no chunk-3 request and marks the rest `failed`.
-- [ ] 2.2 `tokens` caption and total label (decision 4). Verify: selftest renders the table offline (cache empty: every non-junk token "—", caption "not fetched, working offline", "Total (priced tokens)"), offline with cached prices (oldest date shown), online with mixed reasons.
+- [x] 2.1 `prices.token_prices` with `TOKEN_PRICE_BATCH = 100`, `TOKEN_PRICE_CAP = 2000`, halving on refusal, stop on rate limit (decision 5); `holdings_table` uses it. Verify: selftest — 250 uncached contracts → 3 requests; 150 cached + 100 not → 1; a stub that answers 400 above 10 contracts still prices all; 2,005 holdings → 5 marked over the cap; a rate limit on chunk 2 makes no chunk-3 request and marks the rest `failed`.
+- [x] 2.2 `tokens` caption and total label (decision 4). Verify: selftest renders the table offline (cache empty: every non-junk token "—", caption "not fetched, working offline", "Total (priced tokens)"), offline with cached prices (oldest date shown), online with mixed reasons.
 - [ ] 2.3 Notes in `investigate`, `profile`, `trace`, `report` Markdown/HTML and `/api/profile` `price_note` (decisions 4, 6). Verify: selftest — `--offline report` on the stored fixture says prices were not fetched and has no USD figure of 0; `/api/profile` under offline has `balance_usd: null` and a `price_note`; existing report/trace checks still pass.
 
 ## 3. Live, docs, checks
