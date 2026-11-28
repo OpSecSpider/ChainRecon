@@ -2,7 +2,7 @@
 
 ## 1. Recognising Chainflip transactions
 
-- [ ] 1.1 Vaults (design 2): `labels/chainflip_vaults.json` with eth, arbitrum, bsc, tron Vaults from docs.chainflip.io and Bitcoin vaults from `tools/refresh_chainflip_vaults.py` (sampled payouts' inputs, pacing 4 s, kept when ≥ 2 payouts); curated `bridge` labels "Chainflip: Vault" (entity if GraphSense's ActorPack has Chainflip). Run the tool live and commit the file. Verify: selftest — addresses valid and unique per chain; `labels why` on the Ethereum Vault names the source; a Bitcoin vault has first/last seen.
+- [ ] 1.1 Vaults (design 2): `labels/chainflip_vaults.json` with eth, arbitrum, bsc, tron Vaults from docs.chainflip.io and Bitcoin vaults from `tools/refresh_chainflip_vaults.py` (current vault = the change address of a recent BTC payout read at 4 s pacing; earlier ones walked back through each vault's first transaction, `--epochs` 40); curated `bridge` labels "Chainflip: Vault" (entity if GraphSense's ActorPack has Chainflip). Run the tool live and commit the file. Verify: selftest — addresses valid and unique per chain; `labels why` on the Ethereum Vault names the source; a Bitcoin vault has first/last seen.
 - [x] 1.2 Marks (design 3): vault swap, channel deposit from the already-read history of the hop, BTC `OP_RETURN` version byte, payout, sweep. Verify: selftest — each mark on captured rows; channel deposit not marked when the pass-on goes elsewhere or happens before; THORChain memo not marked as Chainflip; channel address never joins a cluster.
 
 ## 2. Lookups and legs

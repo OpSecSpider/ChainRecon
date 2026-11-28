@@ -108,6 +108,16 @@ transaction that THORChain's Midgard has no record of — so such a hash reaches
 hosts. No address under investigation is sent; `chainrecon mayachain ADDRESS` sends the
 address the user typed and says so first. Its answers are treated like THORChain's.
 
+Chainflip's status API (`chainflip-swap.chainflip.io`, or `CHAINRECON_CHAINFLIP_URL`)
+receives only the hash of a deposit the chain data already shows as Chainflip's (to a
+Vault, through a channel address that passed the funds to a Vault, or a Bitcoin vault
+swap) — or the hash, swap id or channel id the user gives `chainrecon chainflip`. It never
+receives an address: the command refuses one. The hash still tells the host that someone
+looked at that swap. Its answer (addresses, asset names, failure reasons) is untrusted
+text: cut, escaped in HTML, neutralised in CSV, and a "continue there" command only for an
+address that validates on its chain. The host's rate limit is respected (4 s apart, no
+retry, stop after 429); ChainRecon does not bypass Cloudflare.
+
 **Known gap:** `--offline` covers transfer histories, freeze checks and prices
 (cache only, change `fix-offline-prices`). Balances (`chains.balance`) and
 tonapi/Tronscan enrichment still contact the network, so an "offline" run can

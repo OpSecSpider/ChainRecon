@@ -14234,6 +14234,9 @@ try:
     fh217 = {**links217[0], "swaps": [hostile217], "looked_up": "found"}
     hh217 = report204.render_html({**d217, "cross_chain_links": [fh217]}, raw217, dig217, "x.json")
     check("hostile Chainflip text is escaped in the case HTML", "<script>alert(1)" not in hh217 and "&lt;script&gt;alert(1)" in hh217)
+    check("a Chainflip failure reason starting with = becomes an inert CSV cell; graph edges carry only hashes",
+          untrusted206.csv(hostile217["reason"]).startswith("'=")
+          and all(set(e.get("chainflip") or []) <= {CF_IN, "0x" + "7a" * 32} for e in trace204.build_graph(EVM_ME, "eth", 3, 3)["edges"]))
     g217b = trace204.build_graph(EVM_ME, "eth", 3, 3)
     check("graph: the channel node is terminal with its note, the edges carry the Chainflip hashes",
           any(n["id"] == CHAN and n["terminal"] and "Chainflip deposit address" in (n.get("note") or "") for n in g217b["nodes"])

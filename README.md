@@ -354,13 +354,17 @@ chainrecon victims bc1qADDRESS --chain btc --depth 1 -o victims.csv
 # When did the money move? Spots automated sweeps vs ordinary use
 chainrecon timeline bc1qADDRESS --chain btc
 
-# Follow funds across chains: THORChain/MAYAChain swaps (their own records), then bridges
+# Follow funds across chains: THORChain/MAYAChain/Chainflip swaps (their own records), then bridges
 chainrecon crosschain 0xADDRESS --window 48
 
 # Ask THORChain's or MAYAChain's Midgard about one swap (hash) or one address (the address is sent)
 chainrecon thorchain 0xTXHASH
 chainrecon thorchain bc1qADDRESS --pages 4 --json
 chainrecon mayachain bc1qTXHASH
+
+# Ask Chainflip's status API about one swap: a deposit hash, a swap id or a channel id (never an address)
+chainrecon chainflip 0xDEPOSITHASH
+chainrecon chainflip 2126115 --json
 
 # Watch addresses; alert loudly the moment funds head for an exchange
 chainrecon watch add TADDRESS --chain tron --note "my stolen USDT"
@@ -881,6 +885,43 @@ read the same way, and its swaps are shown as MAYAChain's record
   Dash, Cardano, RUNE on THORChain) carry that note and no trace command.
   The `--max-swaps` cap counts transactions across both protocols.
 
+**Chainflip** writes no memos; its marks are its vaults and its deposit
+addresses, and its swaps are shown as Chainflip's record from its status API
+(`Chainflip swap: 5000 USDT → 0.08550786 BTC to bc1q… on btc, tx 403e9d4c291d… (completed)`):
+
+- **What is recognised.** A transfer to a Chainflip Vault (Ethereum, Arbitrum,
+  BNB Chain, Tron; shipped list `labels/chainflip_vaults.json`, label
+  "Chainflip: Vault"); a transfer into an address that the trace already
+  reads and that passes the funds on to a Vault (a deposit channel — Chainflip
+  reuses these addresses for many users, so the trace does not follow them);
+  a Bitcoin transaction whose second output is an OP_RETURN starting with
+  Chainflip's version byte (a vault swap). A transfer from a Vault — including
+  a Bitcoin vault — is a Chainflip payout.
+- **Payouts are one-sided.** Chainflip's status API knows swaps by their
+  deposit, not by the payout transaction, so a recipient's trace says "Chainflip
+  payout — the source swap cannot be looked up by payout hash" and sends
+  nothing. The trace forward from the sender is where the link is.
+- **Bitcoin vaults rotate** every Chainflip epoch (about 2.5 days). The list
+  holds the vaults of about the last 100 days, walked back from a recent payout
+  (`tools/refresh_chainflip_vaults.py`); a payout or channel sweep through an
+  older vault is not recognised. Deposits to EVM and Tron Vaults and Bitcoin
+  vault swaps are unaffected.
+- **What is sent.** Only the hash of a deposit recognised that way, to
+  `chainflip-swap.chainflip.io` (the backend of Chainflip's own SDK; keyless).
+  Never an address — the API has no address search — and never a key.
+  `CHAINRECON_CHAINFLIP_URL` replaces the host (its path and query are kept out
+  of error text). `chainrecon chainflip HASH|SWAP_ID|CHANNEL_ID` asks about one
+  swap and refuses an address.
+- **Slow on purpose.** The host rate-limits hard (a burst of about 45 requests
+  was blocked for about 12 minutes), so requests are spaced 4 seconds apart
+  (`CHAINRECON_CHAINFLIP_PACE`, at least 1). After a rate limit or failure
+  Chainflip is not asked again in that command, each remaining swap says "not
+  looked up (rate-limited)", and THORChain and MAYAChain lookups go on.
+  Lookups count toward the same `--max-swaps`; finished swaps are kept and not
+  asked again; `--offline` and `--fresh` work as for THORChain.
+- Not covered: Solana as a deposit chain (a payout to Solana is shown and
+  gets a trace command), Polkadot and Assethub legs (named, not read).
+
 ### Assets & USD values
 
 The tracer follows the chain's native coin by default. `--asset` switches to a
@@ -1304,9 +1345,11 @@ victim.
   `heuristic` with its method (`offramp-forwarding`, `bridge-timing`,
   `first-funder`, `gas-funding`, `common-input`) in the terminal, the `/api/*`
   JSON and the case files.
-- **Cross-chain swaps are covered for THORChain and MAYAChain only.** Other
-  swap services (Chainflip, instant exchangers) end the trail at their deposit
-  address; THORChain deposits on Tron and Solana are not recognised yet.
+- **Cross-chain swaps are covered for THORChain, MAYAChain and Chainflip.**
+  Other swap services (instant exchangers) end the trail at their deposit
+  address; THORChain deposits on Tron and Solana are not recognised yet; a
+  Chainflip payout cannot be traced back to its swap, and Bitcoin vaults older
+  than the shipped list are not recognised.
 - **Labels are only as good as the database.** Unlabelled ≠ innocent.
 - **Recovery depends on others.** ChainRecon can tell you *when* and *where* to
   act; freezing funds depends on exchanges and law enforcement responding.
