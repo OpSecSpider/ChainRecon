@@ -553,15 +553,21 @@ def unhide(address: str, dataset: Optional[str] = None) -> int:
 def imported_rows(address: str) -> List[dict]:
     """Every imported row for an address, strongest first, with its dataset's details.
     A row the user hid carries the hide-list entry in `hidden` (else None)."""
+    from chainrecon import hacks
+    rows: List[dict] = []
     c = _db()
-    if c is None or not _has_table(c, "imported"):
-        return []
-    cols = ", ".join(f"i.{col}" for col in IMPORTED_COLS)
-    found = c.execute(f"SELECT {cols}, d.title, d.source, d.source_kind, d.url "
-                      "FROM imported i LEFT JOIN datasets d USING (dataset) WHERE i.key = ? "
-                      "ORDER BY i.strength DESC, i.dataset", (address.strip().lower(),)).fetchall()
-    rows = [dict(zip(IMPORTED_COLS + ("title", "source", "source_kind", "url"), r))
-            for r in found]
+    if c is not None and _has_table(c, "imported"):
+        cols = ", ".join(f"i.{col}" for col in IMPORTED_COLS)
+        found = c.execute(f"SELECT {cols}, d.title, d.source, d.source_kind, d.url "
+                          "FROM imported i LEFT JOIN datasets d USING (dataset) WHERE i.key = ? "
+                          "ORDER BY i.strength DESC, i.dataset", (address.strip().lower(),)).fetchall()
+        rows = [dict(zip(IMPORTED_COLS + ("title", "source", "source_kind", "url"), r))
+                for r in found]
+    # the hack catalogue's law-enforcement citations: built in, no download
+    # (add-incident-address-labels decision 2), also without a labels database
+    built = hacks.le_rows_for(address)
+    if built:
+        rows = sorted(rows + built, key=lambda r: (-(r["strength"] or 0), r["dataset"]))
     for r in rows:
         r["hidden"] = hidden_entry(r["key"], r["dataset"])
     return rows
@@ -595,7 +601,7 @@ OTHER_TIER = 2
 # OFAC (either copy) first, then the UK, France, Japan, Israel, the FBI
 LIST_ORDER = {"ofac-0xb10c": 0, "os-us_ofac_sdn": 0, "os-gb_fcdo_sanctions": 1,
               "os-fr_tresor_gels_avoir": 2, "os-jp_mof_sanctions": 3, "os-il_mod_crypto": 4,
-              "os-us_fbi_lazarus_crypto": 5}
+              "os-us_fbi_lazarus_crypto": 5, "hacks-le": 6}
 
 
 def tier(row: dict) -> int:
@@ -631,9 +637,12 @@ def lookup_imported(address: str) -> Optional[dict]:
         if entity:
             name = f"{name}: {entity['name']}"
     source = row["source"] or row["title"] or row["dataset"]
-    if row["upstream"]:
+    if row["dataset"] == "hacks-le":
+        # a built-in citation: the page itself, never "downloaded"
+        source = f"{row['upstream']}, {row['url']} (ChainRecon hack catalogue, checked {row['lastmod']})"
+    elif row["upstream"]:
         source += f"; upstream: {row['upstream']}"
-    if row["imported_at"]:
+    if row["imported_at"] and row["dataset"] != "hacks-le":
         source += f", downloaded {row['imported_at']}"
     if entity and entity["dataset"] != row["dataset"]:
         source += f"; entity name from {entity['dataset']}"
@@ -643,7 +652,8 @@ def lookup_imported(address: str) -> Optional[dict]:
             "licence": row["licence"], "confidence": row["confidence"],
             "strength": row["strength"], "kind": row["kind"], "category": row["category"],
             "actor": row["actor"] or "", "entity_how": how,
-            "sanctioned_as": entity["name"] if entity else ""}
+            "sanctioned_as": entity["name"] if entity else "",
+            **({"url": row["url"], "incident": row["incident"]} if row["dataset"] == "hacks-le" else {})}
 
 
 # the 0xB10C copy names no programme: what its entry in `sanctioned_by` says

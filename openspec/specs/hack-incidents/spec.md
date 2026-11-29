@@ -1,7 +1,7 @@
 # hack-incidents Specification
 
 ## Purpose
-Investigators need to know when an address they trace belongs to a known hack. ChainRecon ships a small curated catalogue of hack incidents, each record backed by primary sources (law-enforcement notices, victims' own statements), and ties addresses to an incident either because a source cites them or because an imported hack label names the incident unambiguously on the same chain. Incidents are listed and shown offline and appear in `labels why`, cases and reference cases as context: an incident never labels an address or changes a risk score, and no hacks list is downloaded.
+Investigators need to know when an address they trace belongs to a known hack. ChainRecon ships a small curated catalogue of hack incidents, each record backed by primary sources (law-enforcement notices, victims' own statements), and ties addresses to an incident either because a source cites them or because an imported hack label names the incident unambiguously on the same chain. Incidents are listed and shown offline and appear in `labels why`, cases and reference cases as context. Only an address that a law-enforcement or court document lists for an incident is labelled, from the built-in dataset `hacks-le`, with the `hack` and, for DPRK attributions, `dprk` risk categories; name links and other citations never label an address or change a risk score, and no hacks list is downloaded.
 
 ## Requirements
 
@@ -35,11 +35,15 @@ A label whose name matches aliases of two incidents SHALL be linked to none. Nam
 - **THEN** it is not linked
 
 ### Requirement: Incidents never change labels or risk
-An incident SHALL NOT add a label, change a label's type or change a risk score. Outputs SHALL state what the sources say and SHALL NOT call an address the attacker on the strength of a name link.
+Only law-enforcement and court citations (requirement "Law-enforcement citations label addresses") SHALL label an address or give risk categories. A name link, a `known.json` `incident` entry and a block from a `victim` or `vendor` source SHALL NOT add a label, change a label's type or change a risk score. Outputs SHALL state what the sources say and SHALL NOT call an address the attacker on the strength of a name link.
 
 #### Scenario: Risk unchanged
 - **WHEN** an address is linked by name to an incident
 - **THEN** its shown label and its risk categories are the same as without the catalogue
+
+#### Scenario: Labels why on a law-enforcement citation
+- **WHEN** `labels why` runs on an address in the FBI block of `bybit-2025`
+- **THEN** the incident line ends "— labelled (law-enforcement source)" and the `hacks-le` row is listed with its page URL
 
 ### Requirement: Incidents can be listed and shown offline
 `hacks list` SHALL list incidents newest first with date, id, name, chains, stated loss and address counts, filterable by chain and date. `hacks show ID` SHALL show the record, its sources and attribution, and its addresses by chain, at most 1,000 rows followed by the number left out. Both SHALL offer JSON and make no network request.
@@ -62,3 +66,25 @@ An incident SHALL NOT add a label, change a label's type or change a risk score.
 #### Scenario: Case with incident addresses
 - **WHEN** a case holds one address cited for `bybit-2025` and one linked by name to `ronin-2022`
 - **THEN** `case show` lists both incidents under "Incidents touched" with the tying address and link kind
+
+### Requirement: Law-enforcement citations label addresses
+An address in a catalogue address block whose source is one of the record's `law-enforcement` or `court` sources, and whose block does not carry `"labels": false`, SHALL get a row in the built-in official dataset `hacks-le`: type `scam`, category `hack`, name "<incident name> hack (<date>) — <role up to its first ;>", and the block's source URL. The rows SHALL be built from the shipped catalogue, with no download and no write to the labels database.
+
+#### Scenario: Bybit PSA address
+- **WHEN** `chainrecon label 0xf03AfB1c6A11A7E370920ad42e6eE735dBedF0b1` runs and no other source knows the address
+- **THEN** it shows "Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)", type scam, dataset `hacks-le`, source https://www.ic3.gov/PSA/2025/PSA250226
+
+#### Scenario: Hidden on this machine
+- **WHEN** the user runs `labels hide ADDRESS --dataset hacks-le` on a Bybit PSA address
+- **THEN** the address is unlabelled again, has no `hack` or `dprk` category from `hacks-le`, and `labels why` shows the row as hidden
+
+### Requirement: Other citations stay context only
+Address blocks from `victim` or `vendor` sources, blocks with `"labels": false`, `known.json` `incident` entries and name links SHALL NOT give a `hacks-le` row.
+
+#### Scenario: Victim-source block
+- **WHEN** a record has an address block whose source is its `victim` source
+- **THEN** those addresses get no `hacks-le` row and stay context only
+
+#### Scenario: Block marked not to label
+- **WHEN** a law-enforcement block carries `"labels": false`
+- **THEN** its addresses get no `hacks-le` row

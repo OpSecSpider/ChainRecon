@@ -1,7 +1,7 @@
 {
  "tree": [
   "⚪ 0x47666Fab…9486E2",
-  "├── ──10000.0000 ETH (1 tx)──▶ ⚪ 0x09278b36…a11377",
+  "├── ──10000.0000 ETH (1 tx)──▶ 🔴 0x09278b36…a11377  [Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)]",
   "│   ├── ──454.1904 ETH (14 tx)──▶ ⚪ 0x1f9b4d91…6887ce",
   "│   │   ├── ──1109.6600 ETH (20 tx)──▶ ⚪ 0x91888723…47e8a5",
   "│   │   ├── ──812.7900 ETH (13 tx)──▶ ⚪ 0x6ff46021…33d45f",
@@ -13,7 +13,7 @@
   "│   └── ──292.2840 ETH (1 tx)──▶ ⚪ 0x9f01d5ce…ffe3cb",
   "│       ├── ──209.2807 ETH (1 tx)──▶ ⚪ 0xe7c3363e…3f80d0",
   "│       └── ──83.0000 ETH (2 tx)──▶ ⚪ 0xf3de3c0d…509127",
-  "├── ──10000.0000 ETH (1 tx)──▶ ⚪ 0x0e8c1e28…9d6b35",
+  "├── ──10000.0000 ETH (1 tx)──▶ 🔴 0x0e8c1e28…9d6b35  [Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)]",
   "│   ├── ──393.7159 ETH (2 tx)──▶ ⚪ 0xe8e8035d…8203a3",
   "│   │   ├── ──50.0000 ETH (1 tx)──▶ ⚪ 0x08ca7aba…1120ab",
   "│   │   ├── ──50.0000 ETH (1 tx)──▶ ⚪ 0x112b1ed4…cf14a2",
@@ -24,7 +24,7 @@
   "│   │   └── ──259.9800 ETH (6 tx)──▶ ⚪ 0x9618511a…47e48c",
   "│   └── ──348.6639 ETH (14 tx)──▶ ⚪ 0x1f9b4d91…6887ce",
   "│       └── ↳ already visited (cycle)",
-  "└── ──10000.0000 ETH (1 tx)──▶ ⚪ 0x140c9ab9…20c3e3",
+  "└── ──10000.0000 ETH (1 tx)──▶ 🔴 0x140c9ab9…20c3e3  [Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)]",
   "    ├── ──456.8690 ETH (1 tx)──▶ ⚪ 0x5282928f…54150e",
   "    │   ├── ──456.8690 ETH (1 tx)──▶ ⚪ 0xbd74aaa3…56cfcb",
   "    │   ├── ──334.1568 ETH (1 tx)──▶ ⚪ 0xa1198f74…abefc5",
@@ -35,7 +35,32 @@
   "    └── ──393.3187 ETH (2 tx)──▶ ⚪ 0x7d603bd2…e8b943",
   "        └── ──393.3187 ETH (2 tx)──▶ ⚪ 0xc1ebef3d…18f821"
  ],
- "findings": [],
+ "findings": [
+  {
+   "address": "0x09278b36863be4ccd3d0c22d643e8062d7a11377",
+   "type": "scam",
+   "kind": "attribution",
+   "label": "Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)",
+   "value_reached": 10000.0,
+   "tx_count": 1
+  },
+  {
+   "address": "0x0e8c1e2881f35ef20343264862a242fb749d6b35",
+   "type": "scam",
+   "kind": "attribution",
+   "label": "Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)",
+   "value_reached": 10000.0,
+   "tx_count": 1
+  },
+  {
+   "address": "0x140c9ab92347734641b1a7c124ffdee58c20c3e3",
+   "type": "scam",
+   "kind": "attribution",
+   "label": "Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)",
+   "value_reached": 10000.0,
+   "tx_count": 1
+  }
+ ],
  "graph": {
   "nodes": [
    [
@@ -54,14 +79,14 @@
    ],
    [
     "0x09278b36863be4ccd3d0c22d643e8062d7a11377",
-    "unknown",
+    "scam",
     false,
     null,
     1
    ],
    [
     "0x0e8c1e2881f35ef20343264862a242fb749d6b35",
-    "unknown",
+    "scam",
     false,
     null,
     1
@@ -75,7 +100,7 @@
    ],
    [
     "0x140c9ab92347734641b1a7c124ffdee58c20c3e3",
-    "unknown",
+    "scam",
     false,
     null,
     1

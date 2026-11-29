@@ -12145,7 +12145,7 @@ try:
           and "catalogue: held funds — https://example.gov/n" in st181, st181[:900])
     check("show: 1,002 rows print 1,000 and \"and 2 more\", with the name-link caveat and no risk claim",
           st181.count("linked by name") >= 1000 and "and 2 more" in st181
-          and "not checked against a post-mortem" in st181 and "adds no label and changes no risk score" in st181,
+          and "not checked against a post-mortem" in st181 and "they add no label and no risk" in st181,
           st181[-400:])
     sj181 = json179.loads(run181("show", "alpha-2024", "--json").output)
     check("show --json: 1,000 rows each with its link kind, the total and how many more",
@@ -12170,7 +12170,8 @@ section("182. labels why: the incident line for a cited address (catalogue and k
 from chainrecon.labels import audit as audit182
 CAT182 = [dict(copy179.deepcopy(GOOD179), id="alpha-2024", date="2024-05-02", name="Alpha [b]Bridge[/b]",
                names=["alpha bridge exploiter"],
-               addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [X180]}])]
+               # labels: false keeps this law-enforcement block context only (add-incident-address-labels)
+               addresses=[{"source": "https://example.gov/n", "role": "held funds", "labels": False, "eth": [X180]}])]
 dir182 = Path179(tempfile.mkdtemp())
 (dir182 / "hacks.json").write_text(json179.dumps(CAT182))
 old182 = hacks179.PATH
@@ -12186,7 +12187,7 @@ try:
     check("a cited address with no label: the incident line names the incident, date, id and the citing source",
           c182.exit_code == 0 and "No label for this address" in tc182
           and "incident : Alpha [b]Bridge[/b], 2024-05-02 (alpha-2024) — cited in the catalogue: held funds, per "
-              "https://example.gov/n" in tc182 and "adds no label and no risk" in tc182, tc182[:500])
+              "https://example.gov/n" in tc182 and "labelled (law-enforcement" not in tc182 and "they add no label and no risk" in tc182, tc182[:500])
     n182 = " ".join(why182(A1).output.split())
     check("a name-linked address: the line names the dataset and upstream name (printed as text) with the caveat",
           'incident : Alpha [b]Bridge[/b], 2024-05-02 (alpha-2024) — linked by name from fx-hack182 '
@@ -14247,6 +14248,182 @@ finally:
     if not had213:
         cf212._vaults["btc"].discard(CF_BTC_VAULT)
 
+
+
+# ---------------------------------------------------------------- add-incident-address-labels
+section("218. Law-enforcement address blocks give hacks-le rows: today's 967 FBI addresses, victim/vendor blocks, labels:false and known.json entries give none, the role is cut at ';' (add-incident-address-labels 1.1)")
+import copy as copy218
+import json as json218
+from chainrecon import hacks as hacks218
+from pathlib import Path as Path218
+hacks218._reset()
+le218 = hacks218.le_rows()
+by218 = {}
+for rows in le218.values():
+    for r in rows:
+        by218[r["incident"]] = by218.get(r["incident"], 0) + 1
+check("today's catalogue gives 967 hacks-le rows: binance 628, bybit 51, harmony 255, stake 33",
+      by218 == {"binance-2026": 628, "bybit-2025": 51, "harmony-2022": 255, "stake-2023": 33}, str(by218))
+b218 = hacks218.le_rows_for("0xF03AFB1C6A11A7E370920AD42E6EE735DBEDF0B1")
+check("a Bybit PSA address gets the scam row with its name, page and official tier, in any case",
+      len(b218) == 1 and b218[0]["name"] == "Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)"
+      and b218[0]["type"] == "scam" and b218[0]["dataset"] == "hacks-le" and b218[0]["source_kind"] == "official-list"
+      and b218[0]["url"] == "https://www.ic3.gov/PSA/2025/PSA250226" and b218[0]["dprk"], str(b218))
+h218 = next(r for rows in le218.values() for r in rows if r["incident"] == "harmony-2022")
+check("Harmony's name stops at ';', the full role is kept",
+      h218["name"].endswith("contained or continue to contain stolen assets (FBI)") and "read as Ethereum" in h218["role"],
+      h218["name"])
+check("known.json incident entries (Ronin, Coldcard) give no row",
+      not hacks218.le_rows_for("0x098B716B8Aaf21512996dC57EB0615e2383E2f96")
+      and not hacks218.le_rows_for("bc1qq85v2c926eg6pgxhwp6q7lf6cnsz80qs3fcu9r"))
+G218 = {"id": "x-2024", "name": "X", "date": "2024-05", "victim": {"name": "X", "kind": "exchange"},
+        "chains": ["eth"], "how": "Funds were taken.", "checked": "2026-11-27",
+        "attribution": {"actor": "Someone", "by": "Court", "url": "https://court.example/j"},
+        "sources": [{"title": "Court: judgment", "url": "https://court.example/j", "kind": "court"},
+                    {"title": "X: statement", "url": "https://x.example/s", "kind": "victim"},
+                    {"title": "Police: notice", "url": "https://police.example/n", "kind": "law-enforcement"}],
+        "addresses": [{"source": "https://court.example/j", "role": "held funds", "eth": ["0x" + "a1" * 20]},
+                      {"source": "https://x.example/s", "role": "our hot wallet", "eth": ["0x" + "a2" * 20]},
+                      {"source": "https://police.example/n", "role": "victims", "labels": False, "eth": ["0x" + "a3" * 20]}]}
+dir218 = Path218(tempfile.mkdtemp())
+(dir218 / "hacks.json").write_text(json218.dumps([G218]))
+old218 = hacks218.PATH
+hacks218.PATH = dir218 / "hacks.json"; hacks218._reset()
+try:
+    f218 = hacks218.le_rows()
+    check("a court block labels; a victim block and a labels:false block do not",
+          set(f218) == {"0x" + "a1" * 20}, str(sorted(f218)))
+    check("a non-DPRK attribution gives no dprk flag; the basis names the source's own label",
+          not f218["0x" + "a1" * 20][0]["dprk"] and f218["0x" + "a1" * 20][0]["basis"] == "Court: X (held funds)",
+          str(f218))
+    check("the labels:false block is still cited as context",
+          any(r["address"] == "0x" + "a3" * 20 for r in hacks218.addresses("x-2024")["cited"]))
+    bad218 = copy218.deepcopy(G218); bad218["addresses"][0]["labels"] = "no"
+    try:
+        hacks218.validate([bad218], curated_ids=set()); e218 = None
+    except hacks218.CatalogueError as e:
+        e218 = (e.rec_id, e.field)
+    check("a block's labels field must be true or false", e218 == ("x-2024", "addresses"), str(e218))
+finally:
+    hacks218.PATH = old218; hacks218._reset()
+
+
+section("219. hacks-le rows in label lookups: a Bybit PSA address is labelled, an OFAC row and known.json win, a hidden row unlabels it, no labels database needed (add-incident-address-labels 1.2)")
+from chainrecon.labels import bulk as bulk219, labels as labels219
+BY219 = "0xf03AfB1c6A11A7E370920ad42e6eE735dBedF0b1"
+KN219 = "0x098B716B8Aaf21512996dC57EB0615e2383E2f96"   # Ronin exploiter, in known.json
+OF219 = "0x" + "b2" * 20
+hacks218._reset(); bulk219._reset()
+l219 = labels219.lookup(BY219)
+check("a Bybit PSA address is labelled from hacks-le, type scam, the page in the source",
+      l219 and l219["dataset"] == "hacks-le" and l219["type"] == "scam" and l219["incident"] == "bybit-2025"
+      and "https://www.ic3.gov/PSA/2025/PSA250226" in l219["source"] and "downloaded" not in l219["source"],
+      str(l219))
+G219 = copy218.deepcopy(G218)
+G219["addresses"][0]["eth"] = ["0x" + "a1" * 20, KN219, OF219]
+dir219 = Path218(tempfile.mkdtemp())
+(dir219 / "hacks.json").write_text(json218.dumps([G219]))
+hacks218.PATH = dir219 / "hacks.json"; hacks218._reset()
+saved_db219 = bulk219._db
+try:
+    bulk219.replace_dataset({"dataset": "ofac-0xb10c", "title": "OFAC", "source": "0xB10C",
+                             "source_kind": "official-list", "url": "", "licence": "MIT", "imported_at": "2026-11-28"},
+                            [{"key": OF219, "chain": "eth", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "sanctioned", "upstream": "OFAC", "licence": "MIT",
+                              "imported_at": "2026-11-28", "lastmod": "", "confidence": "authority_data",
+                              "strength": 3, "kind": "attribution", "actor": ""}])
+    bulk219._reset()
+    check("an OFAC row on the same address is the shown label; the hacks-le row is still there",
+          labels219.lookup(OF219)["dataset"] == "ofac-0xb10c"
+          and "hacks-le" in {r["dataset"] for r in bulk219.imported_rows(OF219)})
+    check("known.json wins over hacks-le", labels219.lookup(KN219).get("dataset") != "hacks-le"
+          and "hacks-le" in {r["dataset"] for r in bulk219.imported_rows(KN219)}, str(labels219.lookup(KN219)))
+    A219 = "0x" + "a1" * 20
+    check("a court-cited fixture address is labelled", labels219.lookup(A219)["dataset"] == "hacks-le")
+    bulk219.hide(A219, "hacks-le", "test")
+    check("hidden on this machine: unlabelled again, the row marked hidden",
+          labels219.lookup(A219) is None and bulk219.imported_rows(A219)[0]["hidden"])
+    bulk219.unhide(A219)
+    bulk219._db = lambda: None
+    check("without a labels database the built-in row still labels", labels219.lookup(A219)["dataset"] == "hacks-le")
+finally:
+    bulk219._db = saved_db219
+    bulk219.drop_dataset("ofac-0xb10c"); bulk219._reset()
+    hacks218.PATH = old218; hacks218._reset()
+
+
+section("220. hacks-le risk: a Bybit PSA address scores 100 with dprk and hack whatever label is shown, a hidden row gives nothing, a non-DPRK attribution gives hack only, a small payment to it is never cut (add-incident-address-labels 2.1)")
+from chainrecon import assess as assess220
+hacks218._reset(); bulk219._reset()
+c220 = labels219.risk_categories(BY219)
+check("a Bybit PSA address: dprk and hack from hacks-le, basis naming the PSA, score 100",
+      [(e["category"], e["dataset"]) for e in c220] == [("dprk", "hacks-le"), ("hack", "hacks-le")]
+      and "FBI/IC3 PSA I-022625-PSA" in c220[0]["basis"] and labels219.risk_score(BY219) == 100, str(c220))
+labels219._load()
+saved220 = labels219._KNOWN.get(BY219.lower())
+labels219._KNOWN[BY219.lower()] = {"name": "Curated exchange", "type": "exchange", "source": "fixture",
+                                   "source_kind": "research"}
+try:
+    k220 = labels219.lookup(BY219)
+    check("under a curated exchange label the type stays exchange and dprk and hack stay",
+          k220["type"] == "exchange" and {"dprk", "hack"} <= {e["category"] for e in k220["risk_categories"]},
+          str(k220))
+finally:
+    labels219._KNOWN.pop(BY219.lower(), None)
+    if saved220:
+        labels219._KNOWN[BY219.lower()] = saved220
+bulk219.hide(BY219, "hacks-le", "test")
+try:
+    check("hidden on this machine: no category from hacks-le",
+          not [e for e in labels219.risk_categories(BY219) if e["dataset"] == "hacks-le"])
+finally:
+    bulk219.unhide(BY219)
+hacks218.PATH = dir218 / "hacks.json"; hacks218._reset()
+try:
+    check("a non-DPRK attribution gives hack only",
+          [e["category"] for e in labels219.risk_categories("0x" + "a1" * 20)] == ["hack"])
+finally:
+    hacks218.PATH = old218; hacks218._reset()
+ME220 = "0x" + "c3" * 20
+rows220 = [{"from": ME220, "to": "0x" + f"{i:040x}", "value": 10.0 + i, "timestamp": i, "hash": f"h{i}"}
+           for i in range(1, 40)] + [{"from": ME220, "to": BY219, "value": 0.0001, "timestamp": 99, "hash": "h99"}]
+sig220 = [x for x in assess220.exposure_signals(ME220, rows220, 3) if "DPRK" in x.name]
+check("a 0.0001 ETH payment to a Bybit PSA address, 40th by value, gives 'sent to DPRK-attributed' with the PSA basis",
+      len(sig220) == 1 and sig220[0].name == "sent to DPRK-attributed" and BY219 in sig220[0].observed
+      and "FBI/IC3 PSA I-022625-PSA" in sig220[0].observed, str([(x.name, x.observed) for x in sig220]))
+
+
+section("221. Outputs say which citations label: labels why, hacks show (text and JSON), case files; hostile role text inert (add-incident-address-labels 3.1)")
+hacks218._reset(); bulk219._reset()
+w221 = " ".join(Runner181().invoke(cli181.app, ["labels", "why", BY219], env={"COLUMNS": "250"}).output.split())
+check("labels why on a Bybit PSA address: the incident line ends 'labelled (law-enforcement source)', the hacks-le row "
+      "is listed with its page",
+      "per https://www.ic3.gov/PSA/2025/PSA250226 — labelled (law-enforcement source)" in w221
+      and "hacks-le" in w221 and "a law-enforcement or court citation labels the address" in w221, w221[:900])
+j221 = json218.loads(Runner181().invoke(cli181.app, ["hacks", "show", "bybit-2025", "--json"]).output)
+check("hacks show --json: the 51 PSA rows carry labels true",
+      len(j221["addresses"]) == 51 and all(r["labels"] for r in j221["addresses"]), str(j221["addresses"][:1]))
+t221 = " ".join(Runner181().invoke(cli181.app, ["hacks", "show", "ronin-2022"], env={"COLUMNS": "250"}).output.split())
+check("hacks show: a known.json citation stays 'cited' without labels, the context note is printed",
+      "cited · labels" not in t221 and "│ cited " in t221 and "they add no label and no risk" in t221, t221[-600:])
+H221 = copy218.deepcopy(G218)
+H221["addresses"][0]["role"] = "held <script>alert(1)</script> funds"
+(dir218 / "hacks.json").write_text(json218.dumps([H221]))
+hacks218.PATH = dir218 / "hacks.json"; hacks218._reset()
+try:
+    s221 = " ".join(Runner181().invoke(cli181.app, ["hacks", "show", "x-2024"], env={"COLUMNS": "250"}).output.split())
+    check("hacks show text: the court block reads 'cited · labels', the victim and labels:false blocks 'cited'",
+          s221.count("cited · labels") == 1 and s221.count("│ cited ") >= 2, s221[:1200])
+    case178.new("le221")
+    case178.add("le221", "0x" + "a1" * 20, "eth", "suspect")
+    fd221 = casefile183.collect("le221")
+    html221 = casefile183.render_html(fd221, "{}", "0" * 64, "le221-case.json")
+    sect221 = html221.split("<h2>Incidents touched</h2>", 1)[-1].split("<h2>", 1)[0]
+    check("HTML case file: the tie says labelled, the hostile role is escaped, the note names hacks-le",
+          "labelled (law-enforcement source)" in sect221 and "&lt;script&gt;" in sect221 and "<script>alert" not in sect221
+          and "hacks-le" in fd221["incidents"]["note"], sect221[:900])
+finally:
+    hacks218.PATH = old218; hacks218._reset()
 
 
 print("\n" + "=" * 72)
