@@ -1,6 +1,6 @@
 # HANDOFF — add-chainflip-vault-swap-addresses
 
-Branch `feat/chainflip-vault-swap-addresses` off main f3c31ce. Paused 2026-11-28 on the owner's word, in the middle of task 3.1.
+Branch `feat/chainflip-vault-swap-addresses` off main f3c31ce. Paused 2026-11-28 on the owner's word, in the middle of task 3.1; a second `--resume` run (1 h 20 min) was stopped the same evening, resume on 2026-11-29.
 
 ## Done
 
@@ -21,7 +21,7 @@ Resume (about an hour; mempool.space answers some 429s at 2 s pacing, blockstrea
 
     .venv/bin/python3 tools/refresh_chainflip_vaults.py --recheck --resume --mempool-pace 2 --write
 
-The run re-asks address stats for co-inputs of the already paged vaults (not cached by the older code; a few hundred requests), then pages the 8 missing vaults. `--write` deletes both checkpoints. Then: review `git diff src/chainrecon/labels/chainflip_vaults.json` (only `btc-vault-swap` entries added, one `current`), fill `VSCOUNT`/`RUNLINE`, selftest, task 4.2.
+The second run cached the stats of 590 co-input addresses (vaults 1–6) in `.chainflip_vaults.partial.json`; the next `--resume` re-asks only those of vaults 7–9 (about 15–20 minutes), then pages the 8 missing vaults (about an hour). `--write` deletes both checkpoints. Then: review `git diff src/chainrecon/labels/chainflip_vaults.json` (only `btc-vault-swap` entries added, one `current`), fill `VSCOUNT`/`RUNLINE`, selftest, task 4.2.
 
 ## Live facts
 
