@@ -908,8 +908,8 @@ addresses, and its swaps are shown as Chainflip's record from its status API
   vault swaps are unaffected.
 - **Vault-swap addresses.** Each epoch also has several Taproot addresses that
   Bitcoin vault swaps are paid into and that are spent alone or together with
-  the vault. The list holds them too (kind `btc-vault-swap`, VSCOUNT addresses,
-  each naming its vault), so a payout spending only one of them is a Chainflip
+  the vault. The list holds them too (kind `btc-vault-swap`, 56 addresses for the 19
+  epochs, 2–5 each, each naming its vault), so a payout spending only one of them is a Chainflip
   payout and the address is not followed; `labels why` says "Bitcoin vault-swap
   address of one Chainflip epoch (beside vault …)".
 - **What is sent.** Only the hash of a deposit recognised that way, to

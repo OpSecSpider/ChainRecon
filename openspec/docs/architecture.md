@@ -393,8 +393,9 @@ Payouts (rows from a Vault) are never looked up — the API does not know payout
 Vaults are shipped in `labels/chainflip_vaults.json`, refreshed by the maintainer tool
 `tools/refresh_chainflip_vaults.py` (status API for one recent BTC payout, then
 mempool.space to walk the rotating Bitcoin vault back through each vault's first transaction; the shipped list reaches 2026-09-25, 19 epochs). Each epoch's
-vault-swap addresses (`btc-vault-swap`, VSCOUNT in the list) are found while a vault's history
-is paged: `bc1p` addresses spent in the same transaction as the vault, with at least 20
+vault-swap addresses (`btc-vault-swap`, 56 in the list) are found while a vault's history
+is paged: `bc1p` addresses spent in the same transaction as the vault at least twice (a swept
+deposit channel is spent with it once), with at least 20
 transactions, most of whose incoming transactions are vault swaps (`OP_RETURN` 0x01); `--recheck`
 does this for the listed vaults (`add-chainflip-vault-swap-addresses`). The tool asks mempool.space
 (or another Esplora host, `--esplora`) at most once per `--mempool-pace` seconds (default 1.5),
