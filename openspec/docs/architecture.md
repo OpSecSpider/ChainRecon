@@ -392,8 +392,15 @@ starting with version byte `0x01`, marked when the history is read). Never an ad
 Payouts (rows from a Vault) are never looked up — the API does not know payout hashes.
 Vaults are shipped in `labels/chainflip_vaults.json`, refreshed by the maintainer tool
 `tools/refresh_chainflip_vaults.py` (status API for one recent BTC payout, then
-mempool.space to walk the rotating Bitcoin vault back through each vault's first transaction; the shipped list reaches 2026-09-25, 19 epochs); ChainRecon never
-contacts mempool.space for that at runtime beyond ordinary Bitcoin history reads.
+mempool.space to walk the rotating Bitcoin vault back through each vault's first transaction; the shipped list reaches 2026-09-25, 19 epochs). Each epoch's
+vault-swap addresses (`btc-vault-swap`, VSCOUNT in the list) are found while a vault's history
+is paged: `bc1p` addresses spent in the same transaction as the vault, with at least 20
+transactions, most of whose incoming transactions are vault swaps (`OP_RETURN` 0x01); `--recheck`
+does this for the listed vaults (`add-chainflip-vault-swap-addresses`). The tool asks mempool.space
+(or another Esplora host, `--esplora`) at most once per `--mempool-pace` seconds (default 1.5),
+waits 30, 60, 90… s after a 429, and keeps each paged address in
+`tools/.chainflip_vaults.partial*.json` (git-ignored) so `--resume` goes on after a failure.
+ChainRecon never contacts mempool.space for that at runtime beyond ordinary Bitcoin history reads.
 
 `tornado sync` uses Etherscan with the same key: `getLogs` for the four Tornado Cash
 ETH pools and the three routers' `EncryptedNote` events, `txlist` of the pools, and
