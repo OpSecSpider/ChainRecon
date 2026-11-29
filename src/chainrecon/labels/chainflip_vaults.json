@@ -1,0 +1,161 @@
+{
+ "source": "Chainflip Vaults: EVM and Tron contracts from https://docs.chainflip.io/protocol/supported-chains-assets/mainnet-addresses; Bitcoin vaults from the change output of a recent BTC payout recorded by Chainflip's status API (https://chainflip-swap.chainflip.io/v2/swaps), earlier ones walked back through each vault's first transaction (one input: the previous vault) on mempool.space, 7 epochs; tools/refresh_chainflip_vaults.py",
+ "fetched": "2026-11-28",
+ "vaults": [
+  {
+   "chain": "eth",
+   "address": "0xf5e10380213880111522dd0efd3dbb45b9f62bcc",
+   "kind": "vault-contract",
+   "found_by": "docs",
+   "current": true
+  },
+  {
+   "chain": "arbitrum",
+   "address": "0x79001a5e762f3befc8e5871b42f6734e00498920",
+   "kind": "vault-contract",
+   "found_by": "docs",
+   "current": true
+  },
+  {
+   "chain": "bsc",
+   "address": "0x79001a5e762f3befc8e5871b42f6734e00498920",
+   "kind": "vault-contract",
+   "found_by": "docs",
+   "current": true
+  },
+  {
+   "chain": "tron",
+   "address": "TEcDijvKSXcfWT7S6rd44H5vNgufm7Y4XC",
+   "kind": "vault-contract",
+   "found_by": "docs",
+   "current": true
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-18 21:54",
+   "last_seen": "2026-11-21 11:24",
+   "tx_count": 1845,
+   "found_by": "change of a recent BTC payout",
+   "current": true
+  },
+  {
+   "chain": "btc",
+   "address": "bc1px306unwflsc02w3zmclkdg2lk9t96jzn7jn28d7kvdu4tq6lam5qs3nspa",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-15 21:49",
+   "last_seen": "2026-11-18 21:54",
+   "tx_count": 1841,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pa5e6znudfa229g8h4k70zdnj6kwtpv8m2ak45mmk4r4wnmxlsavs9gxs5l",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-12 21:33",
+   "last_seen": "2026-11-21 04:08",
+   "tx_count": 2498,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p5zp6adfmnu6xp25evtjh3xvjcpzpzd0q8rtge8h7dr0pf7j3mq5q2jlvph",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-09 21:29",
+   "last_seen": "2026-11-12 21:33",
+   "tx_count": 1619,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p7r9xr5ygd268hvdy3jwa0qlsfvhdt59jxxqts8ej48rjhw5zc2fsnrcj6j",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-06 21:19",
+   "last_seen": "2026-11-09 21:29",
+   "tx_count": 1441,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pv86xm4y4e83z0vhwwk66fgy8qdcsn303u7en5awysldu6qyp8pnskdcz5h",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-03 21:21",
+   "last_seen": "2026-11-06 21:19",
+   "tx_count": 1651,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p5xpat5mspwuwcd88ut28492dpsf8pgpphg8n004f0f9p7pt028ms0uqt6f",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-31 20:49",
+   "last_seen": "2026-11-03 21:21",
+   "tx_count": 1789,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1py8jm4r2ze2pt6w7zut0vqr4270364hmuus7jqqmdhkyvyewxgu2qmv0l4q",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-28 20:22",
+   "last_seen": "2026-10-31 20:49",
+   "tx_count": 1484,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p0u399h7qy9rwllnsfpalfxmjteqj4vj4ksd8tyf6v88rvqyqk5lsewm74j",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-25 19:59",
+   "last_seen": "2026-10-28 20:22",
+   "tx_count": 818,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pueetejlser8lr03d6ntv6spt2wvj3kg49zswxklvtvq9hde585aqrk95rx",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-22 19:26",
+   "last_seen": "2026-10-25 19:59",
+   "tx_count": 868,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pmcxflw2sawv0qmpc74zewzr04q3dwcrvw2hjy0du6s886wv02uuqzyud04",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-19 18:50",
+   "last_seen": "2026-10-22 19:26",
+   "tx_count": 720,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pq0drsyjxxwu6tt0vt7m0e3x9k0rad6l7xlwm4xrnch95wzk3td2sek22cj",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-16 18:31",
+   "last_seen": "2026-10-19 18:50",
+   "tx_count": 668,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p6qsa5fn28z9x8lvuku5rnpg3fxqxv3lvg47crtf3g0qv75t726zsd9g37l",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-13 18:18",
+   "last_seen": "2026-10-16 18:31",
+   "tx_count": 777,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pnh8k7fx4cqdg2rz6x0rehdhydxr9069575ldr9s707yc6qzwcgcss9jpqw",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-10 17:30",
+   "last_seen": "2026-10-13 18:18",
+   "tx_count": 508,
+   "found_by": "main input of the next vault's first transaction"
+  }
+ ]
+}

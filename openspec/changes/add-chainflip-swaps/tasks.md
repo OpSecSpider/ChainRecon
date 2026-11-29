@@ -18,8 +18,8 @@
 
 ## 4. Live, docs, checks
 
-- [ ] 4.1 Live on the owner's machine: `chainflip <hash>` for an ETH vault swap, an ETH channel deposit, a Tron channel deposit and a BTC vault swap; `trace` of an ETH sender through a channel address (depth 2) and of a BTC payout recipient `--direction in`; `--offline` re-run with 0 Chainflip requests; request counts and timing per host in HANDOFF.md; whether any FBI PSA 250226 Bybit address sent funds to a Chainflip Vault or channel address found in its history (chain data only, no address sent to Chainflip).
-- [ ] 4.2 Docs: README (command, what is sent to chainflip-swap.chainflip.io, env variables, pacing, payouts are one-sided, chains not read), `openspec/docs/architecture.md` (host row, store v18), `openspec/docs/security.md`, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
+- [x] 4.1 Live on the owner's machine: `chainflip <hash>` for an ETH vault swap, an ETH channel deposit, a Tron channel deposit and a BTC vault swap; `trace` of an ETH sender through a channel address (depth 2) and of a BTC payout recipient `--direction in`; `--offline` re-run with 0 Chainflip requests; request counts and timing per host in HANDOFF.md; whether any FBI PSA 250226 Bybit address sent funds to a Chainflip Vault or channel address found in its history (chain data only, no address sent to Chainflip).
+- [x] 4.2 Docs: README (command, what is sent to chainflip-swap.chainflip.io, env variables, pacing, payouts are one-sided, chains not read), `openspec/docs/architecture.md` (host row, store v18), `openspec/docs/security.md`, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
 - [ ] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-chainflip-swaps --strict`, `openspec validate --specs --strict`; HANDOFF.md.
 
 ## Workflow follow-up
