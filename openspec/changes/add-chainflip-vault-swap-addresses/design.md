@@ -17,8 +17,7 @@ Deposits into a vault-swap address keep their current mark (the `OP_RETURN` rule
 While `history_ends` pages a vault (it already reads every transaction), the tool counts `bc1p` addresses that appear as inputs of the same transaction as the vault. For each candidate, in order of count:
 
 1. address stats (`/address/{a}`, one request): fewer than 20 transactions → a swept deposit address, skipped;
-2. its newest page (25 transactions): incoming transactions with output 1 `OP_RETURN` whose payload starts `0x01`; at least half of the incoming ones → vault-swap address;
-3. its full history is paged for first/last seen and count, like a vault.
+2. its full history is paged (it is needed for first/last seen anyway); incoming transactions (the address in outputs, not in inputs) whose output 1 is an `OP_RETURN` with payload starting `0x01` are counted; at least half of the incoming ones → vault-swap address (`classify`). A vault's own incoming transactions are its rotation and sweeps, never vault swaps.
 
 At most one vault-swap address is expected per epoch; more than one is written and reported, not dropped.
 

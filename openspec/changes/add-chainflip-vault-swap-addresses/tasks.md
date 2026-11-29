@@ -2,8 +2,8 @@
 
 ## 1. Refresh tool
 
-- [ ] 1.1 Pace and resume (design 4): `--mempool-pace` (default 1.5 s), 429 back-off 30 s steps, checkpoint per paged address, `--resume`, checkpoint removed after `--write`; `.gitignore` entry. Verify: a run stopped by hand continues with `--resume` without paging finished addresses again.
-- [ ] 1.2 Vault-swap addresses (design 2) and re-check of `btc-vault` entries (design 3). Verify: offline unit check of the classifier on captured transactions (a vault-swap deposit with `OP_RETURN 0x01…`, a payout, a 2-transaction deposit address).
+- [x] 1.1 Pace and resume (design 4): `--mempool-pace` (default 1.5 s), 429 back-off 30 s steps, checkpoint per paged address, `--resume`, checkpoint removed after `--write`; `.gitignore` entry. Verify: a run stopped by hand continues with `--resume` without paging finished addresses again.
+- [x] 1.2 Vault-swap addresses (design 2) and re-check of `btc-vault` entries (design 3). Verify: offline unit check of the classifier on captured transactions (a vault-swap deposit with `OP_RETURN 0x01…`, a payout, a 2-transaction deposit address).
 
 ## 2. Recognition
 

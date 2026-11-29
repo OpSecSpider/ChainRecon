@@ -14426,9 +14426,76 @@ finally:
     hacks218.PATH = old218; hacks218._reset()
 
 
+# ---------------------------------------------------------------- add-chainflip-vault-swap-addresses
+section("222. Chainflip refresh tool: vault-swap transactions by OP_RETURN 0x01, history summary, classifier, vault-swap addresses among a vault's co-inputs, checkpoint and resume (add-chainflip-vault-swap-addresses 1.1, 1.2)")
+import refresh_chainflip_vaults as rcv222
+V222 = "bc1p" + "v" * 58
+Z222 = "bc1p" + "z" * 58
+D222 = "bc1p" + "d" * 58
+U222 = "bc1q" + "u" * 38
+
+
+def _tx222(ins, outs, t=1_763_500_000, opret=None):
+    vout = [{"scriptpubkey_address": a, "value": v, "scriptpubkey_type": "v1_p2tr", "scriptpubkey": "5120"} for a, v in outs]
+    if opret is not None:
+        vout.insert(1, {"scriptpubkey_type": "op_return", "scriptpubkey": opret, "value": 0})
+    return {"txid": "%064x" % (hash((tuple(ins), tuple(outs), t)) & (2 ** 255)), "status": {"block_time": t},
+            "vin": [{"prevout": {"scriptpubkey_address": a, "value": v}} for a, v in ins], "vout": vout}
+
+
+swap222 = _tx222([(U222, 76_600_000)], [(Z222, 76_596_000), (U222, 3_359)], opret="6a320112d4e2" + "00" * 46)
+thor222 = _tx222([(U222, 1_000)], [(Z222, 900)], opret="6a10" + "3d3a4554482e455448" + "00" * 7)
+pay222 = _tx222([(V222, 500_000_000), (Z222, 40_000_000)], [(U222, 41_147_093), (V222, 498_000_000)])
+check("a vault swap is output 1 OP_RETURN starting with 0x01; a THORChain memo and a payout are not",
+      rcv222.is_vault_swap_tx(swap222) and not rcv222.is_vault_swap_tx(thor222) and not rcv222.is_vault_swap_tx(pay222)
+      and rcv222.is_vault_swap_tx(_tx222([(U222, 1)], [(Z222, 1)], opret="6a4c50" + "01" + "00" * 79)))
+zs222 = rcv222.summarize(Z222, [pay222, thor222, swap222, swap222])
+vs222 = rcv222.summarize(V222, [pay222, _tx222([(D222, 9_000), (V222, 1)], [(V222, 9_001)]),
+                                _tx222([("bc1p" + "p" * 58, 12_727_000_000)], [(V222, 12_727_000_000)], t=1_763_400_000)])
+check("summary: first/last seen, count, incoming and vault swaps; the vault's co-inputs and first inputs",
+      zs222["tx_count"] == 4 and zs222["incoming"] == 3 and zs222["vault_swaps"] == 2 and zs222["co_inputs"] == {V222: 1}
+      and vs222["co_inputs"] == {Z222: 1, D222: 1} and vs222["first_inputs"] == {"bc1p" + "p" * 58: 12_727_000_000}
+      and vs222["first_seen"] < vs222["last_seen"], str((zs222, vs222))[:300])
+check("classifier: mostly vault swaps in → vault-swap address; a vault (rotation and sweeps in) stays a vault",
+      rcv222.classify(zs222) == "btc-vault-swap" and rcv222.classify(vs222) == "btc-vault"
+      and rcv222.classify({"incoming": 0, "vault_swaps": 0}) == "btc-vault")
+calls222 = []
+hist222 = {Z222: [pay222] + [swap222] * 30, D222: [pay222, swap222]}
+real222 = (rcv222._mempool, rcv222.CKPT)
+rcv222.CKPT = Path198(tempfile.mkdtemp()) / ".chainflip_vaults.partial.json"
+rcv222._ckpt.clear()
+
+
+def _fake222(path):
+    calls222.append(path)
+    a = path.split("/")[1]
+    if path.count("/") == 1:
+        return {"chain_stats": {"tx_count": len(hist222[a])}}
+    return [] if path.count("/") > 3 else hist222[a]
+
+
+rcv222._mempool = _fake222
+try:
+    found222 = rcv222.vault_swap_addresses(V222, vs222)
+    n222 = len(calls222)
+    again222 = rcv222.vault_swap_addresses(V222, vs222)
+    rcv222._ckpt.clear()
+    rcv222._ckpt_load()
+finally:
+    rcv222._mempool, ckpt222 = real222[0], rcv222.CKPT
+    rcv222.CKPT = real222[1]
+check("vault-swap addresses: the 31-transaction co-input is one, named with its vault; a 2-transaction deposit address is skipped after one stats request",
+      [e["address"] for e in found222] == [Z222] and found222[0]["kind"] == "btc-vault-swap" and found222[0]["vault"] == V222
+      and found222[0]["tx_count"] == 31 and f"address/{D222}/txs/chain" not in calls222, str((found222, calls222))[:300])
+check("checkpoint: a paged address is kept on disk; a second pass pages nothing again; --resume loads it",
+      again222 == found222 and len(calls222) == n222 + 1 and Z222 in rcv222._ckpt and ckpt222.exists())
+rcv222._ckpt.clear()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
+
 if FAILED:
     for f in FAILED:
         print(f"  failed: {f}")
