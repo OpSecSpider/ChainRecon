@@ -36,7 +36,8 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
              validate, cited addresses (the record's blocks, known.json `incident`)
              and name links from imported hack labels, read per call; incidents
              in `hacks list/show`, `labels why`, cases and reference cases
-             (context only: no label, no risk)
+             (context only) and `le_rows()`: law-enforcement and court
+             address blocks as built-in `hacks-le` rows (label and risk)
   deadend.py — recognises Lightning channels and Monero swap locks on Bitcoin
                (heuristics: lightning-channel, xmr-atomic-swap)
   untrusted.py  — per-format escaping of text ChainRecon did not write
@@ -122,7 +123,9 @@ picks an exact-match label (design.md decision 2):
 1. `labels/known.json` — curated, shipped, each entry with `source` and `source_kind`.
    An entry marked `"disputed"` is shown as "… (disputed)" with type `unknown`, so
    it carries no risk until reviewed.
-2. Imported official lists (`source_kind` `official-list`, e.g. OFAC via 0xB10C).
+2. Imported official lists (`source_kind` `official-list`, e.g. OFAC via 0xB10C),
+   and the built-in `hacks-le` rows (law-enforcement address blocks of
+   `hacks.json`, after the FBI Lazarus list in `LIST_ORDER`).
 3. Self-published addresses: imported, then OKX proof-of-reserves.
 4. Other imported attribution by strength (3 strong … 1 weak), ties by dataset name.
 
@@ -250,7 +253,16 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   `incident` line of `labels why` (`audit.evidence` `incidents`), "Incidents touched"
   in `case show` / `case export` (`hacks.touched` over the case's addresses and its
   step graphs' drawn and summarised addresses) and the reference cases' `incident`.
-  An incident never adds a label, changes a type or a risk score. No hacks list is
+  Name links, `known.json` citations and victim/vendor blocks never add a label,
+  change a type or a risk score. **Law-enforcement citations** (`add-incident-address-labels`):
+  a block whose `source` is one of the record's `law-enforcement`/`court` sources
+  (and not `"labels": false`) gives each address a built-in row of dataset
+  `hacks-le` (`hacks.le_rows`, built once, never written to `bulk_labels.sqlite`),
+  appended by `bulk.imported_rows` (hide list applies, works without a labels
+  database): type `scam`, category `hack`, official tier, name "<incident> hack
+  (<date>) — <role up to ;>", the page as source. `risk.official_entries` gives a
+  non-hidden row `hack` and, when a law-enforcement source attributes the incident
+  to DPRK, `dprk`, whatever label is shown. No hacks list is
   downloaded: DefiLlama's terms (24 June 2025) allow personal non-commercial use
   only and forbid automated access and republishing, its rows cite no sources and
   no addresses; SlowMist Hacked has no API and states no terms.
@@ -664,7 +676,8 @@ records shipped), loaded once per process; the cited-address index is built once
 text, no index) for the hack-typed rows: 430 rows on the owner's database on 2026-11-27,
 about 1.5 s on a cold database and 0.1 s warm. `hacks show` prints or returns at most
 1,000 address rows, then "and N more"; a case lists at most 50 incidents, then
-counts the rest.
+counts the rest. The `hacks-le` index (967 addresses today) is built once per
+process in about 75 ms; each `imported_rows` call adds one dict lookup.
 
 **Phishing domains** (`add-phishing-domains`, phase-4 item 4.21; `add-scamsniffer-domains`).
 One download per source per `update-labels`, streamed and refused above 50 MB; checked before it replaces the

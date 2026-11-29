@@ -1168,9 +1168,26 @@ its date and how the address is tied to it), in `case show` and `case export`
 belong to, with the addresses that tie it, at most 50), and in the reference
 cases.
 
-**An incident is context.** It never labels an address, never changes a label's
-type and never changes a risk score. Coverage is small: an address with no
-incident may still come from a hack.
+**What labels an address and what stays context.** An address that a
+law-enforcement or court document lists for an incident (today the FBI notices
+for Binance 2026, Bybit 2025, Harmony 2022 and Stake.com 2023: 967 addresses) gets
+a label from the built-in dataset `hacks-le`, for example "Bybit hack (2025-02-21)
+— operated by or closely connected to TraderTraitor (FBI)", type `scam`, with the
+notice's page as its source. It ranks with the official lists, after the FBI's
+Lazarus list: a sanctions row or a `known.json` entry of the same address is still
+the label shown. Whatever label is shown, such an address has the risk categories
+`hack` and, when the notice attributes the theft to North Korea, `dprk` (risk
+100), so `profile`, `investigate` and `report` flag every payment to or from it,
+however small. `labels why` marks the incident line "labelled (law-enforcement
+source)" and `hacks show` marks those rows "cited · labels".
+
+Everything else about an incident is context and never labels an address or
+changes a risk score: name links, `known.json` entries that name an incident, and
+addresses listed by a victim or vendor (or in a block marked `"labels": false`).
+Nothing is downloaded for these labels: they come from the shipped `hacks.json`.
+To drop one on your machine, run `chainrecon labels hide ADDRESS --dataset
+hacks-le`. Coverage is small: an address with no incident may still come from a
+hack.
 
 **To add or correct an incident**, open an issue with the primary sources: a
 law-enforcement or court document, or the victim's or vendor's own statement.
@@ -1430,8 +1447,9 @@ marked. Check the source before you act on a label — a wrong label can get
 someone's withdrawal frozen. Heuristic leads — clusters, off-ramps, Tornado Cash
 pairings — are not labels at all: each names its method and confidence, and none
 is evidence on its own. A domain on MetaMask's or ScamSniffer's phishing list is about a website,
-not about any wallet. A hack incident is context too: it names what its sources
-state about a theft and labels no address.
+not about any wallet. A hack incident is context too, except that an address a
+law-enforcement or court document lists for it is labelled from that document
+(dataset `hacks-le`).
 
 **If a label is wrong**, open a
 [Wrong label issue](../../issues/new?template=wrong-label.yml) with the address,

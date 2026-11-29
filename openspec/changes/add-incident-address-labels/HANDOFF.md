@@ -53,3 +53,7 @@ Selftest section 221 (6 checks); 1889/0.
 `--offline profile 0x47666Fab…86E2 --chain eth` (Bybit's first-hop address, not itself in the PSA; 42 stored transfers, ETH key loaded from `zsh -ic` but no request made): top counterparties are 🔴 PSA addresses with the hacks-le name. `--offline report` of the same address (2.3 s): assessment signals "sent to DPRK-attributed" — 390,007.51 ETH to 41 PSA wallets — and "received from DPRK-attributed" — 271.58 ETH from 1; risk 100. Before this change the same report had no DPRK signal. The report files written to ~/chainrecon-reports were removed after the check.
 
 No address outside the PSA list with its own stored history pays a cited address with value above zero except 0x47666Fab… (owner's store: zero-value poisoning rows into 0x51e9…135d only).
+
+## 4.2 Docs (2026-11-28)
+
+README "Hack incidents": what labels (law-enforcement/court blocks → `hacks-le`, ranking, risk, how to hide) and what stays context; the usage-policy paragraph. `openspec/docs/architecture.md`: `hacks.py` layer line, lookup order item 2, the Hack incidents paragraph, resource limits (index ~75 ms). `ЛОКАЛЬНІ-ЗМІНИ.md`: the change in Ukrainian with the live numbers.
