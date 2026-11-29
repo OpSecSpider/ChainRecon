@@ -25,5 +25,5 @@ Not in scope: Bitcoin vaults older than 2026-09-25; Solana; finding the source s
 - Code: `chainflip.py` (vault-swap entries load like vaults), `labels/labels.py` (`labels why` text), `labels/chainflip_vaults.json`, `tools/refresh_chainflip_vaults.py`.
 - **Network:** no new host at runtime. The maintainer tool reads mempool.space as before (only vault addresses and their transaction ids; no address under investigation). No API key, no dependency.
 - Store: no change (store stays at version 18).
-- Specs: `chainflip-swaps` "Chainflip transactions recognised from chain data" modified.
+- Specs: `chainflip-swaps` gains "Bitcoin vault-swap addresses count as Chainflip vaults".
 - Docs: README, `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md`.
