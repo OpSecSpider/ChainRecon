@@ -19,8 +19,8 @@ ships them in `src/chainrecon/labels/chainflip_vaults.json`.
       3. every epoch also has a vault-swap address: Bitcoin vault swaps
          (OP_RETURN starting with version byte 0x01) are paid into it, and it is
          spent alone or together with the vault. While a vault's history is
-         paged, `bc1p` addresses spent in the same transaction as the vault are
-         candidates; one with at least 20 transactions whose incoming
+         paged, `bc1p` addresses spent in the same transaction as the vault at
+         least twice are candidates (deposit channels are swept with it once); one with at least 20 transactions whose incoming
          transactions mostly carry such an OP_RETURN is written as kind
          `btc-vault-swap` (add-chainflip-vault-swap-addresses). Existing
          `btc-vault` entries are re-checked by the same rule.
@@ -71,6 +71,10 @@ CONTRACTS = [
 _last = [0.0]
 START = [""]
 MIN_VAULT_TXS = 20
+# A vault-swap address is spent together with its vault again and again (3 to 117 times in the
+# 13 epochs checked live 2026-11-29); a deposit-channel address is swept with it once (99% of
+# the 250–1,600 co-inputs per epoch). Co-inputs seen once are not asked about.
+MIN_COSPENDS = 2
 
 
 def _status(swap_id) -> Optional[Dict]:
@@ -264,6 +268,8 @@ def vault_swap_addresses(vault: str, h: Dict) -> List[Dict]:
     """Vault-swap addresses among the `bc1p` addresses spent together with `vault`."""
     out = []
     for a, n in sorted((h.get("co_inputs") or {}).items(), key=lambda kv: -kv[1]):
+        if n < MIN_COSPENDS:
+            continue                       # swept once: a deposit-channel address
         if a in _ckpt:
             s = _ckpt[a]
         elif tx_count(a) < MIN_VAULT_TXS:
