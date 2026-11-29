@@ -39,3 +39,7 @@ Selftest section 220 (5 checks); 1884/0.
 Cited catalogue rows carry `labels` (true for a law-enforcement/court block, false for known.json and other blocks). `hacks.describe`, `tie_text` and the HTML tie add "— labelled (law-enforcement source)" (`hacks.LABELS_NOTE`). `hacks.CONTEXT_NOTE` replaces "an incident is context: it adds no label and no risk" in `labels why` and `hacks show`; `CASE_NOTE` and the `hacks` command help say law-enforcement and court citations label (dataset hacks-le). `hacks show`: Link column "cited · labels"; JSON rows have `labels`. Old checks in sections 181/182 now match the new note.
 
 Selftest section 221 (6 checks); 1889/0.
+
+## 3.2 Reference cases (2026-11-28)
+
+`refresh_reference_cases.py --expect bybit-2025 ronin-2022 dmm-2024` after 2.1 and 3.1: all three expected.json byte-identical to the versions accepted in 1.2 (git shows no change). Bybit's diff against main stays the one in 1.2: three PSA recipients (0x09278b36…, 0x0e8c1e28…, 0x140c9ab9…) labelled scam with the hacks-le name and three `attribution` findings; tree, amounts and facts (fan-out, reaches-any) unchanged. Selftest section 74 passes.

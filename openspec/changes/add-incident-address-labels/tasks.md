@@ -12,7 +12,7 @@
 ## 3. Outputs
 
 - [x] 3.1 `labels why`, `hacks show`, case note (design 6). Verify: selftest — incident line says "labelled (law-enforcement source)" for a block address and stays context only for a name link; `hacks show bybit-2025` marks the 51 rows as labelling; hostile role text inert in HTML case files.
-- [ ] 3.2 Reference cases (design 7): `refresh_reference_cases.py --expect` for bybit-2025, dmm-2024, ronin-2022; review any diff. Verify: selftest section 74 passes; diff (or none) in HANDOFF.md.
+- [x] 3.2 Reference cases (design 7): `refresh_reference_cases.py --expect` for bybit-2025, dmm-2024, ronin-2022; review any diff. Verify: selftest section 74 passes; diff (or none) in HANDOFF.md.
 
 ## 4. Live, docs, checks
 
