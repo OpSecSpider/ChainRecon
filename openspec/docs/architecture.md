@@ -380,7 +380,7 @@ starting with version byte `0x01`, marked when the history is read). Never an ad
 Payouts (rows from a Vault) are never looked up — the API does not know payout hashes.
 Vaults are shipped in `labels/chainflip_vaults.json`, refreshed by the maintainer tool
 `tools/refresh_chainflip_vaults.py` (status API for one recent BTC payout, then
-mempool.space to walk the rotating Bitcoin vault back about 40 epochs); ChainRecon never
+mempool.space to walk the rotating Bitcoin vault back through each vault's first transaction; the shipped list reaches 2026-09-25, 19 epochs); ChainRecon never
 contacts mempool.space for that at runtime beyond ordinary Bitcoin history reads.
 
 `tornado sync` uses Etherscan with the same key: `getLogs` for the four Tornado Cash

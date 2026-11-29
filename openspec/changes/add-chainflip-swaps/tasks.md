@@ -2,7 +2,7 @@
 
 ## 1. Recognising Chainflip transactions
 
-- [ ] 1.1 Vaults (design 2): `labels/chainflip_vaults.json` with eth, arbitrum, bsc, tron Vaults from docs.chainflip.io and Bitcoin vaults from `tools/refresh_chainflip_vaults.py` (current vault = the change address of a recent BTC payout read at 4 s pacing; earlier ones walked back through each vault's first transaction, `--epochs` 40); curated `bridge` labels "Chainflip: Vault" (entity if GraphSense's ActorPack has Chainflip). Run the tool live and commit the file. Verify: selftest — addresses valid and unique per chain; `labels why` on the Ethereum Vault names the source; a Bitcoin vault has first/last seen.
+- [x] 1.1 Vaults (design 2): `labels/chainflip_vaults.json` with eth, arbitrum, bsc, tron Vaults from docs.chainflip.io and Bitcoin vaults from `tools/refresh_chainflip_vaults.py` (current vault = the change address of a recent BTC payout read at 4 s pacing; earlier ones walked back through each vault's first transaction, `--epochs` 40); curated `bridge` labels "Chainflip: Vault" (entity if GraphSense's ActorPack has Chainflip). Run the tool live and commit the file. Verify: selftest — addresses valid and unique per chain; `labels why` on the Ethereum Vault names the source; a Bitcoin vault has first/last seen.
 - [x] 1.2 Marks (design 3): vault swap, channel deposit from the already-read history of the hop, BTC `OP_RETURN` version byte, payout, sweep. Verify: selftest — each mark on captured rows; channel deposit not marked when the pass-on goes elsewhere or happens before; THORChain memo not marked as Chainflip; channel address never joins a cluster.
 
 ## 2. Lookups and legs
@@ -20,7 +20,7 @@
 
 - [x] 4.1 Live on the owner's machine: `chainflip <hash>` for an ETH vault swap, an ETH channel deposit, a Tron channel deposit and a BTC vault swap; `trace` of an ETH sender through a channel address (depth 2) and of a BTC payout recipient `--direction in`; `--offline` re-run with 0 Chainflip requests; request counts and timing per host in HANDOFF.md; whether any FBI PSA 250226 Bybit address sent funds to a Chainflip Vault or channel address found in its history (chain data only, no address sent to Chainflip).
 - [x] 4.2 Docs: README (command, what is sent to chainflip-swap.chainflip.io, env variables, pacing, payouts are one-sided, chains not read), `openspec/docs/architecture.md` (host row, store v18), `openspec/docs/security.md`, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
-- [ ] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-chainflip-swaps --strict`, `openspec validate --specs --strict`; HANDOFF.md.
+- [x] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-chainflip-swaps --strict`, `openspec validate --specs --strict`; HANDOFF.md.
 
 ## Workflow follow-up
 

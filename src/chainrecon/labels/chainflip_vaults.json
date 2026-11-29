@@ -1,5 +1,5 @@
 {
- "source": "Chainflip Vaults: EVM and Tron contracts from https://docs.chainflip.io/protocol/supported-chains-assets/mainnet-addresses; Bitcoin vaults from the change output of a recent BTC payout recorded by Chainflip's status API (https://chainflip-swap.chainflip.io/v2/swaps), earlier ones walked back through each vault's first transaction (one input: the previous vault) on mempool.space, 7 epochs; tools/refresh_chainflip_vaults.py",
+ "source": "Chainflip Vaults: EVM and Tron contracts from https://docs.chainflip.io/protocol/supported-chains-assets/mainnet-addresses; Bitcoin vaults from the change output of a recent BTC payout recorded by Chainflip's status API (https://chainflip-swap.chainflip.io/v2/swaps), earlier ones walked back through each vault's first transaction (the input with at least half its value is the previous vault) on mempool.space, 19 epochs back to 2026-09-25, where the walk stops (that vault's first transaction is a payout, not a rotation); tools/refresh_chainflip_vaults.py",
  "fetched": "2026-11-28",
  "vaults": [
   {
@@ -155,6 +155,55 @@
    "first_seen": "2026-10-10 17:30",
    "last_seen": "2026-10-13 18:18",
    "tx_count": 508,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p4ggkralmd5mn82n3pc82u6ecvwyra53u4qggc7qhej6a8jksgzystu7vcu",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-07 16:03",
+   "last_seen": "2026-10-10 17:30",
+   "tx_count": 561,
+   "found_by": "main input of the next vault's first transaction",
+   "previous_by": "109.40061081 BTC of 113.34250851 in its first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p0q3v245h9tl9e8xfl6r46c4slucmv5v3pr2mdgyw4gdwqv6s5qtqnx5ntk",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-04 15:06",
+   "last_seen": "2026-10-07 16:03",
+   "tx_count": 652,
+   "found_by": "main input of the next vault's first transaction",
+   "previous_by": "110.70996196 BTC of 110.71618800 in its first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1phfhrxamqeqagjc6ckuy2m9vz4sgc6vx6mxkwmfypuu2fnnr3jcssmjuq5k",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-01 14:51",
+   "last_seen": "2026-10-04 15:06",
+   "tx_count": 697,
+   "found_by": "main input of the next vault's first transaction",
+   "previous_by": "120.99769606 BTC of 120.99769606 in its first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p5s9yjaezydcxq6v35ce9asr2mghxv7s9rg3l6772x3ex2359ysxshf5ke0",
+   "kind": "btc-vault",
+   "first_seen": "2026-09-28 14:18",
+   "last_seen": "2026-10-01 14:51",
+   "tx_count": 1145,
+   "found_by": "main input of the next vault's first transaction",
+   "previous_by": "2.25597978 BTC of 2.25597978 in its first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pydlqtjmqusweey82ga0an976dh7730lutlf9ylm6nm8ucw00gn0qcuauwa",
+   "kind": "btc-vault",
+   "first_seen": "2026-09-25 13:52",
+   "last_seen": "2026-09-28 14:18",
+   "tx_count": 788,
    "found_by": "main input of the next vault's first transaction"
   }
  ]

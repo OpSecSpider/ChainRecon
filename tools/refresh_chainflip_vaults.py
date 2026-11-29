@@ -56,6 +56,7 @@ CONTRACTS = [
 
 _last = [0.0]
 START = [""]
+MIN_VAULT_TXS = 20
 
 
 def _status(swap_id) -> Optional[Dict]:
@@ -164,6 +165,11 @@ def walk_back(current: str, epochs: int) -> List[Dict]:
             break
         if not h:
             print(f"  {addr}: no history — stop", file=sys.stderr)
+            break
+        if h["tx_count"] < MIN_VAULT_TXS:
+            # a vault pays out for days; a short history is a deposit address swept in the
+            # next vault's first transaction (seen live: 2 transactions, 24 minutes)
+            print(f"  {addr}: {h['tx_count']} transactions — a deposit address, not a vault; stop", file=sys.stderr)
             break
         entry = {"chain": "btc", "address": addr, "kind": "btc-vault", "first_seen": h["first_seen"],
                  "last_seen": h["last_seen"], "tx_count": h["tx_count"],

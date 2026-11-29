@@ -902,7 +902,7 @@ addresses, and its swaps are shown as Chainflip's record from its status API
   payout — the source swap cannot be looked up by payout hash" and sends
   nothing. The trace forward from the sender is where the link is.
 - **Bitcoin vaults rotate** every Chainflip epoch (about 2.5 days). The list
-  holds the vaults of about the last 100 days, walked back from a recent payout
+  holds the vaults since 2026-09-25 (19 epochs), walked back from a recent payout
   (`tools/refresh_chainflip_vaults.py`); a payout or channel sweep through an
   older vault is not recognised. Deposits to EVM and Tron Vaults and Bitcoin
   vault swaps are unaffected.
