@@ -130,6 +130,17 @@ def _conn() -> sqlite3.Connection:
             payload    TEXT
         ) WITHOUT ROWID;
 
+        -- Chainflip swaps as its status API returned them, trimmed (add-chainflip-swaps
+        -- decision 6), under the deposit hash looked up (0x on EVM, bare hex elsewhere)
+        -- or the swap / channel id asked; only final states are kept (version 18)
+        CREATE TABLE IF NOT EXISTS chainflip_swaps (
+            deposit_hash TEXT PRIMARY KEY,
+            swap_id      TEXT,
+            state        TEXT,
+            answer       TEXT,
+            fetched_at   INTEGER
+        ) WITHOUT ROWID;
+
         -- heuristic address clusters (spec address-clusters): never labels, kept so a
         -- cluster is grown from where it stopped instead of recomputed
         CREATE TABLE IF NOT EXISTS clusters (
@@ -317,6 +328,13 @@ def _conn() -> sqlite3.Connection:
         c.commit()
     else:
         _add_swap_protocol(c)          # a store some test or tool built by hand may lack it
+    if c.execute("PRAGMA user_version").fetchone()[0] < 18:
+        # Chainflip (add-chainflip-swaps): the chainflip_swaps table is created above; Bitcoin
+        # vault swaps are marked when a history is read, so stored Bitcoin histories are made
+        # stale (nothing deleted) and the next online read marks them
+        c.execute("UPDATE fetched SET fetched_at=0 WHERE asset='' AND chain='btc'")
+        c.execute("PRAGMA user_version=18")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
 
@@ -466,6 +484,9 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
         c.executemany(_TOKEN_META_UPSERT, [(chain, con, name, flag, now)
                                            for con, (name, flag) in _token_meta(rows).items()])
         marks = [(chain, r["hash"], r["thorchain"]) for r in rows if r.get("thorchain") and r.get("hash")]
+        # a Bitcoin vault swap of Chainflip's shares the marks table under its own kind
+        marks += [(chain, r["hash"], "chainflip") for r in rows
+                  if r.get("chainflip") and not r.get("thorchain") and r.get("hash")]
         if marks:
             c.executemany("INSERT OR REPLACE INTO thorchain_marks(chain,tx_hash,kind) VALUES (?,?,?)", marks)
         if not asset_key:
@@ -670,7 +691,8 @@ def clear() -> None:
     try:
         c.executescript("DELETE FROM transfers; DELETE FROM fetched; DELETE FROM deadends; "
                         "DELETE FROM cluster_members; DELETE FROM clusters; "
-                        "DELETE FROM thorchain_marks; DELETE FROM thorchain_swaps;")
+                        "DELETE FROM thorchain_marks; DELETE FROM thorchain_swaps; "
+                        "DELETE FROM chainflip_swaps;")
         c.commit()
     finally:
         c.close()
@@ -1138,3 +1160,43 @@ def tornado_withdrawals_to(chain: str, recipients: List[str]) -> Dict[str, List[
     finally:
         c.close()
     return out
+
+
+# ---------------------------------------------------------------- Chainflip
+# Swaps (spec chainflip-swaps): one row per deposit hash or id, the trimmed answer as JSON,
+# at most SWAP_PAYLOAD_MAX bytes.
+
+def chainflip_get(key: str) -> Optional[Dict[str, Any]]:
+    """{state, swap_id, fetched_at, answer} stored for a deposit hash or id, or None."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT state, swap_id, fetched_at, answer FROM chainflip_swaps WHERE deposit_hash=?",
+                            (key,)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        answer = json.loads(row[3] or "{}")
+    except ValueError:
+        return None
+    return {"state": row[0], "swap_id": row[1], "fetched_at": row[2], "answer": answer}
+
+
+def chainflip_put(keys: List[str], swap_id: str, state: str, answer: dict) -> bool:
+    """Store a finished swap under every key given; False when the answer is over the cap."""
+    payload = json.dumps(answer, separators=(",", ":"))
+    if len(payload.encode("utf-8")) > SWAP_PAYLOAD_MAX:
+        return False
+    now = int(time.time())
+    c = _conn()
+    try:
+        c.executemany("INSERT OR REPLACE INTO chainflip_swaps(deposit_hash,swap_id,state,answer,fetched_at) "
+                      "VALUES (?,?,?,?,?)", [(k, swap_id, state, payload, now) for k in dict.fromkeys(keys) if k])
+        c.commit()
+    finally:
+        c.close()
+    return True

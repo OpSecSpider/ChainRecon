@@ -408,7 +408,8 @@ def _md_cuts(d: dict) -> List[str]:
             + [f"- {_code(c['address'])}: {_cut_text(c)}\n" for c in cuts])
 
 
-_LINKS_INTRO = ("THORChain's or MAYAChain's own record of each swap, read from its Midgard: where the funds went on the "
+_LINKS_INTRO = ("THORChain's, MAYAChain's or Chainflip's own record of each swap, read from its Midgard or "
+                "Chainflip's status API: where the funds went on the "
                 "other chain. A link, not a heuristic and not a label; no address gets risk points from it. "
                 "Check the payout transaction on the destination chain before relying on it.")
 

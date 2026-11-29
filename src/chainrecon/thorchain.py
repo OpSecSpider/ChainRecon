@@ -54,11 +54,19 @@ PROTOCOLS = {
 MEMO_ORDER = (THORCHAIN, MAYACHAIN)
 
 
+# Chainflip (chainflip.py) shares the line and finding shapes but not Midgard
+OTHER_NAMES = {"chainflip": "Chainflip"}
+
+
 def pname(protocol: Optional[str]) -> str:
+    if protocol in OTHER_NAMES:
+        return OTHER_NAMES[protocol]
     return PROTOCOLS.get(protocol or THORCHAIN, PROTOCOLS[THORCHAIN])["name"]
 
 
 def source_text(protocol: Optional[str]) -> str:
+    if protocol == "chainflip":
+        return "Chainflip's own record of the swap, read from its status API"
     return f"{pname(protocol)}'s own record of the swap, read from Midgard"
 
 DEPOSIT, PAYOUT, OTHER = "deposit", "payout", "other"
@@ -321,7 +329,12 @@ def follow_command(leg: Dict) -> Optional[str]:
 
 def _money(leg: Dict) -> str:
     amt = leg.get("amount")
-    n = f"{amt:.8f}".rstrip("0").rstrip(".") if isinstance(amt, float) else "?"
+    if isinstance(amt, float):
+        n = f"{amt:.8f}".rstrip("0").rstrip(".")
+    elif leg.get("raw"):
+        n = f"{leg['raw']} (units unknown)"
+    else:
+        n = "?"
     return f"{n} {leg['symbol']}"
 
 

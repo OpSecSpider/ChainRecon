@@ -411,6 +411,18 @@ def _load() -> None:
                          "entity": entity[proto], "source_kind": "research",
                          "source": "; ".join(x for x in (thorchain.router_source(proto), seen, cur) if x),
                          "added": thorchain._router_doc.get("fetched") or ""}
+    # Chainflip Vaults (spec chainflip-swaps): curated bridge labels from the shipped list,
+    # entity "chainflip" of GraphSense's ActorPack
+    from chainrecon import chainflip
+    for v in chainflip.vault_entries():
+        a = str(v.get("address") or "").lower()
+        if a and a not in merged and _valid(a):
+            seen = f"seen {v['first_seen']} to {v['last_seen']}" if v.get("first_seen") else ""
+            how = "Bitcoin vault of one Chainflip epoch" if v.get("kind") == "btc-vault" else "Vault contract"
+            merged[a] = {"name": "Chainflip: Vault", "type": "bridge", "chain": v.get("chain"),
+                         "entity": "chainflip", "source_kind": "research",
+                         "source": "; ".join(x for x in (chainflip.vault_source(), how, seen) if x),
+                         "added": chainflip._doc.get("fetched") or ""}
     _KNOWN = merged
     _PARTIAL = _load_partials()
 
