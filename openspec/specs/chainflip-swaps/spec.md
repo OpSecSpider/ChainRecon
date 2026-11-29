@@ -6,7 +6,7 @@ Chainflip, a cross-chain swap protocol without memos, takes deposits at its Vaul
 ## Requirements
 
 ### Requirement: Chainflip transactions recognised from chain data
-ChainRecon SHALL treat as a Chainflip deposit a transfer to a Chainflip Vault in the shipped list (eth, arbitrum, bsc, tron), a transfer into an address whose history read in the same run passes that asset on to a Vault (channel deposit), and a btc transaction whose output 1 is an `OP_RETURN` with Chainflip's version byte and no THORChain-style memo. A transfer from a Vault SHALL be a Chainflip payout. No extra history SHALL be fetched to find channel deposits.
+ChainRecon SHALL treat as a Chainflip deposit a transfer to a Chainflip Vault in the shipped list (eth, arbitrum, bsc, tron), a transfer into an address whose history read in the same run passes that asset on to a Vault (channel deposit), and a btc transaction whose output 1 is an `OP_RETURN` with Chainflip's version byte and no THORChain-style memo. The shipped list's Bitcoin entries SHALL include each epoch's vault and its vault-swap address (the address Bitcoin vault swaps are paid into). A transfer from a Vault, a Bitcoin vault or a Bitcoin vault-swap address SHALL be a Chainflip payout. No extra history SHALL be fetched to find channel deposits.
 
 #### Scenario: Vault swap on Ethereum
 - **GIVEN** an address's history has a transfer to `0xf5e10380213880111522dd0efd3dbb45b9f62bcc`
@@ -25,6 +25,11 @@ ChainRecon SHALL treat as a Chainflip deposit a transfer to a Chainflip Vault in
 #### Scenario: THORChain memo is not Chainflip
 - **WHEN** a btc transaction's `OP_RETURN` is a THORChain-style memo
 - **THEN** Chainflip is not asked about it
+
+#### Scenario: Payout from a vault-swap address
+- **GIVEN** a traced Bitcoin address received funds in a transaction whose only input is a Chainflip vault-swap address in the shipped list
+- **WHEN** the user runs `chainrecon trace bc1q… --chain btc --direction in`
+- **THEN** the line says it is a Chainflip payout whose source swap cannot be looked up by payout hash, the vault-swap address is not followed, and nothing is sent to Chainflip
 
 ### Requirement: Chainflip swap legs shown as Chainflip's record
 ChainRecon SHALL show a Chainflip swap's other side (chain, address, asset, amount, transaction hash, state) as Chainflip's record with the host used, as a finding of kind `link` with method `chainflip-status`, with no label and no risk score. Refunds and failed swaps SHALL say so. Legs on chains ChainRecon does not read SHALL carry that note and no trace command.
