@@ -24,6 +24,8 @@ ORDER = {c: i for i, c in enumerate(WEIGHTS)}
 
 # the FBI's attribution of Lazarus wallets: not a sanction, but DPRK and a hack
 FBI_DATASET = "os-us_fbi_lazarus_crypto"
+# law-enforcement citations of the hack catalogue (add-incident-address-labels)
+LE_DATASET = "hacks-le"
 # Israel's NBCTF orders are seizures against terror financing (design decision 3)
 TERROR_DATASETS = {"os-il_mod_crypto"}
 # OFAC programme codes for terrorism; UK regulations are matched by their title
@@ -124,6 +126,7 @@ def official_entries(rows: List[dict]) -> List[dict]:
     """Categories from official rows, whatever label is shown (design decision 4):
     every current sanctions row — hidden ones too, marked — gives `sanctions` and
     its programme's `dprk` / `terrorism`; the FBI list gives `dprk` and `hack`;
+    a hack catalogue law-enforcement citation gives `hack` and, for DPRK, `dprk`;
     an OpenSanctions row whose holder the FBI list also names gives `dprk`."""
     from chainrecon.labels import bulk
     out: List[dict] = []
@@ -146,6 +149,12 @@ def official_entries(rows: List[dict]) -> List[dict]:
         elif r["dataset"] == FBI_DATASET and not hidden:
             b = "FBI Lazarus attribution"
             out += [entry("dprk", r["dataset"], b), entry("hack", r["dataset"], b)]
+        elif r["dataset"] == LE_DATASET and not hidden:
+            # the hack catalogue's law-enforcement citations (add-incident-address-labels
+            # decision 5): `hack`, and `dprk` when law enforcement attributes the incident to DPRK
+            if r.get("dprk"):
+                out.append(entry("dprk", r["dataset"], r["basis"]))
+            out.append(entry("hack", r["dataset"], r["basis"]))
     return out
 
 

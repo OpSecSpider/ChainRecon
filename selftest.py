@@ -14352,6 +14352,47 @@ finally:
     hacks218.PATH = old218; hacks218._reset()
 
 
+section("220. hacks-le risk: a Bybit PSA address scores 100 with dprk and hack whatever label is shown, a hidden row gives nothing, a non-DPRK attribution gives hack only, a small payment to it is never cut (add-incident-address-labels 2.1)")
+from chainrecon import assess as assess220
+hacks218._reset(); bulk219._reset()
+c220 = labels219.risk_categories(BY219)
+check("a Bybit PSA address: dprk and hack from hacks-le, basis naming the PSA, score 100",
+      [(e["category"], e["dataset"]) for e in c220] == [("dprk", "hacks-le"), ("hack", "hacks-le")]
+      and "FBI/IC3 PSA I-022625-PSA" in c220[0]["basis"] and labels219.risk_score(BY219) == 100, str(c220))
+labels219._load()
+saved220 = labels219._KNOWN.get(BY219.lower())
+labels219._KNOWN[BY219.lower()] = {"name": "Curated exchange", "type": "exchange", "source": "fixture",
+                                   "source_kind": "research"}
+try:
+    k220 = labels219.lookup(BY219)
+    check("under a curated exchange label the type stays exchange and dprk and hack stay",
+          k220["type"] == "exchange" and {"dprk", "hack"} <= {e["category"] for e in k220["risk_categories"]},
+          str(k220))
+finally:
+    labels219._KNOWN.pop(BY219.lower(), None)
+    if saved220:
+        labels219._KNOWN[BY219.lower()] = saved220
+bulk219.hide(BY219, "hacks-le", "test")
+try:
+    check("hidden on this machine: no category from hacks-le",
+          not [e for e in labels219.risk_categories(BY219) if e["dataset"] == "hacks-le"])
+finally:
+    bulk219.unhide(BY219)
+hacks218.PATH = dir218 / "hacks.json"; hacks218._reset()
+try:
+    check("a non-DPRK attribution gives hack only",
+          [e["category"] for e in labels219.risk_categories("0x" + "a1" * 20)] == ["hack"])
+finally:
+    hacks218.PATH = old218; hacks218._reset()
+ME220 = "0x" + "c3" * 20
+rows220 = [{"from": ME220, "to": "0x" + f"{i:040x}", "value": 10.0 + i, "timestamp": i, "hash": f"h{i}"}
+           for i in range(1, 40)] + [{"from": ME220, "to": BY219, "value": 0.0001, "timestamp": 99, "hash": "h99"}]
+sig220 = [x for x in assess220.exposure_signals(ME220, rows220, 3) if "DPRK" in x.name]
+check("a 0.0001 ETH payment to a Bybit PSA address, 40th by value, gives 'sent to DPRK-attributed' with the PSA basis",
+      len(sig220) == 1 and sig220[0].name == "sent to DPRK-attributed" and BY219 in sig220[0].observed
+      and "FBI/IC3 PSA I-022625-PSA" in sig220[0].observed, str([(x.name, x.observed) for x in sig220]))
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

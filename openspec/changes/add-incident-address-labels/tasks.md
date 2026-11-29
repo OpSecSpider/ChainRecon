@@ -7,7 +7,7 @@
 
 ## 2. Risk
 
-- [ ] 2.1 `risk.official_entries` (design 5): `hack` and `dprk` with basis; none when hidden; DPRK only for a law-enforcement attribution. Verify: selftest — Bybit address risk 100 with `dprk` and `hack`; same under a curated `known.json` exchange label; a record attributed to a non-DPRK actor gives `hack` only; the exposure check reports a 0.0001 ETH payment to a Bybit PSA address as "DPRK-attributed".
+- [x] 2.1 `risk.official_entries` (design 5): `hack` and `dprk` with basis; none when hidden; DPRK only for a law-enforcement attribution. Verify: selftest — Bybit address risk 100 with `dprk` and `hack`; same under a curated `known.json` exchange label; a record attributed to a non-DPRK actor gives `hack` only; the exposure check reports a 0.0001 ETH payment to a Bybit PSA address as "DPRK-attributed".
 
 ## 3. Outputs
 

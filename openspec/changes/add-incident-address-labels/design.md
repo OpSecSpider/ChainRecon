@@ -35,7 +35,7 @@ In `risk.official_entries`, a non-hidden `hacks-le` row gives:
 - `hack`, basis "<attribution by short form>: <record name> (<role up to ;>)", e.g. "FBI PSA I-022625-PSA: Bybit (operated by or closely connected to TraderTraitor (FBI))". The short form is the source's own label from the record (`sources[].title` up to the first `:`), falling back to "law enforcement".
 - `dprk` when `attribution.actor` starts with "DPRK" and `attribution.url` is a `law-enforcement` or `court` source of the record. WazirX's attribution ("based on industry analysis") is law enforcement too, but WazirX has no address block, so nothing changes there.
 
-Several blocks or incidents for one address give one entry per incident; `risk.ordered` already drops exact duplicates.
+Several blocks or incidents for one address give one entry each, and `risk.ordered` keeps one entry per category (the first not hidden): an OFAC or FBI-list row of the same address comes first and names the basis; the shown `hacks-le` label's own `hack` (from its category) comes after the official entry and is dropped.
 
 ### 6. What the user sees
 

@@ -25,3 +25,11 @@ Section 182's fixture block now carries `"labels": false`: under this change a l
 **Reference cases re-accepted early** (otherwise selftest 74 fails from 1.2 on): `refresh_reference_cases.py --expect bybit-2025 ronin-2022 dmm-2024`. Bybit: the three 10,000 ETH recipients 0x09278b36…, 0x0e8c1e28…, 0x140c9ab9… are PSA addresses — now 🔴 with the hacks-le name, type scam, three `attribution` findings; tree shape and amounts unchanged (the trace still continues past them). Ronin and DMM byte-identical. Task 3.2 re-checks after 2.1/3.1.
 
 Selftest section 219 (6 checks); 1879/0.
+
+## 2.1 Risk (2026-11-28)
+
+`risk.official_entries`: a non-hidden `hacks-le` row gives `dprk` (when its row's `dprk` flag is set) and `hack`, both with the row's `basis`, e.g. "FBI/IC3 PSA I-022625-PSA: Bybit (operated by or closely connected to TraderTraitor (FBI))". `risk.LE_DATASET`. Design decision 5 corrected: `risk.ordered` keeps one entry per category, so several incidents on one address show the first.
+
+`label 0xf03AfB…F0b1` now: risk 100/100 — dprk (FBI/IC3 PSA …), hack. The counterparty check needed no change: it asks `labels.risk_categories` for every counterparty.
+
+Selftest section 220 (5 checks); 1884/0.
