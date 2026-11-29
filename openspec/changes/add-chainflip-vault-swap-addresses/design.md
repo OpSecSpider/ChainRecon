@@ -19,7 +19,7 @@ While `history_ends` pages a vault (it already reads every transaction), the too
 1. address stats (`/address/{a}`, one request): fewer than 20 transactions → a swept deposit address, skipped;
 2. its full history is paged (it is needed for first/last seen anyway); incoming transactions (the address in outputs, not in inputs) whose output 1 is an `OP_RETURN` with payload starting `0x01` are counted; at least half of the incoming ones → vault-swap address (`classify`). A vault's own incoming transactions are its rotation and sweeps, never vault swaps.
 
-At most one vault-swap address is expected per epoch; more than one is written and reported, not dropped.
+Live, each epoch has several (2–5 seen: one with 1,400–2,200 transactions, the rest 20–400); all are written, each naming its vault.
 
 ### 3. Re-checking `btc-vault` entries
 
@@ -27,7 +27,7 @@ The same test runs on every existing `btc-vault` entry. An entry that passes ste
 
 ### 4. Pace and resume
 
-`_mempool` waits at least `--mempool-pace` seconds (default 1.5) between requests; after a 429 it waits 30, 60, 90… seconds up to 8 tries. After each address is fully paged its entry is written to a checkpoint file (`tools/.chainflip_vaults.partial.json`, ignored by git); `--resume` loads it and skips addresses already done. The checkpoint is deleted after `--write` succeeds.
+`_mempool` waits at least `--mempool-pace` seconds (default 1.5) between requests; after a 429 it waits 30, 60, 90… seconds up to 8 tries. `--esplora` points the tool at another Esplora host with its own limit; `--checkpoint` and `--reverse` let a second run page the list from the oldest vault in parallel, and `--resume` merges every `.chainflip_vaults.partial*.json`. Live 2026-11-28 blockstream.info answered 429 for 18 minutes at a time after about 40 minutes of 2 s pacing, so the parallel run there helped only for the three oldest epochs. After each address is fully paged its entry is written to a checkpoint file (`tools/.chainflip_vaults.partial.json`, ignored by git, stats of skipped candidates included); `--resume` loads it and skips addresses already done. The checkpoint is deleted after `--write` succeeds.
 
 ## Risks
 
