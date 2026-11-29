@@ -7,7 +7,7 @@
 
 ## 2. Recognition
 
-- [ ] 2.1 `chainflip.py` loads `btc-vault-swap` entries as vaults; `labels why` says "Bitcoin vault-swap address of one Chainflip epoch" and names its vault. Verify: selftest — a payout spending only a vault-swap address is a Chainflip payout and sends nothing; the address is not followed; exactly one `current` Bitcoin entry; every `btc-vault-swap` names a `btc-vault` in the file.
+- [x] 2.1 `chainflip.py` loads `btc-vault-swap` entries as vaults; `labels why` says "Bitcoin vault-swap address of one Chainflip epoch" and names its vault. Verify: selftest — a payout spending only a vault-swap address is a Chainflip payout and sends nothing; the address is not followed; exactly one `current` Bitcoin entry; every `btc-vault-swap` names a `btc-vault` in the file.
 
 ## 3. Live run and file
 

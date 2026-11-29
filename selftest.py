@@ -14492,6 +14492,31 @@ check("checkpoint: a paged address is kept on disk; a second pass pages nothing 
 rcv222._ckpt.clear()
 
 
+section("223. Chainflip vault-swap addresses are vaults: a payout spending only one is Chainflip's, is_vault (which the trace never expands) holds, labels why names its vault; the shipped file ties each to a listed vault (add-chainflip-vault-swap-addresses 2.1)")
+VS223 = "bc1p" + "w" * 58
+VS_ME223 = "bc1q" + "m" * 38
+ent223 = {"chain": "btc", "address": VS223, "kind": "btc-vault-swap", "vault": CF_BTC_VAULT,
+          "first_seen": "2026-11-18 22:16", "last_seen": "2026-11-21 16:32"}
+check("labels why: a vault-swap address says what it is and names its vault; a vault and a contract keep their text",
+      cf212.vault_how(ent223) == f"Bitcoin vault-swap address of one Chainflip epoch (beside vault {CF_BTC_VAULT})"
+      and cf212.vault_how({"kind": "btc-vault"}) == "Bitcoin vault of one Chainflip epoch"
+      and cf212.vault_how({"kind": "vault-contract"}) == "Vault contract")
+had223 = VS223 in cf212._vaults.get("btc", set())
+cf212._vaults.setdefault("btc", set()).add(VS223)
+try:
+    check("a row from a vault-swap address is a Chainflip payout; a row into it from the traced address is a deposit",
+          cf212.row_kind({"from": VS223, "to": VS_ME223, "value": 0.4, "hash": "41" * 32}, "btc", VS_ME223) == "payout"
+          and cf212.row_kind({"from": VS_ME223, "to": VS223, "value": 0.4, "hash": "42" * 32}, "btc", VS_ME223) == "deposit"
+          and cf212.is_vault(VS223.upper(), "btc") and not cf212.is_vault(VS223, "eth"))
+finally:
+    if not had223:
+        cf212._vaults["btc"].discard(VS223)
+vs223 = [v for v in v212 if v.get("kind") == "btc-vault-swap"]
+vaults223 = {v["address"] for v in v212 if v.get("kind") == "btc-vault"}
+check("shipped file: every vault-swap address names a listed Bitcoin vault, is never current, has first/last seen; kinds are known",
+      all(v.get("vault") in vaults223 and not v.get("current") and v.get("first_seen") and v.get("last_seen") for v in vs223)
+      and {v.get("kind") for v in v212} <= {"vault-contract", "btc-vault", "btc-vault-swap"}, str(vs223[:2]))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

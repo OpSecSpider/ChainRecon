@@ -352,9 +352,11 @@ def main() -> None:
         _ckpt_load()
 
     old = []
-    if a.merge and OUT.exists():
+    if (a.merge or a.recheck) and OUT.exists():
         old = [v for v in json.loads(OUT.read_text(encoding="utf-8")).get("vaults") or [] if v.get("chain") == "btc"]
     if a.recheck:
+        if not any(v.get("kind") == "btc-vault" for v in old):
+            sys.exit(f"--recheck: no Bitcoin vaults in {OUT}; nothing written")
         btc = recheck(old)
         old = []
     elif a.start:

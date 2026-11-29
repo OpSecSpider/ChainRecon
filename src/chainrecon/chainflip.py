@@ -89,13 +89,25 @@ def vault_entries() -> List[Dict]:
     return list(_doc.get("vaults") or [])
 
 
+def vault_how(entry: Dict) -> str:
+    """What a vault-list entry is, for `labels why`: a Vault contract, one epoch's Bitcoin vault,
+    or one epoch's Bitcoin vault-swap address (add-chainflip-vault-swap-addresses)."""
+    kind = entry.get("kind")
+    if kind == "btc-vault":
+        return "Bitcoin vault of one Chainflip epoch"
+    if kind == "btc-vault-swap":
+        v = str(entry.get("vault") or "")
+        return "Bitcoin vault-swap address of one Chainflip epoch" + (f" (beside vault {v})" if v else "")
+    return "Vault contract"
+
+
 def vault_source() -> str:
     _load()
     return str(_doc.get("source") or "")
 
 
 def is_vault(address: str, chain: str) -> bool:
-    """A Chainflip Vault (contract or Bitcoin vault) in the shipped list, on this chain."""
+    """A Chainflip Vault (contract, Bitcoin vault or Bitcoin vault-swap address) in the shipped list, on this chain."""
     _load()
     return bool(address) and _norm(address, chain) in _vaults.get(chain, set())
 
