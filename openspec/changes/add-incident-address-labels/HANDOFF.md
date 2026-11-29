@@ -57,3 +57,15 @@ No address outside the PSA list with its own stored history pays a cited address
 ## 4.2 Docs (2026-11-28)
 
 README "Hack incidents": what labels (law-enforcement/court blocks → `hacks-le`, ranking, risk, how to hide) and what stays context; the usage-policy paragraph. `openspec/docs/architecture.md`: `hacks.py` layer line, lookup order item 2, the Hack incidents paragraph, resource limits (index ~75 ms). `ЛОКАЛЬНІ-ЗМІНИ.md`: the change in Ukrainian with the live numbers.
+
+## 4.3 Full checks (2026-11-28)
+
+- `PYTHONPATH=src .venv/bin/python3 selftest.py` under `env -i` (PATH and HOME only, no API keys): 1889 passed, 0 failed.
+- `openspec validate add-incident-address-labels --strict`: valid.
+- `openspec validate --specs --strict`: 26 passed, 0 failed.
+
+All tasks 1.1–4.3 done.
+
+## Next
+
+Archive the change (sync specs: hack-incidents, risk-scoring, address-labels) and merge `feat/incident-address-labels` into `main` when the owner asks.
