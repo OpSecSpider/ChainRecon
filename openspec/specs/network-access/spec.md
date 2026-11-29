@@ -7,14 +7,14 @@ ChainRecon reads public blockchain data from third-party APIs. Which hosts it co
 ## Requirements
 
 ### Requirement: Known hosts only
-ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md` ("Chains and their sources"): during analysis the chain APIs, price APIs, explorer-tag services, the freeze-check RPC, gateway.liquify.com and midgard.mayachain.info (Midgard); other hosts only on the commands that need them. `CHAINRECON_SOLANA_RPC`, `CHAINRECON_ETH_RPC`, `CHAINRECON_MIDGARD_URL` and `CHAINRECON_MAYA_MIDGARD_URL` SHALL replace their default.
+ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md` ("Chains and their sources"): during analysis the chain APIs, price APIs, explorer-tag services, the freeze-check RPC, gateway.liquify.com and midgard.mayachain.info (Midgard), chainflip-swap.chainflip.io; other hosts only on the commands that need them. `CHAINRECON_SOLANA_RPC`, `CHAINRECON_ETH_RPC`, `CHAINRECON_MIDGARD_URL`, `CHAINRECON_MAYA_MIDGARD_URL` and `CHAINRECON_CHAINFLIP_URL` SHALL replace their default.
 
 #### Scenario: Label lists only on request
 - **WHEN** the user runs any command other than `update-labels`
 - **THEN** raw.githubusercontent.com, okx.com and data.opensanctions.org are not contacted
 
 #### Scenario: Tracing a Bitcoin address
-- **WHEN** the user runs `chainrecon trace bc1q… --chain btc` on an address with no THORChain or MAYAChain transaction
+- **WHEN** the user runs `chainrecon trace bc1q… --chain btc` on an address with no THORChain, MAYAChain or Chainflip transaction
 - **THEN** history comes from mempool.space and prices from api.coingecko.com, and no other host is contacted
 
 #### Scenario: Token prices
@@ -36,6 +36,14 @@ ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md
 #### Scenario: Own Midgard
 - **WHEN** `CHAINRECON_MIDGARD_URL` or `CHAINRECON_MAYA_MIDGARD_URL` is set
 - **THEN** that protocol's Midgard requests go to that URL instead of its default host
+
+#### Scenario: Chainflip swap in a trace
+- **WHEN** a trace passes a transfer to Chainflip's Ethereum Vault
+- **THEN** chainflip-swap.chainflip.io is asked about that transaction hash only
+
+#### Scenario: Own Chainflip endpoint
+- **WHEN** `CHAINRECON_CHAINFLIP_URL` is set
+- **THEN** Chainflip status requests go to that URL instead of chainflip-swap.chainflip.io
 
 ### Requirement: OpenSanctions only with its flag
 data.opensanctions.org SHALL be contacted only by `update-labels --opensanctions`, and only with GET requests for public dataset files on that host; no address, key or user data SHALL be sent to it.
