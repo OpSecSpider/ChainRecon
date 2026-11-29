@@ -16,7 +16,7 @@
 
 ## 4. Live, docs, checks
 
-- [ ] 4.1 Live on the owner's labels database (no network): `label` and `labels why` on a Bybit, a Binance and a Harmony address; `hacks show stake-2023` (FBI list and `hacks-le` both present); `profile --offline` of an address with stored transfers to a PSA address; counts per incident in HANDOFF.md.
+- [x] 4.1 Live on the owner's labels database (no network): `label` and `labels why` on a Bybit, a Binance and a Harmony address; `hacks show stake-2023` (FBI list and `hacks-le` both present); `profile --offline` of an address with stored transfers to a PSA address; counts per incident in HANDOFF.md.
 - [ ] 4.2 Docs: README (hack incidents section: which citations label, how to hide or correct), `openspec/docs/architecture.md` (Labels, lookup order, resource limits), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
 - [ ] 4.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-incident-address-labels --strict`, `openspec validate --specs --strict`; HANDOFF.md.
 

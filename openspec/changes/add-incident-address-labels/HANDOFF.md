@@ -43,3 +43,13 @@ Selftest section 221 (6 checks); 1889/0.
 ## 3.2 Reference cases (2026-11-28)
 
 `refresh_reference_cases.py --expect bybit-2025 ronin-2022 dmm-2024` after 2.1 and 3.1: all three expected.json byte-identical to the versions accepted in 1.2 (git shows no change). Bybit's diff against main stays the one in 1.2: three PSA recipients (0x09278b36…, 0x0e8c1e28…, 0x140c9ab9…) labelled scam with the hacks-le name and three `attribution` findings; tree, amounts and facts (fan-out, reaches-any) unchanged. Selftest section 74 passes.
+
+## 4.1 Live check (2026-11-28, owner's labels and transfers databases, no network)
+
+`labels.lookup` over all 967 cited addresses: 0.2 s; building the index: 75 ms. Shown label per incident: binance-2026 628 hacks-le, bybit-2025 51 hacks-le, harmony-2022 255 hacks-le, stake-2023 33 `os-us_fbi_lazarus_crypto` (the FBI list names a holder, so it wins the tie as designed; categories the same). Every one scores 100 with `dprk` and `hack`. Samples per chain (binance btc/eth/sol, bybit eth, harmony btc/eth, stake bsc/btc/eth/polygon) all checked.
+
+`labels why 0xf03AfB…F0b1` (Bybit): hacks-le row "shown" with the PSA page, incident line "… per https://www.ic3.gov/PSA/2025/PSA250226 — labelled (law-enforcement source)", risk 100 — dprk (FBI/IC3 PSA I-022625-PSA: Bybit (…)), hack.
+
+`--offline profile 0x47666Fab…86E2 --chain eth` (Bybit's first-hop address, not itself in the PSA; 42 stored transfers, ETH key loaded from `zsh -ic` but no request made): top counterparties are 🔴 PSA addresses with the hacks-le name. `--offline report` of the same address (2.3 s): assessment signals "sent to DPRK-attributed" — 390,007.51 ETH to 41 PSA wallets — and "received from DPRK-attributed" — 271.58 ETH from 1; risk 100. Before this change the same report had no DPRK signal. The report files written to ~/chainrecon-reports were removed after the check.
+
+No address outside the PSA list with its own stored history pays a cited address with value above zero except 0x47666Fab… (owner's store: zero-value poisoning rows into 0x51e9…135d only).
