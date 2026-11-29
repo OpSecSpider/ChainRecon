@@ -33,3 +33,9 @@ Selftest section 219 (6 checks); 1879/0.
 `label 0xf03AfB…F0b1` now: risk 100/100 — dprk (FBI/IC3 PSA …), hack. The counterparty check needed no change: it asks `labels.risk_categories` for every counterparty.
 
 Selftest section 220 (5 checks); 1884/0.
+
+## 3.1 Outputs (2026-11-28)
+
+Cited catalogue rows carry `labels` (true for a law-enforcement/court block, false for known.json and other blocks). `hacks.describe`, `tie_text` and the HTML tie add "— labelled (law-enforcement source)" (`hacks.LABELS_NOTE`). `hacks.CONTEXT_NOTE` replaces "an incident is context: it adds no label and no risk" in `labels why` and `hacks show`; `CASE_NOTE` and the `hacks` command help say law-enforcement and court citations label (dataset hacks-le). `hacks show`: Link column "cited · labels"; JSON rows have `labels`. Old checks in sections 181/182 now match the new note.
+
+Selftest section 221 (6 checks); 1889/0.

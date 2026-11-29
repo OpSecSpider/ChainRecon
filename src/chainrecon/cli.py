@@ -869,7 +869,7 @@ def labels_why(
         if any(inc["link"] == "name" for inc in incs):
             console.print(f"  [dim]{escape(hacks_mod.LINK_CAVEAT)}[/dim]")
         if incs:
-            console.print("  [dim]an incident is context: it adds no label and no risk; "
+            console.print(f"  [dim]{escape(hacks_mod.CONTEXT_NOTE)}; "
                           "`chainrecon hacks show ID` lists its sources[/dim]")
     def sources():
         # every source that knows the address, the shown one first; imported text
@@ -1730,7 +1730,8 @@ def mixers_grow(
 
 
 hacks_app = typer.Typer(help="Hack incidents: a curated catalogue with primary sources and the addresses they cite. "
-                              "Context only: an incident never adds a label or changes a risk score.")
+                              "Law-enforcement and court citations label their addresses (dataset hacks-le); "
+                              "name links and other citations are context only.")
 app.add_typer(hacks_app, name="hacks")
 
 
@@ -1833,7 +1834,8 @@ def hacks_show(
                 frm = f"{r['via']}: {r['role']} — {r['source']}"
             else:
                 frm = f"{r['via']} \"{r['upstream_name']}\""
-            t.add_row(Text(untrusted.plain(r["address"])), "cited" if r["link"] == "cited" else "linked by name",
+            link = ("cited · labels" if r.get("labels") else "cited") if r["link"] == "cited" else "linked by name"
+            t.add_row(Text(untrusted.plain(r["address"])), link,
                       Text(untrusted.plain(frm)))
         console.print(t)
     if more:
@@ -1843,7 +1845,7 @@ def hacks_show(
     if ad["ambiguous"]:
         console.print(Text(f"  {ad['ambiguous']:,} hack labels match this incident and another by name; "
                            "linked to neither", style="dim"))
-    console.print(Text("  Context only: an incident adds no label and changes no risk score.", style="dim"))
+    console.print(Text(f"  {hacks_mod.CONTEXT_NOTE}.", style="dim"))
 
 
 store_app = typer.Typer(help="Inspect and manage locally stored chain data.")

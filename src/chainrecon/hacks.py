@@ -233,10 +233,11 @@ def _cited_index() -> Dict[str, List[dict]]:
                 for ch, lst in b.items():
                     if ch in BLOCK_FIELDS:
                         continue
+                    labels_ = labelling_source(r, b) is not None
                     for a in lst:
                         idx.setdefault(a.lower(), []).append(
                             {"incident": r["id"], "address": a, "chain": ch, "link": "cited",
-                             "via": "catalogue", "source": b["source"], "role": b["role"]})
+                             "via": "catalogue", "source": b["source"], "role": b["role"], "labels": labels_})
         seed = json.loads((Path(labels.__file__).parent / "known.json").read_text(encoding="utf-8"))
         one_chain = {r["id"]: r["chains"][0] for r in catalogue() if len(r["chains"]) == 1}
         for a, v in seed.items():
@@ -245,7 +246,8 @@ def _cited_index() -> Dict[str, List[dict]]:
                 chain = v.get("chain") or one_chain.get(v["incident"], "")
                 idx.setdefault(a.lower(), []).append(
                     {"incident": v["incident"], "address": a, "chain": chain, "link": "cited",
-                     "via": "known.json", "source": str(v.get("source") or ""), "role": str(v.get("name") or "")})
+                     "via": "known.json", "source": str(v.get("source") or ""), "role": str(v.get("name") or ""),
+                     "labels": False})
         _CITED = idx
     return _CITED
 
@@ -471,6 +473,10 @@ def for_address(address: str) -> List[dict]:
     return out
 
 
+LABELS_NOTE = "labelled (law-enforcement source)"
+CONTEXT_NOTE = ("name links, known.json citations and victim or vendor citations are context: they add no label "
+                "and no risk; a law-enforcement or court citation labels the address (dataset hacks-le)")
+
 LINK_CAVEAT = "linked by name — the upstream label's name matches the incident; not checked against a post-mortem"
 
 
@@ -483,7 +489,8 @@ def describe(row: dict) -> str:
     if row["link"] == "cited" and row["via"] == "known.json":
         return f"{head} — cited in known.json"
     if row["link"] == "cited":
-        return f"{head} — cited in the catalogue: {row['role']}, per {row['source']}"
+        line = f"{head} — cited in the catalogue: {row['role']}, per {row['source']}"
+        return f"{line} — {LABELS_NOTE}" if row.get("labels") else line
     return f'{head} — linked by name from {row["via"]} "{row["upstream_name"]}"'
 
 
@@ -544,8 +551,10 @@ def touched(places: List[dict], limit: int = MAX_CASE_INCIDENTS) -> dict:
     return {"incidents": out[:limit], "more": max(0, len(out) - limit)}
 
 
-CASE_NOTE = ("Incidents come from ChainRecon's curated catalogue and the local labels database. They are context: "
-             "they add no label and change no risk score. An address missing here may still come from a hack.")
+CASE_NOTE = ("Incidents come from ChainRecon's curated catalogue and the local labels database. Name links, "
+             "known.json citations and victim or vendor citations are context: they add no label and change no risk "
+             "score. A law-enforcement or court citation also labels the address (dataset hacks-le). An address "
+             "missing here may still come from a hack.")
 
 
 def tie_text(t: dict) -> str:
@@ -554,6 +563,8 @@ def tie_text(t: dict) -> str:
         how = "cited in known.json"
     elif t["link"] == "cited":
         how = f"cited in the catalogue: {t.get('role')}, per {t.get('source')}"
+        if t.get("labels"):
+            how += f" — {LABELS_NOTE}"
     else:
         how = f'linked by name from {t["via"]} "{t.get("upstream_name")}"'
     return f"{t['where']} — {how}" if t.get("where") else how

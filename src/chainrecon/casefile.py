@@ -366,12 +366,13 @@ def _domains_html(dd: dict) -> List[str]:
 
 def _tie_html(t: dict) -> str:
     """How a case address is tied to an incident; upstream names escaped, the source URL through _safe_url."""
+    from chainrecon import hacks
     if t["link"] == "cited" and t["via"] == "known.json":
         return "cited in known.json"
     if t["link"] == "cited":
         src = str(t.get("source") or "")
         return (f"cited in the catalogue: {_e(t.get('role'))}, per <a href=\"{_e(_safe_url(src))}\" target=\"_blank\" "
-                f"rel=\"noopener\">{_e(src)}</a>")
+                f"rel=\"noopener\">{_e(src)}</a>" + (f" — {_e(hacks.LABELS_NOTE)}" if t.get("labels") else ""))
     return (f"linked by name from {_e(t['via'])} &quot;{_e(t.get('upstream_name'))}&quot; "
             "<span class='muted'>(not checked against a post-mortem)</span>")
 

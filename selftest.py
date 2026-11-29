@@ -12145,7 +12145,7 @@ try:
           and "catalogue: held funds — https://example.gov/n" in st181, st181[:900])
     check("show: 1,002 rows print 1,000 and \"and 2 more\", with the name-link caveat and no risk claim",
           st181.count("linked by name") >= 1000 and "and 2 more" in st181
-          and "not checked against a post-mortem" in st181 and "adds no label and changes no risk score" in st181,
+          and "not checked against a post-mortem" in st181 and "they add no label and no risk" in st181,
           st181[-400:])
     sj181 = json179.loads(run181("show", "alpha-2024", "--json").output)
     check("show --json: 1,000 rows each with its link kind, the total and how many more",
@@ -12187,7 +12187,7 @@ try:
     check("a cited address with no label: the incident line names the incident, date, id and the citing source",
           c182.exit_code == 0 and "No label for this address" in tc182
           and "incident : Alpha [b]Bridge[/b], 2024-05-02 (alpha-2024) — cited in the catalogue: held funds, per "
-              "https://example.gov/n" in tc182 and "adds no label and no risk" in tc182, tc182[:500])
+              "https://example.gov/n" in tc182 and "labelled (law-enforcement" not in tc182 and "they add no label and no risk" in tc182, tc182[:500])
     n182 = " ".join(why182(A1).output.split())
     check("a name-linked address: the line names the dataset and upstream name (printed as text) with the caveat",
           'incident : Alpha [b]Bridge[/b], 2024-05-02 (alpha-2024) — linked by name from fx-hack182 '
@@ -14391,6 +14391,39 @@ sig220 = [x for x in assess220.exposure_signals(ME220, rows220, 3) if "DPRK" in 
 check("a 0.0001 ETH payment to a Bybit PSA address, 40th by value, gives 'sent to DPRK-attributed' with the PSA basis",
       len(sig220) == 1 and sig220[0].name == "sent to DPRK-attributed" and BY219 in sig220[0].observed
       and "FBI/IC3 PSA I-022625-PSA" in sig220[0].observed, str([(x.name, x.observed) for x in sig220]))
+
+
+section("221. Outputs say which citations label: labels why, hacks show (text and JSON), case files; hostile role text inert (add-incident-address-labels 3.1)")
+hacks218._reset(); bulk219._reset()
+w221 = " ".join(Runner181().invoke(cli181.app, ["labels", "why", BY219], env={"COLUMNS": "250"}).output.split())
+check("labels why on a Bybit PSA address: the incident line ends 'labelled (law-enforcement source)', the hacks-le row "
+      "is listed with its page",
+      "per https://www.ic3.gov/PSA/2025/PSA250226 — labelled (law-enforcement source)" in w221
+      and "hacks-le" in w221 and "a law-enforcement or court citation labels the address" in w221, w221[:900])
+j221 = json218.loads(Runner181().invoke(cli181.app, ["hacks", "show", "bybit-2025", "--json"]).output)
+check("hacks show --json: the 51 PSA rows carry labels true",
+      len(j221["addresses"]) == 51 and all(r["labels"] for r in j221["addresses"]), str(j221["addresses"][:1]))
+t221 = " ".join(Runner181().invoke(cli181.app, ["hacks", "show", "ronin-2022"], env={"COLUMNS": "250"}).output.split())
+check("hacks show: a known.json citation stays 'cited' without labels, the context note is printed",
+      "cited · labels" not in t221 and "│ cited " in t221 and "they add no label and no risk" in t221, t221[-600:])
+H221 = copy218.deepcopy(G218)
+H221["addresses"][0]["role"] = "held <script>alert(1)</script> funds"
+(dir218 / "hacks.json").write_text(json218.dumps([H221]))
+hacks218.PATH = dir218 / "hacks.json"; hacks218._reset()
+try:
+    s221 = " ".join(Runner181().invoke(cli181.app, ["hacks", "show", "x-2024"], env={"COLUMNS": "250"}).output.split())
+    check("hacks show text: the court block reads 'cited · labels', the victim and labels:false blocks 'cited'",
+          s221.count("cited · labels") == 1 and s221.count("│ cited ") >= 2, s221[:1200])
+    case178.new("le221")
+    case178.add("le221", "0x" + "a1" * 20, "eth", "suspect")
+    fd221 = casefile183.collect("le221")
+    html221 = casefile183.render_html(fd221, "{}", "0" * 64, "le221-case.json")
+    sect221 = html221.split("<h2>Incidents touched</h2>", 1)[-1].split("<h2>", 1)[0]
+    check("HTML case file: the tie says labelled, the hostile role is escaped, the note names hacks-le",
+          "labelled (law-enforcement source)" in sect221 and "&lt;script&gt;" in sect221 and "<script>alert" not in sect221
+          and "hacks-le" in fd221["incidents"]["note"], sect221[:900])
+finally:
+    hacks218.PATH = old218; hacks218._reset()
 
 
 print("\n" + "=" * 72)
