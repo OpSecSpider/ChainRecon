@@ -404,8 +404,8 @@ def main() -> None:
         "source": (f"Chainflip Vaults: EVM and Tron contracts from {DOCS}; Bitcoin vaults from the change "
                    f"output of a recent BTC payout recorded by Chainflip's status API ({STATUS}), earlier ones "
                    f"walked back through each vault's first transaction (the input with at least half its value is the previous vault) on "
-                   f"mempool.space, {sum(1 for v in btc if v.get('kind') == 'btc-vault')} epochs; each epoch's vault-swap address "
-                   f"(spent with the vault, its incoming transactions mostly Bitcoin vault swaps with OP_RETURN 0x01), "
+                   f"mempool.space, {sum(1 for v in btc if v.get('kind') == 'btc-vault')} epochs; each epoch's vault-swap addresses "
+                   f"(spent with the vault at least twice, their incoming transactions mostly Bitcoin vault swaps with OP_RETURN 0x01), "
                    f"{sum(1 for v in btc if v.get('kind') == 'btc-vault-swap')} found; tools/refresh_chainflip_vaults.py"),
         "fetched": today,
         "vaults": vaults,

@@ -13904,7 +13904,10 @@ def cfopret213(hexdata):
 
 
 CF_PAYLOAD = "0103d56fb87c1ca6d711242b9e5ccfa379fe1070977064003fce8d5c0100000000000000000000003201000200000000"
-CF_DEP_ADDR = "bc1pz608jj4uj4z2ev2eccm06yvaftc7p0u24dxz82fepyu63nlnyr6qjwmkfe"
+# a deposit address that is not in the vault list (a synthetic valid Taproot address: the live
+# vault swap's own deposit address bc1pz608… is a listed vault-swap address since
+# add-chainflip-vault-swap-addresses)
+CF_DEP_ADDR = "bc1pte09uhj7te09uhj7te09uhj7te09uhj7te09uhj7te09uhj7te0qclp5hj"
 CF_TX, TC_TX, TXT_TX, V2_TX = "f1" * 32, "f2" * 32, "f3" * 32, "f4" * 32
 TXS213 = [tx200(CF_TX, BTC_ME, CF_DEP_ADDR, 9_998_996, [cfopret213(CF_PAYLOAD)]),
           tx200(TC_TX, BTC_ME, VAULT, 5_000_000, [opret200("=:ETH.ETH:0x" + "ab" * 20)]),
@@ -14527,6 +14530,13 @@ finally:
     if not had223:
         cf212._vaults["btc"].discard(VS223)
 vs223 = [v for v in v212 if v.get("kind") == "btc-vault-swap"]
+Z608 = "bc1pz608jj4uj4z2ev2eccm06yvaftc7p0u24dxz82fepyu63nlnyr6qjwmkfe"
+hitz223 = labels199.lookup(Z608)
+check("shipped: bc1pz608… (seen live beside the vault bc1pypc0…) is a vault-swap address of that vault, recognised and labelled",
+      any(v["address"] == Z608 and v.get("vault") == CF_BTC_VAULT for v in vs223) and cf212.is_vault(Z608, "btc")
+      and hitz223 and hitz223["name"] == "Chainflip: Vault"
+      and f"Bitcoin vault-swap address of one Chainflip epoch (beside vault {CF_BTC_VAULT})" in (hitz223.get("source") or ""),
+      str(hitz223)[:300])
 vaults223 = {v["address"] for v in v212 if v.get("kind") == "btc-vault"}
 check("shipped file: every vault-swap address names a listed Bitcoin vault, is never current, has first/last seen; kinds are known",
       all(v.get("vault") in vaults223 and not v.get("current") and v.get("first_seen") and v.get("last_seen") for v in vs223)

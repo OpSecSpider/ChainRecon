@@ -11,12 +11,12 @@
 
 ## 3. Live run and file
 
-- [ ] 3.1 Run the tool live over the 19 epochs and write `labels/chainflip_vaults.json`; `bc1pz608…r6qjwmkfe` is in it as `btc-vault-swap` of `bc1pypc0…`; the verdict on `bc1pa5e6…`; request counts and time in HANDOFF.md.
+- [x] 3.1 Run the tool live over the 19 epochs and write `labels/chainflip_vaults.json`; `bc1pz608…r6qjwmkfe` is in it as `btc-vault-swap` of `bc1pypc0…`; the verdict on `bc1pa5e6…`; request counts and time in HANDOFF.md.
 
 ## 4. Docs and checks
 
-- [ ] 4.1 Docs: README (Chainflip section: vault-swap addresses), `openspec/docs/architecture.md` (vault list, tool), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
-- [ ] 4.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-chainflip-vault-swap-addresses --strict`, `openspec validate --specs --strict`; HANDOFF.md.
+- [x] 4.1 Docs: README (Chainflip section: vault-swap addresses), `openspec/docs/architecture.md` (vault list, tool), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
+- [x] 4.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, 0 failed), `openspec validate add-chainflip-vault-swap-addresses --strict`, `openspec validate --specs --strict`; HANDOFF.md.
 
 ## Workflow follow-up
 
