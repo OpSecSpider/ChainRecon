@@ -3,7 +3,7 @@
 ## 1. Rows from law-enforcement citations
 
 - [x] 1.1 `hacks.le_rows()` (design 1, 2, 4): blocks whose source is a `law-enforcement` or `court` source of the record; optional block field `"labels": false` (validated, boolean); row columns as `bulk.imported_rows`; name rule; check each of today's four block roles is attacker-side (result in HANDOFF.md). Verify: selftest — 967 rows from today's catalogue (binance 628, bybit 51, harmony 255, stake 33); a victim-source block and a `"labels": false` block give none; known.json `incident` entries give none; Harmony name stops at `;`.
-- [ ] 1.2 Lookup (design 2, 3): `bulk.imported_rows` returns the built-in rows with `hidden`, also without a labels database; `LIST_ORDER` `hacks-le` 6. Verify: selftest — a Bybit PSA address is labelled `hacks-le` type scam; with an OFAC row on the same address the OFAC row is shown; known.json wins; hidden row → unlabelled again.
+- [x] 1.2 Lookup (design 2, 3): `bulk.imported_rows` returns the built-in rows with `hidden`, also without a labels database; `LIST_ORDER` `hacks-le` 6. Verify: selftest — a Bybit PSA address is labelled `hacks-le` type scam; with an OFAC row on the same address the OFAC row is shown; known.json wins; hidden row → unlabelled again.
 
 ## 2. Risk
 

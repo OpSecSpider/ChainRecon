@@ -255,6 +255,7 @@ def _cited_index() -> Dict[str, List[dict]]:
 
 LE_DATASET = "hacks-le"
 LE_TITLE = "Hack incidents — law-enforcement citations"
+LE_LICENCE = "facts cited from a public notice (ChainRecon catalogue)"
 LE_SOURCE = "ChainRecon hack catalogue (labels/hacks.json), law-enforcement and court address lists"
 
 _LE: Optional[Dict[str, List[dict]]] = None
@@ -314,7 +315,7 @@ def le_rows() -> Dict[str, List[dict]]:
                             continue
                         idx.setdefault(key, []).append({
                             "key": key, "dataset": LE_DATASET, "chain": ch, "name": le_name(rec, b),
-                            "type": "scam", "category": "hack", "upstream": src["title"], "licence": "",
+                            "type": "scam", "category": "hack", "upstream": src["title"], "licence": LE_LICENCE,
                             "imported_at": rec["checked"], "lastmod": rec["checked"],
                             "confidence": "authority_data", "strength": 3, "kind": "attribution", "actor": "",
                             "sanction": "", "entity_name": "", "entity_how": "", "spelled": a,

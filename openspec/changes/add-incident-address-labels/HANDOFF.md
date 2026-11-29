@@ -15,3 +15,13 @@ Owner said "Так, починай" 2026-11-28.
 Roles checked, all attacker-side: binance-2026 "holding or held stolen assets (FBI)", bybit-2025 "operated by or closely connected to TraderTraitor (FBI)", stake-2023 "received the stolen funds (FBI)", harmony-2022 "contained or continue to contain stolen assets (FBI); …". Rows: binance 628, bybit 51, harmony 255, stake 33 = 967, all `dprk` true.
 
 Selftest section 218 (8 checks); 1873/0.
+
+## 1.2 Lookup (2026-11-28)
+
+`bulk.imported_rows` appends `hacks.le_rows_for(address)` (sorted by strength, then dataset; `hidden` from the hide list), also when no labels database exists. `LIST_ORDER["hacks-le"] = 6`. `lookup_imported` writes the source of a `hacks-le` row as "<source title>, <page url> (ChainRecon hack catalogue, checked <date>)" — never "downloaded" — and adds `url` and `incident`. Licence text `hacks.LE_LICENCE`.
+
+Section 182's fixture block now carries `"labels": false`: under this change a law-enforcement block labels, and that section tests the context-only incident line.
+
+**Reference cases re-accepted early** (otherwise selftest 74 fails from 1.2 on): `refresh_reference_cases.py --expect bybit-2025 ronin-2022 dmm-2024`. Bybit: the three 10,000 ETH recipients 0x09278b36…, 0x0e8c1e28…, 0x140c9ab9… are PSA addresses — now 🔴 with the hacks-le name, type scam, three `attribution` findings; tree shape and amounts unchanged (the trace still continues past them). Ronin and DMM byte-identical. Task 3.2 re-checks after 2.1/3.1.
+
+Selftest section 219 (6 checks); 1879/0.

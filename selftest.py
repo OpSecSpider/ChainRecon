@@ -12170,7 +12170,8 @@ section("182. labels why: the incident line for a cited address (catalogue and k
 from chainrecon.labels import audit as audit182
 CAT182 = [dict(copy179.deepcopy(GOOD179), id="alpha-2024", date="2024-05-02", name="Alpha [b]Bridge[/b]",
                names=["alpha bridge exploiter"],
-               addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [X180]}])]
+               # labels: false keeps this law-enforcement block context only (add-incident-address-labels)
+               addresses=[{"source": "https://example.gov/n", "role": "held funds", "labels": False, "eth": [X180]}])]
 dir182 = Path179(tempfile.mkdtemp())
 (dir182 / "hacks.json").write_text(json179.dumps(CAT182))
 old182 = hacks179.PATH
@@ -14304,6 +14305,50 @@ try:
         e218 = (e.rec_id, e.field)
     check("a block's labels field must be true or false", e218 == ("x-2024", "addresses"), str(e218))
 finally:
+    hacks218.PATH = old218; hacks218._reset()
+
+
+section("219. hacks-le rows in label lookups: a Bybit PSA address is labelled, an OFAC row and known.json win, a hidden row unlabels it, no labels database needed (add-incident-address-labels 1.2)")
+from chainrecon.labels import bulk as bulk219, labels as labels219
+BY219 = "0xf03AfB1c6A11A7E370920ad42e6eE735dBedF0b1"
+KN219 = "0x098B716B8Aaf21512996dC57EB0615e2383E2f96"   # Ronin exploiter, in known.json
+OF219 = "0x" + "b2" * 20
+hacks218._reset(); bulk219._reset()
+l219 = labels219.lookup(BY219)
+check("a Bybit PSA address is labelled from hacks-le, type scam, the page in the source",
+      l219 and l219["dataset"] == "hacks-le" and l219["type"] == "scam" and l219["incident"] == "bybit-2025"
+      and "https://www.ic3.gov/PSA/2025/PSA250226" in l219["source"] and "downloaded" not in l219["source"],
+      str(l219))
+G219 = copy218.deepcopy(G218)
+G219["addresses"][0]["eth"] = ["0x" + "a1" * 20, KN219, OF219]
+dir219 = Path218(tempfile.mkdtemp())
+(dir219 / "hacks.json").write_text(json218.dumps([G219]))
+hacks218.PATH = dir219 / "hacks.json"; hacks218._reset()
+saved_db219 = bulk219._db
+try:
+    bulk219.replace_dataset({"dataset": "ofac-0xb10c", "title": "OFAC", "source": "0xB10C",
+                             "source_kind": "official-list", "url": "", "licence": "MIT", "imported_at": "2026-11-28"},
+                            [{"key": OF219, "chain": "eth", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "sanctioned", "upstream": "OFAC", "licence": "MIT",
+                              "imported_at": "2026-11-28", "lastmod": "", "confidence": "authority_data",
+                              "strength": 3, "kind": "attribution", "actor": ""}])
+    bulk219._reset()
+    check("an OFAC row on the same address is the shown label; the hacks-le row is still there",
+          labels219.lookup(OF219)["dataset"] == "ofac-0xb10c"
+          and "hacks-le" in {r["dataset"] for r in bulk219.imported_rows(OF219)})
+    check("known.json wins over hacks-le", labels219.lookup(KN219).get("dataset") != "hacks-le"
+          and "hacks-le" in {r["dataset"] for r in bulk219.imported_rows(KN219)}, str(labels219.lookup(KN219)))
+    A219 = "0x" + "a1" * 20
+    check("a court-cited fixture address is labelled", labels219.lookup(A219)["dataset"] == "hacks-le")
+    bulk219.hide(A219, "hacks-le", "test")
+    check("hidden on this machine: unlabelled again, the row marked hidden",
+          labels219.lookup(A219) is None and bulk219.imported_rows(A219)[0]["hidden"])
+    bulk219.unhide(A219)
+    bulk219._db = lambda: None
+    check("without a labels database the built-in row still labels", labels219.lookup(A219)["dataset"] == "hacks-le")
+finally:
+    bulk219._db = saved_db219
+    bulk219.drop_dataset("ofac-0xb10c"); bulk219._reset()
     hacks218.PATH = old218; hacks218._reset()
 
 
