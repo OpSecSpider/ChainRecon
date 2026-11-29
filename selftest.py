@@ -14249,6 +14249,64 @@ finally:
 
 
 
+# ---------------------------------------------------------------- add-incident-address-labels
+section("218. Law-enforcement address blocks give hacks-le rows: today's 967 FBI addresses, victim/vendor blocks, labels:false and known.json entries give none, the role is cut at ';' (add-incident-address-labels 1.1)")
+import copy as copy218
+import json as json218
+from chainrecon import hacks as hacks218
+from pathlib import Path as Path218
+hacks218._reset()
+le218 = hacks218.le_rows()
+by218 = {}
+for rows in le218.values():
+    for r in rows:
+        by218[r["incident"]] = by218.get(r["incident"], 0) + 1
+check("today's catalogue gives 967 hacks-le rows: binance 628, bybit 51, harmony 255, stake 33",
+      by218 == {"binance-2026": 628, "bybit-2025": 51, "harmony-2022": 255, "stake-2023": 33}, str(by218))
+b218 = hacks218.le_rows_for("0xF03AFB1C6A11A7E370920AD42E6EE735DBEDF0B1")
+check("a Bybit PSA address gets the scam row with its name, page and official tier, in any case",
+      len(b218) == 1 and b218[0]["name"] == "Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)"
+      and b218[0]["type"] == "scam" and b218[0]["dataset"] == "hacks-le" and b218[0]["source_kind"] == "official-list"
+      and b218[0]["url"] == "https://www.ic3.gov/PSA/2025/PSA250226" and b218[0]["dprk"], str(b218))
+h218 = next(r for rows in le218.values() for r in rows if r["incident"] == "harmony-2022")
+check("Harmony's name stops at ';', the full role is kept",
+      h218["name"].endswith("contained or continue to contain stolen assets (FBI)") and "read as Ethereum" in h218["role"],
+      h218["name"])
+check("known.json incident entries (Ronin, Coldcard) give no row",
+      not hacks218.le_rows_for("0x098B716B8Aaf21512996dC57EB0615e2383E2f96")
+      and not hacks218.le_rows_for("bc1qq85v2c926eg6pgxhwp6q7lf6cnsz80qs3fcu9r"))
+G218 = {"id": "x-2024", "name": "X", "date": "2024-05", "victim": {"name": "X", "kind": "exchange"},
+        "chains": ["eth"], "how": "Funds were taken.", "checked": "2026-11-27",
+        "attribution": {"actor": "Someone", "by": "Court", "url": "https://court.example/j"},
+        "sources": [{"title": "Court: judgment", "url": "https://court.example/j", "kind": "court"},
+                    {"title": "X: statement", "url": "https://x.example/s", "kind": "victim"},
+                    {"title": "Police: notice", "url": "https://police.example/n", "kind": "law-enforcement"}],
+        "addresses": [{"source": "https://court.example/j", "role": "held funds", "eth": ["0x" + "a1" * 20]},
+                      {"source": "https://x.example/s", "role": "our hot wallet", "eth": ["0x" + "a2" * 20]},
+                      {"source": "https://police.example/n", "role": "victims", "labels": False, "eth": ["0x" + "a3" * 20]}]}
+dir218 = Path218(tempfile.mkdtemp())
+(dir218 / "hacks.json").write_text(json218.dumps([G218]))
+old218 = hacks218.PATH
+hacks218.PATH = dir218 / "hacks.json"; hacks218._reset()
+try:
+    f218 = hacks218.le_rows()
+    check("a court block labels; a victim block and a labels:false block do not",
+          set(f218) == {"0x" + "a1" * 20}, str(sorted(f218)))
+    check("a non-DPRK attribution gives no dprk flag; the basis names the source's own label",
+          not f218["0x" + "a1" * 20][0]["dprk"] and f218["0x" + "a1" * 20][0]["basis"] == "Court: X (held funds)",
+          str(f218))
+    check("the labels:false block is still cited as context",
+          any(r["address"] == "0x" + "a3" * 20 for r in hacks218.addresses("x-2024")["cited"]))
+    bad218 = copy218.deepcopy(G218); bad218["addresses"][0]["labels"] = "no"
+    try:
+        hacks218.validate([bad218], curated_ids=set()); e218 = None
+    except hacks218.CatalogueError as e:
+        e218 = (e.rec_id, e.field)
+    check("a block's labels field must be true or false", e218 == ("x-2024", "addresses"), str(e218))
+finally:
+    hacks218.PATH = old218; hacks218._reset()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

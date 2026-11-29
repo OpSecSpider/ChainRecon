@@ -10,7 +10,11 @@ An address belongs to an incident when it is cited: listed in the record's
 `addresses` blocks (copied from the cited document; bech32/base58 checksums
 checked at load, EIP-55 capitalisation by selftest) or
 a `known.json` entry carrying `"incident": "<id>"` (decision 3). An incident is
-context. It never adds a label, changes a label's type or changes a risk score.
+context, with one exception (add-incident-address-labels): an address block
+whose source is a law-enforcement or court source of its record gives its
+addresses a built-in official-tier label (`hacks-le`) and the `hack` / `dprk`
+risk categories (`le_rows`). Name links, known.json entries and blocks from
+victim or vendor sources never add a label or change a risk score.
 """
 import json
 import re
@@ -31,6 +35,12 @@ SOURCE_KINDS = PRIMARY_KINDS + ("research",)
 VICTIM_KINDS = ("exchange", "bridge", "defi", "wallet", "custodian", "chain", "other")
 # chains an address block may name: ChainRecon's chain ids
 ADDRESS_CHAINS = ("eth", "bsc", "polygon", "arbitrum", "optimism", "base", "btc", "ltc", "doge", "tron", "sol", "ton")
+
+# the fields of an address block that are not chains; `labels: false` keeps a
+# law-enforcement block from labelling (add-incident-address-labels decision 1)
+BLOCK_FIELDS = ("source", "role", "labels")
+# source kinds whose address blocks label (add-incident-address-labels decision 1)
+LABEL_KINDS = ("law-enforcement", "court")
 
 _ID = re.compile(r"^[a-z0-9]+(?:[.-][a-z0-9]+)*-(?:19|20)\d\d(?:-\d+)?$")
 _DATE = re.compile(r"^(?:19|20)\d\d(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?)?$")
@@ -136,8 +146,10 @@ def validate(records, curated_ids=None, eip55: bool = False) -> List[dict]:
         for b in blocks:
             if not isinstance(b, dict) or not _url(b.get("source")) or not _text(b.get("role")):
                 raise CatalogueError(rid, "addresses", "each block needs its source url and role")
+            if "labels" in b and not isinstance(b["labels"], bool):
+                raise CatalogueError(rid, "addresses", "a block's labels must be true or false")
             for ch, lst in b.items():
-                if ch in ("source", "role"):
+                if ch in BLOCK_FIELDS:
                     continue
                 if ch not in ADDRESS_CHAINS or not isinstance(lst, list) or not lst:
                     raise CatalogueError(rid, "addresses", f"unknown chain or empty list: {ch}")
@@ -168,9 +180,10 @@ def catalogue() -> List[dict]:
 
 
 def _reset() -> None:
-    global _CACHE, _CITED
+    global _CACHE, _CITED, _LE
     _CACHE = None
     _CITED = None
+    _LE = None
 
 
 def ids() -> set:
@@ -203,7 +216,7 @@ def find(name: str) -> dict:
 # what one row of `imported` must be to be linked by name
 _HACK_SQL = ("SELECT key, chain, spelled, dataset, name, category, type FROM imported "
              "WHERE category LIKE '%hack%' OR category LIKE '%heist%' OR category LIKE '%exploit%'")
-NO_LINK_DATASETS = {"os-us_fbi_lazarus_crypto"}   # one actor, many incidents: never linked by name
+NO_LINK_DATASETS = {"os-us_fbi_lazarus_crypto", "hacks-le"}   # one actor, many incidents: never linked by name
 
 _CITED: Optional[Dict[str, List[dict]]] = None
 
@@ -218,7 +231,7 @@ def _cited_index() -> Dict[str, List[dict]]:
         for r in catalogue():
             for b in r.get("addresses") or []:
                 for ch, lst in b.items():
-                    if ch in ("source", "role"):
+                    if ch in BLOCK_FIELDS:
                         continue
                     for a in lst:
                         idx.setdefault(a.lower(), []).append(
@@ -235,6 +248,86 @@ def _cited_index() -> Dict[str, List[dict]]:
                      "via": "known.json", "source": str(v.get("source") or ""), "role": str(v.get("name") or "")})
         _CITED = idx
     return _CITED
+
+
+# ---------------------------------------------------------------- law-enforcement labels
+# (add-incident-address-labels decisions 1, 2, 4)
+
+LE_DATASET = "hacks-le"
+LE_TITLE = "Hack incidents — law-enforcement citations"
+LE_SOURCE = "ChainRecon hack catalogue (labels/hacks.json), law-enforcement and court address lists"
+
+_LE: Optional[Dict[str, List[dict]]] = None
+
+
+def labelling_source(rec: dict, block: dict) -> Optional[dict]:
+    """The record's law-enforcement or court source a block cites, when the
+    block labels its addresses; None for victim/vendor blocks and `labels: false`."""
+    if block.get("labels") is False:
+        return None
+    return next((s for s in rec.get("sources") or [] if s["url"] == block["source"] and s["kind"] in LABEL_KINDS),
+                None)
+
+
+def dprk_by_law(rec: dict) -> bool:
+    """Whether a law-enforcement or court source of the record attributes it to DPRK."""
+    att = rec.get("attribution") or {}
+    return (str(att.get("actor") or "").startswith("DPRK")
+            and any(s["url"] == att.get("url") and s["kind"] in LABEL_KINDS for s in rec.get("sources") or []))
+
+
+def short_role(role: str) -> str:
+    """A block's role up to its first `;` (the rest is a curator's note)."""
+    return role.split(";", 1)[0].strip()
+
+
+def source_short(src: dict) -> str:
+    """A source's own label: its title up to the first `:`."""
+    return src["title"].split(":", 1)[0].strip() or "law enforcement"
+
+
+def le_name(rec: dict, block: dict) -> str:
+    return f"{rec['name']} hack ({rec['date']}) — {short_role(block['role'])}"
+
+
+def le_rows() -> Dict[str, List[dict]]:
+    """lower-case address → built-in `hacks-le` rows, shaped like
+    `bulk.imported_rows` rows (without `hidden`), plus `incident`, `role`,
+    `basis` and `dprk`. Built once from the shipped catalogue; nothing is
+    downloaded or stored."""
+    global _LE
+    if _LE is None:
+        idx: Dict[str, List[dict]] = {}
+        for rec in catalogue():
+            dprk = dprk_by_law(rec)
+            for b in rec.get("addresses") or []:
+                src = labelling_source(rec, b)
+                if src is None:
+                    continue
+                basis = f"{source_short(src)}: {rec['name']} ({short_role(b['role'])})"
+                for ch, lst in b.items():
+                    if ch in BLOCK_FIELDS:
+                        continue
+                    for a in lst:
+                        key = a.lower()
+                        if any(r["incident"] == rec["id"] for r in idx.get(key, [])):
+                            continue
+                        idx.setdefault(key, []).append({
+                            "key": key, "dataset": LE_DATASET, "chain": ch, "name": le_name(rec, b),
+                            "type": "scam", "category": "hack", "upstream": src["title"], "licence": "",
+                            "imported_at": rec["checked"], "lastmod": rec["checked"],
+                            "confidence": "authority_data", "strength": 3, "kind": "attribution", "actor": "",
+                            "sanction": "", "entity_name": "", "entity_how": "", "spelled": a,
+                            "title": LE_TITLE, "source": LE_SOURCE, "source_kind": "official-list",
+                            "url": b["source"], "incident": rec["id"], "role": b["role"],
+                            "basis": basis, "dprk": dprk})
+        _LE = idx
+    return _LE
+
+
+def le_rows_for(address: str) -> List[dict]:
+    """Copies of the `hacks-le` rows of one address (empty for most)."""
+    return [dict(r) for r in le_rows().get((address or "").strip().lower(), [])]
 
 
 def _forms() -> List[tuple]:
