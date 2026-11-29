@@ -14492,10 +14492,10 @@ check("checkpoint: paged addresses and the stats of skipped ones are kept on dis
       and rcv222._ckpt["_stats"].get(D222) == 2 and ckpt222.exists())
 (ckpt222.parent / ".chainflip_vaults.partial-b.json").write_text(json198.dumps({V222: vs222, "_stats": {U222: 1}}))
 rcv222._ckpt.clear()
-old222, rcv222.CKPT = rcv222.CKPT, ckpt222
+old222, rcv222.CKPT = rcv222.CKPT, ckpt222.parent / ".chainflip_vaults.partial-b.json"   # as a parallel run with --checkpoint
 try:
     rcv222._ckpt_load()
-    check("--resume merges a parallel run's checkpoint (partial-NAME.json) with its own, stats included",
+    check("--resume merges every checkpoint, whichever --checkpoint this run has (partial-NAME.json and the default), stats included",
           Z222 in rcv222._ckpt and V222 in rcv222._ckpt and rcv222._ckpt["_stats"].get(U222) == 1
           and rcv222._ckpt["_stats"].get(D222) == 2 and len(rcv222._ckpt_files()) == 2)
 finally:

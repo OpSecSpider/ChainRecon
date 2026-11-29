@@ -122,7 +122,7 @@ def _mempool(path: str):
 
 def _ckpt_files() -> List[Path]:
     """The checkpoint and those of parallel runs (--checkpoint …partial-NAME.json) beside it."""
-    return sorted(CKPT.parent.glob(CKPT.name.replace(".json", "*.json")))
+    return sorted(CKPT.parent.glob(".chainflip_vaults.partial*.json"))
 
 
 def _ckpt_load() -> None:
