@@ -21,4 +21,4 @@ env/
 Thumbs.db
 
 # maintainer tool checkpoint (refresh_chainflip_vaults.py --resume)
-tools/.chainflip_vaults.partial.json
+tools/.chainflip_vaults.partial*.json

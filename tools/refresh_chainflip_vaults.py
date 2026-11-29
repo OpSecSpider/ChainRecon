@@ -93,6 +93,7 @@ class MempoolError(RuntimeError):
 
 
 MEMPOOL_PACE = [1.5]
+ESPLORA = [MEMPOOL]            # --esplora: another Esplora host (same API), e.g. https://blockstream.info/api
 _mlast = [0.0]
 CKPT = ROOT / "tools" / ".chainflip_vaults.partial.json"
 _ckpt: Dict[str, Dict] = {}
@@ -107,22 +108,31 @@ def _mempool(path: str):
             time.sleep(wait)
         _mlast[0] = time.time()
         try:
-            r = requests.get(f"{MEMPOOL}/{path}", headers=UA, timeout=30)
+            r = requests.get(f"{ESPLORA[0]}/{path}", headers=UA, timeout=30)
             if r.status_code == 429:
-                print(f"  mempool.space 429 — waiting {30 * (attempt + 1)} s", file=sys.stderr)
+                print(f"  {ESPLORA[0]} 429 — waiting {30 * (attempt + 1)} s", file=sys.stderr)
                 time.sleep(30 * (attempt + 1))
                 continue
             r.raise_for_status()
             return r.json()
         except requests.RequestException:
             time.sleep(30 * (attempt + 1))
-    raise MempoolError(f"mempool.space: {path} failed")
+    raise MempoolError(f"{ESPLORA[0]}: {path} failed")
+
+
+def _ckpt_files() -> List[Path]:
+    """The checkpoint and those of parallel runs (--checkpoint …partial-NAME.json) beside it."""
+    return sorted(CKPT.parent.glob(CKPT.name.replace(".json", "*.json")))
 
 
 def _ckpt_load() -> None:
-    if CKPT.exists():
-        _ckpt.update(json.loads(CKPT.read_text(encoding="utf-8")))
-        print(f"  resume: {len(_ckpt)} addresses from {CKPT.name}", file=sys.stderr)
+    """Merge every checkpoint beside CKPT (a parallel run may have paged other vaults)."""
+    for f in _ckpt_files():
+        d = json.loads(f.read_text(encoding="utf-8"))
+        stats = d.pop("_stats", {})
+        _ckpt.update(d)
+        _ckpt.setdefault("_stats", {}).update(stats)
+        print(f"  resume: {len(d)} addresses from {f.name}", file=sys.stderr)
 
 
 def _ckpt_save(addr: str, summary: Dict) -> None:
@@ -224,7 +234,7 @@ def classify(summary: Dict) -> str:
 
 def history(addr: str) -> Dict:
     """The summary of an address's whole history, from the checkpoint or paged on mempool.space."""
-    if addr in _ckpt:
+    if addr in _ckpt and addr != "_stats":
         return _ckpt[addr]
     txs: List[Dict] = []
     last = None
@@ -242,8 +252,12 @@ def history(addr: str) -> Dict:
 
 
 def tx_count(addr: str) -> int:
-    st = _mempool(f"address/{addr}")
-    return int((st.get("chain_stats") or {}).get("tx_count") or 0)
+    stats = _ckpt.setdefault("_stats", {})
+    if addr not in stats:
+        st = _mempool(f"address/{addr}")
+        stats[addr] = int((st.get("chain_stats") or {}).get("tx_count") or 0)
+        CKPT.write_text(json.dumps(_ckpt), encoding="utf-8")
+    return stats[addr]
 
 
 def vault_swap_addresses(vault: str, h: Dict) -> List[Dict]:
@@ -306,12 +320,12 @@ def walk_back(current: str, epochs: int) -> List[Dict]:
     return out
 
 
-def recheck(old: List[Dict]) -> List[Dict]:
+def recheck(old: List[Dict], reverse: bool = False) -> List[Dict]:
     """Re-check listed Bitcoin vaults (design 3): a listed 'vault' whose incoming transactions are
     mostly vault swaps becomes a vault-swap address; each vault's vault-swap addresses are added."""
     out: List[Dict] = []
     vaults = [v for v in old if v.get("kind") == "btc-vault"]
-    for v in vaults:
+    for v in (vaults[::-1] if reverse else vaults):
         try:
             h = history(v["address"])
         except MempoolError as e:
@@ -335,6 +349,7 @@ def recheck(old: List[Dict]) -> List[Dict]:
 
 
 def main() -> None:
+    global CKPT
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--epochs", type=int, default=40, help="earlier Bitcoin vaults to walk back (default 40)")
     ap.add_argument("--hint", type=int, default=2_100_000, help="an existing swap id to start the search from")
@@ -344,10 +359,16 @@ def main() -> None:
     ap.add_argument("--recheck", action="store_true",
                     help="no walk: re-check the listed Bitcoin vaults and add their vault-swap addresses")
     ap.add_argument("--mempool-pace", type=float, default=1.5, help="seconds between mempool.space requests (default 1.5)")
-    ap.add_argument("--resume", action="store_true", help=f"reuse addresses already paged ({CKPT.name})")
+    ap.add_argument("--resume", action="store_true", help=f"reuse addresses already paged ({CKPT.name} and partial-*.json beside it)")
+    ap.add_argument("--esplora", default=MEMPOOL, help="Esplora API base (default mempool.space; https://blockstream.info/api has its own limit)")
+    ap.add_argument("--checkpoint", default="", help="checkpoint file of this run (a parallel run: tools/.chainflip_vaults.partial-NAME.json)")
+    ap.add_argument("--reverse", action="store_true", help="--recheck from the oldest listed vault (for a second, parallel run)")
     ap.add_argument("--write", action="store_true")
     a = ap.parse_args()
     MEMPOOL_PACE[0] = max(0.5, a.mempool_pace)
+    ESPLORA[0] = a.esplora.rstrip("/")
+    if a.checkpoint:
+        CKPT = Path(a.checkpoint).resolve()
     if a.resume:
         _ckpt_load()
 
@@ -357,7 +378,7 @@ def main() -> None:
     if a.recheck:
         if not any(v.get("kind") == "btc-vault" for v in old):
             sys.exit(f"--recheck: no Bitcoin vaults in {OUT}; nothing written")
-        btc = recheck(old)
+        btc = recheck(old, a.reverse)
         old = []
     elif a.start:
         START[0] = a.start
@@ -387,8 +408,8 @@ def main() -> None:
     if a.write:
         OUT.write_text(text, encoding="utf-8")
         print(f"wrote {OUT} ({len(vaults)} vaults)", file=sys.stderr)
-        if CKPT.exists():
-            CKPT.unlink()
+        for f in _ckpt_files():
+            f.unlink()
     else:
         print(text)
 

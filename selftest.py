@@ -14487,8 +14487,19 @@ finally:
 check("vault-swap addresses: the 31-transaction co-input is one, named with its vault; a 2-transaction deposit address is skipped after one stats request",
       [e["address"] for e in found222] == [Z222] and found222[0]["kind"] == "btc-vault-swap" and found222[0]["vault"] == V222
       and found222[0]["tx_count"] == 31 and f"address/{D222}/txs/chain" not in calls222, str((found222, calls222))[:300])
-check("checkpoint: a paged address is kept on disk; a second pass pages nothing again; --resume loads it",
-      again222 == found222 and len(calls222) == n222 + 1 and Z222 in rcv222._ckpt and ckpt222.exists())
+check("checkpoint: paged addresses and the stats of skipped ones are kept on disk; a second pass sends nothing; --resume loads it",
+      again222 == found222 and len(calls222) == n222 and Z222 in rcv222._ckpt
+      and rcv222._ckpt["_stats"].get(D222) == 2 and ckpt222.exists())
+(ckpt222.parent / ".chainflip_vaults.partial-b.json").write_text(json198.dumps({V222: vs222, "_stats": {U222: 1}}))
+rcv222._ckpt.clear()
+old222, rcv222.CKPT = rcv222.CKPT, ckpt222
+try:
+    rcv222._ckpt_load()
+    check("--resume merges a parallel run's checkpoint (partial-NAME.json) with its own, stats included",
+          Z222 in rcv222._ckpt and V222 in rcv222._ckpt and rcv222._ckpt["_stats"].get(U222) == 1
+          and rcv222._ckpt["_stats"].get(D222) == 2 and len(rcv222._ckpt_files()) == 2)
+finally:
+    rcv222.CKPT = old222
 rcv222._ckpt.clear()
 
 
