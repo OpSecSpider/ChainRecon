@@ -906,6 +906,12 @@ addresses, and its swaps are shown as Chainflip's record from its status API
   (`tools/refresh_chainflip_vaults.py`); a payout or channel sweep through an
   older vault is not recognised. Deposits to EVM and Tron Vaults and Bitcoin
   vault swaps are unaffected.
+- **Vault-swap addresses.** Each epoch also has several Taproot addresses that
+  Bitcoin vault swaps are paid into and that are spent alone or together with
+  the vault. The list holds them too (kind `btc-vault-swap`, 56 addresses for the 19
+  epochs, 2–5 each, each naming its vault), so a payout spending only one of them is a Chainflip
+  payout and the address is not followed; `labels why` says "Bitcoin vault-swap
+  address of one Chainflip epoch (beside vault …)".
 - **What is sent.** Only the hash of a deposit recognised that way, to
   `chainflip-swap.chainflip.io` (the backend of Chainflip's own SDK; keyless).
   Never an address — the API has no address search — and never a key.

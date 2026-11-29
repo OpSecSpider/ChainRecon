@@ -418,7 +418,7 @@ def _load() -> None:
         a = str(v.get("address") or "").lower()
         if a and a not in merged and _valid(a):
             seen = f"seen {v['first_seen']} to {v['last_seen']}" if v.get("first_seen") else ""
-            how = "Bitcoin vault of one Chainflip epoch" if v.get("kind") == "btc-vault" else "Vault contract"
+            how = chainflip.vault_how(v)
             merged[a] = {"name": "Chainflip: Vault", "type": "bridge", "chain": v.get("chain"),
                          "entity": "chainflip", "source_kind": "research",
                          "source": "; ".join(x for x in (chainflip.vault_source(), how, seen) if x),
