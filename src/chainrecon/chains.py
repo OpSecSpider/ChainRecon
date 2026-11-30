@@ -21,15 +21,15 @@ from chainrecon import addresses as _addresses
 from chainrecon import assets
 from chainrecon import spam as _spam
 from chainrecon.labels import labels as _labels
-from chainrecon.fetchers import etherscan, bitcoin, http as _http, tron, solana, ton
+from chainrecon.fetchers import etherscan, bitcoin, http as _http, tron, solana, ton, xrpl
 
 EVM_CHAINS = set(config.CHAINS)
-NON_EVM = {"btc", "ltc", "doge", "tron", "sol", "ton"}
+NON_EVM = {"btc", "ltc", "doge", "tron", "sol", "ton", "xrp"}
 ALL_CHAINS = sorted(EVM_CHAINS | NON_EVM)
 
 SYMBOL = {"eth": "ETH", "bsc": "BNB", "polygon": "MATIC", "arbitrum": "ETH",
           "optimism": "ETH", "base": "ETH", "btc": "BTC", "ltc": "LTC", "doge": "DOGE", "tron": "TRX", "sol": "SOL",
-          "ton": "TON"}
+          "ton": "TON", "xrp": "XRP"}
 
 EXPLORER = {
     "eth": "https://etherscan.io/address/{}", "bsc": "https://bscscan.com/address/{}",
@@ -38,6 +38,7 @@ EXPLORER = {
     "btc": "https://mempool.space/address/{}", "ltc": "https://litecoinspace.org/address/{}",
     "doge": "https://blockchair.com/dogecoin/address/{}", "tron": "https://tronscan.org/#/address/{}",
     "sol": "https://solscan.io/account/{}", "ton": "https://tonviewer.com/{}",
+    "xrp": "https://xrpscan.com/account/{}",
 }
 
 TX_EXPLORER = {
@@ -47,10 +48,11 @@ TX_EXPLORER = {
     "btc": "https://mempool.space/tx/{}", "ltc": "https://litecoinspace.org/tx/{}",
     "doge": "https://blockchair.com/dogecoin/transaction/{}", "tron": "https://tronscan.org/#/transaction/{}",
     "sol": "https://solscan.io/tx/{}", "ton": "https://tonviewer.com/transaction/{}",
+    "xrp": "https://xrpscan.com/tx/{}",
 }
 
 _UPSTREAM_ERRORS = (etherscan.EtherscanError, bitcoin.BitcoinError,
-                    tron.TronError, solana.SolanaError, ton.TonError)
+                    tron.TronError, solana.SolanaError, ton.TonError, xrpl.XrplError)
 
 
 class ChainError(RuntimeError):
@@ -74,6 +76,8 @@ def case_sensitive(chain: str) -> bool:
 def norm_addr(address: str, chain: str) -> str:
     if chain == "ton":        # one account, several spellings: compare the one wallets show
         return _addresses.ton_friendly(address) or address
+    if chain == "xrp":        # an X-address is the classic address plus a tag
+        return _addresses.xrp_split(address)[0]
     return address if case_sensitive(chain) else address.lower()
 
 
@@ -107,6 +111,8 @@ def balance(address: str, chain: str = "eth") -> float:
             return solana.balance(address)
         if chain == "ton":
             return ton.balance(address)
+        if chain == "xrp":
+            return xrpl.balance(norm_addr(address, chain))
     except _UPSTREAM_ERRORS as e:
         raise ChainError(str(e))
     return 0.0
@@ -600,6 +606,37 @@ def _tron_native(address: str, limit: int, since: Optional[int] = None) -> Tuple
     return rows, hist
 
 
+def _xrp_filter(rows: List[Dict], asset_key: str) -> List[Dict]:
+    """XRP rows of one asset key: "" XRP, "*" every issued token, else one token."""
+    if not asset_key:
+        return [r for r in rows if not r.get("contract")]
+    if asset_key == "*":
+        return [r for r in rows if r.get("contract")]
+    return [r for r in rows if (r.get("contract") or "").lower() == asset_key]
+
+
+def _xrp_rows(address: str, asset_key: str, since: Optional[int] = None) -> Tuple[List[Dict], History]:
+    """XRP Ledger rows of one asset key, newest first, up to `history_pages()` pages of
+    1,000 transactions (add-xrp-chain decision 7). `since`: the first ledger to read
+    (the stored newest + 1). The History counts transactions: `rows` read, `dust` those
+    that gave no row of this asset or a row under the dust threshold; `newest_block`
+    and `oldest_block` are ledger indexes."""
+    txs, more = xrpl.account_tx(address, pages=history_pages(), ledger_min=since)
+    ledgers = [t.get("ledger_index") for t in txs if isinstance(t.get("ledger_index"), int)]
+    rows = _xrp_filter(xrpl.transfers(address, txs), asset_key)
+    counts = _token_counter(address, "xrp") if asset_key else (
+        lambda r, t=_spam.dust_threshold("xrp"): _counts(r, address, t))
+    counted = {r["hash"] for r in rows if not r.get("kind") and counts(r)}
+    stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
+    pages = xrpl.LAST_PAGES or 1
+    hist = History(pages=pages, rows=len(txs), dust=len(txs) - len(counted),
+                   oldest_ts=min(stamps) if stamps else None,
+                   oldest_block=min(ledgers) if ledgers else None,
+                   newest_block=max(ledgers) if ledgers else None,
+                   cut=more, complete=not more)
+    return rows, hist
+
+
 def _sol_rows(address: str, limit: int, token: bool, contract: Optional[str]) -> List[Dict]:
     rows = solana.transfers(address, limit)
     if token:
@@ -642,7 +679,7 @@ def _extend(address: str, chain: str, new: List[Dict], inc: History,
         if asset_key:
             counts = _token_counter(address, chain)
         else:
-            me, threshold = address.lower(), _spam.dust_threshold(chain)
+            me, threshold = norm_addr(address, chain), _spam.dust_threshold(chain)
 
             def counts(r):
                 return _counts(r, me, threshold)
@@ -673,8 +710,8 @@ def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Option
     """The record of a history that was cut (pages, rows, dust, oldest block and
     date), or None — not cut, never read, or read before records said so. A read made
     by this process answers first; otherwise the store, so it works offline."""
-    if not (is_evm(chain) or chain == "tron"):
-        return None        # EVM histories, and native and TRC-20 ones on Tron
+    if not (is_evm(chain) or chain in ("tron", "xrp")):
+        return None        # EVM histories, native and TRC-20 ones on Tron, XRP Ledger histories
     asset_key = (asset_key or "").lower()
     if is_evm(chain):
         address = address.lower()      # as transfers() files it
@@ -752,7 +789,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     first only) it is the oldest of the latest `limit`.
     """
     check(chain)
-    if chain == "ton" or is_evm(chain):
+    if chain in ("ton", "xrp") or is_evm(chain):
         # one spelling for store keys and matching: stored EVM rows are lowercase, so a
         # checksummed address would find none of them (widen-bybit-case-window)
         address = norm_addr(address, chain)
@@ -763,7 +800,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     # token (Solana token rows carry their mint as the contract).
     asset_key = (contract or "*").lower() if asset else ""      # as asset_key(asset)
     skip_read = fresh or FORCE_FRESH
-    if oldest_first and not asset and not OFFLINE and (is_evm(chain) or chain in ("tron", "ton")):
+    if oldest_first and not asset and not OFFLINE and (is_evm(chain) or chain in ("tron", "ton", "xrp")):
         # the store keeps the latest part of a history; only a complete one holds its start
         if not (USE_STORE and not skip_read and store.is_fresh(chain, address, asset_key)
                 and store.is_complete(chain, address, asset_key)):
@@ -785,12 +822,12 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     _http.FRESH = was_fresh or fresh or FORCE_FRESH
     hist = None          # what a paged EVM or Tron read covered (blocks, pages, cut)
     prior = None         # a stale stored record with its newest block (EVM) or time (Tron)
-    if USE_STORE and not skip_read and (is_evm(chain) or chain == "tron"):
+    if USE_STORE and not skip_read and (is_evm(chain) or chain in ("tron", "xrp")):
         try:
             prior = store.history(chain, address, asset_key)
         except Exception:
             prior = None
-        if not prior or prior.get("newest_block" if is_evm(chain) else "newest_ts") is None:
+        if not prior or prior.get("newest_ts" if chain == "tron" else "newest_block") is None:
             prior = None        # older records, or never read: from the top
     try:
         if is_evm(chain):
@@ -821,6 +858,13 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
                 rows, hist = _extend(address, chain, rows, hist, prior, asset_key)
         elif chain == "sol":
             rows = _sol_rows(address, limit, bool(asset), contract)
+        elif chain == "xrp":
+            # one account_tx read holds every asset; the rows are filed per asset key
+            # newer ledgers only when a stored record says where the last read stopped
+            rows, hist = _xrp_rows(address, asset_key,
+                                   since=prior["newest_block"] + 1 if prior else None)
+            if prior:
+                rows, hist = _extend(address, chain, rows, hist, prior, asset_key)
         elif chain == "ton":
             rows = ton.transfers(address, limit) if not asset else [
                 r for r in ton.jetton_transfers(address, limit)
@@ -856,6 +900,9 @@ def _oldest(address: str, chain: str, limit: int, fresh: bool) -> List[Dict]:
             rows, _ = _evm_native(address, chain, limit, oldest=True)
         elif chain == "tron":
             rows = tron.transfers(address, limit, oldest=True)
+        elif chain == "xrp":
+            txs, _ = xrpl.account_tx(address, pages=1, forward=True, limit=max(1, min(limit, xrpl.TX_PAGE)))
+            rows = [r for r in xrpl.transfers(address, txs) if not r.get("contract")]
         else:
             rows = ton.transfers(address, limit, oldest=True)
     except _UPSTREAM_ERRORS as e:
@@ -898,6 +945,34 @@ def flows(address: str, chain: str, top: int, direction: str = "out",
     return head, others
 
 
+def shared_deposit(address: str, chain: str) -> Optional[bool]:
+    """Is this a shared deposit account of a service? On the XRP Ledger an account
+    that requires destination tags takes many customers' deposits and tells them
+    apart by the tag (add-xrp-chain decision 5). None when unknown: another chain,
+    --offline with nothing cached, the account does not exist, or the server failed."""
+    if chain != "xrp" or not address:
+        return None
+    a = norm_addr(address, chain)
+    if not _addresses.check_xrp_classic(a)[0]:
+        return None
+    if OFFLINE:
+        hit = _http.cache_get(xrpl.info_cache_key(a), 10 ** 9)
+        return bool(((hit or {}).get("account_flags") or {}).get("requireDestinationTag")) if hit else None
+    try:
+        return xrpl.requires_tag(a)
+    except xrpl.XrplError:
+        return None
+
+
+def heuristics_ok(r: Dict) -> bool:
+    """A payment row (not a CoinJoin round, block reward or DEX trade)."""
+    return r.get("kind") not in ("coinjoin", "coinbase", "dex")
+
+
+def tag_text(tag) -> str:
+    return f"tag {int(tag)}"
+
+
 def exchange_deposits(address: str, chain: str, limit: int = 1000,
                       asset: Optional[dict] = None, only_to: Optional[str] = None) -> List[Dict]:
     """Deposits this address made to exchanges with a memo, per (exchange wallet, memo).
@@ -908,18 +983,29 @@ def exchange_deposits(address: str, chain: str, limit: int = 1000,
     Returns [{exchange_address, exchange, memo, value, txs, symbol, last_ts, hash}].
     """
     me = norm_addr(address, chain)
+    xrp = chain == "xrp"       # the destination tag names the customer there, not a memo
     rows = [r for r in transfers(address, chain, limit, asset=asset)
-            if r.get("from") == me and (r.get("memo") or "").strip()
+            if r.get("from") == me and heuristics_ok(r)
+            and (r.get("dest_tag") is not None if xrp else (r.get("memo") or "").strip())
             and (not only_to or r.get("to") == only_to)]
     _labels.enrich({r.get("to") for r in rows}, chain)
     agg: Dict[tuple, dict] = {}
+    shared: Dict[str, Optional[bool]] = {}
     for r in rows:
-        to, memo = r.get("to") or "", r["memo"].strip()
+        to = r.get("to") or ""
+        memo = tag_text(r["dest_tag"]) if xrp else r["memo"].strip()
         if _labels.type_of(to) != "exchange":
-            continue
+            if not xrp:
+                continue
+            if to not in shared:
+                shared[to] = shared_deposit(to, chain)
+            if not shared[to]:
+                continue
         rec = agg.setdefault((to, memo), {"exchange_address": to, "exchange": _labels.label_of(to),
                                           "memo": memo, "value": 0.0, "txs": 0,
                                           "symbol": r.get("symbol", ""), "last_ts": 0, "hash": ""})
+        if xrp:
+            rec["dest_tag"] = int(r["dest_tag"])
         rec["value"] += r.get("value", 0) or 0
         rec["txs"] += 1
         if (r.get("timestamp") or 0) >= rec["last_ts"]:

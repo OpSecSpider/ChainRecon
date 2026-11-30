@@ -30,7 +30,7 @@ from chainrecon import trace as trace_mod
 from chainrecon.labels import audit, labels
 
 SOURCES = {"btc": "mempool.space", "tron": "TronGrid", "sol": "Solana JSON-RPC",
-           "ton": "toncenter"}
+           "ton": "toncenter", "xrp": "XRP Ledger JSON-RPC"}
 
 
 def _now() -> str:
@@ -361,7 +361,8 @@ def _render_md(d: dict, json_name: str) -> str:
     if d["key_findings"]:
         L.append("| Entity | Type | Risk | Value reached | ≈ USD |\n|---|---|---|---|---|\n")
         for f in d["key_findings"]:
-            memo = f" (deposit memo {_md(f['memo'])})" if f.get("memo") else ""
+            memo = (f" (destination {_md(f['memo'])})" if f.get("dest_tags") else
+                    f" (deposit memo {_md(f['memo'])})") if f.get("memo") else ""
             heur = heuristics.is_heuristic(f)
             kind = f" ({heuristics.tag(f['method'])})" if heur else ""
             weak = f" ({audit.WEAK})" if not heur and _weak(d, f["address"]) else ""
@@ -709,7 +710,12 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
             acts.append(f"<div class='box alert'><b>Address poisoning.</b> {_e(sig['observed'])} — "
                         f"{_e(sig['implication'])}.</div>")
     for f in d["key_findings"]:
-        if f.get("memo"):
+        if f.get("dest_tags"):
+            acts.append(f"<div class='box alert'><b>Deposit to {_e(labels.company(f['label'], f.get('address')))} with "
+                        f"destination {_e(f['memo'])}.</b> On the XRP Ledger the destination tag identifies one "
+                        "customer at the service, which holds that customer's KYC and can freeze the funds. Quote the "
+                        "tag and the transaction hashes below in the report to the service and the police.</div>")
+        elif f.get("memo"):
             acts.append(f"<div class='box alert'><b>Deposit to {_e(labels.company(f['label'], f.get('address')))} with memo "
                         f"{_e(f['memo'])}.</b> The memo names one account at the exchange, which holds "
                         "its owner's KYC and can freeze it. Quote the memo and the transaction hashes "

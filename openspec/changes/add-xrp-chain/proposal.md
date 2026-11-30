@@ -19,7 +19,7 @@ Checked live on 2026-11-29:
 - **Destination tags.** An account that requires destination tags is said to be a shared deposit account of a service; edges into it show the tag, the trace stops there, and reports keep the tag for a request to the service.
 - **Funder = activator.** The payment whose metadata creates the account is its funder ("activated by").
 - **Addresses.** Classic `r…` checksum validation, X-address decoding to address + tag.
-- **History.** Newest first, 1,000 per page, `--history-pages` cap (default 5), stored in `transfers.sqlite`, incremental by ledger index, `--offline`/`--fresh` as on other chains.
+- **History.** Newest first, 200 per page 9 s apart on xrplcluster.com (its unit quota, measured during 2.1) and 1,000 on an own server, `--history-pages` cap (default 5), stored in `transfers.sqlite`, incremental by ledger index, `--offline`/`--fresh` as on other chains.
 - **Prices.** XRP via CoinGecko `ripple`; issued tokens priced only for listed issuers (RLUSD, plus whatever the shipped token list holds); others unpriced and flagged as imitations when the code copies a listed symbol.
 - **Labels.** OFAC `XRP`, GraphSense `XRP`, OpenSanctions XRP wallets and Binance/HTX PoR `XRP` entries are kept as `xrp` labels.
 - **THORChain.** A payout on XRP gets a `chainrecon trace r… --chain xrp` command; an XRP payment carrying a THORChain memo in `Memos` is recognised like a Bitcoin OP_RETURN memo and asked of Midgard by hash.
@@ -31,7 +31,7 @@ Affected: every command with `--chain` (new value), `balance` (reserve), `funder
 **New network host:** xrplcluster.com (XRP Ledger JSON-RPC), only when an XRP address is read; it receives the address read and nothing else.
 **No API key, no new dependency** (`hashlib` for checksums, base58 already in `addresses.py`).
 **Files under `~/.chainrecon`:** none new; XRP rows in `transfers.sqlite` (store version bump for the new columns).
-**Caps:** 1,000 transactions per page, 1–20 pages per read; no walk of a tagged deposit account's other customers.
+**Caps:** 200 transactions per page on xrplcluster.com (1,000 on an own server), 1–20 pages per read; no walk of a tagged deposit account's other customers.
 
 ## Capabilities
 

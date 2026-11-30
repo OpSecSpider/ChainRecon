@@ -345,6 +345,17 @@ def _conn() -> sqlite3.Connection:
         c.execute("DELETE FROM fetched WHERE chain='btc'")
         c.execute("PRAGMA user_version=19")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 20:
+        # XRP Ledger (add-xrp-chain): destination and source tags, partial payments and
+        # what a cross-currency payment delivered. Only XRP rows use them; no other
+        # chain's rows are touched.
+        cols = [r[1] for r in c.execute("PRAGMA table_info(transfers)")]
+        for col, typ in (("dest_tag", "INTEGER"), ("source_tag", "INTEGER"),
+                         ("partial", "INTEGER"), ("delivered", "TEXT")):
+            if col not in cols:
+                c.execute(f"ALTER TABLE transfers ADD COLUMN {col} {typ}")
+        c.execute("PRAGMA user_version=20")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
 
@@ -481,15 +492,16 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
         c.executemany(
             "INSERT OR REPLACE INTO transfers"
             "(id,chain,tx_hash,from_addr,to_addr,value,symbol,contract,ts,fee_share,memo,kind,internal,"
-            "coinjoin,confidence,denomination,pool)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "coinjoin,confidence,denomination,pool,dest_tag,source_tag,partial,delivered)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [(_row_id(chain, r), chain, r.get("hash", ""), r.get("from", ""),
               r.get("to", ""), float(r.get("value", 0) or 0), r.get("symbol", ""),
               r.get("contract", ""), int(r.get("timestamp", 0) or 0),
               float(r.get("fee_share", 0) or 0), r.get("memo") or None,
               r.get("kind") or None, 1 if r.get("internal") else None,
               r.get("coinjoin") or None, r.get("confidence") or None,
-              r.get("denomination"), r.get("pool") or None) for r in rows])
+              r.get("denomination"), r.get("pool") or None, r.get("dest_tag"), r.get("source_tag"),
+              1 if r.get("partial") else None, r.get("delivered") or None) for r in rows])
         now = int(time.time())
         c.executemany(_TOKEN_META_UPSERT, [(chain, con, name, flag, now)
                                            for con, (name, flag) in _token_meta(rows).items()])
@@ -572,7 +584,8 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
     c = _conn()
     # token names and scam flags live once per contract in token_meta (keep-token-names)
     cols = ("SELECT t.from_addr,t.to_addr,t.value,t.symbol,t.contract,t.ts,t.tx_hash,t.fee_share,t.memo,t.kind,"
-            "t.internal,t.coinjoin,t.confidence,t.denomination,m.name,m.flagged,t.pool FROM transfers t"
+            "t.internal,t.coinjoin,t.confidence,t.denomination,m.name,m.flagged,t.pool,"
+            "t.dest_tag,t.source_tag,t.partial,t.delivered FROM transfers t"
             " LEFT JOIN token_meta m ON m.chain=t.chain AND m.contract=lower(t.contract)")
     try:
         if contract == "*":
@@ -602,7 +615,8 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
     finally:
         c.close()
     out = []
-    for f, t, v, sym, con, ts, h, fee, memo, kind, internal, cj, conf, denom, name, flagged, pool in rows:
+    for (f, t, v, sym, con, ts, h, fee, memo, kind, internal, cj, conf, denom, name, flagged, pool,
+         dtag, stag, partial, delivered) in rows:
         r = {"from": f, "to": t, "value": v, "symbol": sym,
              "timestamp": ts, "hash": h}
         if con:
@@ -623,6 +637,14 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
             r.update(coinjoin=cj, confidence=conf, denomination=denom)
         if kind == "coinbase":
             r["pool"] = pool or ""
+        if dtag is not None:
+            r["dest_tag"] = int(dtag)
+        if stag is not None:
+            r["source_tag"] = int(stag)
+        if partial:
+            r["partial"] = True
+        if delivered:
+            r["delivered"] = delivered
         if dead:
             r.update(deadend=dead[0], deadend_confidence=dead[1])
         out.append(r)

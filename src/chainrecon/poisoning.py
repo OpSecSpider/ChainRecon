@@ -58,6 +58,8 @@ def _body(address: str, chain: str) -> str:
     """The part of an address that varies — what a shortened display shows."""
     if chain == "ton":
         return chains.norm_addr(address, chain)[2:]     # drop the "UQ" flag bytes
+    if chain == "xrp":
+        return chains.norm_addr(address, chain)[1:]     # every classic address starts with r
     a = address if chains.case_sensitive(chain) else address.lower()
     for p in ("0x", "bc1q", "bc1p", "bc1", "tb1q", "T"):
         if a.startswith(p) and (p != "T" or chain == "tron"):

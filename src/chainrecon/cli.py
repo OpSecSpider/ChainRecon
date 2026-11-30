@@ -210,6 +210,8 @@ def profile(
                                             chains_mod.symbol(chain)))
     if prices.price_note(chain):
         console.print(f"[dim]{prices.price_note(chain)}[/dim]")
+    if chain == "xrp":
+        _profile_xrp(address)
     from chainrecon import mixers as mixers_mod
     lead = mixers_mod.lead(address, chain)
     if lead:
@@ -222,6 +224,19 @@ def profile(
     else:
         console.print("[dim]No transactions found for this address on this chain.[/dim]")
     _profile_tornado(address, chain, rows)
+
+
+def _profile_xrp(address: str):
+    """The tag an X-address carries, and whether the account is a shared deposit
+    account (add-xrp-chain decision 5)."""
+    from chainrecon import addresses as addr_mod
+    _classic, tag = addr_mod.xrp_split(address)
+    if tag is not None:
+        console.print(f"  Destination tag in the X-address: [bold]{tag}[/bold] — the customer you asked about "
+                      "at this account")
+    if chains_mod.shared_deposit(address, "xrp"):
+        console.print("  [cyan]This account requires destination tags: likely a shared deposit account of a "
+                      "service; a tag identifies one customer there.[/cyan]")
 
 
 def _profile_tornado(address: str, chain: str, rows: list):

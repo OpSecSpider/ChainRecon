@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: XRP Ledger as a traced chain
-ChainRecon SHALL accept `--chain xrp` wherever a chain is chosen (CLI and web) and read XRP Ledger accounts through the XRPL JSON-RPC API (`account_info`, `account_lines`, `account_tx`) at xrplcluster.com, or at `CHAINRECON_XRPL_URL` when set. No API key SHALL be needed. Requests SHALL be paced at least 0.5 s apart per host and SHALL be validated responses only (`validated: true`); an error answer SHALL be raised as an error, never shown as an empty history.
+ChainRecon SHALL accept `--chain xrp` wherever a chain is chosen (CLI and web) and read XRP Ledger accounts through the XRPL JSON-RPC API (`account_info`, `account_lines`, `account_tx`) at xrplcluster.com, or at `CHAINRECON_XRPL_URL` when set. No API key SHALL be needed. Requests SHALL be paced at least 0.5 s apart per host and SHALL be validated responses only (`validated: true`); an error answer SHALL be raised as an error, never shown as an empty history, and SHALL NOT be cached.
 
 #### Scenario: Balance of an account
 - **WHEN** the user runs `chainrecon balance rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh --chain xrp`
@@ -14,6 +14,17 @@ ChainRecon SHALL accept `--chain xrp` wherever a chain is chosen (CLI and web) a
 #### Scenario: Server error
 - **WHEN** the server answers HTTP 503 or an `error` field other than `actNotFound`
 - **THEN** the command reports an XRP Ledger error with the error code, and no transfer list is shown as empty
+
+### Requirement: A spent server quota is waited out
+A spent server quota (`tooBusy` with "retry in ~N ms") SHALL be waited out, said on stderr, at most twice and at most 90 s each; a longer wait SHALL be an error that suggests `CHAINRECON_XRPL_URL`.
+
+#### Scenario: Short wait
+- **WHEN** xrplcluster.com answers `tooBusy` with "retry in ~4000ms"
+- **THEN** the command says it waits 5 s, asks again and goes on
+
+#### Scenario: Long wait
+- **WHEN** the answer says "retry in ~96642ms"
+- **THEN** the command stops with an XRP Ledger error that suggests `CHAINRECON_XRPL_URL`, and no balance or history is shown
 
 ### Requirement: XRP addresses
 An XRP address SHALL be a classic address (`r…`, base58 with the XRPL alphabet, 25-byte payload with type 0x00 and a valid double-SHA-256 checksum). An X-address (`X…`/`T…`) SHALL be decoded into its classic address and destination tag; a test-net X-address SHALL be refused. Addresses SHALL be compared case-sensitively.
@@ -80,15 +91,30 @@ On XRP the funder of an account SHALL be the sender of the transaction whose met
 - **THEN** `chainrecon funder r… --chain xrp` names that exchange as the activator, with the transaction hash and amount
 
 ### Requirement: XRP history paging and storage
-XRP history SHALL be read newest first with `account_tx` markers, 1,000 transactions per page, at most `--history-pages` pages (1–20, default 5), and kept in `transfers.sqlite` like the other chains; a later read SHALL ask only for ledgers after the newest one stored. `--offline` SHALL answer from stored rows and `--fresh` SHALL read again. A cut-off history SHALL be said with how many pages were read.
+XRP history SHALL be read newest first with `account_tx` markers, at most `--history-pages` pages (1–20, default 5). Histories SHALL be kept in `transfers.sqlite` like the other chains; a later read SHALL ask only for ledgers after the newest one stored. `--offline` SHALL answer from stored rows and `--fresh` SHALL read again. A cut-off history SHALL be said with how many pages were read.
 
-#### Scenario: Busy exchange account
-- **WHEN** the user profiles an account with more than 5,000 transactions without `--history-pages`
-- **THEN** 5 pages are read, the newest 5,000 transactions are used, and the output says the history was cut and how to read more
+#### Scenario: Busy account on xrplcluster.com
+- **WHEN** the user profiles an account with more than 1,000 transactions on xrplcluster.com without `--history-pages`
+- **THEN** 5 pages of 200 are read about 9 s apart, the newest 1,000 transactions are used, and the output says the history was cut and how to read more
+
+#### Scenario: Own server
+- **WHEN** `CHAINRECON_XRPL_URL` is set and the same account is profiled
+- **THEN** pages are 1,000 transactions, 0.5 s apart, and 5,000 transactions are read
 
 #### Scenario: Second read
 - **WHEN** the user profiles the same account again online
 - **THEN** `account_tx` is asked with `ledger_index_min` after the newest stored ledger, and the stored rows are reused
+
+### Requirement: XRP pages fit the public quota
+On xrplcluster.com an `account_tx` page SHALL be 200 transactions and pages SHALL start at least 9 s apart, which keeps a read under its unit quota (about 7 units per transaction; 2,000 per 10 s, 10,000 per minute). On a server set with `CHAINRECON_XRPL_URL` a page SHALL be 1,000 transactions without that spacing.
+
+#### Scenario: Pages on the public cluster
+- **WHEN** a history of 600 transactions is read from xrplcluster.com
+- **THEN** three requests of 200 are sent, the second and third about 9 s after the one before
+
+#### Scenario: Pages answered from the cache
+- **WHEN** the same pages were read in the last hour
+- **THEN** they are answered from the cache without waiting
 
 ### Requirement: Balance check on XRP
 `verify` on an XRP account SHALL reconcile the ledger balance against received minus sent XRP minus fees from the read history, and SHALL state that the base reserve (1 XRP) and owner reserves are locked, not missing.

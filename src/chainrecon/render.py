@@ -479,15 +479,20 @@ def drain_report(res: dict):
 
 
 def deposits_table(deposits: list) -> Table:
-    """Exchange deposits made with a memo — each memo names one account at the exchange."""
-    t = Table(title="Exchange deposits — the memo names one account at the exchange (KYC)",
+    """Exchange deposits made with a memo — each memo names one account at the exchange.
+    On the XRP Ledger the destination tag does, at a labelled exchange or at a shared
+    deposit account (one that requires tags)."""
+    xrp = any(d.get("dest_tag") is not None for d in deposits)
+    t = Table(title=("Deposits with a destination tag — the tag identifies one customer at the service (KYC)"
+                     if xrp else "Exchange deposits — the memo names one account at the exchange (KYC)"),
               header_style="bold")
-    t.add_column("Exchange wallet")
-    t.add_column("Memo", style="bold green")
+    t.add_column("Deposit account" if xrp else "Exchange wallet")
+    t.add_column("Tag" if xrp else "Memo", style="bold green")
     t.add_column("Amount", justify="right")
     t.add_column("Txs", justify="right")
     for d in deposits:
-        t.add_row(untrusted.rich(d["exchange"]), untrusted.rich(d["memo"]), f"{d['value']:,.4f} {untrusted.rich(d['symbol'])}",
+        who = d["exchange"] or f"{d['exchange_address']} (shared deposit account)"
+        t.add_row(untrusted.rich(who), untrusted.rich(d["memo"]), f"{d['value']:,.4f} {untrusted.rich(d['symbol'])}",
                   str(d["txs"]))
     return t
 

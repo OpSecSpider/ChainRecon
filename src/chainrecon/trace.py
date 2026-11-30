@@ -142,14 +142,21 @@ def _record_finding(findings, ctx, to, val, cnt, memos=()):
          "risk_categories": hit.get("risk_categories") or []}
     if memos:
         f["memo"] = ", ".join(memos)
+        tags = [int(m[4:]) for m in memos if ctx.chain == "xrp" and m.startswith("tag ")]
+        if tags:
+            f["dest_tags"] = tags        # what a request to the service names
     findings.append(f)
 
 
 def _deposit_memos(sender, to, ctx):
-    """Memos of `sender`'s deposits into exchange wallet `to` (TON) — each names an account."""
-    if ctx.direction != "out" or labels.type_of(to) != "exchange":
-        return []
+    """Memos of `sender`'s deposits into exchange wallet `to` (TON) — each names an
+    account; on the XRP Ledger the destination tags ("tag N") into a labelled exchange
+    or a shared deposit account (add-xrp-chain decision 5)."""
     from chainrecon import chains
+    if ctx.direction != "out":
+        return []
+    if labels.type_of(to) != "exchange" and not (ctx.chain == "xrp" and chains.shared_deposit(to, "xrp")):
+        return []
     return [d["memo"] for d in chains.exchange_deposits(sender, ctx.chain, asset=ctx.asset, only_to=to)]
 
 
@@ -416,10 +423,32 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
             child.add(Text(f"↳ {vault} vault — not followed; the swap above says where the funds went",
                            style="cyan"))
             continue
-        for memo in memos:
-            child.add(Text(f"↳ deposit memo {memo} — names one account at "
-                           f"{labels.company(labels.label_of(to), to)}, which holds its KYC", style="bold green"))
+        if ctx.chain == "xrp":
+            for memo in memos:
+                child.add(Text(f"↳ destination {memo} — identifies the depositor at "
+                               f"{labels.company(labels.label_of(to), to) if labels.label_of(to) else 'the service'}"
+                               ", which holds its KYC", style="bold green"))
+            if _shared_deposit_stop(child, to, ctx):
+                continue
+        else:
+            for memo in memos:
+                child.add(Text(f"↳ deposit memo {memo} — names one account at "
+                               f"{labels.company(labels.label_of(to), to)}, which holds its KYC", style="bold green"))
         _expand(child, to, ctx, depth - 1, seen, findings)
+
+
+SHARED_DEPOSIT_NOTE = ("shared deposit account (requires destination tags) — likely a service; "
+                       "not followed: its other deposits are other customers'")
+
+
+def _shared_deposit_stop(child, to, ctx) -> bool:
+    """An XRP account that requires destination tags is a service's shared deposit
+    account: the trace says so and stops there (add-xrp-chain decision 5)."""
+    from chainrecon import chains
+    if ctx.direction != "out" or not chains.shared_deposit(to, ctx.chain):
+        return False
+    child.add(Text(f"↳ {SHARED_DEPOSIT_NOTE}", style="cyan"))
+    return True
 
 
 def _thorchain_unmarked_note(node, address, ctx):
@@ -549,11 +578,16 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
             src, dst = (key, _norm(to)) if direction == "out" else (_norm(to), key)
             edge = {"from": src, "to": dst, "value": round(val, 4), "tx": cnt,
                     "usd": prices.usd(val, price)}
-            if direction == "out" and labels.type_of(to) == "exchange":
-                from chainrecon import chains as _ch
-                memos = [m["memo"] for m in _ch.exchange_deposits(addr, chain, asset=asset, only_to=to)]
+            from chainrecon import chains as _ch
+            shared = direction == "out" and chain == "xrp" and _ch.shared_deposit(to, chain)
+            if direction == "out" and (labels.type_of(to) == "exchange" or shared):
+                deps = _ch.exchange_deposits(addr, chain, asset=asset, only_to=to)
+                memos = [m["memo"] for m in deps]
                 if memos:
                     edge["memo"] = ", ".join(memos)
+                tags = [m["dest_tag"] for m in deps if m.get("dest_tag") is not None]
+                if tags:
+                    edge["dest_tags"] = tags
             hashes, whole = thorchain_edge(addr, to, chain, asset, direction)
             if hashes:
                 edge["thorchain"] = hashes[:20]
@@ -568,6 +602,9 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
                 continue
             if whole and not thorchain.is_router(to, chain):
                 nodes[_norm(to)].update(terminal=True, note="THORChain or MAYAChain vault — not followed")
+                continue
+            if shared:
+                nodes[_norm(to)].update(terminal=True, note=SHARED_DEPOSIT_NOTE)
                 continue
             _walk(to, d - 1, seen, False, hop + 1)
 

@@ -23,8 +23,17 @@ from chainrecon.fetchers import http
 DEFAULT_URL = "https://xrplcluster.com/"
 DROPS = 1_000_000
 TX_PAGE = 1000        # the most account_tx returns per page (checked live 2026-11-29)
+# xrplcluster.com meters "units": 2,000 per 10 s, 10,000 per 60 s, 500,000 per hour
+# (RateLimit-Policy header), and account_tx costs about 7 units per transaction
+# (measured 2026-11-29: 10 rows 47 units, 200 rows 1,364). On it a page is 200
+# transactions and pages start PUBLIC_TX_GAP seconds apart, which keeps a read
+# under the per-minute quota; an own server (CHAINRECON_XRPL_URL) takes 1,000 a page.
+PUBLIC_TX_PAGE = 200
+PUBLIC_TX_GAP = 9.0
+_last_tx_page = [0.0]
 LINES_PAGE = 400      # account_lines page size
 INTERVAL = 0.5        # seconds between requests to one host
+LAST_PAGES = 0        # pages the last account_tx read took
 
 
 class XrplError(RuntimeError):
@@ -44,17 +53,58 @@ def _pace(u: str) -> None:
     http.MIN_INTERVAL.setdefault(host, INTERVAL)
 
 
+# xrplcluster.com meters requests in "units" (10,000 per 60 s, seen 2026-11-29) and
+# answers `tooBusy` with "retry in ~66977ms" once they are spent: wait that long
+# (said on stderr) and ask again, at most QUOTA_RETRIES times and QUOTA_WAIT_MAX each.
+QUOTA_RETRIES = 2
+QUOTA_WAIT_MAX = 90.0
+_RETRY_IN = __import__("re").compile(r"retry in ~?(\d+)\s*ms")
+sleep = __import__("time").sleep          # patched by the self-test
+
+
 def rpc(method: str, params: dict, cache: bool = True, ttl: int = 3600) -> dict:
     """One JSON-RPC call; the `result` object, or XrplError. `actNotFound` is
-    XrplNotFound, so a caller can tell "no such account" from "0 XRP"."""
+    XrplNotFound, so a caller can tell "no such account" from "0 XRP". A spent
+    server quota is waited out (QUOTA_RETRIES, QUOTA_WAIT_MAX)."""
+    for attempt in range(QUOTA_RETRIES + 1):
+        try:
+            return _rpc_once(method, params, cache, ttl)
+        except _QuotaSpent as e:
+            if attempt == QUOTA_RETRIES or e.wait > QUOTA_WAIT_MAX:
+                raise XrplError(f"{e} (tip: wait a minute, or set CHAINRECON_XRPL_URL to another "
+                                "XRP Ledger server)") from None
+            import sys
+            print(f"XRP Ledger server quota reached; waiting {e.wait:.0f} s before asking again",
+                  file=sys.stderr)
+            sleep(e.wait)
+    raise XrplError("XRP Ledger request not answered")
+
+
+class _QuotaSpent(XrplError):
+    def __init__(self, text: str, wait: float):
+        super().__init__(text)
+        self.wait = wait
+
+
+def _rpc_once(method: str, params: dict, cache: bool, ttl: int) -> dict:
     import json as _json
     u = url()
     _pace(u)
     p = dict(params, api_version=2)
     body = {"method": method, "params": [p]}
-    key = f"xrpl:{method}:{_json.dumps(p, sort_keys=True, default=str)}"
+    key = f"xrpl-result:{method}:{_json.dumps(p, sort_keys=True, default=str)}"
+    # only answers that are not errors are cached: a spent quota must not be replayed
+    hit = None if (http.FRESH or not cache) else http.cache_get(key, ttl)
+    if hit is not None:
+        return hit
+    if method == "account_tx" and u == DEFAULT_URL:
+        import time as _time            # pages spaced to stay under the public quota
+        wait = PUBLIC_TX_GAP - (_time.time() - _last_tx_page[0])
+        if 0 < wait <= PUBLIC_TX_GAP:
+            sleep(wait)
+        _last_tx_page[0] = _time.time()
     try:
-        data = http.request_json(u, body=body, cache_key=key, ttl=ttl, cache=cache, timeout=40)
+        data = http.request_json(u, body=body, cache_key=key, ttl=ttl, cache=False, timeout=40)
     except http.RateLimited as e:
         raise XrplError(str(e) + " (tip: set CHAINRECON_XRPL_URL to another XRP Ledger server)")
     except requests.RequestException as e:
@@ -71,9 +121,21 @@ def rpc(method: str, params: dict, cache: bool = True, ttl: int = 3600) -> dict:
         if err == "actNotFound":
             raise XrplNotFound(f"account {params.get('account')} does not exist on the XRP Ledger "
                                "(never funded, or deleted)")
+        m = _RETRY_IN.search(str(res.get("error_message") or ""))
+        if err in ("tooBusy", "slowDown") and m:
+            raise _QuotaSpent(f"XRP Ledger error {err}: server quota spent", int(m.group(1)) / 1000 + 1)
         raise XrplError(f"XRP Ledger error {err or 'unknown'}"
                         + (f": {str(res.get('error_message'))[:200]}" if res.get("error_message") else ""))
+    if cache:
+        http.cache_put(key, res)
     return res
+
+
+def info_cache_key(account: str) -> str:
+    """The cache key of an account_info answer (read offline by chains.shared_deposit)."""
+    import json as _json
+    p = {"account": account, "ledger_index": "validated", "api_version": 2}
+    return f"xrpl-result:account_info:{_json.dumps(p, sort_keys=True, default=str)}"
 
 
 def account_info(account: str) -> dict:
@@ -127,11 +189,18 @@ def reserve() -> Tuple[float, float]:
 def account_tx(account: str, pages: int = 5, ledger_min: Optional[int] = None,
                forward: bool = False, limit: int = TX_PAGE) -> Tuple[List[dict], bool]:
     """Validated transactions of the account, newest first (oldest first with
-    `forward`), at most `pages` pages of `limit`. Returns (transactions, more),
-    `more` true when the history went on past the last page read."""
+    `forward`), at most `pages` pages of up to `limit` (a server may send fewer per
+    page). Returns (transactions, more), `more` true when the history went on past
+    the last page read; LAST_PAGES says how many pages that took."""
+    global LAST_PAGES
     out: List[dict] = []
     marker = None
+    LAST_PAGES = 0
+    public = url() == DEFAULT_URL
+    if public:
+        limit = min(limit, PUBLIC_TX_PAGE)
     for _ in range(max(1, pages)):
+        LAST_PAGES += 1
         p: Dict = {"account": account, "limit": limit, "forward": forward,
                    "ledger_index_min": ledger_min if ledger_min is not None else -1,
                    "ledger_index_max": -1}

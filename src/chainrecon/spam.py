@@ -23,7 +23,7 @@ from chainrecon import assets
 # drowns out the transfers an investigation is actually about.
 DUST = {"btc": 0.0005, "ltc": 0.001, "doge": 5.0, "eth": 0.002, "bsc": 0.005, "polygon": 5.0,
         "arbitrum": 0.002, "optimism": 0.002, "base": 0.002,
-        "tron": 5.0, "sol": 0.01, "ton": 0.01}
+        "tron": 5.0, "sol": 0.01, "ton": 0.01, "xrp": 1.0}
 
 
 def dust_threshold(chain: str, asset: Optional[dict] = None) -> float:
@@ -50,7 +50,7 @@ _HANDLE = re.compile(r"(^|\s)@[a-z0-9_]{4,}", re.I)
 _BAIT = re.compile(r"\b(claim|unlock|airdrop|reward|voucher|visit|bonus|giveaway)\b", re.I)
 
 # a token named after the chain's own coin is never that coin
-_NATIVE = {"eth": "ETH", "tron": "TRX", "ton": "TON"}
+_NATIVE = {"eth": "ETH", "tron": "TRX", "ton": "TON", "xrp": "XRP"}
 
 
 def plain(text: str) -> str:

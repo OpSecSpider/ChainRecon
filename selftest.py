@@ -7213,7 +7213,7 @@ def refused109(f, limits=None):
 bad109 = {}
 f = copy109.deepcopy(F1_109); f["chainrecon_steps"] = 3; bad109["format 3"] = refused109(f)
 f = copy109.deepcopy(F1_109); f["chainrecon_steps"] = True; bad109["format true"] = refused109(f)
-f = copy109.deepcopy(F1_109); f["chain"] = "xrp"; bad109["unknown chain"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["chain"] = "ada"; bad109["unknown chain"] = refused109(f)
 f = copy109.deepcopy(F1_109); f["seed"] = ""; bad109["empty seed"] = refused109(f)
 f = copy109.deepcopy(F2_109); f["fanout"] = 4; bad109["fanout 4"] = refused109(f)
 f = copy109.deepcopy(F1_109); f["steps"][0]["edges"][0]["value"] = "1e400"; bad109["value text"] = refused109(f)
@@ -7361,7 +7361,7 @@ def mut112(base, fn):
     x = copy109.deepcopy(base); fn(x); return x
 files112.update({
     "format3": mut112(F1_109, lambda x: x.update(chainrecon_steps=3)),
-    "chain": mut112(F1_109, lambda x: x.update(chain="xrp")),
+    "chain": mut112(F1_109, lambda x: x.update(chain="ada")),
     "seed": mut112(F1_109, lambda x: x.update(seed="")),
     "fanout4": mut112(F2_109, lambda x: x.update(fanout=4)),
     "value": mut112(F1_109, lambda x: x["steps"][0]["edges"][0].update(value="1")),
@@ -15423,7 +15423,11 @@ def fake236(answers):
     return f
 
 
+fresh236, sleep236 = http236.FRESH, xrpl236.sleep
+SLEPT236 = []
 try:
+    xrpl236.sleep = SLEPT236.append
+    http236.FRESH = True            # each stub answer is read, not a cached one
     os236.environ.pop("CHAINRECON_XRPL_URL", None)
     http236.request_json = fake236(lambda m, p: {"result": {
         "account_data": {"Account": EXCH236, "Balance": "18500070309"},
@@ -15471,8 +15475,11 @@ try:
     all236, more236 = xrpl236.account_tx(EXCH236, pages=5)
     check("markers are followed to the end; unvalidated rows are dropped",
           len(all236) == 9 and more236 is False and len(CALLS236) == 3
-          and CALLS236[1][1]["params"][0]["marker"] == "m1" and CALLS236[0][1]["params"][0]["limit"] == 1000
-          and CALLS236[0][1]["params"][0]["forward"] is False, str(len(all236)))
+          and CALLS236[1][1]["params"][0]["marker"] == "m1" and CALLS236[0][1]["params"][0]["forward"] is False,
+          str(len(all236)))
+    check("on xrplcluster.com a page is 200 transactions and pages are spaced about 9 s apart (its unit quota)",
+          all(c[1]["params"][0]["limit"] == 200 for c in CALLS236)
+          and len(SLEPT236) >= 2 and all(8 < w <= 9 for w in SLEPT236[-2:]), str(SLEPT236))
     CALLS236.clear()
     cap236, more236 = xrpl236.account_tx(EXCH236, pages=2, ledger_min=108000001)
     check("the page cap stops the read and says more history exists; ledger_index_min is passed",
@@ -15490,8 +15497,14 @@ try:
     check("CHAINRECON_XRPL_URL replaces the default host and its path and query never appear in error text",
           CALLS236[-1][0] == "https://node.example/k3y-s3cret-path?token=abcdef123"
           and "k3y-s3cret" not in e236 and "abcdef123" not in e236 and "***" in e236, e236)
+    http236.request_json = fake236(pages236)
+    CALLS236.clear()
+    SLEPT236.clear()
+    xrpl236.account_tx(EXCH236, pages=1)
+    check("an own server takes 1,000 transactions a page, without the public spacing",
+          CALLS236[0][1]["params"][0]["limit"] == 1000 and SLEPT236 == [], str((CALLS236[0][1], SLEPT236)))
 finally:
-    http236.request_json = real236
+    http236.request_json, http236.FRESH, xrpl236.sleep = real236, fresh236, sleep236
     if env236 is None:
         os236.environ.pop("CHAINRECON_XRPL_URL", None)
     else:
@@ -15611,6 +15624,263 @@ check("the payment that creates the account is a normal incoming row",
 all237 = xrpl237.transfers(ME237, [fund237, sent237, offer237])
 check("rows of a page are newest first with timestamps from close_time_iso",
       all237[0]["timestamp"] == 1795828660 and len(all237) == 4)
+
+
+section("238. XRP wired in: --chain xrp, X-address spelling, rows per asset, store v20 tags, incremental by ledger, --offline, prices, quota wait (add-xrp-chain 2.1)")
+import sqlite3 as sqlite238
+from chainrecon import store as store238, prices as prices238, assets as assets238, webapp as webapp238
+from chainrecon.fetchers import xrpl as xrpl238, http as http238
+dir238 = pathlib229.Path(tempfile.mkdtemp())
+real238 = (store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, xrpl238.account_tx, chains.HISTORY_PAGES)
+ASKED238 = []
+PAGE238 = {"txs": [], "more": False}
+
+
+def fake_tx238(account, pages=5, ledger_min=None, forward=False, limit=1000):
+    ASKED238.append({"account": account, "pages": pages, "ledger_min": ledger_min, "forward": forward})
+    xrpl238.LAST_PAGES = 2 if PAGE238["more"] else 1
+    return [t for t in PAGE238["txs"] if ledger_min is None or t["ledger_index"] >= ledger_min], PAGE238["more"]
+
+
+def led238(t, n):
+    t = dict(t)
+    t["ledger_index"] = n
+    return t
+
+
+try:
+    check("xrp is a traced, case-sensitive chain with its symbol and xrpscan.com links",
+          "xrp" in chains.ALL_CHAINS and chains.case_sensitive("xrp") and chains.symbol("xrp") == "XRP"
+          and chains.explorer_url(ME237, "xrp") == f"https://xrpscan.com/account/{ME237}"
+          and chains.tx_url("AB", "xrp") == "https://xrpscan.com/tx/AB")
+    check("an X-address is read as its classic address", chains.norm_addr(x235, "xrp") == EX237)
+    check("the web form refuses a mistyped XRP address and accepts an X-address",
+          "bad checksum" in (webapp238.validate("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLj", "xrp") or "")
+          and webapp238.validate(x235, "xrp") is None)
+    store238.DB_PATH = dir238 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    xrpl238.account_tx = fake_tx238
+    PAGE238["txs"] = [led238(fund237, 100), led238(sent237, 105), led238(offer237, 107), led238(rl237, 108)]
+    nat238 = chains.transfers(ME237, "xrp")
+    check("native rows are XRP only (incoming, sent, the DEX leg), newest first",
+          [(r["symbol"], r["value"]) for r in nat238] == [("XRP", 25.0), ("XRP", 20.0), ("XRP", 100.0)]
+          or sorted((r["symbol"], r["value"]) for r in nat238) == [("XRP", 20.0), ("XRP", 25.0), ("XRP", 100.0)],
+          str(nat238))
+    tok238 = chains.transfers(ME237, "xrp", asset={"contract": None, "symbol": "*"})
+    check("asset * gives every issued token (USD from the DEX, RLUSD)",
+          sorted(r["symbol"] for r in tok238) == ["RLUSD", "USD"], str(tok238))
+    one238 = chains.transfers(ME237, "xrp", asset=assets238.resolve_asset("rlusd", "xrp"))
+    check("--asset rlusd gives the RLUSD rows only", [r["symbol"] for r in one238] == ["RLUSD"], str(one238))
+    rec238 = store238.history("xrp", ME237, "")
+    check("the fetch record keeps the newest and oldest ledger and that the history is complete",
+          rec238["newest_block"] == 108 and rec238["oldest_block"] == 100 and rec238["complete"] is True
+          and rec238["cut"] is False, str(rec238))
+    c238 = sqlite238.connect(store238.DB_PATH)
+    tags238 = c238.execute("SELECT dest_tag, source_tag FROM transfers WHERE chain='xrp' AND tx_hash='S1'").fetchone()
+    ver238 = c238.execute("PRAGMA user_version").fetchone()[0]
+    c238.close()
+    check("tags are stored in their own columns (store v20)", tags238 == (568854578, 9) and ver238 == 20,
+          str((tags238, ver238)))
+    chains.OFFLINE = True
+    off238 = chains.transfers(ME237, "xrp")
+    sent238 = [r for r in off238 if r["hash"] == "S1"]
+    check("--offline answers from the store with the tags kept",
+          len(off238) == 3 and sent238 and sent238[0]["dest_tag"] == 568854578 and sent238[0]["source_tag"] == 9,
+          str(off238))
+    chains.OFFLINE = False
+    PAGE238["txs"].append(led238(partial237, 120))     # a later ledger: only that is new
+    ASKED238.clear()
+    store238._conn().execute("UPDATE fetched SET fetched_at=0 WHERE chain='xrp'").connection.commit()
+    again238 = chains.transfers(EX237, "xrp")          # another account: no record, read from the top
+    check("an account never read is read from the top", ASKED238[-1]["ledger_min"] is None)
+    ASKED238.clear()
+    inc238 = chains.transfers(ME237, "xrp")
+    check("a second read asks only ledgers after the newest stored one and keeps the stored rows",
+          ASKED238 and ASKED238[0]["ledger_min"] == 109 and len(inc238) == 3, str((ASKED238, len(inc238))))
+    ASKED238.clear()
+    chains.transfers(ME237, "xrp", fresh=True)
+    check("--fresh reads from the top again", ASKED238 and ASKED238[0]["ledger_min"] is None, str(ASKED238))
+    PAGE238["more"] = True
+    store238._conn().execute("DELETE FROM fetched WHERE chain='xrp'").connection.commit()
+    chains.HISTORY_PAGES = 2
+    chains.transfers(ME237, "xrp")
+    cut238 = chains.history_cut(ME237, "xrp")
+    check("a history cut at the page cap is said, with the pages read",
+          ASKED238[-1]["pages"] == 2 and cut238 and cut238["pages"] == 2
+          and "raise --history-pages" in chains.cut_summary(cut238)["note"], str(cut238))
+    PAGE238["more"] = False
+    # an older store with a Bitcoin row: the v20 upgrade adds columns and keeps it
+    old238 = dir238 / "old.sqlite"
+    store238.DB_PATH = old238
+    store238._conn().close()
+    c238 = sqlite238.connect(old238)
+    c238.execute("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) "
+                 "VALUES ('k','btc','h','a','b',1.0,'BTC',5)")
+    c238.execute("PRAGMA user_version=19")
+    c238.commit()
+    c238.close()
+    store238._conn().close()
+    c238 = sqlite238.connect(old238)
+    kept238 = c238.execute("SELECT count(*) FROM transfers WHERE chain='btc'").fetchone()[0]
+    ver238 = c238.execute("PRAGMA user_version").fetchone()[0]
+    c238.close()
+    check("the v20 upgrade touches no other chain's rows", kept238 == 1 and ver238 == 20, str((kept238, ver238)))
+    check("XRP is priced by CoinGecko id 'ripple'", prices238._COINGECKO_NATIVE.get("xrp") == "ripple")
+    rl238 = assets238.resolve_asset("rlusd", "xrp")["contract"]
+    p238 = prices238.token_prices([{"contract": rl238, "symbol": "RLUSD"},
+                                   {"contract": f"{OTHER237}.USD", "symbol": "USD"}], "xrp")
+    check("RLUSD from its listed issuer is a stablecoin; an unlisted issuer's token gets no price",
+          p238[rl238.lower()] == 1.0 and p238[f"{OTHER237}.USD".lower()] is None, str(p238))
+    check("an unlisted RLUSD is a counterfeit, the listed one is not",
+          (spam.verdict("xrp", f"{OTHER237}.{RL237}", "RLUSD") or "").startswith("counterfeit RLUSD")
+          and spam.verdict("xrp", rl238, "RLUSD") is None)
+    check("--asset takes <issuer>.<currency> and refuses a bad issuer",
+          assets238.resolve_asset(f"{OTHER237}.{RL237}", "xrp")["symbol"] == "RLUSD")
+finally:
+    store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, xrpl238.account_tx, chains.HISTORY_PAGES = real238
+
+# a spent server quota is waited out once, then answered; a long wait is an error
+real238b = (http238.request_json, xrpl238.sleep, http238.FRESH)
+SLEPT238 = []
+try:
+    http238.FRESH = True
+    n238 = {"i": 0}
+
+    def busy238(url, params=None, *, body=None, cache_key=None, ttl=3600, retries=3, timeout=30,
+                headers=None, cache=True):
+        n238["i"] += 1
+        if n238["i"] == 1:
+            return {"result": {"error": "tooBusy", "status": "error",
+                               "error_message": "rate limit: units quota (10000 per 60s) exhausted, retry in ~4000ms"}}
+        return {"result": {"account_data": {"Balance": "5000000"}, "validated": True}}
+    http238.request_json = busy238
+    xrpl238.sleep = SLEPT238.append
+    b238 = xrpl238.balance(EX237)
+    check("a spent quota with 'retry in ~4000ms' waits 5 s and asks again", b238 == 5.0 and SLEPT238 == [5.0],
+          str((b238, SLEPT238)))
+    http238.request_json = lambda *a, **k: {"result": {"error": "tooBusy", "status": "error",
+                                                       "error_message": "units quota exhausted, retry in ~96642ms"}}
+    try:
+        xrpl238.balance(EX237)
+        q238 = "no error"
+    except xrpl238.XrplError as e:
+        q238 = str(e)
+    check("a wait longer than 90 s is an error with a tip, never a balance",
+          "server quota spent" in q238 and "CHAINRECON_XRPL_URL" in q238, q238)
+finally:
+    http238.request_json, xrpl238.sleep, http238.FRESH = real238b
+
+
+section("239. Destination tags and shared deposit accounts: trace stops, tags on edges and in the case, profile, side panel; DEX rows no counterparty (add-xrp-chain 2.2)")
+import io as io239
+from rich.console import Console as Console239
+from chainrecon import trace as trace239, steptrace as steptrace239, render as render239
+from chainrecon.labels import labels as labels239
+import chainrecon.cli as cli239
+import chainrecon.webapp as web239
+dir239 = pathlib229.Path(tempfile.mkdtemp())
+real239 = (store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices238.native_price, labels239.lookup)
+VICTIM239, MID239 = "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe"
+DEP239 = EX237                                       # requires destination tags
+
+
+def text239(tree):
+    c = Console239(record=True, width=240, file=io239.StringIO())
+    c.print(tree)
+    return " ".join(c.export_text().split())
+
+
+def info239(acct, tagged):
+    http238.cache_put(xrpl238.info_cache_key(acct), {"account_data": {"Account": acct, "Balance": "30000000"},
+                                                     "account_flags": {"requireDestinationTag": tagged},
+                                                     "validated": True})
+
+
+def row239(frm, to, v, h, ts, tag=None, **kw):
+    r = {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    if tag is not None:
+        r["dest_tag"] = tag
+    r.update(kw)
+    return r
+
+
+try:
+    store238.DB_PATH = dir239 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, True
+    prices238.native_price = lambda chain: None
+    info239(DEP239, True)
+    info239(MID239, False)
+    store238.save("xrp", VICTIM239, [row239(VICTIM239, MID239, 500.0, "H1", 1795000000),
+                                     row239(OTHER237, VICTIM239, 600.0, "H0", 1794000000)])
+    store238.save("xrp", MID239, [row239(VICTIM239, MID239, 500.0, "H1", 1795000000),
+                                  row239(MID239, DEP239, 480.0, "H2", 1795000100, tag=568854578),
+                                  row239(MID239, xrpl238.DEX, 10.0, "H3", 1795000200, kind="dex")])
+    store238.save("xrp", DEP239, [row239(MID239, DEP239, 480.0, "H2", 1795000100, tag=568854578),
+                                  row239(DEP239, OTHER237, 9999.0, "H9", 1795000300)])
+    check("an account that requires destination tags is a shared deposit account, offline from the cache",
+          chains.shared_deposit(DEP239, "xrp") is True and chains.shared_deposit(MID239, "xrp") is False
+          and chains.shared_deposit("rUnknownUnknownUnknownUnknown", "xrp") is None
+          and chains.shared_deposit(DEP239, "eth") is None)
+    dep239 = chains.exchange_deposits(MID239, "xrp")
+    check("deposits into a shared deposit account are listed by tag, the DEX row is not",
+          len(dep239) == 1 and dep239[0]["memo"] == "tag 568854578" and dep239[0]["dest_tag"] == 568854578
+          and dep239[0]["exchange_address"] == DEP239 and dep239[0]["value"] == 480.0, str(dep239))
+    tree239, find239 = trace239.build(VICTIM239, "xrp", 4, 5)
+    t239 = text239(tree239)
+    check("the edge into the shared deposit account shows the tag and the trace stops there",
+          "destination tag 568854578 — identifies the depositor at the service" in t239
+          and "shared deposit account (requires destination tags)" in t239
+          and OTHER237[:8] not in t239.split("shared deposit account")[-1], t239[:1500])
+    check("a DEX trade is not a counterparty in the trace", "xrpl-dex" not in t239, t239[:800])
+    g239 = trace239.build_graph(VICTIM239, "xrp", 4, 5)
+    e239 = [e for e in g239["edges"] if e["to"] == DEP239]
+    n239 = [n for n in g239["nodes"] if n["id"] == DEP239]
+    check("the graph edge carries the tag and the deposit account is a terminal node with the note",
+          e239 and e239[0].get("dest_tags") == [568854578] and e239[0].get("memo") == "tag 568854578"
+          and n239 and n239[0].get("terminal") and "shared deposit account" in n239[0].get("note", "")
+          and not any(e["from"] == DEP239 for e in g239["edges"]), str((e239, n239)))
+    # a labelled exchange: the finding keeps the tags for the request to the service
+    labels239.lookup = lambda a, *x, **k: ({"type": "exchange", "name": "Bitstamp", "entity": None} if a == DEP239
+                                           else real239[4](a, *x, **k))
+    _, find239 = trace239.build(VICTIM239, "xrp", 4, 5)
+    f239 = [f for f in find239 if f.get("address") == DEP239]
+    check("a finding at a labelled exchange keeps dest_tags and the memo text",
+          f239 and f239[0].get("dest_tags") == [568854578] and f239[0].get("memo") == "tag 568854578", str(find239)[:600])
+    from chainrecon import offramp as offramp239
+    check("an account that pays a labelled exchange with a tag is not called a deposit address (offramp)",
+          offramp239.detect(MID239, "xrp") is None, str(offramp239.detect(MID239, "xrp")))
+    labels239.lookup = real239[4]
+    md239 = render239.deposits_table(dep239)
+    c239 = Console239(record=True, width=200, file=io239.StringIO())
+    c239.print(md239)
+    dt239 = " ".join(c239.export_text().split())
+    check("the deposits table says the tag identifies one customer and names an unlabelled account as shared",
+          "the tag identifies one customer at the service" in dt239 and "(shared deposit account)" in dt239
+          and "568854578" in dt239, dt239)
+    prof239 = " ".join(CliRunner().invoke(cli239.app, ["profile", x235, "--chain", "xrp", "--offline"]).output.split()) \
+        if "--offline" in " ".join(CliRunner().invoke(cli239.app, ["profile", "--help"]).output.split()) else \
+        " ".join(CliRunner().invoke(cli239.app, ["--offline", "profile", x235, "--chain", "xrp"]).output.split())
+    check("profile of an X-address shows its tag and says the account requires destination tags",
+          "Destination tag in the X-address: 568854578" in prof239
+          and "likely a shared deposit account of a service" in prof239, prof239[:1200])
+    ann239 = steptrace239.annotate(chains.transfers(MID239, "xrp"), MID239, "xrp")
+    dex239 = [r for r in ann239 if r.get("kind") == "dex"]
+    tag239 = [r for r in ann239 if r.get("dest_tag") == 568854578]
+    check("in the step trace a DEX row has no counterparty, a tagged row keeps its tag",
+          dex239 and dex239[0]["counterparty"] == "" and dex239[0]["dex_trade"] == "XRP Ledger DEX trade"
+          and tag239 and tag239[0]["counterparty"] == DEP239, str(ann239)[:600])
+    cli239w = web239.create_app().test_client()
+    page239 = cli239w.get("/").get_data(as_text=True)
+    check("the side panel shows the tag and partial payments as escaped text, a DEX row as text",
+          "tag ${esc(x.dest_tag)}" in page239 and "partial payment" in page239
+          and "x.kind==='dex'?`<span class=\"muted\">${esc(x.dex_trade||'DEX trade')}</span>`" in page239
+          and '<option value="xrp">xrp</option>' in page239 and "https://xrpscan.com/account/" in page239)
+    api239 = cli239w.get(f"/api/transfers?address={MID239}&chain=xrp&offline=1").get_json() or {}
+    rows239 = api239.get("rows") or []
+    check("/api/transfers rows carry dest_tag", any(r.get("dest_tag") == 568854578 for r in rows239),
+          str(api239)[:500])
+finally:
+    store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices238.native_price, labels239.lookup = real239
 
 
 print("\n" + "=" * 72)
