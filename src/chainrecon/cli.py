@@ -234,6 +234,16 @@ def _profile_xrp(address: str):
     if tag is not None:
         console.print(f"  Destination tag in the X-address: [bold]{tag}[/bold] — the customer you asked about "
                       "at this account")
+    from chainrecon.fetchers import xrpl as xrpl_mod
+    try:
+        info = xrpl_mod.account_info(_classic) if not chains_mod.OFFLINE else None
+    except xrpl_mod.XrplError:
+        info = None
+    if info:
+        bal = int(info["account_data"].get("Balance") or 0) / xrpl_mod.DROPS
+        base, inc = xrpl_mod.reserve()
+        locked = base + int(info["account_data"].get("OwnerCount") or 0) * inc
+        console.print(f"  Reserved: {locked:g} XRP (locked by the ledger) · spendable: {max(0.0, bal - locked):,.6f} XRP")
     if chains_mod.shared_deposit(address, "xrp"):
         console.print("  [cyan]This account requires destination tags: likely a shared deposit account of a "
                       "service; a tag identifies one customer there.[/cyan]")

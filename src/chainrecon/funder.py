@@ -31,6 +31,16 @@ def first_funder(address: str, chain: str = "eth", mined: bool = False) -> Optio
     """
     from chainrecon import chains
     me = chains.norm_addr(address, chain)
+    if chain == "xrp" and not chains.OFFLINE:
+        # the payment whose metadata creates the account: one request, no walk
+        from chainrecon.fetchers import xrpl
+        try:
+            act = xrpl.activated_by(me)
+        except xrpl.XrplError as e:
+            raise chains.ChainError(str(e))
+        if act:
+            act["internal"] = False
+            return act
     rows = chains.transfers(address, chain, limit=200, oldest_first=True)
     from chainrecon import analysis
     dust = analysis.dust_threshold(chain)
@@ -94,6 +104,8 @@ def funding_chain(address: str, chain: str = "eth", max_hops: int = 6) -> List[D
             "funder_label": labels.label_of(funder),
             "terminal": _terminal(funder),
         }, "first-funder")
+        if info.get("activated"):            # XRP Ledger: the payment that created the account
+            hop.update(activated=True, hash=info.get("hash", ""))
         chain_hops.append(hop)
         if hop["terminal"] or funder in seen:
             break

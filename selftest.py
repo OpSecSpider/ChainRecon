@@ -15883,6 +15883,86 @@ finally:
     store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices238.native_price, labels239.lookup = real239
 
 
+section("240. XRP funder is the activator; verify reconciles the balance with fees and other moves, reserve locked; profile shows spendable (add-xrp-chain 2.3)")
+from chainrecon import funder as funder240, verify as verify240
+real240 = (xrpl238.account_tx, xrpl238.account_info, xrpl238.reserve, chains.OFFLINE, chains.USE_STORE,
+           store238.DB_PATH, prices238.native_price)
+HIST240 = {"txs": [], "more": False}
+
+
+def tx240(account, pages=5, ledger_min=None, forward=False, limit=1000):
+    txs = sorted(HIST240["txs"], key=lambda t: t["ledger_index"], reverse=not forward)
+    xrpl238.LAST_PAGES = pages if HIST240["more"] else 1
+    return (txs[:limit] if forward else txs), (HIST240["more"] and not forward)
+
+
+trust240 = tx237("T1", {"TransactionType": "TrustSet", "Account": ME237, "Fee": "15"},
+                 [root237(ME237, 100000000 - 25000012 + 0, 100000000 - 25000012 - 15)])
+esc240 = tx237("EC", {"TransactionType": "EscrowCreate", "Account": ME237, "Fee": "10", "Amount": "5000000"},
+               [root237(ME237, 74999973, 69999963)])
+fail240 = tx237("FX", {"TransactionType": "Payment", "Account": ME237, "Destination": EX237, "Fee": "12"},
+                [root237(ME237, 69999963, 69999951)], result="tecPATH_DRY")
+# activation 20 XRP from the exchange, a receipt that took it to 100, a 25 XRP payment, then the rest
+recv240 = tx237("R2", {"TransactionType": "Payment", "Account": OTHER237, "Destination": ME237, "Fee": "12",
+                       "DeliverMax": "80000000"},
+                [root237(OTHER237, 900000012, 820000000), root237(ME237, 20000000, 100000000)], delivered="80000000")
+HIST240["txs"] = [led238(fund237, 10), led238(recv240, 11), led238(sent237, 12), led238(trust240, 13),
+                  led238(esc240, 14), led238(fail240, 15)]
+try:
+    xrpl238.account_tx = tx240
+    xrpl238.reserve = lambda: (1.0, 0.2)
+    xrpl238.account_info = lambda a: {"account_data": {"Account": a, "Balance": "69999951", "OwnerCount": 2},
+                                      "account_flags": {}}
+    act240 = xrpl238.activated_by(ME237)
+    check("the activation is the transaction that creates the AccountRoot: funder, amount, hash",
+          act240 and act240["funder"] == EX237 and act240["value"] == 20.0 and act240["hash"] == "A1"
+          and act240["activated"] is True, str(act240))
+    chains.OFFLINE = False
+    fc240 = funder240.funding_chain(ME237, "xrp", max_hops=1)
+    check("funding_chain names the activator and marks the hop as activated",
+          fc240 and fc240[0]["funder"] == EX237 and fc240[0].get("activated") and fc240[0]["hash"] == "A1", str(fc240))
+    ft240 = text239(render239.funding_tree(ME237, fc240, "XRP"))
+    check("the funding tree says 'activated by' with the transaction", "activated by 20.0000 XRP" in ft240
+          and "tx A1" in ft240, ft240)
+    HIST240["txs"][0] = led238(sent237, 9)          # oldest no longer creates the account
+    check("an oldest transaction that does not create the account is no activation",
+          xrpl238.activated_by(ME237) is None)
+    HIST240["txs"][0] = led238(fund237, 10)
+    v240 = verify240.reconcile(ME237, "xrp")
+    check("verify: the metadata explains the balance exactly → consistent, never verified",
+          v240["status"] == "consistent" and v240["checks"][0]["ok"]
+          and abs(v240["checks"][0]["computed"] - 69.999951) < 1e-9, str(v240))
+    check("verify lists received, sent, fees (the failed one too) and other moves (the escrow)",
+          v240["computed_received"] == 100.0 and v240["computed_sent"] == 25.0
+          and abs(v240["fees"] - 0.000049) < 1e-9 and abs(v240["other_moves"] + 5.0) < 1e-9, str(v240))
+    check("the reserve is said as locked, not missing (1 + 2 × 0.2 = 1.4 XRP)",
+          v240["reserve"] == 1.4 and any("1.4 XRP of the balance is the reserve" in n and "locked, not missing" in n
+                                         for n in v240["notes"]), str(v240["notes"]))
+    xrpl238.account_info = lambda a: {"account_data": {"Account": a, "Balance": "79999951", "OwnerCount": 2},
+                                      "account_flags": {}}
+    check("a balance the history does not explain is a mismatch", verify240.reconcile(ME237, "xrp")["status"] == "mismatch")
+    HIST240["more"] = True
+    p240 = verify240.reconcile(ME237, "xrp")
+    check("a cut history is partial and says to raise --history-pages",
+          p240["status"] == "partial" and "raise --history-pages" in p240["notes"][0], str(p240["notes"]))
+    HIST240["more"] = False
+    chains.OFFLINE = True
+    o240 = verify240.reconcile(ME237, "xrp")
+    check("--offline: the XRP check says it needs the network", o240["status"] == "unchecked"
+          and "run without --offline" in o240["notes"][0], str(o240))
+    chains.OFFLINE = False
+    xrpl238.account_info = lambda a: {"account_data": {"Account": a, "Balance": "100000000", "OwnerCount": 3},
+                                      "account_flags": {}}
+    store238.DB_PATH = pathlib229.Path(tempfile.mkdtemp()) / "transfers.sqlite"
+    prices238.native_price = lambda chain: None
+    pr240 = " ".join(CliRunner().invoke(cli239.app, ["profile", ME237, "--chain", "xrp"]).output.split())
+    check("profile shows the reserve and the spendable balance",
+          "Reserved: 1.6 XRP (locked by the ledger) · spendable: 98.400000 XRP" in pr240, pr240[:900])
+finally:
+    (xrpl238.account_tx, xrpl238.account_info, xrpl238.reserve, chains.OFFLINE, chains.USE_STORE,
+     store238.DB_PATH, prices238.native_price) = real240
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

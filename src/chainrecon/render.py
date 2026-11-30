@@ -395,7 +395,9 @@ def funding_tree(address: str, hops: list, symbol: str = "ETH") -> Tree:
             node = node.add(Text(f"◀── {mined_text(h.get('pool'))}: {h['value']:.4f} {symbol}  ({when})"))
             node.add(Text("↳ the trail starts here: no address funded newly mined coins", style="dim"))
             break
-        edge = Text(f"◀── funded by {h['value']:.4f} {symbol}  ({when})  ")
+        how = "activated by" if h.get("activated") else "funded by"
+        edge = Text(f"◀── {how} {h['value']:.4f} {symbol}  ({when})  "
+                    + (f"tx {h['hash'][:12]}…  " if h.get("activated") and h.get("hash") else ""))
         node = node.add(Text.assemble(edge, addr_label(h["funder"])))
         if h["terminal"]:
             kind = h["funder_type"]

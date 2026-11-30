@@ -222,6 +222,42 @@ def activation(account: str) -> Optional[dict]:
     return txs[0] if txs else None
 
 
+def activated_by(account: str) -> Optional[dict]:
+    """{funder, value, timestamp, hash} of the transaction whose metadata creates the
+    account's AccountRoot (add-xrp-chain decision 6), or None when the oldest
+    transaction does not create it (history not reaching back, or not a payment)."""
+    t = activation(account)
+    if not t:
+        return None
+    meta = t.get("meta") or {}
+    created = any(kind == "CreatedNode" and etype == "AccountRoot"
+                  and (body.get("NewFields") or {}).get("Account") == account
+                  for kind, etype, body in _nodes(meta))
+    if not created:
+        return None
+    tx = t.get("tx_json") or t.get("tx") or {}
+    got = deltas(meta, account).get("", 0.0)
+    return {"funder": tx.get("Account", ""), "value": got, "timestamp": str(_ts(t)),
+            "hash": t.get("hash", ""), "activated": True, "type": tx.get("TransactionType", "")}
+
+
+def balance_moves(account: str, txs: List[dict]) -> Dict[str, float]:
+    """XRP balance changes of `account` over `txs` from their metadata: `total` (what
+    the history explains of the balance), `fees` paid by the account (failed
+    transactions included). Rows are what moved between owners; the rest of `total`
+    is escrows, offers, AMM and the like."""
+    total = fees = 0.0
+    for t in txs:
+        if not t.get("validated"):
+            continue
+        meta = t.get("meta") or {}
+        tx = t.get("tx_json") or t.get("tx") or {}
+        total += deltas(meta, account).get("", 0.0)
+        if tx.get("Account") == account:
+            fees += int(tx.get("Fee") or 0) / DROPS
+    return {"total": round(total, 6), "fees": round(fees, 6)}
+
+
 # ---------------------------------------------------------------- rows
 # design.md decisions 2–4: rows from validated tesSUCCESS transactions; what
 # arrived is `delivered_amount`, never Amount/DeliverMax; what a sender lost is its

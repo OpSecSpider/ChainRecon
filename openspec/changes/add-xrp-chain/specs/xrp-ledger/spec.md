@@ -117,8 +117,19 @@ On xrplcluster.com an `account_tx` page SHALL be 200 transactions and pages SHAL
 - **THEN** they are answered from the cache without waiting
 
 ### Requirement: Balance check on XRP
-`verify` on an XRP account SHALL reconcile the ledger balance against received minus sent XRP minus fees from the read history, and SHALL state that the base reserve (1 XRP) and owner reserves are locked, not missing.
+`verify` on an XRP account SHALL reconcile the validated ledger balance against the XRP balance changes the read history's metadata records (transfers, fees, escrows, offers), list received, sent, fees and other moves, and SHALL state that the base reserve and owner reserves are locked, not missing. A match SHALL be `consistent`, never `verified`: the XRP Ledger publishes no independent gross totals. A cut history SHALL be `partial`; `--offline` SHALL say the check needs the network.
 
 #### Scenario: Reconciled account
 - **WHEN** the full history of a fixture account is read
-- **THEN** `verify` reports VERIFIED and lists the locked reserve separately
+- **THEN** `verify` reports CONSISTENT with the net equal to the balance, and lists the locked reserve separately
+
+#### Scenario: Cut history
+- **WHEN** the account has more transactions than the pages read
+- **THEN** `verify` reports PARTIAL and says to raise `--history-pages`
+
+### Requirement: Spendable and reserved balance
+`profile` of an XRP account SHALL show the reserve (base reserve plus owner reserve per ledger object, read from the server, 1 XRP and 0.2 XRP when the server does not say) and the spendable balance beside the balance.
+
+#### Scenario: Account with trust lines
+- **WHEN** an account holding 100 XRP owns 3 ledger objects
+- **THEN** the profile says "Reserved: 1.6 XRP (locked by the ledger) · spendable: 98.4 XRP"
