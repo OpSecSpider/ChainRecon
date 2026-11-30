@@ -15403,6 +15403,101 @@ check("an X-address with one changed character is refused",
       not addr235.validate(x235[:-1] + ("a" if x235[-1] != "a" else "b"), "xrp")[0])
 
 
+section("236. XRP Ledger JSON-RPC: balance, not found, error codes, 503, marker paging, page cap, endpoint secret redacted (add-xrp-chain 1.2)")
+import os as os236
+import requests as requests236
+from chainrecon.fetchers import xrpl as xrpl236, http as http236
+real236 = http236.request_json
+env236 = os236.environ.get("CHAINRECON_XRPL_URL")
+CALLS236 = []
+EXCH236 = "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh"
+
+
+def fake236(answers):
+    def f(url, params=None, *, body=None, cache_key=None, ttl=3600, retries=3, timeout=30, headers=None, cache=True):
+        CALLS236.append((url, body))
+        a = answers(body["method"], body["params"][0])
+        if isinstance(a, Exception):
+            raise a
+        return a
+    return f
+
+
+try:
+    os236.environ.pop("CHAINRECON_XRPL_URL", None)
+    http236.request_json = fake236(lambda m, p: {"result": {
+        "account_data": {"Account": EXCH236, "Balance": "18500070309"},
+        "account_flags": {"requireDestinationTag": True}, "validated": True, "status": "success"}})
+    b236 = xrpl236.balance(EXCH236)
+    check("balance is drops / 1,000,000 from the validated ledger, asked of xrplcluster.com with api_version 2",
+          b236 == 18500.070309 and CALLS236[-1][0] == "https://xrplcluster.com/"
+          and CALLS236[-1][1]["params"][0]["ledger_index"] == "validated"
+          and CALLS236[-1][1]["params"][0]["api_version"] == 2, str((b236, CALLS236[-1])))
+    check("requireDestinationTag is read from account_flags", xrpl236.requires_tag(EXCH236) is True)
+    http236.request_json = fake236(lambda m, p: {"result": {"error": "actNotFound", "status": "error",
+                                                            "account": p["account"]}})
+    try:
+        xrpl236.balance("rrrrrrrrrrrrrrrrrrrrrhoLvTp")
+        nf236 = "no error"
+    except xrpl236.XrplNotFound as e:
+        nf236 = str(e)
+    check("actNotFound says the account does not exist, not 0 XRP",
+          "does not exist on the XRP Ledger (never funded, or deleted)" in nf236
+          and xrpl236.requires_tag("rrrrrrrrrrrrrrrrrrrrrhoLvTp") is None, nf236)
+    http236.request_json = fake236(lambda m, p: {"result": {"error": "tooBusy", "status": "error",
+                                                            "error_message": "The server is too busy"}})
+    try:
+        xrpl236.account_tx(EXCH236)
+        e236 = "no error"
+    except xrpl236.XrplError as e:
+        e236 = str(e)
+    check("another error code is an error with the code, never an empty history",
+          "XRP Ledger error tooBusy" in e236 and "too busy" in e236, e236)
+    http236.request_json = fake236(lambda m, p: requests236.HTTPError("503 Server Error for url: https://xrplcluster.com/"))
+    try:
+        xrpl236.balance(EXCH236)
+        e236 = "no error"
+    except xrpl236.XrplError as e:
+        e236 = str(e)
+    check("HTTP 503 is an XRP Ledger request error", "XRP Ledger request failed" in e236 and "503" in e236, e236)
+
+    def pages236(m, p):
+        n = {None: 0, "m1": 1, "m2": 2}[p.get("marker")]
+        txs = [{"hash": f"{n}{i:063X}", "validated": True, "tx_json": {}, "meta": {}} for i in range(3)]
+        txs.append({"hash": "UNVALIDATED", "validated": False})
+        return {"result": {"transactions": txs, "marker": {0: "m1", 1: "m2", 2: None}[n]}}
+    CALLS236.clear()
+    http236.request_json = fake236(pages236)
+    all236, more236 = xrpl236.account_tx(EXCH236, pages=5)
+    check("markers are followed to the end; unvalidated rows are dropped",
+          len(all236) == 9 and more236 is False and len(CALLS236) == 3
+          and CALLS236[1][1]["params"][0]["marker"] == "m1" and CALLS236[0][1]["params"][0]["limit"] == 1000
+          and CALLS236[0][1]["params"][0]["forward"] is False, str(len(all236)))
+    CALLS236.clear()
+    cap236, more236 = xrpl236.account_tx(EXCH236, pages=2, ledger_min=108000001)
+    check("the page cap stops the read and says more history exists; ledger_index_min is passed",
+          len(cap236) == 6 and more236 is True and len(CALLS236) == 2
+          and CALLS236[0][1]["params"][0]["ledger_index_min"] == 108000001, str((len(cap236), more236)))
+    os236.environ["CHAINRECON_XRPL_URL"] = "https://node.example/k3y-s3cret-path?token=abcdef123"
+    CALLS236.clear()
+    http236.request_json = fake236(lambda m, p: requests236.ConnectionError(
+        "HTTPSConnectionPool(host='node.example'): Max retries exceeded with url: /k3y-s3cret-path?token=abcdef123"))
+    try:
+        xrpl236.balance(EXCH236)
+        e236 = "no error"
+    except xrpl236.XrplError as e:
+        e236 = str(e)
+    check("CHAINRECON_XRPL_URL replaces the default host and its path and query never appear in error text",
+          CALLS236[-1][0] == "https://node.example/k3y-s3cret-path?token=abcdef123"
+          and "k3y-s3cret" not in e236 and "abcdef123" not in e236 and "***" in e236, e236)
+finally:
+    http236.request_json = real236
+    if env236 is None:
+        os236.environ.pop("CHAINRECON_XRPL_URL", None)
+    else:
+        os236.environ["CHAINRECON_XRPL_URL"] = env236
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -3,7 +3,7 @@
 ## 1. Reading the XRP Ledger
 
 - [x] 1.1 `addresses.py`: classic `r…` validation with the XRPL alphabet and checksum, X-address decoding (main net only), `xrp` in `validate`. Verify: selftest — valid/invalid classic, X-address → address + tag, test-net X-address refused, no host contacted on a bad address.
-- [ ] 1.2 `fetchers/xrpl.py`: JSON-RPC client (xrplcluster.com or `CHAINRECON_XRPL_URL`, redacted, 0.5 s pacing, `api_version` 2, validated only), `account_info` (balance, flags, `actNotFound`), `account_lines`, `account_tx` paging with markers and `ledger_index_min`, errors as `XrplError`. Verify: selftest with stubbed HTTP — balance, not-found, error codes, 503, marker paging, page cap, URL secret never in error text.
+- [x] 1.2 `fetchers/xrpl.py`: JSON-RPC client (xrplcluster.com or `CHAINRECON_XRPL_URL`, redacted, 0.5 s pacing, `api_version` 2, validated only), `account_info` (balance, flags, `actNotFound`), `account_lines`, `account_tx` paging with markers and `ledger_index_min`, errors as `XrplError`. Verify: selftest with stubbed HTTP — balance, not-found, error codes, 503, marker paging, page cap, URL secret never in error text.
 - [ ] 1.3 Rows (decisions 2–4): delivered amounts, value-moving types, failed transactions, partial flag, tokens as `<issuer>.<currency>`, hex currency decoding, DEX rows as `kind` `dex`, `dest_tag`/`source_tag`. Verify: selftest on fixture `account_tx` pages — partial payment, `tecPATH_DRY`, AccountDelete, CheckCash, EscrowFinish, cross-currency, OfferCreate crossing, hex code.
 
 ## 2. Wiring the chain in
