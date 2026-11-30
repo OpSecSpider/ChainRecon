@@ -14843,6 +14843,88 @@ finally:
      domains227.update_all) = real227
     bulk227._reset()
 
+section("228. ICIJ matches in labels entity, --json, /api/entity and labels why; never a label or risk (add-icij-offshore-leaks 2.1–2.2)")
+import json as json228, pathlib as pathlib228
+from chainrecon.labels import bulk as bulk228, icij as icij228, opensanctions as os228
+from chainrecon import cli as cli228, webapp as web228, chains as chains228
+dir228 = pathlib228.Path(tempfile.mkdtemp())
+real228 = (bulk228.DB_PATH, bulk228.HIDDEN_PATH, icij228.requests.get)
+bulk228.DB_PATH, bulk228.HIDDEN_PATH = dir228 / "bulk_labels.sqlite", dir228 / "hidden_labels.json"
+bulk228._reset()
+labels._KNOWN.clear()
+icij228.requests.get = icij_get
+ICIJ_NEXT[:] = [requests224.ConnectionError("ICIJ must not be asked")]
+
+
+def run228(*args):
+    return CliRunner().invoke(cli228.app, list(args))
+
+
+try:
+    icij228.drop()
+    ftm228 = dir228 / "ofac.ftm.json"
+    ftm228.write_text(GOOD123, encoding="utf-8")
+    rows228, holders228 = os228.rows_for("us_ofac_sdn", os228.parse(ftm228, "2026-11-29"), "OFAC",
+                                         "2026-11-29", "v1")
+    bulk228.replace_dataset({"dataset": os228.dataset_name("us_ofac_sdn"), "title": "OFAC", "source": "OFAC",
+                             "source_kind": "official-list", "url": "", "licence": os228.LICENCE,
+                             "imported_at": "2026-11-29", "version": "v1"}, rows228, holders=holders228)
+    labels._KNOWN.clear()
+    before228 = (labels.type_of(BTC123), labels.risk_score(BTC123), (labels.lookup(BTC123) or {}).get("name"))
+    j0 = json228.loads(run228("labels", "entity", "os:NK-h1", "--json").output)
+    why0 = " ".join(run228("labels", "why", BTC123).output.split())
+    check("never imported: offshoreLeaks is null and labels why has no ICIJ line",
+          j0["offshoreLeaks"] is None and "ICIJ" not in why0, str(j0.get("offshoreLeaks")))
+    zip228 = dir228 / "z.zip"
+    zip228.write_bytes(icij_zip(ROWS225))
+    res228 = icij228.match(zip228, icij228.entity_records())
+    res228["matches"].append({"entity_id": "os:NK-h1", "node_id": "x1", "kind": "officer",
+                              "name": "[bold]X[/bold] <script>", "jurisdiction": "", "countries": "",
+                              "leak": "Panama Papers", "valid_until": "", "matched_on": "Garantex"})
+    res228["totals"]["os:NK-h1"] = res228["totals"].get("os:NK-h1", 0) + 1
+    icij228.store(res228, "2026-11-26")
+    n228 = res228["totals"]["os:NK-h1"]
+    out228 = run228("labels", "entity", "os:NK-h1").output
+    flat228 = " ".join(out228.split())
+    check("labels entity shows the section with count, matches, node page as text and the citation",
+          f"Offshore Leaks (ICIJ) — same name only, not a finding: {n228}" in flat228
+          and "GARANTEX EUROPE OÜ · entity · Seychelles · Panama Papers · current through 2015" in flat228
+          and "https://offshoreleaks.icij.org/nodes/1 — matched on Garantex Europe OU" in flat228
+          and "Source: ICIJ Offshore Leaks Database (ODbL; contents CC BY-SA), archive built 2026-11-26" in flat228,
+          flat228[:1200])
+    check("a hostile ICIJ name is printed literally; a non-numeric node id has no ICIJ page",
+          "[bold]X[/bold] <script>" in out228 and "no ICIJ page" in out228 and icij228.node_url("x1") == ""
+          and icij228.node_url("12") == "https://offshoreleaks.icij.org/nodes/12")
+    j228 = json228.loads(run228("labels", "entity", "os:NK-h1", "--json").output)["offshoreLeaks"]
+    m228 = next(m for m in j228["matches"] if m["nodeId"] == "1")
+    check("--json carries offshoreLeaks with count, matches and their fields, source, licence, build date",
+          j228["count"] == n228 and j228["shown"] == len(j228["matches"]) == n228
+          and m228 == {"nodeId": "1", "name": "GARANTEX EUROPE OÜ", "kind": "entity", "jurisdiction": "Seychelles",
+                       "countries": "", "leak": "Panama Papers", "validUntil": "current through 2015",
+                       "matchedOn": "Garantex Europe OU", "url": "https://offshoreleaks.icij.org/nodes/1"}
+          and j228["licence"] == "ODbL 1.0 (database), CC BY-SA (contents)" and j228["generated"] == "2026-11-26",
+          str(j228)[:500])
+    g228 = web228.create_app().test_client().get("/api/entity?q=os:NK-h1")
+    check("GET /api/entity carries the same offshoreLeaks",
+          g228.status_code == 200 and g228.get_json()["offshoreLeaks"] == j228, str(g228.status_code))
+    off228 = chains228.OFFLINE
+    out228b = run228("--offline", "labels", "entity", "os:NK-h1").output
+    chains228.OFFLINE = off228
+    check("--offline gives the same output; ICIJ is never asked by a lookup",
+          out228b == out228 and ICIJ_NEXT and isinstance(ICIJ_NEXT[0], Exception))
+    why228 = " ".join(run228("labels", "why", BTC123).output.split())
+    check("labels why names the count and the command, and lists no match",
+          f"ICIJ Offshore Leaks: {n228} same-name records for Garantex — `chainrecon labels entity os:NK-h1`" in why228
+          and "GARANTEX EUROPE" not in why228 and "offshoreleaks.icij.org/nodes" not in why228, why228[-600:])
+    labels._KNOWN.clear()
+    after228 = (labels.type_of(BTC123), labels.risk_score(BTC123), (labels.lookup(BTC123) or {}).get("name"))
+    check("label, type and risk of the address are the same with the ICIJ data", after228 == before228,
+          f"{before228} {after228}")
+finally:
+    bulk228.DB_PATH, bulk228.HIDDEN_PATH, icij228.requests.get = real228
+    bulk228._reset()
+    labels._KNOWN.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

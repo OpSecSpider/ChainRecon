@@ -10,8 +10,8 @@
 
 ## 2. Output
 
-- [ ] 2.1 `entities.describe()` gains `offshoreLeaks`; `labels entity` section with 20 matches, URL from numeric node id, citation (decision 6). Verify: selftest — text and `--json`, `null` when never imported, empty URL for a non-numeric id, hostile name printed literally, `--offline` same output with stubs that raise.
-- [ ] 2.2 `GET /api/entity` carries `offshoreLeaks`; `labels why` line. Verify: selftest — route JSON; why line with count and command, no match listed; label, type and risk of the address unchanged.
+- [x] 2.1 `entities.describe()` gains `offshoreLeaks`; `labels entity` section with 20 matches, URL from numeric node id, citation (decision 6). Verify: selftest — text and `--json`, `null` when never imported, empty URL for a non-numeric id, hostile name printed literally, `--offline` same output with stubs that raise.
+- [x] 2.2 `GET /api/entity` carries `offshoreLeaks`; `labels why` line. Verify: selftest — route JSON; why line with count and command, no match listed; label, type and risk of the address unchanged.
 
 ## 3. Checks and docs
 

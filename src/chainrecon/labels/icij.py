@@ -452,3 +452,52 @@ def refresh(fetch: bool, timeout: int = 120) -> list:
         out.append(("ok", f"ICIJ matches redone: {total:,} for {ents:,} entities "
                           f"(archive built {generated or 'on an unknown date'})"))
     return out
+
+
+# ---------------------------------------------------------------- output (decision 6)
+def node_url(node_id: str) -> str:
+    """The ICIJ page of a node, built from its numeric id; '' for any other id."""
+    node_id = str(node_id or "").strip()
+    return NODE_URL.format(node_id) if node_id.isdigit() else ""
+
+
+def leads(entity_ids, limit: int = SHOW) -> Optional[dict]:
+    """The `offshoreLeaks` block of an entity: its stored matches (several ids of one
+    entity, such as a curated record and the GraphSense ids it is the same as, are
+    combined, each node once), or None when ICIJ was never imported."""
+    from chainrecon.labels import bulk
+    ds = bulk.datasets().get(DATASET)
+    c = bulk._db()
+    if not ds or c is None or not bulk._has_table(c, "offshore_leaks"):
+        return None
+    ids = [str(i) for i in dict.fromkeys(entity_ids) if i]
+    marks = ",".join("?" * len(ids))
+    count = 0
+    if ids:
+        count = c.execute(f"SELECT COALESCE(SUM(total), 0) FROM offshore_leaks_counts "
+                          f"WHERE entity_id IN ({marks})", ids).fetchone()[0]
+    rows = c.execute(f"SELECT {', '.join(LEAK_COLS)} FROM offshore_leaks WHERE entity_id IN ({marks}) "
+                     f"ORDER BY CASE kind WHEN 'entity' THEN 0 WHEN 'other' THEN 1 "
+                     f"WHEN 'intermediary' THEN 2 ELSE 3 END, CAST(node_id AS INTEGER), node_id",
+                     ids).fetchall() if ids else []
+    matches, seen = [], set()
+    for r in rows:
+        m = dict(zip(LEAK_COLS, r))
+        if m["node_id"] in seen:
+            count -= 1          # one node matched by two ids of the same entity
+            continue
+        seen.add(m["node_id"])
+        if len(matches) < limit:
+            matches.append({"nodeId": m["node_id"], "name": m["name"], "kind": m["kind"],
+                            "jurisdiction": m["jurisdiction"], "countries": m["countries"],
+                            "leak": m["leak"], "validUntil": m["valid_until"],
+                            "matchedOn": m["matched_on"], "url": node_url(m["node_id"])})
+    return {"count": max(count, len(seen)), "shown": len(matches), "matches": matches,
+            "source": CITATION, "licence": LICENCE, "generated": ds.get("version") or "",
+            "note": "same name only, not a finding"}
+
+
+def count_for(entity_ids) -> int:
+    """How many ICIJ nodes share a name with the entity (0 when none or never imported)."""
+    got = leads(entity_ids, limit=0)
+    return got["count"] if got else 0
