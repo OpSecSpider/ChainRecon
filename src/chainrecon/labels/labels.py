@@ -35,7 +35,7 @@ from typing import Optional, Dict, List
 
 import requests
 
-from chainrecon import addresses, config
+from chainrecon import addresses, config, untrusted
 from chainrecon import risk
 from chainrecon.labels import bulk, tonapi, tronscan
 
@@ -173,6 +173,26 @@ SOURCES: List[dict] = [
         "category": "ransomware",
         "licence": "CC BY 4.0",
         "upstream": "ransomwhe.re crowdsourced reports",
+        "confidence": "",
+        "strength": 1,
+        "kind": "attribution",
+    },
+    {
+        "name": "mempool mining pools — pool payout addresses (BTC, weak)",
+        # github.com/mempool/mining-pools: the list mempool.space names block miners by
+        "url": "https://raw.githubusercontent.com/mempool/mining-pools/master/pools-v2.json",
+        "format": "mempool-pools-json",
+        "label": "",
+        "type": "service",
+        "source": ("mempool/mining-pools pools-v2.json (github.com/mempool/mining-pools): payout "
+                   "addresses and coinbase tags of mining pools, as mempool.space uses them to name "
+                   "a block's miner; community-maintained"),
+        "source_kind": "community",
+        "dataset": "mempool-mining-pools",
+        "chain": "btc",
+        "category": "miner",
+        "licence": "MIT",
+        "upstream": "mempool/mining-pools",
         "confidence": "",
         "strength": 1,
         "kind": "attribution",
@@ -1071,17 +1091,68 @@ def _fetch_ransomwhere(src: dict, today: str, timeout: int) -> tuple:
     return rows, note, None
 
 
+def _pools_rows(text: str, src: dict, today: str) -> tuple:
+    """mempool's pools-v2.json → (label rows, note, pools) (design decision 3).
+    A payout address listed under two pools gets no label: it is not known
+    whose it is. Names, links and tags are untrusted text."""
+    data = json.loads(text)
+    if not isinstance(data, list) or not data:
+        raise ValueError("expected a JSON list of pools")
+    pools, owners = [], {}
+    invalid = 0
+    for p in data:
+        if not isinstance(p, dict) or not isinstance(p.get("id"), int) or not str(p.get("name") or "").strip():
+            raise ValueError("a pool without an id or a name")
+        name = untrusted.plain(str(p["name"])).strip()[:100]
+        tags = [str(x) for x in p.get("tags") or [] if isinstance(x, str) and x.strip()][:50]
+        addrs = []
+        for a in p.get("addresses") or []:
+            a = str(a).strip()
+            if not addresses.validate(a, "btc")[0]:
+                invalid += 1
+                continue
+            addrs.append(a)
+            owners.setdefault(a.lower(), set()).add(name)
+        pools.append({"id": p["id"], "name": name, "link": str(p.get("link") or "")[:300],
+                      "tags": tags, "addresses": addrs})
+    shared = {a for a, names in owners.items() if len(names) > 1}
+    rows = [{**_row(src, a, today), "name": f"{p['name']} mining pool"}
+            for p in pools for a in p["addresses"] if a.lower() not in shared]
+    parts = [f"{len(pools)} pools"]
+    if shared:
+        parts.append(f"skipped {len(shared)} addresses listed under two pools")
+    if invalid:
+        parts.append(f"skipped {invalid} that are not valid Bitcoin addresses")
+    return rows, "; ".join(parts), pools
+
+
+def _fetch_pools(src: dict, today: str, timeout: int) -> tuple:
+    """mempool's pool list → (rows, note, error, None, None, pools); a failure keeps the previous copy."""
+    try:
+        resp = requests.get(src["url"], timeout=timeout)
+        resp.raise_for_status()
+        rows, note, pools = _pools_rows(resp.text, src, today)
+    except (requests.RequestException, ValueError) as e:
+        return [], "", f"{e}"
+    return rows, note, None, None, None, pools
+
+
 FETCHERS = {"ofac-tickers": _fetch_ofac, "tagpacks": _fetch_tagpacks,
             "eth-labels-csv": _fetch_ethlabels, "wallet-attribution-csv": _fetch_wa,
-            "ransomwhere-json": _fetch_ransomwhere}
+            "ransomwhere-json": _fetch_ransomwhere, "mempool-pools-json": _fetch_pools}
 # fetchers whose sources mix Etherscan-derived rows with others
 ETHERSCAN_MIXED = {"tagpacks", "wallet-attribution-csv"}
 
 
 def _kept(src: dict) -> str:
     """What a failed or empty download leaves in place for this source."""
+    return _kept_dataset(src["dataset"])
+
+
+def _kept_dataset(dataset: str) -> str:
+    """What a failed or empty download leaves in place for this dataset."""
     try:
-        prev = bulk.datasets().get(src["dataset"])
+        prev = bulk.datasets().get(dataset)
     except sqlite3.Error:
         prev = None
     if prev and prev.get("count"):
@@ -1107,7 +1178,7 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
     results = []
     rematch = False
     for src in SOURCES:
-        note, facts, ents = "", None, None
+        note, facts, ents, pools = "", None, None, None
         if src.get("etherscan_derived") and not etherscan_derived:
             try:
                 gone = bulk.drop_dataset(src["dataset"])
@@ -1125,6 +1196,7 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
             fresh, note, err = got[:3]
             facts = got[3] if len(got) > 3 else None
             ents = got[4] if len(got) > 4 else None
+            pools = got[5] if len(got) > 5 else None
             if err:
                 results.append((src["name"], 0, f"{err}; {_kept(src)}", ""))
                 continue
@@ -1149,7 +1221,7 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
         # the list replaces its previous copy: an address taken off it (a false
         # positive corrected) loses the label here too
         try:
-            n = bulk.replace_dataset(_dataset_meta(src, today), fresh, facts, ents)
+            n = bulk.replace_dataset(_dataset_meta(src, today), fresh, facts, ents, pools=pools)
         except sqlite3.Error as e:
             results.append((src["name"], 0, f"could not store the list: {e}; {_kept(src)}", note))
             continue

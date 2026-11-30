@@ -105,6 +105,12 @@ _FREEZES_SQL = ("CREATE TABLE IF NOT EXISTS freezes (key TEXT NOT NULL, chain TE
                 "imported_at TEXT, upstream TEXT, "
                 "PRIMARY KEY (key, chain, issuer, dataset)) WITHOUT ROWID")
 
+# add-bitcoinheist-and-mining-pools (design decision 3): mempool's pool list —
+# names, links, coinbase tags and payout addresses — replaced with its dataset
+_POOLS_SQL = ("CREATE TABLE IF NOT EXISTS mining_pools (id INTEGER PRIMARY KEY, name TEXT, "
+              "link TEXT, tags TEXT, addresses TEXT) WITHOUT ROWID")
+POOLS_DATASET = "mempool-mining-pools"
+
 
 def _upgrade(c: sqlite3.Connection) -> None:
     """Add columns that later versions introduced to an existing `imported` table."""
@@ -211,7 +217,8 @@ def _entity_aliases(e: dict) -> set:
 def replace_dataset(meta: dict, rows: Iterable[dict],
                     freezes: Optional[Iterable[dict]] = None,
                     entities: Optional[Iterable[dict]] = None,
-                    holders: Optional[Iterable[dict]] = None) -> int:
+                    holders: Optional[Iterable[dict]] = None,
+                    pools: Optional[Iterable[dict]] = None) -> int:
     """Store one dataset's rows, replacing its previous copy in one transaction.
 
     `meta` holds the DATASET_COLS (count is filled in); each row the IMPORTED_COLS
@@ -280,6 +287,15 @@ def replace_dataset(meta: dict, rows: Iterable[dict],
                               f"({','.join('?' * len(HOLDER_COLS))})",
                               [_holder_row(h, name) for h in holders])
                 _rebuild_holders(c, meta.get("imported_at", ""))
+            if pools is not None:
+                c.execute(_POOLS_SQL)
+                c.execute("DELETE FROM mining_pools")
+                c.executemany("INSERT OR REPLACE INTO mining_pools VALUES (?, ?, ?, ?, ?)",
+                              [(int(p["id"]), _clean(str(p.get("name") or "")),
+                                _clean(str(p.get("link") or "")),
+                                json.dumps([_clean(str(x)) for x in p.get("tags") or []]),
+                                json.dumps([str(x) for x in p.get("addresses") or []]))
+                               for p in pools])
             c.execute(f"INSERT OR REPLACE INTO datasets VALUES "
                       f"({','.join('?' * len(DATASET_COLS))})",
                       tuple(len(fresh) if col == "count" else meta.get(col, "")
@@ -366,6 +382,8 @@ def drop_dataset(name: str) -> int:
             return 0
         with c:
             gone = c.execute("DELETE FROM imported WHERE dataset = ?", (name,)).rowcount
+            if name == POOLS_DATASET and _has_table(c, "mining_pools"):
+                c.execute("DELETE FROM mining_pools")
             if _has_table(c, "freezes"):
                 c.execute("DELETE FROM freezes WHERE dataset = ?", (name,))
             if _has_table(c, "datasets"):
@@ -452,6 +470,17 @@ def entity_count(dataset: Optional[str] = None) -> int:
     if dataset:
         return c.execute("SELECT COUNT(*) FROM entities WHERE dataset = ?", (dataset,)).fetchone()[0]
     return c.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
+
+
+def mining_pools() -> List[dict]:
+    """The stored mining pools (id, name, link, tags, addresses), [] when the
+    list was never imported."""
+    c = _db()
+    if c is None or not _has_table(c, "mining_pools"):
+        return []
+    return [{"id": r[0], "name": r[1], "link": r[2], "tags": json.loads(r[3] or "[]"),
+             "addresses": json.loads(r[4] or "[]")}
+            for r in c.execute("SELECT id, name, link, tags, addresses FROM mining_pools ORDER BY id")]
 
 
 def datasets() -> Dict[str, dict]:

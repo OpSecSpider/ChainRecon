@@ -56,6 +56,17 @@ def mark(result: dict, method: str) -> dict:
     return result
 
 
+# transfer rows that are not payments between two owners: a CoinJoin round (many
+# owners mixing) and a coinbase (newly mined coins, no sender) — they count in
+# balances but never as a counterparty (specs coinjoin-detection, mining-pools)
+NOT_PAYMENTS = frozenset({"coinjoin", "coinbase"})
+
+
+def is_payment(row: dict) -> bool:
+    """A transfer row that is a payment from one owner to another."""
+    return row.get("kind") not in NOT_PAYMENTS
+
+
 def is_heuristic(result) -> bool:
     return isinstance(result, dict) and result.get("kind") == HEURISTIC
 

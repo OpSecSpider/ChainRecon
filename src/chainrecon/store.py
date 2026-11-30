@@ -335,6 +335,16 @@ def _conn() -> sqlite3.Connection:
         c.execute("UPDATE fetched SET fetched_at=0 WHERE asset='' AND chain='btc'")
         c.execute("PRAGMA user_version=18")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 19:
+        # Coinbase transactions on Bitcoin (spec mining-pools): rows stored before
+        # never held block rewards, so the Bitcoin history is read again
+        cols = [r[1] for r in c.execute("PRAGMA table_info(transfers)")]
+        if "pool" not in cols:
+            c.execute("ALTER TABLE transfers ADD COLUMN pool TEXT")
+        c.execute("DELETE FROM transfers WHERE chain='btc'")
+        c.execute("DELETE FROM fetched WHERE chain='btc'")
+        c.execute("PRAGMA user_version=19")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
 
@@ -471,15 +481,15 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
         c.executemany(
             "INSERT OR REPLACE INTO transfers"
             "(id,chain,tx_hash,from_addr,to_addr,value,symbol,contract,ts,fee_share,memo,kind,internal,"
-            "coinjoin,confidence,denomination)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "coinjoin,confidence,denomination,pool)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [(_row_id(chain, r), chain, r.get("hash", ""), r.get("from", ""),
               r.get("to", ""), float(r.get("value", 0) or 0), r.get("symbol", ""),
               r.get("contract", ""), int(r.get("timestamp", 0) or 0),
               float(r.get("fee_share", 0) or 0), r.get("memo") or None,
               r.get("kind") or None, 1 if r.get("internal") else None,
               r.get("coinjoin") or None, r.get("confidence") or None,
-              r.get("denomination")) for r in rows])
+              r.get("denomination"), r.get("pool") or None) for r in rows])
         now = int(time.time())
         c.executemany(_TOKEN_META_UPSERT, [(chain, con, name, flag, now)
                                            for con, (name, flag) in _token_meta(rows).items()])
@@ -562,7 +572,7 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
     c = _conn()
     # token names and scam flags live once per contract in token_meta (keep-token-names)
     cols = ("SELECT t.from_addr,t.to_addr,t.value,t.symbol,t.contract,t.ts,t.tx_hash,t.fee_share,t.memo,t.kind,"
-            "t.internal,t.coinjoin,t.confidence,t.denomination,m.name,m.flagged FROM transfers t"
+            "t.internal,t.coinjoin,t.confidence,t.denomination,m.name,m.flagged,t.pool FROM transfers t"
             " LEFT JOIN token_meta m ON m.chain=t.chain AND m.contract=lower(t.contract)")
     try:
         if contract == "*":
@@ -592,7 +602,7 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
     finally:
         c.close()
     out = []
-    for f, t, v, sym, con, ts, h, fee, memo, kind, internal, cj, conf, denom, name, flagged in rows:
+    for f, t, v, sym, con, ts, h, fee, memo, kind, internal, cj, conf, denom, name, flagged, pool in rows:
         r = {"from": f, "to": t, "value": v, "symbol": sym,
              "timestamp": ts, "hash": h}
         if con:
@@ -611,6 +621,8 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
             r["internal"] = True
         if cj:
             r.update(coinjoin=cj, confidence=conf, denomination=denom)
+        if kind == "coinbase":
+            r["pool"] = pool or ""
         if dead:
             r.update(deadend=dead[0], deadend_confidence=dead[1])
         out.append(r)

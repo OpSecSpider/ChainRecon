@@ -6,6 +6,7 @@ funds went.
 """
 import json
 import sys
+import sqlite3
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -740,7 +741,7 @@ def funder(
     if chain_hops and chain_hops[-1]["terminal"] and chain_hops[-1]["funder_type"] == "exchange":
         console.print("\n[green]➜ Funding chain reaches an exchange — a KYC identification "
                       "point. A legal request to that exchange can reveal the owner.[/green]")
-    if chain_hops:
+    if chain_hops and not chain_hops[0].get("coinbase"):
         console.print(f"\n[dim]{heuristics.describe('first-funder')} Labels shown are the funders' own.[/dim]")
 
 
@@ -1169,20 +1170,29 @@ def update_labels(
         help="Also download ICIJ's Offshore Leaks archive (~73 MB, offshoreleaks-data.icij.org) "
              "and match its names against entity names: same-name leads, never labels. "
              "ODbL / CC BY-SA, cite ICIJ; off by default"),
+    bitcoinheist_: bool = typer.Option(
+        False, "--bitcoinheist",
+        help="Also download BitcoinHeist (~116 MB zip from archive.ics.uci.edu, CC BY 4.0) and "
+             "store its ~21k ransomware addresses (2009–2018) as weak labels; the zip is not kept, "
+             "and a plain update-labels keeps them; off by default"),
     drop_: bool = typer.Option(
         False, "--drop",
-        help="With --icij: delete the stored ICIJ archive and matches, and do nothing else"),
+        help="With --icij or --bitcoinheist: delete that stored dataset, and do nothing else"),
 ):
     """Download the latest label lists (OFAC sanctions, etc.) into the local DB."""
     from chainrecon.labels import bulk
     from chainrecon.labels import icij as _icij
+    from chainrecon.labels import bitcoinheist as _bh
     if drop_:
-        if not icij_:
-            console.print("[red]--drop works only with --icij[/red]")
+        if not (icij_ or bitcoinheist_):
+            console.print("[red]--drop works only with --icij or --bitcoinheist[/red]")
             raise typer.Exit(2)
-        had, gone = _icij.drop()
-        console.print(f"ICIJ Offshore Leaks: deleted {'the archive and ' if had else ''}"
-                      f"{gone} stored matches")
+        if icij_:
+            had, gone = _icij.drop()
+            console.print(f"ICIJ Offshore Leaks: deleted {'the archive and ' if had else ''}"
+                          f"{gone} stored matches")
+        if bitcoinheist_:
+            console.print(f"BitcoinHeist: deleted {_bh.drop()} stored ransomware addresses")
         return
     console.print("Updating label database…")
     if etherscan_derived:
@@ -1223,6 +1233,18 @@ def update_labels(
         line = opensanctions.compare_line()
         if line:
             console.print(f"  {_t(line)}")
+    # add-bitcoinheist-and-mining-pools: frozen dataset, downloaded only on request;
+    # a plain update keeps what is stored
+    if bitcoinheist_:
+        console.print(f"  [yellow]BitcoinHeist: {_bh.LICENCE}; cite {_t(_bh.CITATION)}[/yellow]")
+        try:
+            with console.status("Downloading BitcoinHeist (~116 MB)…"):
+                n, note = _bh.import_dataset()
+            console.print(f"  [green]✓[/green] {_t(_bh.TITLE)}: [bold]{n}[/bold] addresses")
+            if note:
+                console.print(f"    [dim]{_t(note)}[/dim]")
+        except (requests.RequestException, ValueError, OSError, sqlite3.Error) as e:
+            console.print(f"  [red]✗[/red] {_t(_bh.TITLE)}: {_t(str(e))}; {_t(labels._kept_dataset(_bh.DATASET))}")
     if okx or okx_file:
         try:
             n, snap = bulk.import_okx(str(okx_file) if okx_file else None,

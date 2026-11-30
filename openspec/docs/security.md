@@ -87,7 +87,12 @@ offshoreleaks-data.icij.org (one GET for the public Offshore Leaks archive, with
 `If-Modified-Since` once a copy is stored; no address, entity name, key or user data
 is sent, a redirect to another host is refused). Matching ICIJ names against entities
 runs locally; the ICIJ REST and Reconciliation APIs are not used, because they would
-receive the names under investigation. This is inherent and documented,
+receive the names under investigation. With `--bitcoinheist` it also contacts
+archive.ics.uci.edu (one GET for the public BitcoinHeist zip; nothing else is sent,
+a redirect to another host is refused, the file is deleted after import). Mining
+pool names and coinbase tags from mempool's list are untrusted text: tags are
+compared as literal substrings, never compiled as regular expressions, and names
+are printed as text (escaped in the web page). This is inherent and documented,
 but a change must not add a host that receives addresses without saying so in
 its design.
 

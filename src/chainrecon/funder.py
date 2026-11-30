@@ -20,10 +20,14 @@ from chainrecon.labels import labels
 from chainrecon import config, heuristics
 
 
-def first_funder(address: str, chain: str = "eth") -> Optional[dict]:
+def first_funder(address: str, chain: str = "eth", mined: bool = False) -> Optional[dict]:
     """Return the first address that funded this wallet (its bootstrapping funder).
 
     Works on every supported chain. {funder, value, timestamp, hash} or None.
+    With `mined`, a Bitcoin block reward that came before any funding is the
+    answer: {funder: '', coinbase: True, pool, value, timestamp, hash} — the
+    coins were newly mined, so no address funded them (spec mining-pools).
+    Without it a block reward is skipped, as every other non-payment row is.
     """
     from chainrecon import chains
     me = chains.norm_addr(address, chain)
@@ -32,7 +36,13 @@ def first_funder(address: str, chain: str = "eth") -> Optional[dict]:
     dust = analysis.dust_threshold(chain)
     for r in rows:  # ascending => first match is the earliest funding
         # dust is not funding: it is what poisoners and spammers send everyone
-        if r.get("to") != me or r.get("value", 0) < max(dust, 1e-18) or r.get("kind"):
+        if r.get("to") != me or r.get("value", 0) < max(dust, 1e-18):
+            continue
+        if mined and r.get("kind") == "coinbase":
+            return {"funder": "", "coinbase": True, "pool": r.get("pool") or "",
+                    "value": r.get("value", 0.0), "timestamp": str(r.get("timestamp", 0)),
+                    "hash": r.get("hash", ""), "internal": False}
+        if r.get("kind"):
             continue
         return {
             "funder": r.get("from", ""),
@@ -64,8 +74,15 @@ def funding_chain(address: str, chain: str = "eth", max_hops: int = 6) -> List[D
     seen = {current}
 
     for _ in range(max_hops):
-        info = first_funder(current, chain)
+        info = first_funder(current, chain, mined=True)
         if info is None:
+            break
+        if info.get("coinbase"):
+            # newly mined coins: the trail starts here, no funder to follow
+            chain_hops.append({"address": current, "funder": "", "coinbase": True,
+                               "pool": info["pool"], "value": info["value"],
+                               "timestamp": info["timestamp"], "hash": info["hash"],
+                               "funder_type": "", "funder_label": "", "terminal": True})
             break
         funder = info["funder"]
         hop = heuristics.mark({

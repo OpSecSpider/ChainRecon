@@ -1481,6 +1481,8 @@ WA_URL = next(s for s in labels.SOURCES if s["format"] == "wallet-attribution-cs
 answers31[WA_URL] = labels.requests.ConnectionError("not in this section")
 RW_URL = next(s for s in labels.SOURCES if s["format"] == "ransomwhere-json")["url"]
 answers31[RW_URL] = labels.requests.ConnectionError("not in this section")
+POOLS_URL = next(s for s in labels.SOURCES if s["format"] == "mempool-pools-json")["url"]
+answers31[POOLS_URL] = labels.requests.ConnectionError("not in this section")
 OLD_PHISH = "0x" + "ab" * 20
 try:
     # an older version's file: a sourced ScamSniffer entry, an OFAC entry with
@@ -1668,8 +1670,9 @@ answers39.update({
     TP_URL: labels.requests.ConnectionError("not in this section"),
     EL_URL: labels.requests.ConnectionError("not in this section"),
     WA_URL: labels.requests.ConnectionError("not in this section"),
-    RW_URL: labels.requests.ConnectionError("not in this section"),
+    RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
 })
+answers39.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers39[url]) if isinstance(answers39.get(url), Exception) else Resp31(answers39[url]))
 try:
@@ -1853,7 +1856,7 @@ answers40.update({labels.SOURCES[0]["url"]: "[]", labels.ofac_url("TRX"): f"{SAN
                   TP40["url"]: zip40_of(PACKS40),
                   EL_URL: labels.requests.ConnectionError("not in this section"),
                   WA_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section")})
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section")})
 asked40 = []
 
 
@@ -1984,8 +1987,9 @@ answers41 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers41.update({labels.SOURCES[0]["url"]: f'["{SS41}"]',
                   TP_URL: labels.requests.ConnectionError("not in this section"),
                   WA_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
                   EL41["url"]: CSV41})
+answers41.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers41[url]) if isinstance(answers41.get(url), Exception) else Resp31(answers41[url]))
 try:
@@ -2069,8 +2073,9 @@ answers42 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers42.update({labels.SOURCES[0]["url"]: "[]",
                   TP_URL: labels.requests.ConnectionError("not in this section"),
                   EL_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
                   WA42["url"]: gzip42.compress(CSV42.encode())})
+answers42.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers42[url]) if isinstance(answers42.get(url), Exception) else Resp40(answers42[url]))
 try:
@@ -2161,6 +2166,7 @@ answers43.update({labels.SOURCES[0]["url"]: "[]",
                   EL_URL: labels.requests.ConnectionError("not in this section"),
                   WA_URL: labels.requests.ConnectionError("not in this section"),
                   RW43["url"]: JSON43})
+answers43.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers43[url]) if isinstance(answers43.get(url), Exception) else Resp40(answers43[url]))
 try:
@@ -2276,7 +2282,8 @@ DOWN44 = labels.requests.ConnectionError("down")
 answers44 = {labels.ofac_url(t): DOWN44 for t in labels.OFAC_TICKERS}
 answers44.update({labels.SOURCES[0]["url"]: "[]", TP_URL: zip40_of(PACKS44), EL_URL: EL44CSV,
                   WA_URL: gzip42.compress(CSV44.encode()),
-                  RW_URL: labels.requests.ConnectionError("not in this section")})
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section")})
+answers44.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers44[url]) if isinstance(answers44.get(url), Exception) else Resp40(answers44[url]))
 try:
@@ -2364,7 +2371,8 @@ DOWN45 = labels.requests.ConnectionError("down")
 answers45 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers45.update({SS45["url"]: json.dumps([PH45, PH45.upper().replace("0X", "0x"), "0x123", ""]),
                   labels.ofac_url("ETH"): SANC45 + "\n",
-                  TP_URL: DOWN45, EL_URL: DOWN45, WA_URL: DOWN45, RW_URL: DOWN45})
+                  TP_URL: DOWN45, EL_URL: DOWN45, WA_URL: DOWN45, RW_URL: DOWN45, POOLS_URL: DOWN45})
+answers45.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers45[url]) if isinstance(answers45.get(url), Exception) else Resp40(answers45[url]))
 try:
@@ -2530,7 +2538,7 @@ WA47 = f"""address,network,entity,label,category,source,source_url,confidence,la
 answers47 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers47.update({labels.SOURCES[0]["url"]: "[]", TP_URL: zip40_of(PACKS47), EL_URL: EL47CSV,
                   WA_URL: gzip42.compress(WA47.encode()),
-                  RW_URL: labels.requests.ConnectionError("not in this section")})
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section")})
 asked47 = []
 def get47(url, timeout=30):
     asked47.append(url)
@@ -3476,8 +3484,9 @@ answers54 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers54.update({labels.SOURCES[0]["url"]: "[]",
                   TP_URL: labels.requests.ConnectionError("not in this section"),
                   EL_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
                   WA54["url"]: gzip54.compress(CSV54.encode())})
+answers54.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers54[url]) if isinstance(answers54.get(url), Exception) else Resp40(answers54[url]))
 try:
@@ -14102,7 +14111,7 @@ try:
     old216 = c216.execute("SELECT status FROM thorchain_swaps WHERE txid='ABC'").fetchone()
     c216.close()
     check("v17 → v18: chainflip_swaps exists, THORChain rows kept, Bitcoin histories made stale (only Bitcoin)",
-          ver216 >= 18 and "chainflip_swaps" in tabs216 and old216 == ("success",) and f216 == {"btc": 0, "eth": 456}, str((ver216, f216)))
+          ver216 >= 18 and "chainflip_swaps" in tabs216 and old216 == ("success",) and f216.get("btc", 0) == 0 and f216.get("eth") == 456, str((ver216, f216)))
 finally:
     store200.DB_PATH = saved216
 REQ216 = []
@@ -14924,6 +14933,446 @@ finally:
     bulk228.DB_PATH, bulk228.HIDDEN_PATH, icij228.requests.get = real228
     bulk228._reset()
     labels._KNOWN.clear()
+
+section("229. BitcoinHeist zip: 300 MB cap, member and header checks, ransomware rows only, .part deleted (add-bitcoinheist-and-mining-pools 1.1)")
+from chainrecon.labels import bitcoinheist as bh229, bulk as bulk229
+import pathlib as pathlib229
+BH_HEADER = "address,year,day,length,weight,count,looped,neighbors,income,label"
+BH_A = "1FhipUAwmDVFSBJhMAEkMFm93UY4JPbspk"
+BH_B = "1PAAZBmSVntpn36nAMX7uXpY32J8Z8mLd4"
+BH_C = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+BH_D = "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"
+
+
+def bh_zip(lines, header=BH_HEADER, member="BitcoinHeistData.csv"):
+    buf = io224.BytesIO()
+    with zipfile224.ZipFile(buf, "w", zipfile224.ZIP_DEFLATED) as z:
+        z.writestr(member, "\n".join([header] + lines) + "\n")
+    return buf.getvalue()
+
+
+BH_ROWS = [f"{BH_A},2016,11,18,0.0083,1,0,2,100050000,paduaCryptoWall",
+           f"{BH_A},2016,40,18,0.0083,1,0,2,100050000,paduaCryptoWall",
+           f"{BH_B},2017,365,6,1,1,0,1,30000000,princetonCerber",
+           f"{BH_C},2018,2,0,1,1,0,1,30000000,white",
+           "notanaddress,2017,3,0,1,1,0,1,1,montrealCryptoLocker",
+           f"{BH_D},2014,1,0,1,1,0,1,1,SomeOtherLabel"]
+dir229 = pathlib229.Path(tempfile.mkdtemp())
+real229 = (bulk229.DB_PATH, bulk229.HIDDEN_PATH, bh229.requests.get)
+bulk229.DB_PATH, bulk229.HIDDEN_PATH = dir229 / "bulk_labels.sqlite", dir229 / "hidden_labels.json"
+bulk229._reset()
+bh229.requests.get = icij_get
+try:
+    check("study prefixes are split off the family; an unknown prefix is kept verbatim",
+          bh229.split_label("paduaCryptoWall") == ("CryptoWall", "Padua")
+          and bh229.split_label("montrealDMALockerv3") == ("DMALockerv3", "Montreal")
+          and bh229.split_label("princetonCerber") == ("Cerber", "Princeton")
+          and bh229.split_label("SomeOtherLabel") == ("SomeOtherLabel", "unknown"))
+    z229 = dir229 / "bh.zip"
+    z229.write_bytes(bh_zip(BH_ROWS))
+    rows229, note229 = bh229.rows_from_zip(z229, "2026-11-29")
+    by229 = {r["key"].lower(): r for r in rows229}
+    a229 = by229.get(BH_A.lower(), {})
+    check("ransomware rows become one weak label per address; white rows and invalid addresses are not stored",
+          set(by229) == {BH_A.lower(), BH_B.lower(), BH_D.lower()}
+          and a229.get("name") == "Ransomware: CryptoWall" and a229.get("category") == "ransomware: CryptoWall"
+          and a229.get("upstream") == "BitcoinHeist (Padua study)" and a229.get("licence") == "CC BY 4.0"
+          and a229.get("strength") == 1 and a229.get("kind") == "attribution" and a229.get("type") == "scam"
+          and a229.get("chain") == "btc" and a229.get("lastmod") == "2016-02-09"
+          and by229[BH_B.lower()]["lastmod"] == "2017-12-31"
+          and by229[BH_D.lower()]["upstream"] == "BitcoinHeist (unknown study)"
+          and note229 == "skipped 1 rows that are not valid Bitcoin addresses"
+          and a229.get("key") == BH_A, str(rows229)[:600] + note229)
+    bad229 = []
+    for label229, blob229 in (("not a zip", b"not a zip"),
+                              ("missing member", bh_zip(BH_ROWS, member="other.csv")),
+                              ("wrong header", bh_zip(BH_ROWS, header="address,label"))):
+        z229.write_bytes(blob229)
+        try:
+            bh229.rows_from_zip(z229, "2026-11-29")
+            bad229.append(label229)
+        except ValueError:
+            pass
+    z229.write_bytes(bh_zip(BH_ROWS))
+    try:
+        bh229.rows_from_zip(z229, "2026-11-29", cap=2)
+        bad229.append("cap")
+    except ValueError:
+        pass
+    check("not a zip, a missing member, a wrong header and too many addresses each fail", not bad229, str(bad229))
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = [IcijResp(bh229.URL, body=bh_zip(BH_ROWS))]
+    n229, nnote229 = bh229.import_dataset()
+    stored229 = bulk229.datasets().get("bitcoinheist") or {}
+    check("an import stores the rows and the dataset row, sends a plain GET and deletes the download",
+          n229 == 3 and stored229.get("licence") == "CC BY 4.0" and stored229.get("source_kind") == "research"
+          and "DOI 10.24432/C5BG8V" in (stored229.get("source") or "")
+          and ICIJ_SEEN and ICIJ_SEEN[-1][0] == bh229.URL and not ICIJ_SEEN[-1][1]
+          and not bh229.part_path().exists(), f"{n229} {stored229} {ICIJ_SEEN[-1:]}")
+    fails229 = []
+    for label229, resp229 in (
+            ("declared oversize", IcijResp(bh229.URL, body=b"x", headers={"Content-Length": str(301 * 1024 * 1024)})),
+            ("not a zip", IcijResp(bh229.URL, body=b"<html>busy</html>")),
+            ("redirected", IcijResp("https://evil.example/x.zip", body=bh_zip(BH_ROWS))),
+            ("HTTP error", IcijResp(bh229.URL, status=503)),
+            ("network", requests224.ConnectionError("no route to host"))):
+        ICIJ_NEXT[:] = [resp229]
+        try:
+            bh229.import_dataset()
+            fails229.append(label229 + " passed")
+        except (ValueError, requests224.RequestException, OSError):
+            if bh229.part_path().exists():
+                fails229.append(label229 + " left .part")
+    ICIJ_NEXT[:] = [IcijResp(bh229.URL, body=b"0123456789ABC", headers={"Content-Length": "0"})]
+    try:
+        bh229.download(limit=10, timeout=1)
+        fails229.append("streamed oversize passed")
+    except ValueError:
+        pass
+    finally:
+        try:
+            bh229.part_path().unlink()
+        except OSError:
+            pass
+    check("oversize, not a zip, a redirect away, an HTTP error and no network each fail, keep the stored rows "
+          "and leave no partial file",
+          not fails229 and (bulk229.datasets().get("bitcoinheist") or {}).get("count") == 3, str(fails229))
+finally:
+    bulk229.DB_PATH, bulk229.HIDDEN_PATH, bh229.requests.get = real229
+    bulk229._reset()
+
+
+section("230. update-labels --bitcoinheist: licence, count, plain update keeps it, --drop; ransomware risk (add-bitcoinheist-and-mining-pools 1.2)")
+from chainrecon.labels import bitcoinheist as bh230, bulk as bulk230, domains as domains230, icij as icij230
+import chainrecon.cli as cli230
+dir230 = pathlib229.Path(tempfile.mkdtemp())
+real230 = (bulk230.DB_PATH, bulk230.HIDDEN_PATH, bh230.requests.get, labels.update, domains230.update_all,
+           icij230.refresh)
+bulk230.DB_PATH, bulk230.HIDDEN_PATH = dir230 / "bulk_labels.sqlite", dir230 / "hidden_labels.json"
+bulk230._reset()
+labels.update = lambda **kw: []
+domains230.update_all = lambda *a, **kw: []
+icij230.refresh = lambda fetch=False: []
+bh230.requests.get = icij_get
+
+
+def run230(*args):
+    return " ".join(CliRunner().invoke(cli230.app, ["update-labels", *args]).output.split())
+
+
+try:
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = [IcijResp(bh230.URL, body=bh_zip(BH_ROWS))]
+    first230 = run230("--bitcoinheist")
+    check("--bitcoinheist prints the licence and citation and the number of ransomware addresses",
+          "BitcoinHeist: CC BY 4.0; cite Akcora" in first230 and "DOI 10.24432/C5BG8V" in first230
+          and "(BTC, weak): 3 addresses" in first230
+          and "skipped 1 rows that are not valid Bitcoin addresses" in first230, first230[-600:])
+    labels._KNOWN.clear()
+    why230 = " ".join(CliRunner().invoke(cli230.app, ["labels", "why", BH_A]).output.split())
+    check("labels why shows the family, the dataset, the study as upstream and the licence",
+          "Ransomware: CryptoWall" in why230 and "bitcoinheist" in why230
+          and "BitcoinHeist (Padua study)" in why230 and "CC BY 4.0" in why230, why230[-800:])
+    cats230 = [c.get("category") for c in labels.risk_categories(BH_A)]
+    check("an address with only a bitcoinheist label gets the ransomware risk category",
+          "ransomware" in cats230 and labels.risk_score(BH_A) > 0, str(cats230))
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = [requests224.ConnectionError("must not be asked")]
+    plain230 = run230()
+    check("a plain update-labels does not contact UCI and keeps the bitcoinheist labels",
+          not ICIJ_SEEN and "BitcoinHeist" not in plain230
+          and (bulk230.datasets().get("bitcoinheist") or {}).get("count") == 3, plain230[-300:])
+    ICIJ_NEXT[:] = [requests224.ConnectionError("no route to host")]
+    fail230 = run230("--bitcoinheist")
+    check("a failed download prints the error and keeps the previous labels",
+          "no route to host; kept the previous copy (3 addresses" in fail230
+          and (bulk230.datasets().get("bitcoinheist") or {}).get("count") == 3, fail230[-400:])
+    nodrop230 = CliRunner().invoke(cli230.app, ["update-labels", "--drop"])
+    ICIJ_SEEN.clear()
+    drop230 = run230("--bitcoinheist", "--drop")
+    labels._KNOWN.clear()
+    check("--drop alone is refused; --bitcoinheist --drop removes labels and dataset row and downloads nothing",
+          nodrop230.exit_code == 2 and "only with --icij or --bitcoinheist" in nodrop230.output
+          and "BitcoinHeist: deleted 3 stored ransomware addresses" in drop230 and not ICIJ_SEEN
+          and "bitcoinheist" not in bulk230.datasets() and "Updating label database" not in drop230
+          and not (labels.lookup(BH_A) or {}).get("name"), drop230)
+finally:
+    (bulk230.DB_PATH, bulk230.HIDDEN_PATH, bh230.requests.get, labels.update, domains230.update_all,
+     icij230.refresh) = real230
+    bulk230._reset()
+    labels._KNOWN.clear()
+
+
+section("231. mempool mining pools: payout labels, pools table, shared address skipped, failure keeps both (add-bitcoinheist-and-mining-pools 2.1)")
+import json as json231
+from chainrecon.labels import bulk as bulk231
+dir231 = pathlib229.Path(tempfile.mkdtemp())
+real231 = (bulk231.DB_PATH, bulk231.HIDDEN_PATH, labels.requests.get, list(labels.SOURCES))
+bulk231.DB_PATH, bulk231.HIDDEN_PATH = dir231 / "bulk_labels.sqlite", dir231 / "hidden_labels.json"
+bulk231._reset()
+POOL_A = "1PzVut5X6Nx7Mv4JHHKPtVM9Jr9LJ4Rbry"
+POOL_B = "3C9sAKXrBVpJVe3b738yik4LPHpPmceBgd"
+POOL_SHARED = "1EMVSMe1VJUuqv7D7SFzctnVXk4KdjXATi"
+POOLS_JSON = [
+    {"id": 1, "name": "BlockFills", "addresses": [POOL_A, POOL_SHARED], "tags": ["/BlockfillsPool/"],
+     "link": "https://www.blockfills.com/mining"},
+    {"id": 2, "name": "ULTIMUSPOOL", "addresses": [POOL_B, POOL_SHARED, "mjP97q5BWtdpdsJLkEJvQWgLe9zw4MMVU6"],
+     "tags": ["/ultimus/", ".*"], "link": "https://www.ultimuspool.com"},
+    {"id": 3, "name": "Tagged <b>Only</b>", "addresses": [], "tags": ["/tagonly/"], "link": ""},
+]
+POOLS_NEXT = []
+
+
+class PoolsResp:
+    def __init__(self, text, status=200):
+        self.text, self.status_code = text, status
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests224.HTTPError(f"{self.status_code}")
+
+
+def pools_get(url, timeout=None, **kw):
+    r = POOLS_NEXT.pop(0)
+    if isinstance(r, Exception):
+        raise r
+    return r
+
+
+labels.SOURCES[:] = [s for s in labels.SOURCES if s["dataset"] == "mempool-mining-pools"]
+labels.requests.get = pools_get
+try:
+    POOLS_NEXT[:] = [PoolsResp(json231.dumps(POOLS_JSON))]
+    res231 = labels.update()
+    labels._KNOWN.clear()
+    hit231 = labels.lookup(POOL_A) or {}
+    pools231 = {p["id"]: p for p in bulk231.mining_pools()}
+    check("payout addresses become weak miner labels; the pools are stored with their tags",
+          res231[0][1] == 2 and "licence: MIT" in res231[0][3] and "3 pools" in res231[0][3]
+          and hit231.get("name") == "BlockFills mining pool" and hit231.get("type") == "service"
+          and set(pools231) == {1, 2, 3} and pools231[2]["tags"] == ["/ultimus/", ".*"]
+          and pools231[1]["addresses"] == [POOL_A, POOL_SHARED], f"{res231} {hit231} {pools231}")
+    check("an address under two pools gets no label and is counted; a testnet address is skipped",
+          not (labels.lookup(POOL_SHARED) or {}).get("name", "").endswith("mining pool")
+          and "skipped 1 addresses listed under two pools" in res231[0][3]
+          and "skipped 1 that are not valid Bitcoin addresses" in res231[0][3], res231[0][3])
+    why231 = " ".join(CliRunner().invoke(__import__("chainrecon.cli", fromlist=["app"]).app,
+                                         ["labels", "why", POOL_A]).output.split())
+    check("labels why names the dataset, licence and upstream, marked weak",
+          "mempool-mining-pools" in why231 and "MIT" in why231 and "mempool/mining-pools" in why231, why231[-600:])
+    for bad231 in (requests224.ConnectionError("no route to host"), PoolsResp("[]"), PoolsResp("{nope")):
+        POOLS_NEXT[:] = [bad231]
+        resb231 = labels.update()
+        if resb231[0][2] is None:
+            break
+    labels._KNOWN.clear()
+    check("a failed, empty or unreadable list keeps the previous labels and pools",
+          resb231[0][2] is not None and len(bulk231.mining_pools()) == 3
+          and (labels.lookup(POOL_A) or {}).get("name") == "BlockFills mining pool", str(resb231))
+finally:
+    bulk231.DB_PATH, bulk231.HIDDEN_PATH, labels.requests.get = real231[:3]
+    labels.SOURCES[:] = real231[3]
+    bulk231._reset()
+    labels._KNOWN.clear()
+
+
+section("232. Coinbase rows on Bitcoin: pool by literal tag, then payout address; stored pool, --offline, store v19 (add-bitcoinheist-and-mining-pools 2.2)")
+import sqlite3 as sqlite232
+from chainrecon.fetchers import bitcoin as btc232
+from chainrecon.labels import bulk as bulk232
+from chainrecon import store as store232
+MINER232 = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+POOLS232 = [{"id": 1, "name": "BlockFills", "tags": ["/BlockfillsPool/"], "addresses": [POOL_A]},
+            {"id": 2, "name": "ULTIMUSPOOL", "tags": [".*"], "addresses": [POOL_B]}]
+
+
+def cb232(txid, script_text, outs, t=1700000000):
+    return {"txid": txid, "status": {"block_time": t},
+            "vin": [{"is_coinbase": True, "scriptsig": script_text.encode().hex(), "prevout": None}],
+            "vout": [{"scriptpubkey_address": a, "value": v} for a, v in outs]}
+
+
+TAGGED232 = cb232("aa" * 32, "\x03\x1b\x7f\x0c/blockfillspool/ mined", [(MINER232, 312500000)], 1700000300)
+PAYOUT232 = cb232("bb" * 32, "nothing here", [(POOL_A, 100000000), (MINER232, 50000000)], 1700000200)
+LITERAL232 = cb232("cc" * 32, "plain text", [(MINER232, 1000)], 1700000100)
+DOTSTAR232 = cb232("dd" * 32, "x.*y", [(MINER232, 2000)], 1700000000)
+OTHER232 = cb232("ee" * 32, "/BlockfillsPool/", [(POOL_A, 5000)], 1699999999)
+check("a coinbase transaction is recognised; an ordinary one is not",
+      btc232.is_coinbase(TAGGED232) and not btc232.is_coinbase({"vin": [{"prevout": {"scriptpubkey_address": POOL_A}}]}))
+names232 = [btc232.coinbase_pool(tx, POOLS232) for tx in (TAGGED232, PAYOUT232, LITERAL232, DOTSTAR232)]
+check("pool named by its tag (any case), then by a paid payout address, else empty; tag '.*' is literal text",
+      names232 == ["BlockFills", "BlockFills", "", "ULTIMUSPOOL"], str(names232))
+check("without stored pools a coinbase transaction names no pool", btc232.coinbase_pool(TAGGED232, []) == "")
+dir232 = pathlib229.Path(tempfile.mkdtemp())
+real232 = (bulk232.DB_PATH, bulk232.HIDDEN_PATH, btc232.raw_txs, store232.DB_PATH, chains.USE_STORE, chains.OFFLINE,
+           btc232.transfers)
+btc232.transfers = REAL_UTXO["transfers"]
+bulk232.DB_PATH, bulk232.HIDDEN_PATH = dir232 / "bulk_labels.sqlite", dir232 / "hidden_labels.json"
+bulk232._reset()
+try:
+    bulk232.replace_dataset({"dataset": "mempool-mining-pools", "title": "t", "source": "s", "source_kind": "community",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-29"}, [], pools=POOLS232)
+    btc232.raw_txs = lambda address, max_txs=500, chain="btc": [TAGGED232, PAYOUT232, LITERAL232, DOTSTAR232, OTHER232]
+    rows232 = btc232.transfers(MINER232)
+    cb_rows232 = [(r["from"], r["to"], round(r["value"], 8), r.get("kind"), r.get("pool")) for r in rows232]
+    check("each coinbase paying the address is one incoming row from `coinbase` with its value and pool; "
+          "one not paying it gives none",
+          cb_rows232 == [("coinbase", MINER232, 3.125, "coinbase", "BlockFills"),
+                         ("coinbase", MINER232, 0.5, "coinbase", "BlockFills"),
+                         ("coinbase", MINER232, 0.00001, "coinbase", ""),
+                         ("coinbase", MINER232, 0.00002, "coinbase", "ULTIMUSPOOL")], str(cb_rows232))
+    store232.DB_PATH = dir232 / "transfers.sqlite"
+    chains.USE_STORE = True
+    store232.save("btc", MINER232, rows232)
+    chains.OFFLINE = True
+    off232 = [(r.get("kind"), r.get("pool")) for r in chains.transfers(MINER232, "btc")]
+    chains.OFFLINE = False
+    check("--offline reads the stored rows with the same kind and pool",
+          off232 == [("coinbase", "BlockFills"), ("coinbase", "BlockFills"), ("coinbase", ""),
+                     ("coinbase", "ULTIMUSPOOL")], str(off232))
+    old232 = dir232 / "old.sqlite"
+    c232 = sqlite232.connect(old232)
+    c232.executescript(
+        "CREATE TABLE transfers (id TEXT PRIMARY KEY, chain TEXT NOT NULL, tx_hash TEXT, from_addr TEXT, to_addr TEXT,"
+        " value REAL, symbol TEXT, contract TEXT, ts INTEGER, fee_share REAL, memo TEXT, kind TEXT, internal INTEGER,"
+        " coinjoin TEXT, confidence TEXT, denomination INTEGER);"
+        "CREATE TABLE fetched (chain TEXT, address TEXT, asset TEXT, fetched_at INTEGER, PRIMARY KEY (chain,address,asset));"
+        "INSERT INTO transfers (id, chain, from_addr, to_addr, value) VALUES ('b','btc','x','y',1),('e','eth','x','y',1);"
+        "INSERT INTO fetched VALUES ('btc','y','',5),('eth','y','',6); PRAGMA user_version=18;")
+    c232.commit(); c232.close()
+    store232.DB_PATH = old232
+    c232 = store232._conn()
+    left232 = c232.execute("SELECT chain FROM transfers").fetchall()
+    fetched232 = c232.execute("SELECT chain FROM fetched").fetchall()
+    cols232 = [r[1] for r in c232.execute("PRAGMA table_info(transfers)")]
+    ver232 = c232.execute("PRAGMA user_version").fetchone()[0]
+    c232.close()
+    check("v18 → v19: a pool column, Bitcoin rows and fetch marks dropped so they are read again, others kept",
+          ver232 >= 19 and "pool" in cols232 and left232 == [("eth",)] and fetched232 == [("eth",)],
+          str((ver232, left232, fetched232)))
+finally:
+    (bulk232.DB_PATH, bulk232.HIDDEN_PATH, btc232.raw_txs, store232.DB_PATH, chains.USE_STORE,
+     chains.OFFLINE, btc232.transfers) = real232
+    bulk232._reset()
+
+
+section("233. Coinbase rows are not payments: no counterparty, funder says newly mined, verify reconciles (add-bitcoinheist-and-mining-pools 2.3)")
+from chainrecon import heuristics as heur233, steptrace as st233, offramp as off233, assess as as233, prices as prices233
+import chainrecon.cli as cli233
+from chainrecon.labels import bulk as bulk233
+from chainrecon import store as store233
+from chainrecon.fetchers import bitcoin as btc233
+PAY233 = {"txid": "ff" * 32, "status": {"block_time": 1700000400},
+          "vin": [{"prevout": {"scriptpubkey_address": MINER232, "value": 312500000}}],
+          "vout": [{"scriptpubkey_address": POOL_B, "value": 100000000},
+                   {"scriptpubkey_address": MINER232, "value": 212499000}]}
+H233 = [PAY233, TAGGED232]
+check("is_payment: a CoinJoin round and a block reward are not payments; a plain row is",
+      not heur233.is_payment({"kind": "coinjoin"}) and not heur233.is_payment({"kind": "coinbase"})
+      and heur233.is_payment({}) and heur233.is_payment({"kind": None}))
+dir233 = pathlib229.Path(tempfile.mkdtemp())
+real233 = (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+           btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price)
+bulk233.DB_PATH, bulk233.HIDDEN_PATH = dir233 / "bulk_labels.sqlite", dir233 / "hidden_labels.json"
+bulk233._reset()
+try:
+    bulk233.replace_dataset({"dataset": "mempool-mining-pools", "title": "t", "source": "s", "source_kind": "community",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-29"}, [], pools=POOLS232)
+    btc233.transfers, btc233.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    btc233.raw_txs = lambda address, max_txs=500, chain="btc": H233 if address == MINER232 else []
+    btc233.stats = lambda address, chain="btc": {"received": 5.24999, "sent": 3.125, "balance": 2.12499,
+                                                 "tx_count": 2, "funded_outputs": 2}
+    btc233.balance = lambda address, chain="btc": 2.12499
+    prices233.native_price = lambda chain: None
+    store233.DB_PATH = dir233 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    rows233 = chains.transfers(MINER232, "btc")
+    check("the history holds the block reward and the payment",
+          sorted(((r["from"], r.get("kind") or "") for r in rows233), key=str) == [(MINER232, ""), ("coinbase", "coinbase")],
+          str(rows233))
+    ann233 = st233.classify(st233.annotate(rows233, MINER232, "btc"), "btc")
+    cps233 = [g["counterparty"] for g in st233.groups(ann233)]
+    check("step trace: no counterparty group named coinbase; the paid address is one",
+          "coinbase" not in cps233 and POOL_B in cps233, str(cps233))
+    asr233 = as233.assess(MINER232, "btc")
+    check("assessment and off-ramp check never name coinbase",
+          "coinbase" not in json231.dumps(asr233.get("signals", []), default=str)
+          and "coinbase" not in json231.dumps(off233.detect(MINER232, "btc"), default=str), str(asr233)[:400])
+    prof233 = " ".join(CliRunner().invoke(cli233.app, ["profile", MINER232, "--chain", "btc"]).output.split())
+    check("profile lists no counterparty named coinbase", " coinbase " not in f" {prof233} ".replace("Block reward", ""),
+          prof233[-600:])
+    fun233 = " ".join(CliRunner().invoke(cli233.app, ["funder", MINER232, "--chain", "btc"]).output.split())
+    check("funder prints newly mined coins with the pool and names no funder address",
+          "newly mined coins (block reward, BlockFills)" in fun233 and "funded by" not in fun233
+          and "the trail starts here" in fun233 and "Heuristic (first-funder)" not in fun233, fun233)
+    page233 = (pathlib229.Path(cli233.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+    check("the web funder card names a block reward instead of a funder",
+          "kv('◀ newly mined',`${esc('block reward, '+(x.pool||'unknown miner'))}" in page233)
+    hops233 = __import__("chainrecon.funder", fromlist=["x"]).funding_chain(MINER232, "btc")
+    check("the funding chain has one hop: coinbase, its pool, terminal, no funder",
+          len(hops233) == 1 and hops233[0]["coinbase"] and hops233[0]["pool"] == "BlockFills"
+          and hops233[0]["funder"] == "" and hops233[0]["terminal"], str(hops233))
+    ff233 = __import__("chainrecon.funder", fromlist=["x"]).first_funder(MINER232, "btc")
+    check("first_funder without `mined` skips the block reward as before", ff233 is None, str(ff233))
+    ver233 = __import__("chainrecon.verify", fromlist=["x"]).reconcile(MINER232, "btc")
+    check("verify counts the block reward as received and reconciles",
+          ver233["status"] == "verified" and abs(ver233["computed_received"] - 3.125) < 1e-9,
+          str({k: ver233.get(k) for k in ("status", "computed_received", "chain_received", "notes")}))
+finally:
+    (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+     btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price) = real233
+    bulk233._reset()
+
+
+section("234. Block rewards shown: profile, /api/transfers, side panel; pool name as text (add-bitcoinheist-and-mining-pools 2.4)")
+import chainrecon.webapp as web234
+from chainrecon import render as render234
+dir234 = pathlib229.Path(tempfile.mkdtemp())
+real234 = (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+           btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price)
+bulk233.DB_PATH, bulk233.HIDDEN_PATH = dir234 / "bulk_labels.sqlite", dir234 / "hidden_labels.json"
+bulk233._reset()
+HOSTILE234 = "[bold]Evil[/bold] <img src=x onerror=alert(1)>"
+try:
+    bulk233.replace_dataset({"dataset": "mempool-mining-pools", "title": "t", "source": "s", "source_kind": "community",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-29"}, [],
+                            pools=POOLS232 + [{"id": 9, "name": HOSTILE234, "tags": ["/evil/"], "addresses": []}])
+    EVIL234 = cb232("99" * 32, "/evil/", [(MINER232, 1000000)], 1700000350)
+    btc233.transfers, btc233.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    btc233.raw_txs = lambda address, max_txs=500, chain="btc": (H233 + [EVIL234]) if address == MINER232 else []
+    btc233.balance = lambda address, chain="btc": 2.13499
+    prices233.native_price = lambda chain: None
+    store233.DB_PATH = dir234 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    prof234 = " ".join(CliRunner().invoke(cli233.app, ["profile", MINER232, "--chain", "btc"]).output.split())
+    check("profile shows the block rewards per pool, the hostile pool name printed literally",
+          "Block reward (BlockFills): 1, total 3.12500000 BTC" in prof234
+          and "Block reward ([bold]Evil[/bold] <img src=x" in prof234
+          and "onerror=alert(1)>): 1, total 0.01000000 BTC" in prof234,
+          prof234[:900])
+    cli234 = web234.create_app().test_client()
+    g234 = cli234.get(f"/api/transfers?address={MINER232}&chain=btc")
+    rows234 = (g234.get_json() or {}).get("rows") or []
+    cb234 = sorted([r for r in rows234 if r.get("kind") == "coinbase"], key=lambda r: r["timestamp"])
+    check("/api/transfers rows carry kind coinbase, from coinbase, the pool and the shown text; no counterparty",
+          g234.status_code == 200 and len(cb234) == 2
+          and cb234[0]["from"] == "coinbase" and cb234[0]["pool"] == "BlockFills"
+          and cb234[0]["block_reward"] == "Block reward (BlockFills)" and cb234[0]["counterparty"] == ""
+          and cb234[0]["cp_label"] is None and cb234[1]["pool"] == HOSTILE234, str(rows234)[:800])
+    gg234 = (cli234.get(f"/api/transfers?address={MINER232}&chain=btc&view=counterparty").get_json() or {})
+    check("the counterparty view has no group for block rewards",
+          all(g["counterparty"] not in ("", "coinbase") for g in gg234.get("groups") or []), str(gg234)[:400])
+    page234 = cli234.get("/").get_data(as_text=True)
+    check("the side panel shows a block reward as escaped text, not a clickable counterparty",
+          "x.kind==='coinbase'?`<span class=\"muted\">${esc(x.block_reward||'Block reward')}</span>`" in page234)
+    check("the shown text keeps a pool name as plain text and names an unknown miner",
+          render234.block_reward_text("") == "Block reward (unknown miner)"
+          and render234.block_reward_text("A\x07\x00B") == "Block reward (AB)")
+finally:
+    (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+     btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price) = real234
+    bulk233._reset()
+
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

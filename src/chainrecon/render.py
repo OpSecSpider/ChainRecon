@@ -105,6 +105,17 @@ def profile_rows_table(address: str, chain: str, balance: float, rows: list,
     if rounds:
         t.add_row("CoinJoin rounds", f"{len(rounds)} (heuristic: coinjoin — mixing, not payments; "
                                      "not counted as transfers or counterparties)")
+    rewards: dict = {}
+    for r in rows:
+        if r.get("kind") == "coinbase":
+            g = rewards.setdefault(r.get("pool") or "", [0, 0.0])
+            g[0] += 1
+            g[1] += r.get("value") or 0.0
+    if rewards:
+        # newly mined coins: received, never from a counterparty (spec mining-pools)
+        t.add_row("Block rewards", Text("\n".join(
+            f"{block_reward_text(p)}: {n}, total {v:.8f} {symbol}".rstrip()
+            for p, (n, v) in sorted(rewards.items(), key=lambda kv: -kv[1][1]))))
     if rows:
         t.add_row("First seen", _ts(str(rows[-1].get("timestamp", 0))))
         t.add_row("Last seen", _ts(str(rows[0].get("timestamp", 0))))
@@ -360,6 +371,16 @@ def crosschain_tree(address: str, chain: str, results: list) -> Tree:
     return root
 
 
+def block_reward_text(pool: str) -> str:
+    """How a coinbase row is named instead of a sender (spec mining-pools)."""
+    return f"Block reward ({untrusted.plain(pool) if pool else 'unknown miner'})"
+
+
+def mined_text(pool: str) -> str:
+    """What funder search says when the first incoming coins were a block reward."""
+    return f"newly mined coins (block reward, {untrusted.plain(pool) if pool else 'unknown miner'})"
+
+
 def funding_tree(address: str, hops: list, symbol: str = "ETH") -> Tree:
     """Render a backward funding chain: target ← funder ← funder …"""
     root = Tree(addr_label(address))
@@ -370,6 +391,10 @@ def funding_tree(address: str, hops: list, symbol: str = "ETH") -> Tree:
     node = root
     for h in hops:
         when = _ts(h["timestamp"])
+        if h.get("coinbase"):
+            node = node.add(Text(f"◀── {mined_text(h.get('pool'))}: {h['value']:.4f} {symbol}  ({when})"))
+            node.add(Text("↳ the trail starts here: no address funded newly mined coins", style="dim"))
+            break
         edge = Text(f"◀── funded by {h['value']:.4f} {symbol}  ({when})  ")
         node = node.add(Text.assemble(edge, addr_label(h["funder"])))
         if h["terminal"]:

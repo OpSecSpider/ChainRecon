@@ -384,6 +384,7 @@ chainrecon update-labels
 chainrecon update-labels --okx                 # + OKX's ~300k signed deposit addresses (~80 MB once)
 chainrecon update-labels --opensanctions       # + OpenSanctions lists (CC BY-NC 4.0, see below)
 chainrecon update-labels --icij                # + ICIJ Offshore Leaks names (~73 MB, see below)
+chainrecon update-labels --bitcoinheist        # + BitcoinHeist ransomware addresses (~116 MB once, see below)
 chainrecon update-labels --etherscan-derived   # + labels copied from Etherscan (off by default, see below)
 
 # Where a label comes from, and who is behind it
@@ -1038,6 +1039,32 @@ local DB in `~/.chainrecon/`:
   Locky`; `Unlabeled` when nobody named it). Crowdsourced, so **weak**
   (strength 1), type `scam` for now. The dataset has not changed since
   October 2024. ~6 MB download from zenodo.org.
+- **mempool mining pools** (MIT; github.com/mempool/mining-pools) — the list
+  mempool.space names block miners by: 173 pools, about 220 payout addresses
+  labelled `<Pool> mining pool` (type `service`, category `miner`, **weak**:
+  community-maintained), and the pools' coinbase tags, which name the miner of a
+  block reward (see below). An address listed under two pools gets no label.
+  36 KB from raw.githubusercontent.com.
+- **BitcoinHeist** (`--bitcoinheist`, off by default; CC BY 4.0) — 20,849 Bitcoin
+  addresses of ransomware families (CryptoWall, CryptoLocker, Cerber, Locky, …)
+  seen 2009–2018, collected from the Montreal, Princeton and Padua studies in
+  Akcora et al., "BitcoinHeist: Topological Data Analysis for Ransomware Detection
+  on the Bitcoin Blockchain" (UCI Machine Learning Repository, dataset 526, DOI
+  10.24432/C5BG8V). About 6,600 of them are also in Ransomwhere and GraphSense.
+  The studies grew their lists by clustering, so the labels are **weak**
+  (strength 1), `Ransomware: <Family>` with the study as upstream; they give the
+  `ransomware` risk category. The dataset is frozen, so it is downloaded only when
+  you ask (116 MB from archive.ics.uci.edu; the zip is not kept); a plain
+  `update-labels` keeps it, `update-labels --bitcoinheist --drop` removes it. Cite
+  the paper and UCI if you publish these labels.
+
+**Block rewards.** A Bitcoin coinbase transaction — newly mined coins — has no
+sender. ChainRecon shows one that pays the address as "Block reward (<pool>)",
+naming the pool by the tag in the coinbase script or by its payout address
+("unknown miner" otherwise). Block rewards count as received in `verify` and in
+balances but are never a counterparty, a graph node or a funder: `profile` lists
+them per pool, `funder` says "newly mined coins (block reward, <pool>)" and the
+trail starts there.
 
 Each download replaces that list's previous copy, so an address taken off a
 list loses its label too. A download that fails, comes back empty or cannot
@@ -1407,6 +1434,9 @@ victim.
   Chainflip payout cannot be traced back to its swap, and Bitcoin vaults older
   than the shipped list are not recognised.
 - **Labels are only as good as the database.** Unlabelled ≠ innocent.
+- **Block rewards are named on Bitcoin only.** Litecoin and Dogecoin coinbase
+  transactions are not shown, and a pool missing from mempool's list is an
+  "unknown miner".
 - **Recovery depends on others.** ChainRecon can tell you *when* and *where* to
   act; freezing funds depends on exchanges and law enforcement responding.
 
@@ -1474,7 +1504,13 @@ openspec/          # specs and change history
   TON and the EVM chains (now: Binance, HTX, Bybit, MEXC)
 - Off-chain pivots: OCCRP Aleph (needs an account and API key; terms first)
 - More label sources: Chainabuse (needs an API key), more exchange
-  deposit-address sets (OKX's is in).
+  deposit-address sets (OKX's is in), XBlock (terms not readable yet).
+  RolodETH is not imported: it stopped in 2023 and its sources are Etherscan
+  labels, lists already imported, and NFT minters and DAO voters (not who controls
+  an address).
+- IBM AML-Data (synthetic laundering patterns, CDLA-Sharing) as test data, once
+  ChainRecon has a fan-in / fan-out / cycle detector.
+- Block rewards on Litecoin and Dogecoin.
 
 ## Usage policy and wrong labels
 

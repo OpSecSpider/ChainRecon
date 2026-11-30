@@ -1128,7 +1128,9 @@ async function inspect(addr){
     }
     if(f.hops&&f.hops.length){
       h+=card('First-funder chain (heuristic: first-funder)',
-        f.hops.map(x=>kv('◀ funded by',
+        f.hops.map(x=>x.coinbase
+          ?kv('◀ newly mined',`${esc('block reward, '+(x.pool||'unknown miner'))} · ${x.value.toFixed(3)} — the trail starts here`)
+          :kv('◀ funded by',
           `<span class="mono">${esc(short(x.funder))}</span> · ${x.value.toFixed(3)} ${x.terminal?pill(x.funder_type,x.funder_label||x.funder_type):''}`)).join(''));
     }
     if(cl) h+=`<div id="clusterCard">${clusterHtml(cl)}</div>`;
@@ -1475,7 +1477,8 @@ function hiddenText(h,shown){
 }
 // a counterparty cell; clicking it lists only the transfers with that address
 function cpCell(x){
-  if(!x.counterparty) return '<span class="muted">CoinJoin round</span>';
+  if(!x.counterparty) return x.kind==='coinbase'?`<span class="muted">${esc(x.block_reward||'Block reward')}</span>`
+    :'<span class="muted">CoinJoin round</span>';
   const tag=x.cp_label?pill(x.cp_type,x.cp_label):(x.cp_type&&x.cp_type!=='unknown'?pill(x.cp_type):'');
   return `<a href="#" class="txcp mono" data-cp="${esc(x.counterparty)}" title="${esc(x.counterparty)}">${esc(shortCp(x.counterparty))}</a> ${tag}`;
 }
