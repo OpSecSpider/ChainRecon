@@ -1481,6 +1481,8 @@ WA_URL = next(s for s in labels.SOURCES if s["format"] == "wallet-attribution-cs
 answers31[WA_URL] = labels.requests.ConnectionError("not in this section")
 RW_URL = next(s for s in labels.SOURCES if s["format"] == "ransomwhere-json")["url"]
 answers31[RW_URL] = labels.requests.ConnectionError("not in this section")
+POOLS_URL = next(s for s in labels.SOURCES if s["format"] == "mempool-pools-json")["url"]
+answers31[POOLS_URL] = labels.requests.ConnectionError("not in this section")
 OLD_PHISH = "0x" + "ab" * 20
 try:
     # an older version's file: a sourced ScamSniffer entry, an OFAC entry with
@@ -1668,8 +1670,9 @@ answers39.update({
     TP_URL: labels.requests.ConnectionError("not in this section"),
     EL_URL: labels.requests.ConnectionError("not in this section"),
     WA_URL: labels.requests.ConnectionError("not in this section"),
-    RW_URL: labels.requests.ConnectionError("not in this section"),
+    RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
 })
+answers39.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers39[url]) if isinstance(answers39.get(url), Exception) else Resp31(answers39[url]))
 try:
@@ -1853,7 +1856,7 @@ answers40.update({labels.SOURCES[0]["url"]: "[]", labels.ofac_url("TRX"): f"{SAN
                   TP40["url"]: zip40_of(PACKS40),
                   EL_URL: labels.requests.ConnectionError("not in this section"),
                   WA_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section")})
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section")})
 asked40 = []
 
 
@@ -1984,8 +1987,9 @@ answers41 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers41.update({labels.SOURCES[0]["url"]: f'["{SS41}"]',
                   TP_URL: labels.requests.ConnectionError("not in this section"),
                   WA_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
                   EL41["url"]: CSV41})
+answers41.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers41[url]) if isinstance(answers41.get(url), Exception) else Resp31(answers41[url]))
 try:
@@ -2069,8 +2073,9 @@ answers42 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers42.update({labels.SOURCES[0]["url"]: "[]",
                   TP_URL: labels.requests.ConnectionError("not in this section"),
                   EL_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
                   WA42["url"]: gzip42.compress(CSV42.encode())})
+answers42.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers42[url]) if isinstance(answers42.get(url), Exception) else Resp40(answers42[url]))
 try:
@@ -2161,6 +2166,7 @@ answers43.update({labels.SOURCES[0]["url"]: "[]",
                   EL_URL: labels.requests.ConnectionError("not in this section"),
                   WA_URL: labels.requests.ConnectionError("not in this section"),
                   RW43["url"]: JSON43})
+answers43.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers43[url]) if isinstance(answers43.get(url), Exception) else Resp40(answers43[url]))
 try:
@@ -2276,7 +2282,8 @@ DOWN44 = labels.requests.ConnectionError("down")
 answers44 = {labels.ofac_url(t): DOWN44 for t in labels.OFAC_TICKERS}
 answers44.update({labels.SOURCES[0]["url"]: "[]", TP_URL: zip40_of(PACKS44), EL_URL: EL44CSV,
                   WA_URL: gzip42.compress(CSV44.encode()),
-                  RW_URL: labels.requests.ConnectionError("not in this section")})
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section")})
+answers44.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers44[url]) if isinstance(answers44.get(url), Exception) else Resp40(answers44[url]))
 try:
@@ -2364,7 +2371,8 @@ DOWN45 = labels.requests.ConnectionError("down")
 answers45 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers45.update({SS45["url"]: json.dumps([PH45, PH45.upper().replace("0X", "0x"), "0x123", ""]),
                   labels.ofac_url("ETH"): SANC45 + "\n",
-                  TP_URL: DOWN45, EL_URL: DOWN45, WA_URL: DOWN45, RW_URL: DOWN45})
+                  TP_URL: DOWN45, EL_URL: DOWN45, WA_URL: DOWN45, RW_URL: DOWN45, POOLS_URL: DOWN45})
+answers45.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers45[url]) if isinstance(answers45.get(url), Exception) else Resp40(answers45[url]))
 try:
@@ -2530,7 +2538,7 @@ WA47 = f"""address,network,entity,label,category,source,source_url,confidence,la
 answers47 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers47.update({labels.SOURCES[0]["url"]: "[]", TP_URL: zip40_of(PACKS47), EL_URL: EL47CSV,
                   WA_URL: gzip42.compress(WA47.encode()),
-                  RW_URL: labels.requests.ConnectionError("not in this section")})
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section")})
 asked47 = []
 def get47(url, timeout=30):
     asked47.append(url)
@@ -3476,8 +3484,9 @@ answers54 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers54.update({labels.SOURCES[0]["url"]: "[]",
                   TP_URL: labels.requests.ConnectionError("not in this section"),
                   EL_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
                   WA54["url"]: gzip54.compress(CSV54.encode())})
+answers54.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers54[url]) if isinstance(answers54.get(url), Exception) else Resp40(answers54[url]))
 try:
@@ -15090,6 +15099,79 @@ finally:
     (bulk230.DB_PATH, bulk230.HIDDEN_PATH, bh230.requests.get, labels.update, domains230.update_all,
      icij230.refresh) = real230
     bulk230._reset()
+    labels._KNOWN.clear()
+
+
+section("231. mempool mining pools: payout labels, pools table, shared address skipped, failure keeps both (add-bitcoinheist-and-mining-pools 2.1)")
+import json as json231
+from chainrecon.labels import bulk as bulk231
+dir231 = pathlib229.Path(tempfile.mkdtemp())
+real231 = (bulk231.DB_PATH, bulk231.HIDDEN_PATH, labels.requests.get, list(labels.SOURCES))
+bulk231.DB_PATH, bulk231.HIDDEN_PATH = dir231 / "bulk_labels.sqlite", dir231 / "hidden_labels.json"
+bulk231._reset()
+POOL_A = "1PzVut5X6Nx7Mv4JHHKPtVM9Jr9LJ4Rbry"
+POOL_B = "3C9sAKXrBVpJVe3b738yik4LPHpPmceBgd"
+POOL_SHARED = "1EMVSMe1VJUuqv7D7SFzctnVXk4KdjXATi"
+POOLS_JSON = [
+    {"id": 1, "name": "BlockFills", "addresses": [POOL_A, POOL_SHARED], "tags": ["/BlockfillsPool/"],
+     "link": "https://www.blockfills.com/mining"},
+    {"id": 2, "name": "ULTIMUSPOOL", "addresses": [POOL_B, POOL_SHARED, "mjP97q5BWtdpdsJLkEJvQWgLe9zw4MMVU6"],
+     "tags": ["/ultimus/", ".*"], "link": "https://www.ultimuspool.com"},
+    {"id": 3, "name": "Tagged <b>Only</b>", "addresses": [], "tags": ["/tagonly/"], "link": ""},
+]
+POOLS_NEXT = []
+
+
+class PoolsResp:
+    def __init__(self, text, status=200):
+        self.text, self.status_code = text, status
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests224.HTTPError(f"{self.status_code}")
+
+
+def pools_get(url, timeout=None, **kw):
+    r = POOLS_NEXT.pop(0)
+    if isinstance(r, Exception):
+        raise r
+    return r
+
+
+labels.SOURCES[:] = [s for s in labels.SOURCES if s["dataset"] == "mempool-mining-pools"]
+labels.requests.get = pools_get
+try:
+    POOLS_NEXT[:] = [PoolsResp(json231.dumps(POOLS_JSON))]
+    res231 = labels.update()
+    labels._KNOWN.clear()
+    hit231 = labels.lookup(POOL_A) or {}
+    pools231 = {p["id"]: p for p in bulk231.mining_pools()}
+    check("payout addresses become weak miner labels; the pools are stored with their tags",
+          res231[0][1] == 2 and "licence: MIT" in res231[0][3] and "3 pools" in res231[0][3]
+          and hit231.get("name") == "BlockFills mining pool" and hit231.get("type") == "service"
+          and set(pools231) == {1, 2, 3} and pools231[2]["tags"] == ["/ultimus/", ".*"]
+          and pools231[1]["addresses"] == [POOL_A, POOL_SHARED], f"{res231} {hit231} {pools231}")
+    check("an address under two pools gets no label and is counted; a testnet address is skipped",
+          not (labels.lookup(POOL_SHARED) or {}).get("name", "").endswith("mining pool")
+          and "skipped 1 addresses listed under two pools" in res231[0][3]
+          and "skipped 1 that are not valid Bitcoin addresses" in res231[0][3], res231[0][3])
+    why231 = " ".join(CliRunner().invoke(__import__("chainrecon.cli", fromlist=["app"]).app,
+                                         ["labels", "why", POOL_A]).output.split())
+    check("labels why names the dataset, licence and upstream, marked weak",
+          "mempool-mining-pools" in why231 and "MIT" in why231 and "mempool/mining-pools" in why231, why231[-600:])
+    for bad231 in (requests224.ConnectionError("no route to host"), PoolsResp("[]"), PoolsResp("{nope")):
+        POOLS_NEXT[:] = [bad231]
+        resb231 = labels.update()
+        if resb231[0][2] is None:
+            break
+    labels._KNOWN.clear()
+    check("a failed, empty or unreadable list keeps the previous labels and pools",
+          resb231[0][2] is not None and len(bulk231.mining_pools()) == 3
+          and (labels.lookup(POOL_A) or {}).get("name") == "BlockFills mining pool", str(resb231))
+finally:
+    bulk231.DB_PATH, bulk231.HIDDEN_PATH, labels.requests.get = real231[:3]
+    labels.SOURCES[:] = real231[3]
+    bulk231._reset()
     labels._KNOWN.clear()
 
 

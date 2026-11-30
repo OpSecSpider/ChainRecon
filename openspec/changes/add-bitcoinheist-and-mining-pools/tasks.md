@@ -7,7 +7,7 @@
 
 ## 2. Mining pools
 
-- [ ] 2.1 `SOURCES` entry and fetcher for `pools-v2.json`, `mining_pools` table replaced with the dataset (decision 3). Verify: selftest — labels and pools stored, address under two pools skipped and counted, failure keeps both.
+- [x] 2.1 `SOURCES` entry and fetcher for `pools-v2.json`, `mining_pools` table replaced with the dataset (decision 3). Verify: selftest — labels and pools stored, address under two pools skipped and counted, failure keeps both.
 - [ ] 2.2 Coinbase rows in `fetchers/bitcoin.transfers` with pool naming by literal tag, then payout address (decision 4); `transfers.pool` column, store version bump re-reading Bitcoin rows. Verify: selftest on fixture esplora transactions — tagged, payout-matched, unknown miner, tag `.*` literal, no pools table, `--offline` same pool, old store re-read for `btc` only.
 - [ ] 2.3 `heuristics.is_payment` and the counterparty checks moved to it; funder result for a block reward; `verify` counting coinbase rows (decision 5). Verify: selftest — no `coinbase` counterparty in profile, trace, steptrace, offramp, poisoning, cluster; funder prints "newly mined coins (block reward, BlockFills)"; verify reconciles a fixture miner address; CoinJoin checks unchanged.
 - [ ] 2.4 Output: `profile` and side panel "Block reward (<pool>)", `/api/transfers` `kind` and `pool`, pool name escaped (decision 6). Verify: selftest — CLI text, route JSON, hostile pool name printed literally.
