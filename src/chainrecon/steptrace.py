@@ -13,7 +13,7 @@ reads them.
 import math
 from typing import Dict, Iterable, List, Optional
 
-from chainrecon import chains, heuristics, poisoning, spam
+from chainrecon import chains, heuristics, poisoning, render, spam
 from chainrecon.labels import labels as _labels
 
 # Step-graph caps (add-graph-summaries decision 4): drawn addresses (a summary node
@@ -84,6 +84,12 @@ def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
         if heuristics.is_payment(r):
             # the page draws nodes by these: one spelling per address, as in the key
             r["from"], r["to"] = frm, to
+        if r.get("kind") == "coinbase":
+            # newly mined coins: no sender to follow or label (spec mining-pools)
+            r.update(direction="in", counterparty="", cp_label=None, cp_type="unknown", cp_entity=None,
+                     block_reward=render.block_reward_text(r.get("pool") or ""))
+            r.setdefault("noise", None)
+            continue
         if frm == me:
             r["direction"], r["counterparty"] = "out", to
         else:

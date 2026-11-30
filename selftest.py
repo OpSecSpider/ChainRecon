@@ -15320,6 +15320,56 @@ finally:
     bulk233._reset()
 
 
+section("234. Block rewards shown: profile, /api/transfers, side panel; pool name as text (add-bitcoinheist-and-mining-pools 2.4)")
+import chainrecon.webapp as web234
+from chainrecon import render as render234
+dir234 = pathlib229.Path(tempfile.mkdtemp())
+real234 = (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+           btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price)
+bulk233.DB_PATH, bulk233.HIDDEN_PATH = dir234 / "bulk_labels.sqlite", dir234 / "hidden_labels.json"
+bulk233._reset()
+HOSTILE234 = "[bold]Evil[/bold] <img src=x onerror=alert(1)>"
+try:
+    bulk233.replace_dataset({"dataset": "mempool-mining-pools", "title": "t", "source": "s", "source_kind": "community",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-29"}, [],
+                            pools=POOLS232 + [{"id": 9, "name": HOSTILE234, "tags": ["/evil/"], "addresses": []}])
+    EVIL234 = cb232("99" * 32, "/evil/", [(MINER232, 1000000)], 1700000350)
+    btc233.transfers, btc233.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    btc233.raw_txs = lambda address, max_txs=500, chain="btc": (H233 + [EVIL234]) if address == MINER232 else []
+    btc233.balance = lambda address, chain="btc": 2.13499
+    prices233.native_price = lambda chain: None
+    store233.DB_PATH = dir234 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    prof234 = " ".join(CliRunner().invoke(cli233.app, ["profile", MINER232, "--chain", "btc"]).output.split())
+    check("profile shows the block rewards per pool, the hostile pool name printed literally",
+          "Block reward (BlockFills): 1, total 3.12500000 BTC" in prof234
+          and "Block reward ([bold]Evil[/bold] <img src=x" in prof234
+          and "onerror=alert(1)>): 1, total 0.01000000 BTC" in prof234,
+          prof234[:900])
+    cli234 = web234.create_app().test_client()
+    g234 = cli234.get(f"/api/transfers?address={MINER232}&chain=btc")
+    rows234 = (g234.get_json() or {}).get("rows") or []
+    cb234 = sorted([r for r in rows234 if r.get("kind") == "coinbase"], key=lambda r: r["timestamp"])
+    check("/api/transfers rows carry kind coinbase, from coinbase, the pool and the shown text; no counterparty",
+          g234.status_code == 200 and len(cb234) == 2
+          and cb234[0]["from"] == "coinbase" and cb234[0]["pool"] == "BlockFills"
+          and cb234[0]["block_reward"] == "Block reward (BlockFills)" and cb234[0]["counterparty"] == ""
+          and cb234[0]["cp_label"] is None and cb234[1]["pool"] == HOSTILE234, str(rows234)[:800])
+    gg234 = (cli234.get(f"/api/transfers?address={MINER232}&chain=btc&view=counterparty").get_json() or {})
+    check("the counterparty view has no group for block rewards",
+          all(g["counterparty"] not in ("", "coinbase") for g in gg234.get("groups") or []), str(gg234)[:400])
+    page234 = cli234.get("/").get_data(as_text=True)
+    check("the side panel shows a block reward as escaped text, not a clickable counterparty",
+          "x.kind==='coinbase'?`<span class=\"muted\">${esc(x.block_reward||'Block reward')}</span>`" in page234)
+    check("the shown text keeps a pool name as plain text and names an unknown miner",
+          render234.block_reward_text("") == "Block reward (unknown miner)"
+          and render234.block_reward_text("A\x07\x00B") == "Block reward (AB)")
+finally:
+    (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+     btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price) = real234
+    bulk233._reset()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

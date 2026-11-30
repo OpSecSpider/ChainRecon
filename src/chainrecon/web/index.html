@@ -1475,7 +1475,8 @@ function hiddenText(h,shown){
 }
 // a counterparty cell; clicking it lists only the transfers with that address
 function cpCell(x){
-  if(!x.counterparty) return '<span class="muted">CoinJoin round</span>';
+  if(!x.counterparty) return x.kind==='coinbase'?`<span class="muted">${esc(x.block_reward||'Block reward')}</span>`
+    :'<span class="muted">CoinJoin round</span>';
   const tag=x.cp_label?pill(x.cp_type,x.cp_label):(x.cp_type&&x.cp_type!=='unknown'?pill(x.cp_type):'');
   return `<a href="#" class="txcp mono" data-cp="${esc(x.counterparty)}" title="${esc(x.counterparty)}">${esc(shortCp(x.counterparty))}</a> ${tag}`;
 }

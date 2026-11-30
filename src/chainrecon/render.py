@@ -105,6 +105,17 @@ def profile_rows_table(address: str, chain: str, balance: float, rows: list,
     if rounds:
         t.add_row("CoinJoin rounds", f"{len(rounds)} (heuristic: coinjoin — mixing, not payments; "
                                      "not counted as transfers or counterparties)")
+    rewards: dict = {}
+    for r in rows:
+        if r.get("kind") == "coinbase":
+            g = rewards.setdefault(r.get("pool") or "", [0, 0.0])
+            g[0] += 1
+            g[1] += r.get("value") or 0.0
+    if rewards:
+        # newly mined coins: received, never from a counterparty (spec mining-pools)
+        t.add_row("Block rewards", Text("\n".join(
+            f"{block_reward_text(p)}: {n}, total {v:.8f} {symbol}".rstrip()
+            for p, (n, v) in sorted(rewards.items(), key=lambda kv: -kv[1][1]))))
     if rows:
         t.add_row("First seen", _ts(str(rows[-1].get("timestamp", 0))))
         t.add_row("Last seen", _ts(str(rows[0].get("timestamp", 0))))
