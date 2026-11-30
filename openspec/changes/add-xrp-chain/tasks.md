@@ -16,7 +16,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 Live check (network, owner's machine): `balance`, `profile`, `trace`, `funder`, `verify` on an exchange deposit account and a small personal account; `update-labels` XRP counts; one THORChain swap to XRP if one can be found. Verify: numbers and outputs in HANDOFF.md.
+- [x] 3.1 Live check (network, owner's machine): `balance`, `profile`, `trace`, `funder`, `verify` on an exchange deposit account and a small personal account; `update-labels` XRP counts; one THORChain swap to XRP if one can be found. Verify: numbers and outputs in HANDOFF.md.
 - [ ] 3.2 Docs: `openspec/docs/architecture.md` (chain table, xrplcluster.com, store columns), `openspec/docs/security.md` (new host, what is sent), `README.md` (XRP section: tags, partial payments, reserve, DEX not followed), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name host, endpoint variable, caps.
 - [ ] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-xrp-chain --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
