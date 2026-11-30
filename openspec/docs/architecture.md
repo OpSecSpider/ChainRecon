@@ -200,6 +200,26 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   lists and breaks ties for the shown row. Licence CC BY-NC 4.0, cited per publisher
   in the provenance note.
 
+- **ICIJ Offshore Leaks name matches** (`add-icij-offshore-leaks`, phase-4 item
+  4.23). `labels/icij.py`. `update-labels --icij` downloads ICIJ's CSV archive
+  (offshoreleaks-data.icij.org, ~73 MB, conditional GET with the stored
+  `Last-Modified`; 200 MB cap; checked for the four node files and their columns,
+  1 GB per member) into `~/.chainrecon/icij/full-oldb.zip`. The names of every
+  entity (GraphSense, curated, OpenSanctions; name and aliases, not hosts) are
+  compared with the names of ICIJ entities, others, intermediaries and officers,
+  streamed row by row: exact equality after normalising case, accents, punctuation
+  and trailing legal forms; generic words and forms under 4 characters never match;
+  `Person` records only against officers and intermediaries, two words at least,
+  "LAST, FIRST" also read as "FIRST LAST". Postal addresses and relationships are
+  never read. Only matches are stored (`offshore_leaks`, at most 100 per entity in
+  archive order; full counts in `offshore_leaks_counts`; dataset row
+  `icij-offshore-leaks` with the build date as version). Every `update-labels`
+  re-matches from the stored archive without network (about 8 s), so matches follow
+  the current entities. `--icij --drop` deletes archive and matches. Shown only in
+  `labels entity` / `GET /api/entity` (`offshoreLeaks`, 20 matches, node page built
+  from the numeric id) and as a count in `labels why`; a match never gives a label,
+  type or risk. Licence ODbL (database) and CC BY-SA (contents), ICIJ cited.
+
 - **Phishing domains** (`add-phishing-domains`, phase-4 item 4.21). Websites, not
   addresses. `labels/domains.py`; `update-labels` downloads MetaMask's
   `eth-phishing-detect` `src/config.json` (raw.githubusercontent.com, about 3.6 MB,
@@ -415,7 +435,8 @@ github.com and its redirect codeload.github.com (GraphSense TagPacks zip),
 zenodo.org (Ransomwhere), www.okx.com / static.okx.com (`--okx` only) and
 data.opensanctions.org (`--opensanctions` only: the catalog, six `index.json` files
 and, when a source's version changed, its `entities.ftm.json`; plain GETs, an artifact
-URL on another host is refused).
+URL on another host is refused) and offshoreleaks-data.icij.org (`--icij` only: one
+GET for the Offshore Leaks archive, conditional once a copy is stored).
 
 ## Local data
 
@@ -425,7 +446,8 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
 | `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from; 14: the Tornado tables are rebuilt from their own rows in a compact layout, then the file is compacted once with `VACUUM` — one stderr line, nothing read again, cursors kept, and ChainRecon versions before it cannot open the store; 15: table `token_meta (chain, contract, name, flagged, seen_at)` `WITHOUT ROWID`, one row per token contract, written by `store.save` (a non-empty name replaces, an empty one never erases; only a flagging source such as TON sets the flag; names cut at 1,000 characters) and left-joined by `store.load`, so stored token rows carry `name` and `flagged` like network rows; on upgrade every token fetch record is made stale with `newest_block`/`newest_ts` cleared, so its next online read starts from the top and fills names — nothing is deleted, `keep-token-names`; 16: tables `thorchain_marks (chain, tx_hash, kind)` — a THORChain deposit, payout or other memo seen in a Bitcoin-like transaction's OP_RETURN when its history was read — and `thorchain_swaps (txid, status, fetched_at, payload)` — Midgard's actions for one inbound or outbound hash (upper-case, no `0x`), at most 64 KB, `success`/`refund`/`failed` kept, `pending` asked again after 10 minutes — both `WITHOUT ROWID` and emptied by `store clear`; 17: `thorchain_swaps.protocol` (`thorchain` or `mayachain`, default `thorchain` for rows stored before); on upgrade native btc/ltc/doge fetch records get `fetched_at` 0, so the next online read marks their memos, and `--offline` says such a history has no marks — `add-thorchain-swaps`; 18: table `chainflip_swaps (deposit_hash, swap_id, state, answer, fetched_at)` `WITHOUT ROWID` — Chainflip's status answer trimmed to the fields shown, under the deposit hash (`0x` on EVM, bare hex elsewhere) or the id asked, at most 64 KB, only `completed`/`refund`/`failed` kept, emptied by `store clear`; Bitcoin vault swaps share `thorchain_marks` under kind `chainflip`; on upgrade native btc fetch records get `fetched_at` 0 so the next online read marks them — `add-chainflip-swaps`); tables `tornado_events` (key `(chain, tx, log_index)`, no commitment or nullifier hash), `tornado_senders` (`WITHOUT ROWID`), `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
-| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only); MetaMask's phishing domain list (`phishing_domains`, `phishing_sources`, written by `labels/domains.py`, about 8 MB) |
+| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only); MetaMask's phishing domain list (`phishing_domains`, `phishing_sources`, written by `labels/domains.py`, about 8 MB); ICIJ Offshore Leaks name matches (`offshore_leaks`, `offshore_leaks_counts`, written by `labels/icij.py`, `--icij` only) |
+| `icij/full-oldb.zip`, `icij/full-oldb.zip.last-modified` | `labels/icij.py` (`update-labels --icij`) | ICIJ's Offshore Leaks CSV archive as downloaded (~73 MB) and its `Last-Modified`, kept so that matching is redone offline when entities change; removed by `update-labels --icij --drop` |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
 | `tonapi_names.json`, `tronscan_tags.json` | `labels/tonapi.py`, `labels/tronscan.py` | explorer tags, cached for 7 days |
@@ -711,6 +733,12 @@ fuzzy and path entries, about 2,000 strings.
   runs on that table. The first download reports progress, can be interrupted and
   resumed, and respects the source's rate limit. Candidate pairs per deposit are
   capped and ranked by confidence (done in `add-tornado-linking`, see above).
+- **4.23 ICIJ Offshore Leaks.** No graph walk. The archive download is capped at
+  200 MB and each member at 1 GB uncompressed; members are read as streams, so
+  memory holds the entity-name index (~12 k forms) and the matches. At most 100
+  matches are stored per entity (the full count is kept and shown); `labels entity`
+  shows 20. `--offline` gives the same output (lookups read SQLite); `--fresh` does
+  not apply.
 
 ## Global modes
 
