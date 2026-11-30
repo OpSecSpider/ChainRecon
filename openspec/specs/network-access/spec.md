@@ -7,7 +7,7 @@ ChainRecon reads public blockchain data from third-party APIs. Which hosts it co
 ## Requirements
 
 ### Requirement: Known hosts only
-ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md` ("Chains and their sources"): during analysis the chain APIs, price APIs, explorer-tag services, the freeze-check RPC, gateway.liquify.com and midgard.mayachain.info (Midgard), chainflip-swap.chainflip.io; other hosts only on the commands that need them. `CHAINRECON_SOLANA_RPC`, `CHAINRECON_ETH_RPC`, `CHAINRECON_MIDGARD_URL`, `CHAINRECON_MAYA_MIDGARD_URL` and `CHAINRECON_CHAINFLIP_URL` SHALL replace their default.
+ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md` ("Chains and their sources"): during analysis the chain APIs, price APIs, explorer-tag services, the freeze-check RPC, gateway.liquify.com and midgard.mayachain.info (Midgard), chainflip-swap.chainflip.io, xrplcluster.com (XRP Ledger); other hosts only on the commands that need them. `CHAINRECON_SOLANA_RPC`, `CHAINRECON_ETH_RPC`, `CHAINRECON_MIDGARD_URL`, `CHAINRECON_MAYA_MIDGARD_URL`, `CHAINRECON_CHAINFLIP_URL` and `CHAINRECON_XRPL_URL` SHALL replace their default.
 
 #### Scenario: Label lists only on request
 - **WHEN** the user runs any command other than `update-labels`
@@ -44,6 +44,14 @@ ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md
 #### Scenario: Own Chainflip endpoint
 - **WHEN** `CHAINRECON_CHAINFLIP_URL` is set
 - **THEN** Chainflip status requests go to that URL instead of chainflip-swap.chainflip.io
+
+#### Scenario: Tracing an XRP address
+- **WHEN** the user runs `chainrecon trace r… --chain xrp` on an address with no THORChain transaction
+- **THEN** history comes from xrplcluster.com and prices from api.coingecko.com, and no other host is contacted
+
+#### Scenario: Own XRP Ledger server
+- **WHEN** `CHAINRECON_XRPL_URL` is set
+- **THEN** XRP Ledger requests go to that URL instead of xrplcluster.com, and its path and query never appear in error text
 
 ### Requirement: OpenSanctions only with its flag
 data.opensanctions.org SHALL be contacted only by `update-labels --opensanctions`, and only with GET requests for public dataset files on that host; no address, key or user data SHALL be sent to it.
