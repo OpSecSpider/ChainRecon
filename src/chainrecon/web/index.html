@@ -1128,7 +1128,9 @@ async function inspect(addr){
     }
     if(f.hops&&f.hops.length){
       h+=card('First-funder chain (heuristic: first-funder)',
-        f.hops.map(x=>kv('◀ funded by',
+        f.hops.map(x=>x.coinbase
+          ?kv('◀ newly mined',`${esc('block reward, '+(x.pool||'unknown miner'))} · ${x.value.toFixed(3)} — the trail starts here`)
+          :kv('◀ funded by',
           `<span class="mono">${esc(short(x.funder))}</span> · ${x.value.toFixed(3)} ${x.terminal?pill(x.funder_type,x.funder_label||x.funder_type):''}`)).join(''));
     }
     if(cl) h+=`<div id="clusterCard">${clusterHtml(cl)}</div>`;

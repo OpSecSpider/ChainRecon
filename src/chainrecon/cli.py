@@ -741,7 +741,7 @@ def funder(
     if chain_hops and chain_hops[-1]["terminal"] and chain_hops[-1]["funder_type"] == "exchange":
         console.print("\n[green]➜ Funding chain reaches an exchange — a KYC identification "
                       "point. A legal request to that exchange can reveal the owner.[/green]")
-    if chain_hops:
+    if chain_hops and not chain_hops[0].get("coinbase"):
         console.print(f"\n[dim]{heuristics.describe('first-funder')} Labels shown are the funders' own.[/dim]")
 
 

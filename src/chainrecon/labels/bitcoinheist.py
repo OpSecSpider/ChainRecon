@@ -114,7 +114,7 @@ def rows_from_zip(path: Path, today: str, cap: int = MAX_ADDRESSES) -> Tuple[Lis
                         if len(found) >= cap:
                             raise ValueError(f"more than {cap} ransomware addresses; "
                                              "not the dataset ChainRecon checked")
-                        g = found[key] = {"labels": set(), "last": ""}
+                        g = found[key] = {"labels": set(), "last": "", "spelled": addr}
                     g["labels"].add(label)
                     g["last"] = max(g["last"], _date(r[1], r[2]))
     except zipfile.BadZipFile:
@@ -126,7 +126,8 @@ def rows_from_zip(path: Path, today: str, cap: int = MAX_ADDRESSES) -> Tuple[Lis
         parts = sorted({split_label(lab) for lab in g["labels"]})
         family = ", ".join(dict.fromkeys(f for f, _ in parts))
         studies = ", ".join(dict.fromkeys(s for _, s in parts))
-        rows.append({"key": key, "chain": "btc", "name": f"Ransomware: {family}", "type": "scam",
+        # the dataset's spelling: the store keys by lower case and keeps this one to show
+        rows.append({"key": g["spelled"], "chain": "btc", "name": f"Ransomware: {family}", "type": "scam",
                      "category": f"ransomware: {family}",
                      "upstream": f"BitcoinHeist ({studies} study)", "licence": LICENCE,
                      "imported_at": today, "lastmod": g["last"], "confidence": "",
@@ -159,7 +160,7 @@ def download(timeout: int = 120, limit: int = MAX_BYTES) -> Path:
 
 def meta(today: str) -> dict:
     return {"dataset": DATASET, "title": TITLE, "source": SOURCE, "source_kind": "research",
-            "url": URL, "licence": LICENCE, "imported_at": today, "version": "2020 (UCI, updated 2024-04-16)"}
+            "url": URL, "licence": LICENCE, "imported_at": today}
 
 
 def import_dataset(timeout: int = 120) -> Tuple[int, str]:

@@ -14,7 +14,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 Live check (network, owner's machine): `update-labels --bitcoinheist` (time, count, overlap with Ransomwhere), `update-labels` (pools, labels, skipped), `profile` of a known pool coinbase address and of a solo-mined address, `verify` on one of them. Verify: numbers and outputs in HANDOFF.md.
+- [x] 3.1 Live check (network, owner's machine): `update-labels --bitcoinheist` (time, count, overlap with Ransomwhere), `update-labels` (pools, labels, skipped), `profile` of a known pool coinbase address and of a solo-mined address, `verify` on one of them. Verify: numbers and outputs in HANDOFF.md.
 - [ ] 3.2 Docs: `openspec/docs/architecture.md` (archive.ics.uci.edu, `mining_pools`, `transfers.pool`), `openspec/docs/security.md` (new host, what is sent, tags never compiled), `README.md` (both sources, licences, coinbase rows, `--bitcoinheist`, `--drop`; 4.10 items not taken and why), `licenses-third-party/bitcoinheist/NOTICE`, `licenses-third-party/mempool-mining-pools/LICENSE`, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name sources, licences, caps.
 - [ ] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-bitcoinheist-and-mining-pools --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 

@@ -14971,7 +14971,7 @@ try:
     z229 = dir229 / "bh.zip"
     z229.write_bytes(bh_zip(BH_ROWS))
     rows229, note229 = bh229.rows_from_zip(z229, "2026-11-29")
-    by229 = {r["key"]: r for r in rows229}
+    by229 = {r["key"].lower(): r for r in rows229}
     a229 = by229.get(BH_A.lower(), {})
     check("ransomware rows become one weak label per address; white rows and invalid addresses are not stored",
           set(by229) == {BH_A.lower(), BH_B.lower(), BH_D.lower()}
@@ -14981,7 +14981,8 @@ try:
           and a229.get("chain") == "btc" and a229.get("lastmod") == "2016-02-09"
           and by229[BH_B.lower()]["lastmod"] == "2017-12-31"
           and by229[BH_D.lower()]["upstream"] == "BitcoinHeist (unknown study)"
-          and note229 == "skipped 1 rows that are not valid Bitcoin addresses", str(rows229)[:600] + note229)
+          and note229 == "skipped 1 rows that are not valid Bitcoin addresses"
+          and a229.get("key") == BH_A, str(rows229)[:600] + note229)
     bad229 = []
     for label229, blob229 in (("not a zip", b"not a zip"),
                               ("missing member", bh_zip(BH_ROWS, member="other.csv")),
@@ -15303,7 +15304,10 @@ try:
     fun233 = " ".join(CliRunner().invoke(cli233.app, ["funder", MINER232, "--chain", "btc"]).output.split())
     check("funder prints newly mined coins with the pool and names no funder address",
           "newly mined coins (block reward, BlockFills)" in fun233 and "funded by" not in fun233
-          and "the trail starts here" in fun233, fun233)
+          and "the trail starts here" in fun233 and "Heuristic (first-funder)" not in fun233, fun233)
+    page233 = (pathlib229.Path(cli233.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+    check("the web funder card names a block reward instead of a funder",
+          "kv('◀ newly mined',`${esc('block reward, '+(x.pool||'unknown miner'))}" in page233)
     hops233 = __import__("chainrecon.funder", fromlist=["x"]).funding_chain(MINER232, "btc")
     check("the funding chain has one hop: coinbase, its pool, terminal, no funder",
           len(hops233) == 1 and hops233[0]["coinbase"] and hops233[0]["pool"] == "BlockFills"
