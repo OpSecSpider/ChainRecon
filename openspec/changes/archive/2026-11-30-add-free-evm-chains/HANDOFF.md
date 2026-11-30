@@ -1,6 +1,6 @@
 # Handoff — add-free-evm-chains
 
-Branch `feat/free-evm-chains` off main 6658bde. Phase-4 item 4.9, second change (owner picked free-tier EVM chains on 2026-11-29). All tasks 1.1–3.3 done; nothing pushed. Next: archive and sync specs, merge into main on the owner's word.
+Branch `feat/free-evm-chains` off main 6658bde. Phase-4 item 4.9, second change (owner picked free-tier EVM chains on 2026-11-29). All tasks 1.1–3.3 done. Archived 2026-11-30 (specs evm-history and network-access synced) and merged into main on the owner's word.
 
 Commits: proposal eaf75fb; 1.1 4f36c96; 1.2 121861f; 1.3 f3cdb71; 2.1 624b1e8; 2.2 7dd6e42; quota-past-reset 18e9357; endblock fix 053f9f0; docs and checks in the last commit.
 
