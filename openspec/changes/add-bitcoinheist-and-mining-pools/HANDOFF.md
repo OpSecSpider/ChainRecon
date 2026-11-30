@@ -4,9 +4,12 @@ Branch `feat/bitcoinheist-mining-pools` off main 826b3d6. One commit per task.
 
 ## State
 
-- 1.1–2.4 done (selftest sections 229–234).
-- 3.1 live check done on the owner's `~/.chainrecon` (below).
-- 3.2 docs, 3.3 full checks: see tasks.md.
+- All tasks done: 1.1–2.4 (selftest sections 229–234), 3.1 live check (below),
+  3.2 docs, 3.3 checks — selftest 1973 passed / 0 failed (offline, no keys),
+  `openspec validate add-bitcoinheist-and-mining-pools --strict` valid,
+  `openspec validate --specs --strict` 27/27.
+- Next: archive (new spec `mining-pools`; deltas to `address-labels`,
+  `network-access`) and merge into main on the owner's word.
 
 ## Live check (2026-11-29)
 
