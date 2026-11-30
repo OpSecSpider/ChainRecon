@@ -15374,6 +15374,35 @@ finally:
     bulk233._reset()
 
 
+section("235. XRP addresses: classic checksum, X-address with and without tag, test net refused (add-xrp-chain 1.1)")
+from chainrecon import addresses as addr235
+check("classic r… addresses with a valid checksum are accepted",
+      addr235.validate("rGWrZyQqhTp9Xu7G5Pkayo7bXjH4k4QYpf", "xrp")[0]
+      and addr235.validate("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", "xrp")[0]
+      and addr235.validate("rrrrrrrrrrrrrrrrrrrrrhoLvTp", "xrp")[0])
+bad235 = addr235.validate("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLj", "xrp")
+check("one changed character is refused with 'bad checksum'", not bad235[0] and "bad checksum" in bad235[1], bad235[1])
+check("a Bitcoin-alphabet character (0, l, I, O) or a wrong first letter is refused",
+      not addr235.validate("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaL0", "xrp")[0]
+      and not addr235.validate("1Eb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", "xrp")[0])
+check("XLS-5d vectors: rGWrZy… is XVLhHMPHU98es4dbozjVtdWzVrDjtV5fdx1mHp98tDMoQXb untagged, …8xvjGQTYPiAx6gwDC with tag 1",
+      addr235.xrp_xaddress("rGWrZyQqhTp9Xu7G5Pkayo7bXjH4k4QYpf") == "XVLhHMPHU98es4dbozjVtdWzVrDjtV5fdx1mHp98tDMoQXb"
+      and addr235.xrp_xaddress("rGWrZyQqhTp9Xu7G5Pkayo7bXjH4k4QYpf", 1) == "XVLhHMPHU98es4dbozjVtdWzVrDjtV8xvjGQTYPiAx6gwDC")
+x235 = addr235.xrp_xaddress("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", 568854578)
+check("an X-address decodes to its classic address and destination tag",
+      addr235.xrp_xaddress_decode(x235) == ("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", 568854578)
+      and addr235.xrp_split(x235) == ("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", 568854578)
+      and addr235.xrp_split("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh") == ("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", None)
+      and "destination tag 568854578" in addr235.validate(x235, "xrp")[1], str(x235))
+# the same account and tag with the test-net prefix 0x04 0x93
+p235 = b"\x04\x93" + addr235._xrp_decode("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh")[1:] + b"\x01" + (7).to_bytes(8, "little")
+t235 = addr235._xrp_encode(p235)
+check("a test-net X-address is refused", t235.startswith("T") and not addr235.validate(t235, "xrp")[0]
+      and addr235.xrp_xaddress_decode(t235) is None, t235)
+check("an X-address with one changed character is refused",
+      not addr235.validate(x235[:-1] + ("a" if x235[-1] != "a" else "b"), "xrp")[0])
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

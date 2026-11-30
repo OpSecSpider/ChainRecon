@@ -214,6 +214,15 @@ def validate(address: str, chain: str) -> Tuple[bool, str]:
         return (True, "TON checksum valid") if ton_parse(a) else \
             (False, "checksum does not match — the address is mistyped or invented")
 
+    if chain == "xrp":
+        if a.startswith(("X", "T")) and len(a) == 47:
+            x = xrp_xaddress_decode(a)
+            if x is None:
+                return False, "not a valid X-address (bad checksum or test-net prefix)"
+            return True, (f"valid X-address for {x[0]}"
+                          + (f" with destination tag {x[1]}" if x[1] is not None else ""))
+        return check_xrp_classic(a)
+
     return False, f"unknown chain '{chain}'"
 
 
@@ -264,6 +273,87 @@ def ton_friendly(address: str, bounceable: bool = False) -> Optional[str]:
     wc, account = p
     body = bytes([0x11 if bounceable else 0x51, wc & 0xFF]) + account
     return base64.urlsafe_b64encode(body + _crc16_xmodem(body).to_bytes(2, "big")).decode()
+
+
+# ---------------------------------------------------------------- XRP Ledger
+# Classic addresses ("r…") are base58check with the XRPL alphabet, version byte
+# 0x00 and a 20-byte account ID. X-addresses (XLS-5d) pack the account ID and a
+# destination tag in one string: prefix 0x05 0x44 (main net; 0x04 0x93 is test
+# net), account ID, a tag flag byte, the tag as 8 little-endian bytes, checksum.
+XRP_ALPHABET = "rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz"
+_XRP_TO_B58 = str.maketrans(XRP_ALPHABET, B58_ALPHABET)
+_B58_TO_XRP = str.maketrans(B58_ALPHABET, XRP_ALPHABET)
+_X_MAIN, _X_TEST = b"\x05\x44", b"\x04\x93"
+
+
+def _xrp_decode(s: str) -> Optional[bytes]:
+    """Payload of an XRPL base58check string, or None (alphabet or checksum)."""
+    if any(c not in XRP_ALPHABET for c in s):
+        return None
+    raw = _b58_decode(s.translate(_XRP_TO_B58))
+    if raw is None or len(raw) < 5:
+        return None
+    payload, checksum = raw[:-4], raw[-4:]
+    if hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4] != checksum:
+        return None
+    return payload
+
+
+def _xrp_encode(payload: bytes) -> str:
+    data = payload + hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4]
+    n = int.from_bytes(data, "big")
+    out = ""
+    while n:
+        n, r = divmod(n, 58)
+        out = B58_ALPHABET[r] + out
+    out = "1" * (len(data) - len(data.lstrip(b"\x00"))) + out
+    return out.translate(_B58_TO_XRP)
+
+
+def check_xrp_classic(address: str) -> Tuple[bool, str]:
+    a = address or ""
+    if not a.startswith("r") or not (25 <= len(a) <= 35):
+        return False, "XRP addresses start with r and are 25–35 characters (or an X-address)"
+    if any(c not in XRP_ALPHABET for c in a):
+        return False, "contains characters not in the XRP Ledger base58 alphabet"
+    payload = _xrp_decode(a)
+    if payload is None:
+        return False, "bad checksum — the address is mistyped or invented"
+    if len(payload) != 21 or payload[0] != 0:
+        return False, "does not decode to a 20-byte account ID"
+    return True, "XRP Ledger checksum valid"
+
+
+def xrp_classic(account_id: bytes) -> str:
+    """The classic "r…" spelling of a 20-byte account ID."""
+    return _xrp_encode(b"\x00" + account_id)
+
+
+def xrp_xaddress_decode(address: str) -> Optional[Tuple[str, Optional[int]]]:
+    """(classic address, destination tag or None) from a main-net X-address, else
+    None. A test-net X-address is refused: its account is not on the main ledger."""
+    p = _xrp_decode((address or "").strip())
+    if p is None or len(p) != 31 or p[:2] != _X_MAIN or p[22] not in (0, 1):
+        return None
+    tag = int.from_bytes(p[23:31], "little")
+    if p[22] == 0:
+        return (xrp_classic(p[2:22]), None) if tag == 0 else None
+    return (xrp_classic(p[2:22]), tag) if tag <= 0xFFFFFFFF else None
+
+
+def xrp_xaddress(classic: str, tag: Optional[int] = None) -> Optional[str]:
+    """The main-net X-address for a classic address and optional tag."""
+    p = _xrp_decode(classic or "")
+    if p is None or len(p) != 21:
+        return None
+    flag = 0 if tag is None else 1
+    return _xrp_encode(_X_MAIN + p[1:] + bytes([flag]) + (tag or 0).to_bytes(8, "little"))
+
+
+def xrp_split(address: str) -> Tuple[str, Optional[int]]:
+    """Classic address and tag for any XRP spelling; a classic address has no tag."""
+    x = xrp_xaddress_decode(address) if (address or "").startswith("X") else None
+    return x if x else ((address or "").strip(), None)
 
 
 def looks_like_txid(value: str) -> bool:
