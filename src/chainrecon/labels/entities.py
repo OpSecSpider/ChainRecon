@@ -71,8 +71,8 @@ def _original(key: str) -> str:
         except (OSError, ValueError):
             raw = {}
         for k, v in raw.items():
-            if isinstance(v, dict) and v.get("chain") == "ton":
-                k = addresses.ton_friendly(k) or k
+            if isinstance(v, dict) and v.get("chain") in ("ton", "xrp"):
+                k = addresses.canonical(k, v["chain"])
             _ORIGINAL[k.lower()] = k
     return _ORIGINAL.get(key, key)
 

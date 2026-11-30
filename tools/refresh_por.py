@@ -65,7 +65,8 @@ def entry(address: str, chain: str, name: str, source: str) -> dict:
 
 
 # ------------------------------------------------------------------ Binance
-BINANCE_NET = {"BTC": "btc", "LTC": "ltc", "DOGE": "doge", "TRX": "tron", "SOL": "sol", "TON": "ton", "ETH": "eth", "BSC": "bsc",
+BINANCE_NET = {"BTC": "btc", "LTC": "ltc", "DOGE": "doge", "TRX": "tron", "SOL": "sol", "TON": "ton", "XRP": "xrp",
+               "ETH": "eth", "BSC": "bsc",
                "ARBITRUM": "arbitrum", "MATIC": "polygon", "BASE": "base", "OPTIMISM": "optimism"}
 
 
@@ -113,9 +114,11 @@ def htx_chain(coin: str) -> Optional[str]:
         return "tron"
     if c in ("SOL", "BTC-SOL"):
         return "sol"
+    if c == "XRP":
+        return "xrp"
     if c in ("ETH", "STETH") or c.endswith("ERC20") or c.startswith("ERC20"):
         return "eth"
-    return None                  # DOGE, XRP and other chains chainrecon does not read
+    return None                  # DOGE and other chains chainrecon does not read here
 
 
 def htx(text: str, snapshot: str, is_contract=lambda a: False) -> List[dict]:
@@ -223,7 +226,7 @@ def pdf_lines(data: bytes) -> List[str]:
 
 
 MEXC_NET = {"bitcoin": "btc", "litecoin": "ltc", "dogecoin": "doge", "ethereum": "eth", "bsc": "bsc", "arbitrum": "arbitrum", "base": "base",
-            "optimism": "optimism", "polygon": "polygon", "solana": "sol", "tron": "tron", "ton": "ton"}
+            "optimism": "optimism", "polygon": "polygon", "solana": "sol", "tron": "tron", "ton": "ton", "xrp": "xrp", "ripple": "xrp"}
 LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl"}
 
 

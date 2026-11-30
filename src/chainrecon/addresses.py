@@ -356,6 +356,28 @@ def xrp_split(address: str) -> Tuple[str, Optional[int]]:
     return x if x else ((address or "").strip(), None)
 
 
+def canonical(address: str, chain: str) -> str:
+    """The one spelling labels are kept and looked up under: TON's "UQ…" form, an XRP
+    X-address's classic address (its tag is not part of the account); else as given."""
+    a = (address or "").strip()
+    if chain == "ton":
+        return ton_friendly(a) or a
+    if chain == "xrp":
+        return xrp_split(a)[0]
+    return a
+
+
+def label_key(address: str) -> str:
+    """`canonical` for a lookup that does not know the chain: TON spellings and XRP
+    X-addresses are told by their shape."""
+    a = (address or "").strip()
+    if len(a) == 48 or ":" in a:                       # TON, in whatever spelling
+        return ton_friendly(a) or a
+    if len(a) == 47 and a.startswith("X"):            # an XRP X-address
+        return xrp_split(a)[0]
+    return a
+
+
 def looks_like_txid(value: str) -> bool:
     """64 hex characters — a transaction id, which people paste in by mistake."""
     v = (value or "").strip()

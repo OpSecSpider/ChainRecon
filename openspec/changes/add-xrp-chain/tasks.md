@@ -12,7 +12,7 @@
 - [x] 2.2 Destination tags and shared deposit accounts in `profile`, `trace`, `steptrace`, `report`/case JSON, web side panel (decision 5); DEX rows not counterparties. Verify: selftest — tagged edge, trace stops at a `requireDestinationTag` account, case JSON `dest_tag`, `/api/transfers` fields.
 - [x] 2.3 `funder` as activator, `verify` and `balance` with the reserve (decisions 6, 9). Verify: selftest — activation from fixture, verify VERIFIED with locked reserve, balance shows spendable and reserved.
 - [x] 2.4 THORChain on XRP (decision 10): `XRP` chain code, memo recognition in `Memos`. Verify: selftest — payout gives `trace r… --chain xrp`; an XRP payment with `=:BTC.BTC:bc1q…` memo asks Midgard about its hash only.
-- [ ] 2.5 Labels (decision 11): OFAC, GraphSense, OpenSanctions, Binance and HTX PoR keep XRP addresses; regenerate the shipped PoR labels with `tools/refresh_por.py`. Verify: selftest — every scenario of "XRP addresses from existing lists"; `update-labels` summary no longer skips XRP.
+- [x] 2.5 Labels (decision 11): OFAC, GraphSense, OpenSanctions, Binance and HTX PoR keep XRP addresses; regenerate the shipped PoR labels with `tools/refresh_por.py`. Verify: selftest — every scenario of "XRP addresses from existing lists"; `update-labels` summary no longer skips XRP.
 
 ## 3. Checks and docs
 

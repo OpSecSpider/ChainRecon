@@ -16007,6 +16007,63 @@ finally:
     store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, tc199.lookup, prices238.native_price = real241
 
 
+section("242. XRP addresses from existing lists: OFAC XRP ticker, GraphSense XRP tags, OpenSanctions, Binance PoR; X-addresses stored as classic (add-xrp-chain 2.5)")
+import json as json242
+import requests as requests242
+from chainrecon.labels import labels as labels242, opensanctions as os242
+OFACSRC242 = next(s for s in labels242.SOURCES if s["format"] == "ofac-tickers")
+SDN242 = "rnXyVQzgxZe7TR1EPzTkGj2jxH4LMJYh66"
+XADDR242 = addr235.xrp_xaddress(OTHER237, 99)
+
+
+class Resp242:
+    def __init__(self, text):
+        self.text = text
+
+    def raise_for_status(self):
+        pass
+
+
+real242 = requests242.get
+try:
+    def get242(url, timeout=None, **k):
+        if url.endswith("_XRP.txt"):
+            return Resp242(f"{SDN242}\n{XADDR242}\nrNotAnAddressAtAll000000000\n")
+        return Resp242("")
+    requests242.get = get242
+    rows242, note242, err242 = labels242._fetch_ofac(OFACSRC242, "2026-11-29", 5)
+    by242 = {r["key"]: r for r in rows242}
+    check("the OFAC XRP ticker is kept on xrp: the address, and an X-address as its classic address",
+          err242 is None and by242.get(SDN242.lower(), {}).get("chain") == "xrp"
+          and by242.get(OTHER237.lower(), {}).get("chain") == "xrp" and len(rows242) == 2, str(rows242)[:400])
+    check("XRP is no longer counted as an untraced ticker; the bad string is counted as invalid",
+          "XRP" not in note242 and "skipped 1 that are not valid addresses" in note242, note242)
+finally:
+    requests242.get = real242
+pack242 = ("title: t\ncreator: c\nconfidence: ownership\nlastmod: 2026-01-01\ntags:\n"
+           f"  - address: '{EX237}'\n    currency: XRP\n    label: huobi reserve wallets XRP\n    category: exchange\n"
+           "  - address: 'rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLj'\n    currency: XRP\n    label: bad\n    category: exchange\n")
+tp242, tpnote242 = labels242._tagpack_rows({"x.yaml": pack242}, TP40, "2026-11-29", labels242._yaml())
+check("a GraphSense tag with currency XRP is an xrp label; a bad checksum is skipped as invalid",
+      [(r["key"], r["chain"]) for r in tp242] == [(EX237.lower(), "xrp")]
+      and "skipped 1 that are not valid addresses" in tpnote242, str((tp242, tpnote242)))
+check("OpenSanctions currency XRP (or Ripple) picks the xrp chain",
+      os242.chain_for(SDN242, ["XRP"]) == ("xrp", "") and os242.chain_for(SDN242, ["Ripple"]) == ("xrp", "")
+      and os242.chain_for(SDN242, []) == ("xrp", ""))
+known242 = json242.loads((pathlib229.Path(labels242.__file__).parent / "known.json").read_text(encoding="utf-8"))
+bxrp242 = {k: v for k, v in known242.items() if v.get("chain") == "xrp"}
+check("the shipped list holds Binance's 32 XRP reserve wallets, each a valid classic address",
+      len(bxrp242) == 32 and all(v["name"].startswith("Binance reserve wallet") for v in bxrp242.values())
+      and all(addr235.check_xrp_classic(k)[0] for k in bxrp242), str(len(bxrp242)))
+hit242 = labels242.lookup("rJb5KsHsDHF1YS5B5DU6QCkH5NsPaKQTcy")
+xhit242 = labels242.lookup(addr235.xrp_xaddress("rJb5KsHsDHF1YS5B5DU6QCkH5NsPaKQTcy", 7))
+check("a Binance XRP reserve wallet is found by its classic address and by an X-address of it",
+      hit242 and hit242["type"] == "exchange" and xhit242 and xhit242["name"] == hit242["name"], str(hit242))
+check("canonical spelling: an X-address → classic, TON → UQ…, others unchanged",
+      addr235.canonical(x235, "xrp") == EX237 and addr235.canonical(EX237, "xrp") == EX237
+      and addr235.canonical("0xAbC", "eth") == "0xAbC")
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
