@@ -1,0 +1,98 @@
+## ADDED Requirements
+
+### Requirement: XRP Ledger as a traced chain
+ChainRecon SHALL accept `--chain xrp` wherever a chain is chosen (CLI and web) and read XRP Ledger accounts through the XRPL JSON-RPC API (`account_info`, `account_lines`, `account_tx`) at xrplcluster.com, or at `CHAINRECON_XRPL_URL` when set. No API key SHALL be needed. Requests SHALL be paced at least 0.5 s apart per host and SHALL be validated responses only (`validated: true`); an error answer SHALL be raised as an error, never shown as an empty history.
+
+#### Scenario: Balance of an account
+- **WHEN** the user runs `chainrecon balance rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh --chain xrp`
+- **THEN** the XRP balance of the validated ledger is shown in XRP (drops / 1,000,000)
+
+#### Scenario: Account not found
+- **WHEN** `account_info` answers `actNotFound`
+- **THEN** the command says the account does not exist on the ledger (never funded, or deleted), not that it holds 0 XRP
+
+#### Scenario: Server error
+- **WHEN** the server answers HTTP 503 or an `error` field other than `actNotFound`
+- **THEN** the command reports an XRP Ledger error with the error code, and no transfer list is shown as empty
+
+### Requirement: XRP addresses
+An XRP address SHALL be a classic address (`r…`, base58 with the XRPL alphabet, 25-byte payload with type 0x00 and a valid double-SHA-256 checksum). An X-address (`X…`/`T…`) SHALL be decoded into its classic address and destination tag; a test-net X-address SHALL be refused. Addresses SHALL be compared case-sensitively.
+
+#### Scenario: Classic address with a bad checksum
+- **WHEN** the user passes an `r…` address with one character changed
+- **THEN** the command refuses it with "bad checksum" and contacts no host
+
+#### Scenario: X-address
+- **WHEN** the user runs `chainrecon profile X… --chain xrp` with a main-net X-address that carries a tag
+- **THEN** the account read is the classic address it encodes, and the destination tag it carries is shown as the tag the investigator asked about
+
+### Requirement: Delivered amounts only
+XRP transfer rows SHALL be built from successful (`tesSUCCESS`) validated transactions only. The amount received SHALL be the metadata's `delivered_amount`, never `Amount` or `DeliverMax`. A payment with the partial-payment flag SHALL be marked `partial`.
+
+#### Scenario: Partial payment
+- **GIVEN** a payment with `Amount` 1,000,000 XRP, the partial-payment flag and `delivered_amount` 0.000001 XRP
+- **WHEN** the receiving account's transfers are read
+- **THEN** the row holds 0.000001 XRP and is marked `partial`
+
+#### Scenario: Failed transaction
+- **WHEN** a payment's result is `tecPATH_DRY`
+- **THEN** no transfer row is made for it, and only its fee counts in the balance check
+
+### Requirement: Value-moving transaction types
+`Payment`, `AccountDelete` (the remaining balance to `Destination`), `CheckCash`, `EscrowFinish` and `PaymentChannelClaim` SHALL make transfer rows. The amount a sender lost SHALL come from its own balance change in the metadata minus the fee. DEX offers and AMM swaps SHALL make a `dex` row on the account that is never a counterparty.
+
+#### Scenario: Offer crossed on the DEX
+- **WHEN** an `OfferCreate` of the traced account crosses and trades 100 XRP for 50 USD
+- **THEN** a `dex` row shows 100 XRP out and 50 USD in, and no counterparty is added to the trace
+
+#### Scenario: Account deleted into an exchange
+- **WHEN** an `AccountDelete` sends the remaining balance to `rExchange…` with a destination tag
+- **THEN** the row goes from the deleted account to `rExchange…` with the delivered XRP and the tag
+
+### Requirement: Tokens on the XRP Ledger
+Issued tokens (IOUs) SHALL be kept apart from XRP and from each other by `issuer` + `currency`: the row's `contract` SHALL be `<issuer>.<currency>`, its symbol the currency code (a 40-hex code decoded to ASCII when it is printable, else the hex). Only tokens whose issuer is in ChainRecon's shipped token list SHALL be priced; any other token SHALL be shown unpriced with its issuer. A token whose name imitates a listed one under another issuer SHALL be flagged as an imitation like a fake ERC-20.
+
+#### Scenario: RLUSD from its issuer
+- **WHEN** an account receives RLUSD issued by Ripple's listed issuer
+- **THEN** the row's symbol is RLUSD, the contract names that issuer, and the value is priced as a stablecoin
+
+#### Scenario: Look-alike token
+- **WHEN** an account receives a token with currency code `USD` from an issuer not in the list
+- **THEN** the row says the token is unlisted, shows its issuer, and gives no USD value
+
+### Requirement: Destination tags are shown
+A row SHALL carry the transaction's `DestinationTag` and `SourceTag` when present. When the receiving account requires destination tags (`requireDestinationTag` in `account_info`), profiles, traces and reports SHALL say that the account is likely a shared deposit address of a service and that the tag identifies the customer at that service.
+
+#### Scenario: Deposit to an exchange
+- **GIVEN** `rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh` requires destination tags
+- **WHEN** a traced payment goes to it with tag 568854578
+- **THEN** the edge shows "tag 568854578", and the line says the tag identifies the depositor at the service; the trace does not expand that account's other customers
+
+#### Scenario: Tag in a report
+- **WHEN** a report's trace ends at a tagged deposit
+- **THEN** the case JSON keeps the destination tag with the edge, so a request to the service can name it
+
+### Requirement: Account activation as the funder
+On XRP the funder of an account SHALL be the sender of the transaction whose metadata creates its `AccountRoot` (the activation payment); funder search SHALL report it as "activated by" with that transaction, and SHALL NOT walk the activator's own history to find it.
+
+#### Scenario: Activated by an exchange withdrawal
+- **WHEN** the first transaction of `r…` is a payment from a labelled exchange account that created the account
+- **THEN** `chainrecon funder r… --chain xrp` names that exchange as the activator, with the transaction hash and amount
+
+### Requirement: XRP history paging and storage
+XRP history SHALL be read newest first with `account_tx` markers, 1,000 transactions per page, at most `--history-pages` pages (1–20, default 5), and kept in `transfers.sqlite` like the other chains; a later read SHALL ask only for ledgers after the newest one stored. `--offline` SHALL answer from stored rows and `--fresh` SHALL read again. A cut-off history SHALL be said with how many pages were read.
+
+#### Scenario: Busy exchange account
+- **WHEN** the user profiles an account with more than 5,000 transactions without `--history-pages`
+- **THEN** 5 pages are read, the newest 5,000 transactions are used, and the output says the history was cut and how to read more
+
+#### Scenario: Second read
+- **WHEN** the user profiles the same account again online
+- **THEN** `account_tx` is asked with `ledger_index_min` after the newest stored ledger, and the stored rows are reused
+
+### Requirement: Balance check on XRP
+`verify` on an XRP account SHALL reconcile the ledger balance against received minus sent XRP minus fees from the read history, and SHALL state that the base reserve (1 XRP) and owner reserves are locked, not missing.
+
+#### Scenario: Reconciled account
+- **WHEN** the full history of a fixture account is read
+- **THEN** `verify` reports VERIFIED and lists the locked reserve separately
