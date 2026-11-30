@@ -14925,6 +14925,113 @@ finally:
     bulk228._reset()
     labels._KNOWN.clear()
 
+section("229. BitcoinHeist zip: 300 MB cap, member and header checks, ransomware rows only, .part deleted (add-bitcoinheist-and-mining-pools 1.1)")
+from chainrecon.labels import bitcoinheist as bh229, bulk as bulk229
+import pathlib as pathlib229
+BH_HEADER = "address,year,day,length,weight,count,looped,neighbors,income,label"
+BH_A = "1FhipUAwmDVFSBJhMAEkMFm93UY4JPbspk"
+BH_B = "1PAAZBmSVntpn36nAMX7uXpY32J8Z8mLd4"
+BH_C = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+BH_D = "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"
+
+
+def bh_zip(lines, header=BH_HEADER, member="BitcoinHeistData.csv"):
+    buf = io224.BytesIO()
+    with zipfile224.ZipFile(buf, "w", zipfile224.ZIP_DEFLATED) as z:
+        z.writestr(member, "\n".join([header] + lines) + "\n")
+    return buf.getvalue()
+
+
+BH_ROWS = [f"{BH_A},2016,11,18,0.0083,1,0,2,100050000,paduaCryptoWall",
+           f"{BH_A},2016,40,18,0.0083,1,0,2,100050000,paduaCryptoWall",
+           f"{BH_B},2017,365,6,1,1,0,1,30000000,princetonCerber",
+           f"{BH_C},2018,2,0,1,1,0,1,30000000,white",
+           "notanaddress,2017,3,0,1,1,0,1,1,montrealCryptoLocker",
+           f"{BH_D},2014,1,0,1,1,0,1,1,SomeOtherLabel"]
+dir229 = pathlib229.Path(tempfile.mkdtemp())
+real229 = (bulk229.DB_PATH, bulk229.HIDDEN_PATH, bh229.requests.get)
+bulk229.DB_PATH, bulk229.HIDDEN_PATH = dir229 / "bulk_labels.sqlite", dir229 / "hidden_labels.json"
+bulk229._reset()
+bh229.requests.get = icij_get
+try:
+    check("study prefixes are split off the family; an unknown prefix is kept verbatim",
+          bh229.split_label("paduaCryptoWall") == ("CryptoWall", "Padua")
+          and bh229.split_label("montrealDMALockerv3") == ("DMALockerv3", "Montreal")
+          and bh229.split_label("princetonCerber") == ("Cerber", "Princeton")
+          and bh229.split_label("SomeOtherLabel") == ("SomeOtherLabel", "unknown"))
+    z229 = dir229 / "bh.zip"
+    z229.write_bytes(bh_zip(BH_ROWS))
+    rows229, note229 = bh229.rows_from_zip(z229, "2026-11-29")
+    by229 = {r["key"]: r for r in rows229}
+    a229 = by229.get(BH_A.lower(), {})
+    check("ransomware rows become one weak label per address; white rows and invalid addresses are not stored",
+          set(by229) == {BH_A.lower(), BH_B.lower(), BH_D.lower()}
+          and a229.get("name") == "Ransomware: CryptoWall" and a229.get("category") == "ransomware: CryptoWall"
+          and a229.get("upstream") == "BitcoinHeist (Padua study)" and a229.get("licence") == "CC BY 4.0"
+          and a229.get("strength") == 1 and a229.get("kind") == "attribution" and a229.get("type") == "scam"
+          and a229.get("chain") == "btc" and a229.get("lastmod") == "2016-02-09"
+          and by229[BH_B.lower()]["lastmod"] == "2017-12-31"
+          and by229[BH_D.lower()]["upstream"] == "BitcoinHeist (unknown study)"
+          and note229 == "skipped 1 rows that are not valid Bitcoin addresses", str(rows229)[:600] + note229)
+    bad229 = []
+    for label229, blob229 in (("not a zip", b"not a zip"),
+                              ("missing member", bh_zip(BH_ROWS, member="other.csv")),
+                              ("wrong header", bh_zip(BH_ROWS, header="address,label"))):
+        z229.write_bytes(blob229)
+        try:
+            bh229.rows_from_zip(z229, "2026-11-29")
+            bad229.append(label229)
+        except ValueError:
+            pass
+    z229.write_bytes(bh_zip(BH_ROWS))
+    try:
+        bh229.rows_from_zip(z229, "2026-11-29", cap=2)
+        bad229.append("cap")
+    except ValueError:
+        pass
+    check("not a zip, a missing member, a wrong header and too many addresses each fail", not bad229, str(bad229))
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = [IcijResp(bh229.URL, body=bh_zip(BH_ROWS))]
+    n229, nnote229 = bh229.import_dataset()
+    stored229 = bulk229.datasets().get("bitcoinheist") or {}
+    check("an import stores the rows and the dataset row, sends a plain GET and deletes the download",
+          n229 == 3 and stored229.get("licence") == "CC BY 4.0" and stored229.get("source_kind") == "research"
+          and "DOI 10.24432/C5BG8V" in (stored229.get("source") or "")
+          and ICIJ_SEEN and ICIJ_SEEN[-1][0] == bh229.URL and not ICIJ_SEEN[-1][1]
+          and not bh229.part_path().exists(), f"{n229} {stored229} {ICIJ_SEEN[-1:]}")
+    fails229 = []
+    for label229, resp229 in (
+            ("declared oversize", IcijResp(bh229.URL, body=b"x", headers={"Content-Length": str(301 * 1024 * 1024)})),
+            ("not a zip", IcijResp(bh229.URL, body=b"<html>busy</html>")),
+            ("redirected", IcijResp("https://evil.example/x.zip", body=bh_zip(BH_ROWS))),
+            ("HTTP error", IcijResp(bh229.URL, status=503)),
+            ("network", requests224.ConnectionError("no route to host"))):
+        ICIJ_NEXT[:] = [resp229]
+        try:
+            bh229.import_dataset()
+            fails229.append(label229 + " passed")
+        except (ValueError, requests224.RequestException, OSError):
+            if bh229.part_path().exists():
+                fails229.append(label229 + " left .part")
+    ICIJ_NEXT[:] = [IcijResp(bh229.URL, body=b"0123456789ABC", headers={"Content-Length": "0"})]
+    try:
+        bh229.download(limit=10, timeout=1)
+        fails229.append("streamed oversize passed")
+    except ValueError:
+        pass
+    finally:
+        try:
+            bh229.part_path().unlink()
+        except OSError:
+            pass
+    check("oversize, not a zip, a redirect away, an HTTP error and no network each fail, keep the stored rows "
+          "and leave no partial file",
+          not fails229 and (bulk229.datasets().get("bitcoinheist") or {}).get("count") == 3, str(fails229))
+finally:
+    bulk229.DB_PATH, bulk229.HIDDEN_PATH, bh229.requests.get = real229
+    bulk229._reset()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
