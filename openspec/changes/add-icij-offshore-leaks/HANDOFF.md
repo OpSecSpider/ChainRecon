@@ -25,3 +25,13 @@
   - gemini → 9 companies named GEMINI (Niue, Bahamas, Malta, Turks and Caicos, Barbados, Nevis).
   - Persons (7): Wei Zhang ×5 officers (Panama, Pandora, Offshore Leaks), Zhi Chen ×1, Rakesh Sharma ×1 — very common names; leads only.
 - Owner's bulk_labels.sqlite copied before the run to the session scratchpad (not kept in the repo).
+
+## 3.3 Full checks (2026-11-29)
+
+- `PYTHONPATH=src .venv/bin/python3 selftest.py`: 1937 passed, 0 failed (sections 224–228 new).
+- `openspec validate add-icij-offshore-leaks --strict`: valid; `openspec validate --specs --strict`: 26/26.
+
+## State
+
+All tasks done on `feat/icij-offshore-leaks`, one commit each. Not archived, not merged, not pushed. Next: archive (new spec `offshore-leaks`, network-access gains "ICIJ only with its flag"), merge into main and push on the owner's word.
+Not checked: the web page itself (no panel change in this change; `/api/entity` is covered by selftest).

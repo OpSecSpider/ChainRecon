@@ -17,7 +17,7 @@
 
 - [x] 3.1 Live check (network, owner's machine): `update-labels --icij`, timings of download and matching, counts per kind, matches per entity (top 20), a sample of 20 matches for the owner to judge, a second run giving 304. Verify: numbers and the sample in HANDOFF.md; stop words or rules adjusted if a generic name collects many matches.
 - [x] 3.2 Docs: `openspec/docs/architecture.md` (host, `icij/full-oldb.zip`, tables, caps), `openspec/docs/security.md` (new host, what is sent), `README.md` (what a match means and does not, licence, citation, `--drop`), `licenses-third-party/icij/NOTICE`, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name the source, licences, caps and that a match never labels.
-- [ ] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-icij-offshore-leaks --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-icij-offshore-leaks --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
