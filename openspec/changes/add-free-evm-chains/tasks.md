@@ -13,9 +13,9 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 Live check (owner's free key): `balance`, `profile`, `trace`, `tokens` on one active address per chain; Linea/Celo either read or the quota error shown. Verify: numbers in HANDOFF.md.
-- [ ] 3.2 Docs: `openspec/docs/architecture.md` chain table, `README.md` chain list with the quota note, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: docs name each chain, its symbol and its free-tier status.
-- [ ] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no keys, 0 failed), `openspec validate add-free-evm-chains --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 3.1 Live check (owner's free key): `balance`, `profile`, `trace`, `tokens` on one active address per chain; Linea/Celo either read or the quota error shown. Verify: numbers in HANDOFF.md.
+- [x] 3.2 Docs: `openspec/docs/architecture.md` chain table and change note, `README.md` chain list with the quota note and Celo, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian (no new host, so `security.md` unchanged). Verify: docs name each chain, its symbol and its free-tier status.
+- [x] 3.3 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no keys, 0 failed), `openspec validate add-free-evm-chains --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
