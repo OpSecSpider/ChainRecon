@@ -1293,7 +1293,7 @@ try:
     check("any other Etherscan error is raised too", "Invalid API Key" in said, said)
     es27._cache_put("eth:" + "&".join(f"{k}={v}" for k, v in sorted({
         "chainid": 1, "module": "account", "action": "txlist", "address": "0x" + "30" * 20,
-        "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000", "sort": "desc"}.items())),
+        "startblock": "0", "endblock": "9999999999", "page": "1", "offset": "1000", "sort": "desc"}.items())),
         NOT_ON_PLAN)
     answers27[:] = [{"status": "1", "message": "OK", "result": [{"hash": "0xok"}]}]
     check("an error cached by an older version is not served",
@@ -4898,7 +4898,7 @@ try:
     config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL = os.path.join(tmp72, "cache.sqlite"), True, 0
     A72 = "0x" + "72" * 20
     today72 = {"chainid": config72.CHAINS["eth"], "apikey": "k72", "module": "account", "address": A72,
-               "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000", "sort": "desc"}
+               "startblock": "0", "endblock": "9999999999", "page": "1", "offset": "1000", "sort": "desc"}
     es72.get_txs(A72, "eth", 1000)
     es72.get_internal_txs(A72, "eth", 1000)
     check("page 1 of txlist / txlistinternal sends exactly today's query",
@@ -5401,7 +5401,7 @@ try:
     A82 = "0x" + "82" * 20
     USDT82 = "0xdac17f958d2ee523a2206206994597c13d831ec7"
     today82 = {"chainid": config72.CHAINS["eth"], "apikey": "k82", "module": "account", "action": "tokentx",
-               "address": A82, "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000",
+               "address": A82, "startblock": "0", "endblock": "9999999999", "page": "1", "offset": "1000",
                "sort": "desc"}
     es72.get_token_txs(A82, "eth", limit=1000)
     es72.get_token_txs(A82, "eth", 1000)
@@ -16322,6 +16322,30 @@ cl247 = web247.create_app().test_client() if hasattr(web247, "create_app") else 
 if cl247:
     j247 = cl247.get("/api/assets?chain=sonic").get_json()
     check("the asset list for Sonic starts with S (native)", j247["assets"][0]["label"] == "S (native)", str(j247))
+
+
+
+section("248. An unbounded Etherscan list reaches blocks past 99,999,999 (Mantle is past 103M) (add-free-evm-chains 3.1)")
+from chainrecon.fetchers import etherscan as es248
+from chainrecon import config as cfg248
+seen248 = []
+class R248:
+    def raise_for_status(self): pass
+    def json(self): return {"status": "0", "message": "No transactions found", "result": []}
+saved248 = (es248.requests.get, cfg248.ETHERSCAN_API_KEY, es248.time.sleep)
+from chainrecon.fetchers import http as http248
+fresh248 = http248.FRESH
+try:
+    es248.requests.get = lambda url, params=None, timeout=30: (seen248.append(dict(params)), R248())[1]
+    cfg248.ETHERSCAN_API_KEY, es248.time.sleep, http248.FRESH = "selftest-key", (lambda s: None), True
+    es248.get_token_txs("0x" + "48" * 20, "mantle", limit=5)
+    es248.get_txs("0x" + "49" * 20, "mantle", limit=5, endblock=103_000_000)
+    check("with no block bound the list asks up to block 9,999,999,999, so Mantle's blocks past 100M are read",
+          int(seen248[0]["endblock"]) > 1_000_000_000 and seen248[0]["startblock"] == "0", str(seen248[0]))
+    check("a paging cursor past 100M is sent as it is", seen248[1]["endblock"] == "103000000", str(seen248[1]))
+finally:
+    es248.requests.get, cfg248.ETHERSCAN_API_KEY, es248.time.sleep = saved248
+    http248.FRESH = fresh248
 
 
 print("\n" + "=" * 72)

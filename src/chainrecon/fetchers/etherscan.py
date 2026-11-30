@@ -165,18 +165,24 @@ def maybe_full(n: int, asked: int) -> bool:
     return n >= asked or n * 10 >= asked * 9
 
 
+OPEN_END = "9999999999"     # no block bound: above every chain's height (Sei is near 250M)
+
+
 def _history(action: str, address: str, chain: str, limit: int, sort: str,
              startblock: Optional[int], endblock: Optional[int],
              contract: Optional[str] = None, cache: bool = True) -> List[dict]:
-    """One page of an account list. With no block bounds the query is exactly the
-    one ChainRecon always sent, so HTTP-cache keys of earlier reads stay valid;
+    """One page of an account list. With no block bounds the query is the same
+    every time (endblock OPEN_END), so HTTP-cache keys stay valid between reads;
     later pages narrow the block range instead of asking for page 2 (the cursor
     survives any number of pages, Etherscan's page×offset cap does not).
     contract (token lists only) adds Etherscan's contractaddress filter."""
     params = {
         "module": "account", "action": action, "address": address,
         "startblock": str(int(startblock)) if startblock is not None else "0",
-        "endblock": str(int(endblock)) if endblock is not None else "99999999",
+        # an open end: 99,999,999 used to be, but Mantle is past block 103M and Etherscan
+        # applies the bound there, so a newer history answered "No transactions found"
+        # (add-free-evm-chains 3.1, seen live 2026-11-30)
+        "endblock": str(int(endblock)) if endblock is not None else OPEN_END,
         "page": "1", "offset": str(max(1, min(int(limit), MAX_OFFSET))), "sort": sort,
     }
     if contract:
