@@ -16064,6 +16064,43 @@ check("canonical spelling: an X-address → classic, TON → UQ…, others uncha
       and addr235.canonical("0xAbC", "eth") == "0xAbC")
 
 
+
+section("243. Free-tier EVM chains: Linea, Mantle, Sonic, Unichain, Celo wired like the other EVM chains (add-free-evm-chains 1.1)")
+from chainrecon import config as cfg243, chains as ch243, addresses as addr243, hacks as hacks243
+NEW243 = {"linea": (59144, "ETH", "lineascan.build"), "mantle": (5000, "MNT", "mantlescan.xyz"),
+          "sonic": (146, "S", "sonicscan.org"), "unichain": (130, "ETH", "uniscan.xyz"),
+          "celo": (42220, "CELO", "celoscan.io")}
+A243 = "0x" + "ab" * 20
+check("the five chains have their Etherscan V2 chainids and are EVM chains",
+      all(cfg243.CHAINS.get(n) == v[0] and ch243.is_evm(n) and n in ch243.ALL_CHAINS for n, v in NEW243.items()))
+check("each new chain has its native symbol and explorer links for addresses and transactions",
+      all(ch243.SYMBOL[n] == v[1] and ch243.EXPLORER[n].format(A243) == f"https://{v[2]}/address/{A243}"
+          and ch243.TX_EXPLORER[n].format("0x1") == f"https://{v[2]}/tx/0x1" for n, v in NEW243.items()))
+check("every EVM chain in config.CHAINS appears in each per-chain map of chains.py (no half-wired chain)",
+      not [n for n in cfg243.CHAINS for m in (ch243.SYMBOL, ch243.EXPLORER, ch243.TX_EXPLORER) if n not in m])
+check("0x addresses validate on the new chains and a short or non-hex one is refused",
+      all(addr243.validate(A243, n)[0] and not addr243.validate("0x12", n)[0]
+          and not addr243.validate("0x" + "zz" * 20, n)[0] for n in NEW243))
+check("incident address blocks may name the new chains (EVM list taken from config.CHAINS)",
+      all(n in hacks243.ADDRESS_CHAINS for n in NEW243) and "ton" in hacks243.ADDRESS_CHAINS
+      and "xrp" not in hacks243.ADDRESS_CHAINS)
+check("Linea and Celo are marked as under the shared daily quota, none of the new chains as paid",
+      cfg243.SHARED_QUOTA_CHAINS == {"linea", "celo"} and not (set(NEW243) & cfg243.PAID_PLAN_CHAINS))
+import io as io243, contextlib as cl243
+from chainrecon import cli as cli243
+out243 = io243.StringIO()
+with cl243.redirect_stdout(out243):
+    cli243.console.file = out243
+    try:
+        cli243.chains()
+    finally:
+        cli243.console.file = sys.stdout
+text243 = out243.getvalue()
+check("`chainrecon chains` lists the new chains, the quota note on Linea and Celo, and XRP",
+      all(n in text243 for n in NEW243) and text243.count("free, shared daily quota") == 2
+      and "xrp" in text243, text243)
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

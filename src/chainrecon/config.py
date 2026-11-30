@@ -37,9 +37,18 @@ CHAINS = {
     "arbitrum": 42161,
     "optimism": 10,
     "base": 8453,
+    "linea": 59144,
+    "mantle": 5000,
+    "sonic": 146,
+    "unichain": 130,
+    "celo": 42220,
 }
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
 PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}
+# on the free plan, but every free key shares one daily allowance per chain; once
+# it is spent Etherscan says so with a reset time (add-free-evm-chains decision 5).
+# Only labels `chainrecon chains`: the error itself follows Etherscan's answer.
+SHARED_QUOTA_CHAINS = {"linea", "celo"}
 
 WEI = 10 ** 18
 

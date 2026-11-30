@@ -2,7 +2,7 @@
 
 ## 1. Chains in
 
-- [ ] 1.1 `config.py`, `chains.py`, `addresses.py`, `hacks.py`: five chains with chainids, symbols, explorer links; EVM lists taken from `config.CHAINS` (decision 1); `SHARED_QUOTA_CHAINS`; `chainrecon chains` shows "free, shared daily quota". Verify: selftest — each new chain validates `0x` addresses, links, symbol; a selftest fails if an EVM chain is missing from any per-chain map.
+- [x] 1.1 `config.py`, `chains.py`, `addresses.py`, `hacks.py`: five chains with chainids, symbols, explorer links; EVM lists taken from `config.CHAINS` (decision 1); `SHARED_QUOTA_CHAINS`; `chainrecon chains` shows "free, shared daily quota". Verify: selftest — each new chain validates `0x` addresses, links, symbol; a selftest fails if an EVM chain is missing from any per-chain map.
 - [ ] 1.2 `fetchers/etherscan.py`: shared-quota answer → clear error with reset time, no retry, no cache (decision 5). Verify: selftest with stubbed answer — message names the chain and reset time, not empty, nothing cached; paid-plan message unchanged.
 - [ ] 1.3 `spam.py`, `prices.py`, `assets.py`: dust levels, CoinGecko ids, DefiLlama names, token chains; Celo token double dropped (decision 6). Verify: selftest — dust counting per chain, price ids, Celo token rows of the CELO contract not in holdings; live check of one Celo address that native history holds the CELO transfers.
 

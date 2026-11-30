@@ -29,7 +29,8 @@ ALL_CHAINS = sorted(EVM_CHAINS | NON_EVM)
 
 SYMBOL = {"eth": "ETH", "bsc": "BNB", "polygon": "MATIC", "arbitrum": "ETH",
           "optimism": "ETH", "base": "ETH", "btc": "BTC", "ltc": "LTC", "doge": "DOGE", "tron": "TRX", "sol": "SOL",
-          "ton": "TON", "xrp": "XRP"}
+          "ton": "TON", "xrp": "XRP",
+          "linea": "ETH", "mantle": "MNT", "sonic": "S", "unichain": "ETH", "celo": "CELO"}
 
 EXPLORER = {
     "eth": "https://etherscan.io/address/{}", "bsc": "https://bscscan.com/address/{}",
@@ -39,6 +40,9 @@ EXPLORER = {
     "doge": "https://blockchair.com/dogecoin/address/{}", "tron": "https://tronscan.org/#/address/{}",
     "sol": "https://solscan.io/account/{}", "ton": "https://tonviewer.com/{}",
     "xrp": "https://xrpscan.com/account/{}",
+    "linea": "https://lineascan.build/address/{}", "mantle": "https://mantlescan.xyz/address/{}",
+    "sonic": "https://sonicscan.org/address/{}", "unichain": "https://uniscan.xyz/address/{}",
+    "celo": "https://celoscan.io/address/{}",
 }
 
 TX_EXPLORER = {
@@ -49,6 +53,9 @@ TX_EXPLORER = {
     "doge": "https://blockchair.com/dogecoin/transaction/{}", "tron": "https://tronscan.org/#/transaction/{}",
     "sol": "https://solscan.io/tx/{}", "ton": "https://tonviewer.com/transaction/{}",
     "xrp": "https://xrpscan.com/tx/{}",
+    "linea": "https://lineascan.build/tx/{}", "mantle": "https://mantlescan.xyz/tx/{}",
+    "sonic": "https://sonicscan.org/tx/{}", "unichain": "https://uniscan.xyz/tx/{}",
+    "celo": "https://celoscan.io/tx/{}",
 }
 
 _UPSTREAM_ERRORS = (etherscan.EtherscanError, bitcoin.BitcoinError,

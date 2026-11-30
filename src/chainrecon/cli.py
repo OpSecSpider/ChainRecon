@@ -2030,7 +2030,8 @@ def chains():
     """List supported chains."""
     console.print("[bold]EVM[/bold] (Etherscan v2, needs ETHERSCAN_API_KEY):")
     for name, cid in config.CHAINS.items():
-        paid = "  (paid Etherscan plan only)" if name in config.PAID_PLAN_CHAINS else ""
+        paid = ("  (paid Etherscan plan only)" if name in config.PAID_PLAN_CHAINS
+                else "  (free, shared daily quota)" if name in config.SHARED_QUOTA_CHAINS else "")
         console.print(f"  {name:<10} chainid {cid}{paid}")
     console.print("\n[bold]Non-EVM[/bold] (no API key needed):")
     console.print("  btc        Bitcoin — mempool.space (UTXO)")
@@ -2039,6 +2040,7 @@ def chains():
     console.print("  tron       Tron — TronGrid (TRX + USDT-TRC20)")
     console.print("  sol        Solana — public JSON-RPC")
     console.print("  ton        TON — toncenter (TON + jettons such as USDT)")
+    console.print("  xrp        XRP Ledger — xrplcluster.com (XRP + issued tokens)")
 
 
 @app.command()

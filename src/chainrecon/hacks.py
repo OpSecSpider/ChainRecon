@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from chainrecon import addresses as addrs
+from chainrecon import config
 
 PATH = Path(__file__).parent / "labels" / "hacks.json"
 
@@ -34,7 +35,7 @@ PRIMARY_KINDS = ("victim", "vendor", "law-enforcement", "court")
 SOURCE_KINDS = PRIMARY_KINDS + ("research",)
 VICTIM_KINDS = ("exchange", "bridge", "defi", "wallet", "custodian", "chain", "other")
 # chains an address block may name: ChainRecon's chain ids
-ADDRESS_CHAINS = ("eth", "bsc", "polygon", "arbitrum", "optimism", "base", "btc", "ltc", "doge", "tron", "sol", "ton")
+ADDRESS_CHAINS = tuple(config.CHAINS) + ("btc", "ltc", "doge", "tron", "sol", "ton")
 
 # the fields of an address block that are not chains; `labels: false` keeps a
 # law-enforcement block from labelling (add-incident-address-labels decision 1)

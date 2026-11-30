@@ -11,6 +11,8 @@ on user input, on label files, and in tests.
 import hashlib
 from typing import Optional, Tuple
 
+from chainrecon import config
+
 BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
@@ -160,7 +162,7 @@ def validate(address: str, chain: str) -> Tuple[bool, str]:
     if not a:
         return False, "empty address"
 
-    if chain in ("eth", "bsc", "polygon", "arbitrum", "optimism", "base"):
+    if chain in config.CHAINS:
         if not a.startswith("0x") or len(a) != 42:
             return False, "EVM addresses are 0x followed by 40 hex characters"
         if any(c not in "0123456789abcdefABCDEF" for c in a[2:]):
