@@ -23,7 +23,8 @@ in `openspec/specs/`; this page explains why they exist.
 
 ## Chain data is attacker-controlled
 
-Anyone can deploy a token with any symbol, put any comment in a TON transfer, or
+Anyone can deploy a token with any symbol, put any comment in a TON transfer or
+any memo in an XRP payment, issue an XRP Ledger token with any currency code, or
 name a TON account. Those strings reach every output:
 
 | Output | Defence | Where |
@@ -127,6 +128,17 @@ looked at that swap. Its answer (addresses, asset names, failure reasons) is unt
 text: cut, escaped in HTML, neutralised in CSV, and a "continue there" command only for an
 address that validates on its chain. The host's rate limit is respected (4 s apart, no
 retry, stop after 429); ChainRecon does not bypass Cloudflare.
+
+The XRP Ledger server (xrplcluster.com, or `CHAINRECON_XRPL_URL`) receives the XRP
+address under investigation and, during a trace, the addresses the trace reaches
+(their histories and `account_info`, which says whether an account requires
+destination tags), like every chain API. Nothing else is sent; no key exists. An
+X-address is decoded locally: only its classic address is sent, never its tag.
+`CHAINRECON_XRPL_URL`'s path and query are kept out of error text. Memos (decoded
+from hex, cut to 200 characters, printable characters only), token currency codes
+and the delivered-amount note are untrusted text and go through the same defences
+as TON comments. An amount is never taken from a payment's `Amount` field, which a
+partial payment can inflate; only the metadata's `delivered_amount` counts.
 
 **Known gap:** `--offline` covers transfer histories, freeze checks and prices
 (cache only, change `fix-offline-prices`). Balances (`chains.balance`) and
