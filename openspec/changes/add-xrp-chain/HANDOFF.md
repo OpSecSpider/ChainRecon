@@ -5,9 +5,12 @@ one commit: the same files moved together).
 
 ## State
 
-- Tasks 1.1–2.5 done (selftest sections 235–242), 3.1 live check (below).
-- Next: 3.2 docs, 3.3 full checks, then archive (new spec `xrp-ledger`; deltas to
-  `network-access`, `address-labels`, `thorchain-swaps`) and merge on the owner's word.
+- All tasks done: 1.1–2.5 (selftest sections 235–242), 3.1 live check (below),
+  3.2 docs, 3.3 checks — selftest 2058 passed / 0 failed (offline, no keys),
+  `openspec validate add-xrp-chain --strict` valid, `openspec validate --specs
+  --strict` 28/28.
+- Next: archive (new spec `xrp-ledger`; deltas to `network-access`,
+  `address-labels`, `thorchain-swaps`) and merge into main on the owner's word.
 
 ## Found while building
 
