@@ -14677,6 +14677,71 @@ try:
 finally:
     icij224.requests.get = real224
 
+section("225. ICIJ names matched exactly after normalising; Person rules (add-icij-offshore-leaks 1.3)")
+import pathlib as pathlib225
+from chainrecon.labels import icij as icij225
+dir225 = pathlib225.Path(tempfile.mkdtemp())
+ENTS225 = [
+    {"id": "os:NK-g", "name": "Garantex Europe OU", "aliases": ["Garantex", "https://garantex.org", "garantex.org"],
+     "schema": "Organization"},
+    {"id": "binance", "name": "Binance", "aliases": [], "schema": "Organization"},
+    {"id": "gen", "name": "Exchange", "aliases": ["OK", "Trust"], "schema": "Organization"},
+    {"id": "os:NK-p", "name": "Ronald David", "aliases": ["Wu"], "schema": "Person"},
+    {"id": "cr:acme", "name": "Acme Holdings S.A.", "aliases": [], "schema": "Organization"},
+]
+ROWS225 = {
+    "nodes-entities.csv": [
+        {"node_id": "1", "name": "GARANTEX EUROPE OÜ", "jurisdiction_description": "Seychelles",
+         "sourceID": "Panama Papers", "valid_until": "current through 2015"},
+        {"node_id": "2", "name": "BINANCE HOLDINGS LIMITED", "sourceID": "Paradise Papers - Appleby"},
+        {"node_id": "3", "name": "EXCHANGE LTD", "sourceID": "Bahamas Leaks"},
+        {"node_id": "4", "name": "OK LIMITED", "sourceID": "Bahamas Leaks"},
+        {"node_id": "5", "name": "RONALD DAVID LTD", "sourceID": "Offshore Leaks"},
+        {"node_id": "6", "name": "ACME HOLDINGS, B.V.", "sourceID": "Offshore Leaks"},
+        {"node_id": "7", "name": "  ", "sourceID": "Offshore Leaks"},
+    ],
+    "nodes-officers.csv": [
+        {"node_id": "11", "name": "Garantex Europe O.U.", "countries": "Estonia", "sourceID": "Pandora Papers - Trident Trust"},
+        {"node_id": "12", "name": "Ronald David", "countries": "Monaco", "sourceID": "Panama Papers"},
+        {"node_id": "13", "name": "WU", "sourceID": "Panama Papers"},
+    ],
+    "nodes-intermediaries.csv": [{"node_id": "21", "name": "DAVID, RONALD", "sourceID": "Panama Papers"}],
+    "nodes-others.csv": [{"node_id": "31", "name": "Garantex", "sourceID": "Paradise Papers - Aruba corporate registry"}],
+    "nodes-addresses.csv": [{"node_id": "41", "name": "Garantex", "address": "1 Main St", "sourceID": "x"}],
+}
+zip225 = dir225 / "full-oldb.zip"
+zip225.write_bytes(icij_zip(ROWS225))
+res225 = icij225.match(zip225, ENTS225)
+pairs225 = {(m["entity_id"], m["node_id"]) for m in res225["matches"]}
+check("legal form differs: GARANTEX EUROPE OÜ matches Garantex Europe OU, with matchedOn and jurisdiction",
+      any(m["entity_id"] == "os:NK-g" and m["node_id"] == "1" and m["matched_on"] == "Garantex Europe OU"
+          and m["jurisdiction"] == "Seychelles" and m["leak"] == "Panama Papers"
+          and m["valid_until"] == "current through 2015" and m["kind"] == "entity" for m in res225["matches"]),
+      str(res225["matches"])[:400])
+check("an officer and an 'other' node with the same organisation name match too; O.U. is dropped as a pair",
+      ("os:NK-g", "11") in pairs225 and ("os:NK-g", "31") in pairs225, str(pairs225))
+check("a different word is no match: Binance ≠ BINANCE HOLDINGS LIMITED",
+      not any(e == "binance" for e, _ in pairs225))
+check("generic names (Exchange, OK, Trust) never match",
+      not any(e == "gen" for e, _ in pairs225))
+check("a Person matches an officer and an intermediary written LAST, FIRST, never a company or a one-word name",
+      ("os:NK-p", "12") in pairs225 and ("os:NK-p", "21") in pairs225
+      and ("os:NK-p", "5") not in pairs225 and ("os:NK-p", "13") not in pairs225, str(pairs225))
+check("dotted legal forms after a comma (ACME HOLDINGS, B.V.) match Acme Holdings S.A.",
+      ("cr:acme", "6") in pairs225)
+check("postal addresses are never read; empty names skipped; rows counted per kind",
+      ("os:NK-g", "41") not in pairs225 and res225["rows"] == {"entity": 6, "other": 1, "intermediary": 1, "officer": 3},
+      str(res225["rows"]))
+check("website hosts and URLs among aliases are not names",
+      "garantex org" not in icij225.entity_names(ENTS225)[0] and icij225.org_form("Binance.com") == "binance com")
+many225 = icij_zip({"nodes-officers.csv": [{"node_id": str(100 + i), "name": "Garantex", "sourceID": "x"}
+                                            for i in range(140)]})
+zip225.write_bytes(many225)
+res225b = icij225.match(zip225, ENTS225)
+check("140 matches of one entity keep 100, in archive order, with the full count",
+      len(res225b["matches"]) == 100 and res225b["totals"] == {"os:NK-g": 140}
+      and res225b["matches"][0]["node_id"] == "100" and res225b["matches"][-1]["node_id"] == "199")
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -4,7 +4,7 @@
 
 - [x] 1.1 Research (network): re-read the ICIJ download and licence pages, HEAD the archive (size, `Last-Modified`, whether `If-Modified-Since` gives 304), and the column headers and `sourceID` values of the four node files. Verify: facts in HANDOFF.md; proposal and design updated where they differ.
 - [x] 1.2 `labels/icij.py`: conditional download with the 200 MB cap and same-host redirects, `.part` then rename, member and header checks, the 1 GB member cap (design decisions 1–2). Verify: selftest with stubbed HTTP — 200 stores the archive, 304 keeps it, oversize, not-a-zip, missing member and missing column each fail and keep the previous archive.
-- [ ] 1.3 Normalisation and matching (decision 3): legal-form stripping, stop words, 4-character minimum, Person rules and the comma order. Verify: selftest on a fixture zip — every scenario of "Names are matched exactly" and "Person entities match only people" in the spec.
+- [x] 1.3 Normalisation and matching (decision 3): legal-form stripping, stop words, 4-character minimum, Person rules and the comma order. Verify: selftest on a fixture zip — every scenario of "Names are matched exactly" and "Person entities match only people" in the spec.
 - [ ] 1.4 Storage (decision 4): `offshore_leaks`, `offshore_leaks_counts`, the `icij-offshore-leaks` dataset row, one transaction, 100 per entity; `--icij --drop`. Verify: selftest — 140 matches store 100 with count 140; drop removes archive, tables' rows and dataset row; no address or relationship column exists.
 - [ ] 1.5 `update-labels --icij` report lines and the re-match hook after entity replacement (decision 5). Verify: selftest — first import line, "unchanged since", "ICIJ matches redone: N" without `--icij` and with HTTP stubs that raise.
 

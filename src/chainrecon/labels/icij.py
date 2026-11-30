@@ -15,11 +15,13 @@ unzipped to disk and only matched nodes are stored (decisions 2, 4).
 Licence: the database is under the Open Database License (ODbL 1.0), its contents
 under Creative Commons Attribution-ShareAlike; ICIJ must always be cited.
 """
+import csv
 import datetime as dt
 import email.utils
 import io
 import os
 import re
+import unicodedata
 import zipfile
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -27,7 +29,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from chainrecon import config
+from chainrecon import config, untrusted
 
 HOST = "offshoreleaks-data.icij.org"
 URL = f"https://{HOST}/offshoreleaks/csv/full-oldb.LATEST.zip"
@@ -181,3 +183,133 @@ def generated_on() -> str:
 
 def today() -> str:
     return dt.date.today().isoformat()
+
+
+# ---------------------------------------------------------------- matching (decision 3)
+# trailing legal forms dropped from organisation names; dotted forms ("S.A.",
+# "B.V.") arrive as two one-letter words and are dropped as a pair
+LEGAL_FORMS = frozenset(
+    "ltd limited inc incorporated corp corporation co company llc llp lp plc sa ag gmbh "
+    "bv nv oy ou as sarl srl spa pte pty sdn bhd kk".split())
+# whole names that never match: generic words an entity may be called by
+STOP_WORDS = frozenset(
+    "exchange wallet bank trust capital finance crypto bitcoin coin token global".split())
+MIN_CHARS = 4
+
+
+def _words(name: str) -> list:
+    t = unicodedata.normalize("NFKD", untrusted.plain(name))
+    t = t.encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", t).split()
+
+
+def _usable(words: list) -> str:
+    form = " ".join(words)
+    if len(form.replace(" ", "")) < MIN_CHARS or form in STOP_WORDS:
+        return ""
+    return form
+
+
+def org_form(name: str) -> str:
+    """An organisation name as compared: case, accents, punctuation and spacing
+    normalised, trailing legal forms dropped; '' when too short or generic."""
+    w = _words(name)
+    while w:
+        if len(w) >= 2 and len(w[-1]) == 1 and len(w[-2]) == 1 and w[-2] + w[-1] in LEGAL_FORMS:
+            w = w[:-2]
+        elif w[-1] in LEGAL_FORMS:
+            w = w[:-1]
+        else:
+            break
+    return _usable(w)
+
+
+def person_forms(name: str) -> set:
+    """A person's name as compared: normalised, at least two words; a name written
+    'LAST, FIRST' is also compared as 'FIRST LAST'. Empty when unusable."""
+    out = set()
+    variants = [name]
+    if "," in name:
+        last, first = name.split(",", 1)
+        variants.append(f"{first} {last}")
+    for v in variants:
+        w = _words(v)
+        form = _usable(w) if len(w) >= 2 else ""
+        if form:
+            out.add(form)
+    return out
+
+
+PERSON_KINDS = ("officer", "intermediary")
+
+
+def entity_names(records) -> Tuple[Dict[str, list], Dict[str, list]]:
+    """(organisation index, person index): normalised form → [(entity id, the
+    entity's name or alias that gave it)]. A `Person` record goes only to the
+    person index; every other schema only to the organisation index. Website hosts
+    and URLs among the aliases are not names and are skipped."""
+    orgs: Dict[str, list] = {}
+    people: Dict[str, list] = {}
+    for rec in records:
+        eid = str(rec.get("id") or "")
+        if not eid:
+            continue
+        names = [str(rec.get("name") or "")] + [str(a) for a in rec.get("aliases") or []]
+        person = (rec.get("schema") or "") == "Person"
+        for n in dict.fromkeys(x.strip() for x in names if x and x.strip()):
+            if re.match(r"^https?://", n, re.I) or re.fullmatch(r"[\w-]+(\.[\w-]+)+", n):
+                continue
+            forms = person_forms(n) if person else {org_form(n)}
+            for f in forms:
+                if f:
+                    idx = people if person else orgs
+                    if (eid, n) not in idx.setdefault(f, []):
+                        idx[f].append((eid, n))
+    return orgs, people
+
+
+def node_matches(name: str, kind: str, orgs: Dict[str, list], people: Dict[str, list]) -> list:
+    """[(entity id, matched entity name)] for one ICIJ node, each entity once."""
+    out = {}
+    f = org_form(name)
+    for eid, n in orgs.get(f, ()) if f else ():
+        out.setdefault(eid, n)
+    if kind in PERSON_KINDS:
+        for pf in person_forms(name):
+            for eid, n in people.get(pf, ()):
+                out.setdefault(eid, n)
+    return list(out.items())
+
+
+def read_nodes(path: Path):
+    """Every named node of the archive as (kind, row dict), member by member in
+    MEMBERS order; postal addresses and relationships are never opened."""
+    csv.field_size_limit(FIELD_MAX)
+    with zipfile.ZipFile(path) as z:
+        for member, kind in MEMBERS.items():
+            with z.open(member) as f:
+                for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig", errors="replace")):
+                    if (row.get("name") or "").strip():
+                        yield kind, row
+
+
+def match(path: Path, records, per_entity: int = 100) -> dict:
+    """Match the archive against entity records (id, name, aliases, schema).
+    Returns {"rows": {kind: n}, "matches": [row dicts], "totals": {entity id: n}}:
+    at most `per_entity` matches per entity, in archive order, with the full count."""
+    orgs, people = entity_names(records)
+    rows = {k: 0 for k in MEMBERS.values()}
+    kept, totals = [], {}
+    for kind, r in read_nodes(path):
+        rows[kind] += 1
+        for eid, matched in node_matches(r["name"], kind, orgs, people):
+            totals[eid] = totals.get(eid, 0) + 1
+            if totals[eid] <= per_entity:
+                kept.append({"entity_id": eid, "node_id": str(r.get("node_id") or "").strip(),
+                             "kind": kind, "name": r["name"].strip(),
+                             "jurisdiction": (r.get("jurisdiction_description") or "").strip(),
+                             "countries": (r.get("countries") or "").strip(),
+                             "leak": (r.get("sourceID") or "").strip(),
+                             "valid_until": (r.get("valid_until") or "").strip(),
+                             "matched_on": matched})
+    return {"rows": rows, "matches": kept, "totals": totals}

@@ -39,7 +39,7 @@ offshore_leaks (entity_id TEXT, node_id TEXT, kind TEXT, name TEXT, jurisdiction
                 PRIMARY KEY (entity_id, node_id)) WITHOUT ROWID
 offshore_leaks_counts (entity_id TEXT PRIMARY KEY, total INTEGER) WITHOUT ROWID
 ```
-plus a `datasets` row `icij-offshore-leaks` (title, source URL, licence "ODbL 1.0 (database), CC BY-SA (contents)", `version` = GENERATED_ON date, `count` = matches, `imported_at`) and the stored `Last-Modified`. `jurisdiction` is `jurisdiction_description` for entities/others; officers and intermediaries have `countries` only. Replaced in one transaction per match run. At most 100 rows per entity (first by kind order entity, other, intermediary, officer, then node id); `offshore_leaks_counts` keeps the full number.
+plus a `datasets` row `icij-offshore-leaks` (title, source URL, licence "ODbL 1.0 (database), CC BY-SA (contents)", `version` = GENERATED_ON date, `count` = matches, `imported_at`) and the stored `Last-Modified`. `jurisdiction` is `jurisdiction_description` for entities/others; officers and intermediaries have `countries` only. Replaced in one transaction per match run. At most 100 rows per entity, the first in archive order (members read in the order entity, other, intermediary, officer; rows in each file come by node id); `offshore_leaks_counts` keeps the full number.
 
 ### 5. Re-match hook
 
