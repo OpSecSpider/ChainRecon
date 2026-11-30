@@ -14542,6 +14542,141 @@ check("shipped file: every vault-swap address names a listed Bitcoin vault, is n
       all(v.get("vault") in vaults223 and not v.get("current") and v.get("first_seen") and v.get("last_seen") for v in vs223)
       and {v.get("kind") for v in v212} <= {"vault-contract", "btc-vault", "btc-vault-swap"}, str(vs223[:2]))
 
+section("224. ICIJ archive: conditional download, 200 MB cap, member and column checks (add-icij-offshore-leaks 1.2)")
+import io as io224, zipfile as zipfile224, requests as requests224
+from chainrecon.labels import icij as icij224
+
+ICIJ_HEADERS = {
+    "nodes-entities.csv": "node_id,name,original_name,former_name,jurisdiction,jurisdiction_description,"
+                          "company_type,address,internal_id,incorporation_date,inactivation_date,"
+                          "struck_off_date,dorm_date,status,service_provider,ibcRUC,country_codes,"
+                          "countries,sourceID,valid_until,note",
+    "nodes-others.csv": "node_id,name,type,incorporation_date,struck_off_date,closed_date,jurisdiction,"
+                        "jurisdiction_description,countries,country_codes,sourceID,valid_until,note",
+    "nodes-intermediaries.csv": "node_id,name,status,internal_id,address,countries,country_codes,"
+                                "sourceID,valid_until,note",
+    "nodes-officers.csv": "node_id,name,countries,country_codes,sourceID,valid_until,note",
+    "nodes-addresses.csv": "node_id,address,name,countries,country_codes,sourceID,valid_until,note",
+    "relationships.csv": "node_id_start,node_id_end,rel_type,link,status,start_date,end_date,sourceID",
+}
+
+
+def icij_zip(rows=None, drop=(), headers=None, generated="20261126"):
+    """A small archive shaped like ICIJ's: rows[member] = list of dicts (missing columns empty)."""
+    rows, headers = rows or {}, dict(ICIJ_HEADERS, **(headers or {}))
+    buf = io224.BytesIO()
+    with zipfile224.ZipFile(buf, "w", zipfile224.ZIP_DEFLATED) as z:
+        if generated:
+            z.writestr(f"GENERATED_ON_{generated}.txt", "")
+        for member, head in headers.items():
+            if member in drop:
+                continue
+            cols = head.split(",")
+            out = io224.StringIO()
+            w = __import__("csv").writer(out, lineterminator="\n")
+            w.writerow(cols)
+            for r in rows.get(member, []):
+                w.writerow([r.get(c, "") for c in cols])
+            z.writestr(member, out.getvalue())
+    return buf.getvalue()
+
+
+class IcijResp:
+    def __init__(self, url, status=200, body=b"", headers=None):
+        self.url, self.status_code, self._body = url, status, body
+        self.headers = dict(headers or {})
+        if body and "Content-Length" not in self.headers:
+            self.headers["Content-Length"] = str(len(body))
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests224.HTTPError(f"{self.status_code} for {self.url}")
+
+    def iter_content(self, chunk_size=1):
+        for i in range(0, len(self._body), 4096):
+            yield self._body[i:i + 4096]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+ICIJ_SEEN = []          # (url, headers) of every request the ICIJ stub answered
+ICIJ_NEXT = []          # responses to give, in order
+
+
+def icij_get(url, headers=None, stream=False, timeout=None, **kw):
+    ICIJ_SEEN.append((url, dict(headers or {})))
+    if not ICIJ_NEXT:
+        raise requests224.ConnectionError("no ICIJ response prepared")
+    r = ICIJ_NEXT.pop(0)
+    if isinstance(r, Exception):
+        raise r
+    return r
+
+
+real224 = icij224.requests.get
+icij224.requests.get = icij_get
+LM224 = "Thu, 26 Nov 2026 16:14:55 GMT"
+GOOD224 = icij_zip({"nodes-entities.csv": [{"node_id": "10000001", "name": "GARANTEX EUROPE OÜ",
+                                             "sourceID": "Panama Papers"}]})
+try:
+    ICIJ_NEXT[:] = [IcijResp(icij224.URL, body=GOOD224, headers={"Last-Modified": LM224})]
+    got224 = icij224.download()
+    check("a first download stores the checked archive and its Last-Modified; no conditional header is sent",
+          got224 == (True, "archive built 2026-11-26") and icij224.archive_path().read_bytes() == GOOD224
+          and icij224.stored_last_modified() == LM224 and "If-Modified-Since" not in ICIJ_SEEN[-1][1]
+          and ICIJ_SEEN[-1][0] == "https://offshoreleaks-data.icij.org/offshoreleaks/csv/full-oldb.LATEST.zip",
+          f"{got224} {ICIJ_SEEN}")
+    ICIJ_NEXT[:] = [IcijResp(icij224.URL, status=304)]
+    got224b = icij224.download()
+    check("the next run asks with If-Modified-Since; 304 keeps the archive and says unchanged since the date",
+          got224b == (False, "unchanged since 2026-11-26") and ICIJ_SEEN[-1][1].get("If-Modified-Since") == LM224
+          and icij224.archive_path().read_bytes() == GOOD224, str(got224b))
+
+    def fails224(resp, words, limit=icij224.MAX_BYTES):
+        ICIJ_NEXT[:] = [resp]
+        try:
+            icij224.download(limit=limit)
+            return False
+        except (ValueError, requests224.RequestException) as e:
+            return (words in str(e) and icij224.archive_path().read_bytes() == GOOD224
+                    and not (icij224.archive_dir() / "full-oldb.zip.part").exists())
+
+    big224 = icij_zip({"nodes-officers.csv": [{"node_id": str(i), "name": "x" * 50} for i in range(3000)]})
+    check("a declared size over the cap is refused; the stored archive stays",
+          fails224(IcijResp(icij224.URL, body=b"x", headers={"Content-Length": str(300 * 1024 * 1024)}),
+                   "over the 200 MB cap"))
+    check("a body over the cap without Content-Length is cut off; the stored archive stays",
+          fails224(IcijResp(icij224.URL, body=big224, headers={"Content-Length": "0"}), "over the 0 MB cap",
+                   limit=len(big224) - 1))
+    check("a download that is not a zip is refused; the stored archive stays",
+          fails224(IcijResp(icij224.URL, body=b"<html>maintenance</html>"), "not a zip archive"))
+    check("an archive without nodes-officers.csv is refused, naming the member",
+          fails224(IcijResp(icij224.URL, body=icij_zip(drop=("nodes-officers.csv",))),
+                   "the archive has no nodes-officers.csv"))
+    check("a member without the sourceID column is refused, naming it",
+          fails224(IcijResp(icij224.URL, body=icij_zip(headers={"nodes-others.csv": "node_id,name,type"})),
+                   "nodes-others.csv has no sourceID column"))
+    check("an HTTP error and a network error keep the stored archive",
+          fails224(IcijResp(icij224.URL, status=503), "503")
+          and fails224(requests224.ConnectionError("no route to host"), "no route"))
+    check("a redirect away from offshoreleaks-data.icij.org is refused",
+          fails224(IcijResp("https://evil.example/full.zip", body=GOOD224), "redirected away"))
+    real_max224 = icij224.MEMBER_MAX
+    icij224.MEMBER_MAX = 1000
+    try:
+        check("a member above the uncompressed cap is refused before it is read",
+              fails224(IcijResp(icij224.URL, body=big224), "nodes-officers.csv is 0 MB uncompressed, over the 0 MB cap"))
+    finally:
+        icij224.MEMBER_MAX = real_max224
+    check("the archive's build date is read from GENERATED_ON_*.txt",
+          icij224.generated_on() == "2026-11-26")
+finally:
+    icij224.requests.get = real224
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
