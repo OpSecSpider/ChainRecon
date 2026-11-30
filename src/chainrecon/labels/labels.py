@@ -1080,8 +1080,13 @@ ETHERSCAN_MIXED = {"tagpacks", "wallet-attribution-csv"}
 
 def _kept(src: dict) -> str:
     """What a failed or empty download leaves in place for this source."""
+    return _kept_dataset(src["dataset"])
+
+
+def _kept_dataset(dataset: str) -> str:
+    """What a failed or empty download leaves in place for this dataset."""
     try:
-        prev = bulk.datasets().get(src["dataset"])
+        prev = bulk.datasets().get(dataset)
     except sqlite3.Error:
         prev = None
     if prev and prev.get("count"):

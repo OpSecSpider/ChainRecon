@@ -3,7 +3,7 @@
 ## 1. BitcoinHeist
 
 - [x] 1.1 `labels/bitcoinheist.py`: download to `.part` with the 300 MB cap and same-host redirects, member and header checks, the 1 GB member cap, stream parse keeping non-`white` rows, study prefix split, rows per design decisions 1–2, `.part` always deleted. Verify: selftest with a small fixture zip and stubbed HTTP — rows, family and study, latest date, invalid address skipped, oversize / not-a-zip / missing member / wrong header each fail and keep the previous dataset, `.part` gone in every case.
-- [ ] 1.2 `update-labels --bitcoinheist` (licence and citation line, count, skipped), `--bitcoinheist --drop`, `--drop` alone refused; plain `update-labels` does not touch the dataset. Verify: selftest — every scenario of "BitcoinHeist ransomware addresses on request"; HTTP stub that raises for UCI on a plain update; risk category `ransomware` for a `bitcoinheist`-only address.
+- [x] 1.2 `update-labels --bitcoinheist` (licence and citation line, count, skipped), `--bitcoinheist --drop`, `--drop` alone refused; plain `update-labels` does not touch the dataset. Verify: selftest — every scenario of "BitcoinHeist ransomware addresses on request"; HTTP stub that raises for UCI on a plain update; risk category `ransomware` for a `bitcoinheist`-only address.
 
 ## 2. Mining pools
 

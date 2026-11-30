@@ -15032,6 +15032,67 @@ finally:
     bulk229._reset()
 
 
+section("230. update-labels --bitcoinheist: licence, count, plain update keeps it, --drop; ransomware risk (add-bitcoinheist-and-mining-pools 1.2)")
+from chainrecon.labels import bitcoinheist as bh230, bulk as bulk230, domains as domains230, icij as icij230
+import chainrecon.cli as cli230
+dir230 = pathlib229.Path(tempfile.mkdtemp())
+real230 = (bulk230.DB_PATH, bulk230.HIDDEN_PATH, bh230.requests.get, labels.update, domains230.update_all,
+           icij230.refresh)
+bulk230.DB_PATH, bulk230.HIDDEN_PATH = dir230 / "bulk_labels.sqlite", dir230 / "hidden_labels.json"
+bulk230._reset()
+labels.update = lambda **kw: []
+domains230.update_all = lambda *a, **kw: []
+icij230.refresh = lambda fetch=False: []
+bh230.requests.get = icij_get
+
+
+def run230(*args):
+    return " ".join(CliRunner().invoke(cli230.app, ["update-labels", *args]).output.split())
+
+
+try:
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = [IcijResp(bh230.URL, body=bh_zip(BH_ROWS))]
+    first230 = run230("--bitcoinheist")
+    check("--bitcoinheist prints the licence and citation and the number of ransomware addresses",
+          "BitcoinHeist: CC BY 4.0; cite Akcora" in first230 and "DOI 10.24432/C5BG8V" in first230
+          and "(BTC, weak): 3 addresses" in first230
+          and "skipped 1 rows that are not valid Bitcoin addresses" in first230, first230[-600:])
+    labels._KNOWN.clear()
+    why230 = " ".join(CliRunner().invoke(cli230.app, ["labels", "why", BH_A]).output.split())
+    check("labels why shows the family, the dataset, the study as upstream and the licence",
+          "Ransomware: CryptoWall" in why230 and "bitcoinheist" in why230
+          and "BitcoinHeist (Padua study)" in why230 and "CC BY 4.0" in why230, why230[-800:])
+    cats230 = [c.get("category") for c in labels.risk_categories(BH_A)]
+    check("an address with only a bitcoinheist label gets the ransomware risk category",
+          "ransomware" in cats230 and labels.risk_score(BH_A) > 0, str(cats230))
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = [requests224.ConnectionError("must not be asked")]
+    plain230 = run230()
+    check("a plain update-labels does not contact UCI and keeps the bitcoinheist labels",
+          not ICIJ_SEEN and "BitcoinHeist" not in plain230
+          and (bulk230.datasets().get("bitcoinheist") or {}).get("count") == 3, plain230[-300:])
+    ICIJ_NEXT[:] = [requests224.ConnectionError("no route to host")]
+    fail230 = run230("--bitcoinheist")
+    check("a failed download prints the error and keeps the previous labels",
+          "no route to host; kept the previous copy (3 addresses" in fail230
+          and (bulk230.datasets().get("bitcoinheist") or {}).get("count") == 3, fail230[-400:])
+    nodrop230 = CliRunner().invoke(cli230.app, ["update-labels", "--drop"])
+    ICIJ_SEEN.clear()
+    drop230 = run230("--bitcoinheist", "--drop")
+    labels._KNOWN.clear()
+    check("--drop alone is refused; --bitcoinheist --drop removes labels and dataset row and downloads nothing",
+          nodrop230.exit_code == 2 and "only with --icij or --bitcoinheist" in nodrop230.output
+          and "BitcoinHeist: deleted 3 stored ransomware addresses" in drop230 and not ICIJ_SEEN
+          and "bitcoinheist" not in bulk230.datasets() and "Updating label database" not in drop230
+          and not (labels.lookup(BH_A) or {}).get("name"), drop230)
+finally:
+    (bulk230.DB_PATH, bulk230.HIDDEN_PATH, bh230.requests.get, labels.update, domains230.update_all,
+     icij230.refresh) = real230
+    bulk230._reset()
+    labels._KNOWN.clear()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
