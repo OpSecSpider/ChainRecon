@@ -29,7 +29,8 @@ ALL_CHAINS = sorted(EVM_CHAINS | NON_EVM)
 
 SYMBOL = {"eth": "ETH", "bsc": "BNB", "polygon": "MATIC", "arbitrum": "ETH",
           "optimism": "ETH", "base": "ETH", "btc": "BTC", "ltc": "LTC", "doge": "DOGE", "tron": "TRX", "sol": "SOL",
-          "ton": "TON", "xrp": "XRP"}
+          "ton": "TON", "xrp": "XRP",
+          "linea": "ETH", "mantle": "MNT", "sonic": "S", "unichain": "ETH", "celo": "CELO"}
 
 EXPLORER = {
     "eth": "https://etherscan.io/address/{}", "bsc": "https://bscscan.com/address/{}",
@@ -39,6 +40,9 @@ EXPLORER = {
     "doge": "https://blockchair.com/dogecoin/address/{}", "tron": "https://tronscan.org/#/address/{}",
     "sol": "https://solscan.io/account/{}", "ton": "https://tonviewer.com/{}",
     "xrp": "https://xrpscan.com/account/{}",
+    "linea": "https://lineascan.build/address/{}", "mantle": "https://mantlescan.xyz/address/{}",
+    "sonic": "https://sonicscan.org/address/{}", "unichain": "https://uniscan.xyz/address/{}",
+    "celo": "https://celoscan.io/address/{}",
 }
 
 TX_EXPLORER = {
@@ -49,6 +53,9 @@ TX_EXPLORER = {
     "doge": "https://blockchair.com/dogecoin/transaction/{}", "tron": "https://tronscan.org/#/transaction/{}",
     "sol": "https://solscan.io/tx/{}", "ton": "https://tonviewer.com/transaction/{}",
     "xrp": "https://xrpscan.com/tx/{}",
+    "linea": "https://lineascan.build/tx/{}", "mantle": "https://mantlescan.xyz/tx/{}",
+    "sonic": "https://sonicscan.org/tx/{}", "unichain": "https://uniscan.xyz/tx/{}",
+    "celo": "https://celoscan.io/tx/{}",
 }
 
 _UPSTREAM_ERRORS = (etherscan.EtherscanError, bitcoin.BitcoinError,
@@ -207,6 +214,34 @@ def _tx_key(tx: dict, internal: bool):
                  (tx.get("to") or "").lower(), str(tx.get("value", "")))
 
 
+# A chain whose native coin is also an ERC-20 contract. On Celo, CELO sent through
+# the token interface (a contract call with value 0) is only an ERC-20 Transfer event:
+# txlist shows value 0 and no internal row. Plain CELO sends make no event. So the
+# native history there is txlist + txlistinternal + this contract's tokentx rows not
+# already in the first two, and the all-token history leaves the contract out
+# (add-free-evm-chains decision 6, checked on chain 2026-11-30).
+NATIVE_TOKEN = {"celo": "0x471ece3750da237f93b8e339c536989b8978a438"}
+
+
+def _native_token_row(tx: dict, chain: str) -> Optional[Dict]:
+    """A tokentx row of the chain's native-coin contract as a native row."""
+    r = _token_row(tx, chain, NATIVE_TOKEN[chain])
+    if r is None or not r["value"] > 0:
+        return None
+    return {"from": r["from"], "to": r["to"], "value": r["value"],
+            "timestamp": r["timestamp"], "hash": r["hash"], "symbol": symbol(chain)}
+
+
+def _same_move(row: Dict):
+    return (row.get("hash", ""), row.get("from", ""), row.get("to", ""), round(row.get("value", 0.0), 12))
+
+
+def _add_native_token(rows: List[Dict], extra: List[Dict]) -> List[Dict]:
+    """`extra` rows (native-coin contract events) not already a native or internal row."""
+    have = {_same_move(r) for r in rows}
+    return rows + [r for r in extra if _same_move(r) not in have]
+
+
 def _counts(row: Dict, me: str, threshold: float) -> bool:
     """Whether a native row counts toward --limit: the address's own sends whatever
     the value, anything else at or above the dust threshold."""
@@ -355,6 +390,15 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
             rows += got
             hist.pages = max(hist.pages, info["pages"])
             hist.cut = hist.cut or info["cut"]
+        if chain in NATIVE_TOKEN:
+            con = NATIVE_TOKEN[chain]
+            got, info = _evm_forward(lambda a, c, limit, **kw: etherscan.get_token_txs(
+                                         a, c, limit=limit, contract=con, **kw),
+                                     address, chain, limit, pages,
+                                     build=lambda tx: _native_token_row(tx, chain), key=_token_key)
+            rows = _add_native_token(rows, got)
+            hist.pages = max(hist.pages, info["pages"])
+            hist.cut = hist.cut or info["cut"]
         hist.complete = False           # a start-of-history slice, never the whole of it
     else:
         pages = history_pages()
@@ -369,13 +413,20 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
                              build=lambda tx: _evm_row(tx, chain, True),
                              key=lambda tx: _tx_key(tx, True), counts=counts)
         rows = normal + inner
-        hist.pages = max(a["pages"], b["pages"])
-        hist.dust = a["dust"] + b["dust"]
-        hist.cut = a["cut"] or b["cut"]
-        hist.complete = a["complete"] and b["complete"]
-        blocks = [x for x in (a["oldest_block"], b["oldest_block"]) if x is not None]
+        infos = [a, b]
+        if chain in NATIVE_TOKEN:
+            extra, c = _evm_list(etherscan.get_token_txs, address, chain, limit, pages, since,
+                                 build=lambda tx: _native_token_row(tx, chain), key=_token_key,
+                                 counts=counts, contract=NATIVE_TOKEN[chain])
+            rows = _add_native_token(rows, extra)
+            infos.append(c)
+        hist.pages = max(i["pages"] for i in infos)
+        hist.dust = sum(i["dust"] for i in infos)
+        hist.cut = any(i["cut"] for i in infos)
+        hist.complete = all(i["complete"] for i in infos)
+        blocks = [i["oldest_block"] for i in infos if i["oldest_block"] is not None]
         hist.oldest_block = min(blocks) if blocks else None
-        blocks = [x for x in (a["newest_block"], b["newest_block"]) if x is not None]
+        blocks = [i["newest_block"] for i in infos if i["newest_block"] is not None]
         hist.newest_block = max(blocks) if blocks else None
     hist.rows = len(rows)
     stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
@@ -441,8 +492,13 @@ def _evm_token(address: str, chain: str, contract: Optional[str], limit: int,
     fake-token rows like the native lists (see `_evm_list`), up to HISTORY_PAGES;
     every row is returned, the History says how far the read got."""
     want = (contract or "").lower()
+    native = "" if want else NATIVE_TOKEN.get(chain, "")    # read with the native coin instead
+
+    def build(tx):
+        row = _token_row(tx, chain, want)
+        return None if row is None or (native and row["contract"] == native) else row
     rows, info = _evm_list(etherscan.get_token_txs, address, chain, limit, history_pages(), since,
-                           build=lambda tx: _token_row(tx, chain, want), key=_token_key,
+                           build=build, key=_token_key,
                            counts=_token_counter(address, chain), contract=want or None)
     stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
     hist = History(pages=info["pages"], rows=len(rows), dust=info["dust"],

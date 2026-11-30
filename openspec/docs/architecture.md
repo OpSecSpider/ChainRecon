@@ -247,6 +247,20 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   of every counterparty view; `funder.funding_chain` ends at a block reward
   ("newly mined coins"); `verify` counts them as received.
 
+- **Free-tier EVM chains** (`add-free-evm-chains`, phase-4 item 4.9). Linea
+  59144, Mantle 5000, Sonic 146, Unichain 130, Celo 42220 in `config.CHAINS`;
+  `addresses.validate` and `hacks.ADDRESS_CHAINS` take EVM names from there, and
+  a selftest fails when an EVM chain lacks a symbol, explorer, dust level or
+  price id. Etherscan's "Community Free API Limit reached. Resets …" is an
+  `EtherscanError` naming the chain and the reset (or, when that time has
+  passed, "spent again since its reset"), never retried or cached
+  (`config.SHARED_QUOTA_CHAINS` only labels `chains`). On Celo
+  (`chains.NATIVE_TOKEN`) native history is txlist + txlistinternal + tokentx of
+  the CELO contract, a token row kept only when no native row has the same hash,
+  sender, receiver and amount; the all-token history leaves the contract out.
+  Unbounded Etherscan lists ask up to block 9,999,999,999 (`etherscan.OPEN_END`):
+  the old 99,999,999 hid every Mantle row past block 100M.
+
 - **XRP Ledger** (`add-xrp-chain`, phase-4 item 4.9). `fetchers/xrpl.py` reads
   `account_info`, `account_lines`, `account_tx` (marker paging), `server_info`
   (reserve) over JSON-RPC from xrplcluster.com, or `CHAINRECON_XRPL_URL` (an
@@ -414,7 +428,7 @@ and filters still read the type).
 
 | Chain | Fetcher | Host | Key |
 |---|---|---|---|
-| eth, bsc, polygon, arbitrum, optimism, base | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan |
+| eth, bsc, polygon, arbitrum, optimism, base, linea, mantle, sonic, unichain, celo | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan; linea/celo share a daily free quota |
 | btc, ltc | `bitcoin.py` (Esplora) | mempool.space, litecoinspace.org | none |
 | doge | `bitcoin.py` (BlockCypher) | api.blockcypher.com | none, ~100 calls/hour |
 | tron | `tron.py` | api.trongrid.io | `TRONGRID_API_KEY`, optional |

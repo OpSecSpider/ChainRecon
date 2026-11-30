@@ -10,7 +10,9 @@ returns is raised (and never cached); only "No transactions found" is empty.
 """
 import json
 import sqlite3
+import re
 import time
+from datetime import datetime, timezone
 from typing import List, Dict, Optional
 
 import requests
@@ -107,6 +109,26 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
         if "rate limit" in said.lower() and _tries < 4:
             time.sleep(1 + _tries)
             return _call(chain, params, cache_age, _tries + 1, cache)
+        if "free api limit reached" in said.lower():
+            # a shared daily allowance for every free key on this chain; it does not
+            # clear in seconds, so no retry (add-free-evm-chains decision 5)
+            m = re.search(r"Resets\s+(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)(?::\d\d)?\s*UTC", said)
+            until = "until Etherscan's next daily reset"
+            if m:
+                at = f"{m.group(1)} {m.group(2)} UTC"
+                try:
+                    when = datetime.strptime(at, "%Y-%m-%d %H:%M UTC").replace(tzinfo=timezone.utc)
+                except ValueError:
+                    when = None
+                # the named reset can lie in the past: the allowance refilled and was
+                # spent again by other free keys (seen live 2026-11-30)
+                until = (f"until {at}" if when is None or when > datetime.now(timezone.utc)
+                         else f"again since its reset at {at}, until Etherscan's next daily reset")
+            raise EtherscanError(
+                f"Etherscan's shared free quota for {chain} is spent {until}: every free key "
+                f"shares one daily allowance on {chain}. Wait for the reset or use a paid "
+                "Etherscan API plan (https://etherscan.io/apis). ChainRecon cannot read "
+                f"{chain} until then — it is not that the wallet is empty.")
         if "not supported for this chain" in said:
             raise EtherscanError(
                 f"Etherscan's free plan does not cover {chain}: its history needs a paid "
@@ -143,18 +165,24 @@ def maybe_full(n: int, asked: int) -> bool:
     return n >= asked or n * 10 >= asked * 9
 
 
+OPEN_END = "9999999999"     # no block bound: above every chain's height (Sei is near 250M)
+
+
 def _history(action: str, address: str, chain: str, limit: int, sort: str,
              startblock: Optional[int], endblock: Optional[int],
              contract: Optional[str] = None, cache: bool = True) -> List[dict]:
-    """One page of an account list. With no block bounds the query is exactly the
-    one ChainRecon always sent, so HTTP-cache keys of earlier reads stay valid;
+    """One page of an account list. With no block bounds the query is the same
+    every time (endblock OPEN_END), so HTTP-cache keys stay valid between reads;
     later pages narrow the block range instead of asking for page 2 (the cursor
     survives any number of pages, Etherscan's page×offset cap does not).
     contract (token lists only) adds Etherscan's contractaddress filter."""
     params = {
         "module": "account", "action": action, "address": address,
         "startblock": str(int(startblock)) if startblock is not None else "0",
-        "endblock": str(int(endblock)) if endblock is not None else "99999999",
+        # an open end: 99,999,999 used to be, but Mantle is past block 103M and Etherscan
+        # applies the bound there, so a newer history answered "No transactions found"
+        # (add-free-evm-chains 3.1, seen live 2026-11-30)
+        "endblock": str(int(endblock)) if endblock is not None else OPEN_END,
         "page": "1", "offset": str(max(1, min(int(limit), MAX_OFFSET))), "sort": sort,
     }
     if contract:

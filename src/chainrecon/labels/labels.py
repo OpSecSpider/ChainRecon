@@ -261,9 +261,11 @@ OFAC_ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton", "xrp")
 ETHLABELS_CHAINS: Dict[int, tuple] = {
     1: ("eth", "etherscan.io"), 56: ("bsc", "bscscan.com"), 137: ("polygon", "polygonscan.com"),
     42161: ("arbitrum", "arbiscan.io"), 10: ("optimism", "optimistic.etherscan.io"),
-    8453: ("base", "basescan.org"),
+    8453: ("base", "basescan.org"), 59144: ("linea", "lineascan.build"),
+    5000: ("mantle", "mantlescan.xyz"), 146: ("sonic", "sonicscan.org"),
+    130: ("unichain", "uniscan.xyz"), 42220: ("celo", "celoscan.io"),
 }
-ETHLABELS_UNTRACED = {43114: "avalanche", 480: "worldchain", 42220: "celo", 100: "gnosis"}
+ETHLABELS_UNTRACED = {43114: "avalanche", 480: "worldchain", 100: "gnosis"}
 # Etherscan label slug → ChainRecon type. Only slugs that name a category map;
 # the hundreds of service names (bitget, deribit, 0x-protocol…) stay `unknown`
 # with their name: most of their rows are deposit addresses without the
@@ -297,6 +299,7 @@ ETHERSCAN_OPT_IN = "Etherscan-derived; run update-labels --etherscan-derived to 
 WA_ETHERSCAN = {"etherscan-labels"}
 _ETHERSCAN_LABEL_PAGE = re.compile(
     r"(?:etherscan\.io|bscscan\.com|polygonscan\.com|arbiscan\.io|basescan\.org|"
+    r"lineascan\.build|mantlescan\.xyz|sonicscan\.org|uniscan\.xyz|celoscan\.io|"
     r"ftmscan\.com|snowtrace\.io)/(?:accounts/label|labelcloud|tokens/label)", re.I)
 
 
@@ -310,7 +313,8 @@ def _etherscan_tag(pack_name: str, source: str) -> bool:
 WA_NETWORKS = {"ethereum": "eth", "bsc": "bsc", "polygon": "polygon", "arbitrum": "arbitrum",
                "optimism": "optimism", "base": "base", "tron": "tron", "bitcoin": "btc",
                "litecoin": "ltc", "dogecoin": "doge", "solana": "sol", "ton": "ton", "ripple": "xrp",
-               "xrp": "xrp"}
+               "xrp": "xrp", "linea": "linea", "mantle": "mantle", "sonic": "sonic",
+               "unichain": "unichain", "celo": "celo"}
 # wallet-attribution category → ChainRecon type. `sanctioned` never makes an
 # address sanctioned (decision 12); darknet, terrorism, extremism, mev and
 # entity keep their name with type unknown until the risk engine adds types.

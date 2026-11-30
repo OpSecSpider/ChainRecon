@@ -90,7 +90,7 @@ chainrecon serve                               # web UI at http://127.0.0.1:8000
 
 | | Needed? | How to get it |
 |---|---|---|
-| **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base) | **Required** | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon and Arbitrum. BSC, Optimism and Base need a paid Etherscan plan; on a free key ChainRecon says so instead of showing an empty wallet. |
+| **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base, Linea, Mantle, Sonic, Unichain, Celo) | **Required** | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon, Arbitrum, Mantle, Sonic and Unichain. Linea and Celo are free too, but every free key shares one daily allowance per chain there, and it is often spent within hours of Etherscan's 00:00 UTC reset. BSC, Optimism and Base need a paid Etherscan plan. In both cases ChainRecon says so instead of showing an empty wallet. |
 | **Bitcoin, Litecoin, Dogecoin, Tron, Solana, TON, XRP** | **Not required** | Work out of the box via public endpoints. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. XRP reads xrplcluster.com, whose quota allows about 1,400 transactions a minute: ChainRecon reads 200 a page, 9 seconds apart. |
 
 ```bash
@@ -133,6 +133,7 @@ the number either way.
 | Chain | `--chain` | Data source | Model |
 |---|---|---|---|
 | Ethereum, BSC, Polygon, Arbitrum, Optimism, Base | `eth` `bsc` `polygon` `arbitrum` `optimism` `base` | Etherscan v2 (BSC, Optimism, Base: paid plan) | account |
+| Linea (ETH), Mantle (MNT), Sonic (S), Unichain (ETH), Celo (CELO) | `linea` `mantle` `sonic` `unichain` `celo` | Etherscan v2 (Linea, Celo: shared daily free quota) | account |
 | Bitcoin | `btc` | mempool.space | UTXO |
 | Litecoin | `ltc` | litecoinspace.org | UTXO |
 | Dogecoin | `doge` | BlockCypher | UTXO |
@@ -863,8 +864,14 @@ transfer into a known bridge the tool searches every other supported chain for
 an inbound transfer to that address of a similar amount (bridges take a fee)
 within a time window. Matches are reported with amount and delay — a strong
 **lead, not proof**. Recognised bridges: Wormhole, the canonical Optimism /
-Arbitrum / Base bridges, Across, Synapse and Celer cBridge (extend the
-`"bridge"` entries in `labels/known.json`).
+Arbitrum / Base bridges, the L1 bridges of Linea, Mantle, Unichain, Celo and
+Sonic (from each project's own contract list), Across, Synapse and Celer
+cBridge (extend the `"bridge"` entries in `labels/known.json`).
+
+On Celo the native coin is also an ERC-20 token (CELO at 0x471E…a438). CELO
+moved by a contract through that token shows only as a token transfer, so
+Celo's native history reads the token's transfers too and keeps each move
+once; `tokens` does not list CELO a second time.
 
 ### THORChain swaps (cross-chain links)
 

@@ -1293,7 +1293,7 @@ try:
     check("any other Etherscan error is raised too", "Invalid API Key" in said, said)
     es27._cache_put("eth:" + "&".join(f"{k}={v}" for k, v in sorted({
         "chainid": 1, "module": "account", "action": "txlist", "address": "0x" + "30" * 20,
-        "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000", "sort": "desc"}.items())),
+        "startblock": "0", "endblock": "9999999999", "page": "1", "offset": "1000", "sort": "desc"}.items())),
         NOT_ON_PLAN)
     answers27[:] = [{"status": "1", "message": "OK", "result": [{"hash": "0xok"}]}]
     check("an error cached by an older version is not served",
@@ -4898,7 +4898,7 @@ try:
     config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL = os.path.join(tmp72, "cache.sqlite"), True, 0
     A72 = "0x" + "72" * 20
     today72 = {"chainid": config72.CHAINS["eth"], "apikey": "k72", "module": "account", "address": A72,
-               "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000", "sort": "desc"}
+               "startblock": "0", "endblock": "9999999999", "page": "1", "offset": "1000", "sort": "desc"}
     es72.get_txs(A72, "eth", 1000)
     es72.get_internal_txs(A72, "eth", 1000)
     check("page 1 of txlist / txlistinternal sends exactly today's query",
@@ -5401,7 +5401,7 @@ try:
     A82 = "0x" + "82" * 20
     USDT82 = "0xdac17f958d2ee523a2206206994597c13d831ec7"
     today82 = {"chainid": config72.CHAINS["eth"], "apikey": "k82", "module": "account", "action": "tokentx",
-               "address": A82, "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000",
+               "address": A82, "startblock": "0", "endblock": "9999999999", "page": "1", "offset": "1000",
                "sort": "desc"}
     es72.get_token_txs(A82, "eth", limit=1000)
     es72.get_token_txs(A82, "eth", 1000)
@@ -16062,6 +16062,290 @@ check("a Binance XRP reserve wallet is found by its classic address and by an X-
 check("canonical spelling: an X-address → classic, TON → UQ…, others unchanged",
       addr235.canonical(x235, "xrp") == EX237 and addr235.canonical(EX237, "xrp") == EX237
       and addr235.canonical("0xAbC", "eth") == "0xAbC")
+
+
+
+section("243. Free-tier EVM chains: Linea, Mantle, Sonic, Unichain, Celo wired like the other EVM chains (add-free-evm-chains 1.1)")
+from chainrecon import config as cfg243, chains as ch243, addresses as addr243, hacks as hacks243
+NEW243 = {"linea": (59144, "ETH", "lineascan.build"), "mantle": (5000, "MNT", "mantlescan.xyz"),
+          "sonic": (146, "S", "sonicscan.org"), "unichain": (130, "ETH", "uniscan.xyz"),
+          "celo": (42220, "CELO", "celoscan.io")}
+A243 = "0x" + "ab" * 20
+check("the five chains have their Etherscan V2 chainids and are EVM chains",
+      all(cfg243.CHAINS.get(n) == v[0] and ch243.is_evm(n) and n in ch243.ALL_CHAINS for n, v in NEW243.items()))
+check("each new chain has its native symbol and explorer links for addresses and transactions",
+      all(ch243.SYMBOL[n] == v[1] and ch243.EXPLORER[n].format(A243) == f"https://{v[2]}/address/{A243}"
+          and ch243.TX_EXPLORER[n].format("0x1") == f"https://{v[2]}/tx/0x1" for n, v in NEW243.items()))
+check("every EVM chain in config.CHAINS appears in each per-chain map of chains.py (no half-wired chain)",
+      not [n for n in cfg243.CHAINS for m in (ch243.SYMBOL, ch243.EXPLORER, ch243.TX_EXPLORER) if n not in m])
+check("0x addresses validate on the new chains and a short or non-hex one is refused",
+      all(addr243.validate(A243, n)[0] and not addr243.validate("0x12", n)[0]
+          and not addr243.validate("0x" + "zz" * 20, n)[0] for n in NEW243))
+check("incident address blocks may name the new chains (EVM list taken from config.CHAINS)",
+      all(n in hacks243.ADDRESS_CHAINS for n in NEW243) and "ton" in hacks243.ADDRESS_CHAINS
+      and "xrp" not in hacks243.ADDRESS_CHAINS)
+check("Linea and Celo are marked as under the shared daily quota, none of the new chains as paid",
+      cfg243.SHARED_QUOTA_CHAINS == {"linea", "celo"} and not (set(NEW243) & cfg243.PAID_PLAN_CHAINS))
+import io as io243, contextlib as cl243
+from chainrecon import cli as cli243
+out243 = io243.StringIO()
+with cl243.redirect_stdout(out243):
+    cli243.console.file = out243
+    try:
+        cli243.chains()
+    finally:
+        cli243.console.file = sys.stdout
+text243 = out243.getvalue()
+check("`chainrecon chains` lists the new chains, the quota note on Linea and Celo, and XRP",
+      all(n in text243 for n in NEW243) and text243.count("free, shared daily quota") == 2
+      and "xrp" in text243, text243)
+
+
+
+section("244. Etherscan's shared daily free quota is said with its reset time, not retried, not cached (add-free-evm-chains 1.2)")
+from chainrecon import config as config244
+from chainrecon.fetchers import etherscan as es244
+class Resp244:
+    def __init__(self, payload): self.payload = payload
+    def raise_for_status(self): pass
+    def json(self): return self.payload
+QUOTA244 = {"status": "0", "message": "NOTOK",
+            "result": "Community Free API Limit reached. Resets 2099-11-30 00:00:00 UTC. For higher, "
+                      "uninterrupted limits, please upgrade to a paid plan."}
+answers244, asked244 = [], []
+def get244(url, params=None, timeout=30):
+    asked244.append(dict(params or {}))
+    return Resp244(answers244.pop(0))
+real244 = (es244.requests.get, config244.ETHERSCAN_API_KEY, es244.time.sleep)
+es244.requests.get, config244.ETHERSCAN_API_KEY, es244.time.sleep = get244, "selftest-key", (lambda s: None)
+W244 = "0x" + "44" * 20
+def err244(fn):
+    try:
+        fn()
+        return "no error"
+    except es244.EtherscanError as e:
+        return str(e)
+try:
+    answers244[:] = [QUOTA244, QUOTA244, QUOTA244]
+    said244 = err244(lambda: es244.get_txs(W244, "linea"))
+    check("the spent shared quota names the chain and the reset time, and says the wallet is not empty",
+          "shared free quota for linea" in said244 and "until 2099-11-30 00:00 UTC" in said244
+          and "not that the wallet is empty" in said244, said244)
+    check("the quota answer was asked once, not retried", len(asked244) == 1 and asked244[0]["chainid"] == 59144,
+          str(asked244))
+    answers244[:] = [{"status": "1", "message": "OK", "result": "2000000000000000000"}]
+    check("the quota answer was not cached: the next read asks again and gets the balance",
+          es244.get_balance(W244, "linea") == 2.0 and len(asked244) == 2)
+    answers244[:] = [{"status": "0", "message": "NOTOK", "result": "Community Free API Limit reached. Resets 2026-11-30 00:00:00 UTC."}]
+    said244p = err244(lambda: es244.get_balance("0x" + "48" * 20, "linea"))
+    check("a reset time already past is said as spent again since that reset, until the next one",
+          "spent again since its reset at 2026-11-30 00:00 UTC, until Etherscan's next daily reset" in said244p, said244p)
+    answers244[:] = [{"status": "0", "message": "NOTOK", "result": "Community Free API Limit reached."}]
+    said244b = err244(lambda: es244.get_balance("0x" + "45" * 20, "celo"))
+    check("without a reset time in the answer the error still names the chain and the daily reset",
+          "shared free quota for celo" in said244b and "daily reset" in said244b, said244b)
+    answers244[:] = [{"status": "0", "message": "NOTOK",
+                      "result": "Free API access is not supported for this chain. Please upgrade your api plan."}]
+    said244c = err244(lambda: es244.get_balance("0x" + "46" * 20, "base"))
+    check("the paid-plan refusal is unchanged", "free plan does not cover base" in said244c and "quota" not in said244c,
+          said244c)
+    check("no API key in any of the errors", "selftest-key" not in said244 + said244b + said244c)
+finally:
+    es244.requests.get, config244.ETHERSCAN_API_KEY, es244.time.sleep = real244
+
+
+
+section("245. Free-tier EVM chains: dust, prices, token chains; CELO moved through its token contract read once as native CELO (add-free-evm-chains 1.3)")
+from chainrecon import chains as ch245, config as cfg245, spam as spam245, prices as prices245, assets as assets245
+from chainrecon.fetchers import etherscan as es245
+check("dust levels: 0.002 ETH on Linea and Unichain, 10 MNT, 100 S, 50 CELO",
+      [spam245.dust_threshold(c) for c in ("linea", "unichain", "mantle", "sonic", "celo")] == [0.002, 0.002, 10.0, 100.0, 50.0])
+check("native prices: ETH on Linea and Unichain, CoinGecko mantle, sonic-3, celo; DefiLlama chain names",
+      [prices245._COINGECKO_NATIVE[c] for c in ("linea", "unichain", "mantle", "sonic", "celo")]
+      == ["ethereum", "ethereum", "mantle", "sonic-3", "celo"]
+      and all(prices245._LLAMA_CHAIN[c] == c for c in ("linea", "mantle", "sonic", "unichain", "celo")))
+check("every EVM chain has a dust level, a CoinGecko native id, a DefiLlama name and token support",
+      not [c for c in cfg245.CHAINS for m in (spam245.DUST, prices245._COINGECKO_NATIVE, prices245._LLAMA_CHAIN)
+           if c not in m] and set(cfg245.CHAINS) <= assets245.TOKEN_CHAINS)
+ME245, A245, B245, POOL245 = "0x" + "45" * 20, "0x" + "a1" * 20, "0x" + "b2" * 20, "0x" + "c3" * 20
+CELO245 = "0x471EcE3750Da237f93B8E339c536989b8978a438"
+E18 = 10 ** 18
+def tx245(h, f, t, v, blk, **kw):
+    return {"hash": h, "from": f, "to": t, "value": str(v), "timeStamp": str(1_790_000_000 + blk),
+            "blockNumber": str(blk), "isError": "0", **kw}
+NORMAL245 = [tx245("0x01", A245, ME245, 300 * E18, 10),             # plain CELO in: no token event
+             tx245("0x02", ME245, POOL245, 0, 11),                   # contract call moving CELO by the token
+             tx245("0x03", ME245, B245, 120 * E18, 12)]              # plain send that also emitted an event
+TOKEN245 = [tx245("0x02", ME245, B245, 80 * E18, 11, contractAddress=CELO245, tokenSymbol="CELO",
+                  tokenName="Celo native asset", tokenDecimal="18"),
+            tx245("0x03", ME245, B245, 120 * E18, 12, contractAddress=CELO245, tokenSymbol="CELO",
+                  tokenName="Celo native asset", tokenDecimal="18"),
+            tx245("0x04", POOL245, ME245, 5 * E18, 13, contractAddress=CELO245, tokenSymbol="CELO",
+                  tokenName="Celo native asset", tokenDecimal="18"),
+            tx245("0x05", A245, ME245, 7 * 10 ** 6, 14, contractAddress="0x" + "d4" * 20, tokenSymbol="USDC",
+                  tokenName="USDC", tokenDecimal="6")]
+asked245 = []
+def list245(rows, name):
+    def get(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
+        asked245.append((name, chain, contract))
+        out = [r for r in rows if not contract or r.get("contractAddress", "").lower() == contract.lower()]
+        out = [r for r in out if (endblock is None or int(r["blockNumber"]) <= endblock)
+               and (startblock is None or int(r["blockNumber"]) >= startblock)]
+        return sorted(out, key=lambda r: int(r["blockNumber"]), reverse=(sort == "desc"))[:limit]
+    return get
+saved245 = (es245.get_txs, es245.get_internal_txs, es245.get_token_txs, ch245.USE_STORE, ch245.HISTORY_PAGES)
+try:
+    ch245.USE_STORE, ch245.HISTORY_PAGES = False, 5
+    es245.get_txs, es245.get_internal_txs = list245(NORMAL245, "txlist"), list245([], "internal")
+    es245.get_token_txs = list245(TOKEN245, "tokentx")
+    rows245, hist245 = ch245._evm_native(ME245, "celo", 1000)
+    moves245 = sorted((r["hash"], r["from"], r["to"], r["value"]) for r in rows245 if r["value"] > 0)
+    check("Celo native history: plain CELO, CELO moved through the token contract, and a send seen in both lists once",
+          moves245 == [("0x01", A245, ME245, 300.0), ("0x02", ME245, B245, 80.0),
+                       ("0x03", ME245, B245, 120.0), ("0x04", POOL245, ME245, 5.0)], str(moves245))
+    check("the token-contract rows are native rows: symbol CELO, no contract",
+          all(r["symbol"] == "CELO" and not r.get("contract") for r in rows245))
+    check("the token list was asked only for the CELO contract",
+          [a for a in asked245 if a[0] == "tokentx"] == [("tokentx", "celo", CELO245.lower())], str(asked245))
+    check("the read is complete: every list ended on a short page", hist245.complete and not hist245.cut)
+    old245, _ = ch245._evm_native(ME245, "celo", 1000, oldest=True)
+    check("a start-of-history read on Celo also adds the token-contract moves once",
+          sorted(r["hash"] for r in old245 if r["value"] > 0) == ["0x01", "0x02", "0x03", "0x04"],
+          str([(r["hash"], r["value"]) for r in old245]))
+    asked245.clear()
+    toks245, _ = ch245._evm_token(ME245, "celo", None, 1000)
+    check("Celo all-token history leaves the CELO contract out (it is native history) and keeps other tokens",
+          [(r["hash"], r["symbol"]) for r in toks245] == [("0x05", "USDC")], str(toks245))
+    one245, _ = ch245._evm_token(ME245, "celo", CELO245, 1000)
+    check("asking for the CELO contract by name still gives its rows", len(one245) == 3)
+    asked245.clear()
+    eth245, _ = ch245._evm_native(ME245, "mantle", 1000)
+    check("on other chains native history reads no token list",
+          not [a for a in asked245 if a[0] == "tokentx"] and sorted(r["hash"] for r in eth245) == ["0x01", "0x02", "0x03"])
+finally:
+    es245.get_txs, es245.get_internal_txs, es245.get_token_txs, ch245.USE_STORE, ch245.HISTORY_PAGES = saved245
+
+
+
+section("246. Free-tier EVM chains in label sources: eth-labels chainids, wallet-attribution, OpenSanctions, OKX and Binance PoR (add-free-evm-chains 2.1)")
+from chainrecon.labels import labels as lab246, opensanctions as os246, bulk as bulk246
+import json as json246, pathlib as pl246, sys as sys246
+A246 = "0x" + "46" * 20
+src246 = next(s for s in lab246.SOURCES if s["dataset"] == "eth-labels")
+csv246 = "address,chainId,label,nameTag\n" + "".join(
+    f"{'0x' + f'{i:02x}' * 20},{cid},exchange,Ex {cid}\n"
+    for i, cid in enumerate((59144, 5000, 146, 130, 42220, 43114), start=1))
+rows246, note246 = lab246._ethlabels_rows(csv246, src246, "2026-11-30")
+check("eth-labels rows on Linea, Mantle, Sonic, Unichain, Celo are kept with their chain and explorer; Avalanche is still skipped",
+      sorted(r["chain"] for r in rows246) == ["celo", "linea", "mantle", "sonic", "unichain"]
+      and any("lineascan.build" in r["upstream"] for r in rows246) and "avalanche 1" in note246, note246)
+check("a GraphSense tag citing a new chain's Etherscan label page counts as Etherscan-derived",
+      lab246._etherscan_tag("x", "https://lineascan.build/accounts/label/binance")
+      and lab246._etherscan_tag("x", "https://celoscan.io/labelcloud")
+      and not lab246._etherscan_tag("x", "https://example.org/celo"))
+check("wallet-attribution networks, OKX networks and OpenSanctions currencies name the new chains",
+      all(lab246.WA_NETWORKS[n] == n and bulk246.OKX_NETWORKS[n.upper()] == n
+          for n in ("linea", "mantle", "sonic", "unichain", "celo"))
+      and os246.chain_for(A246, ["MNT"]) == ("mantle", "") and os246.chain_for(A246, ["CELO"]) == ("celo", ""))
+sys246.path.insert(0, str(pl246.Path("tools").resolve()))
+import refresh_por as por246
+feed246 = [{"network": "SONIC", "address": A246, "createTime": 1760486400000},
+           {"network": "CELO", "address": A246, "createTime": 1762819200000},
+           {"network": "AVAXC", "address": "0x" + "47" * 20, "createTime": 1762819200000}]
+ent246 = por246.binance(feed246, "2026-11-30")
+check("Binance PoR: a wallet on Sonic and Celo is one EVM label listing both networks; an untraced network is skipped",
+      len(ent246) == 1 and ent246[0]["chain"] is None and "listed for Sonic, Celo since" in ent246[0]["source"],
+      str(ent246))
+known246 = json246.loads((pl246.Path(lab246.__file__).parent / "known.json").read_text(encoding="utf-8"))
+newnet246 = [k for k, v in known246.items() if v.get("entity") == "binance" and v.get("added") == "2026-11-30"
+             and any(f"listed for {n}" in v["source"] or f", {n} since" in v["source"] for n in ("Linea", "Sonic", "Celo"))]
+check("the shipped list holds Binance's reserve wallets first listed on Linea, Sonic and Celo (18 added 2026-11-30)",
+      len(newnet246) == 18, str(len(newnet246)))
+hit246 = lab246.lookup("0x22b372998318e1acbe6944cc8247dc39307add4f")
+check("a Binance reserve wallet listed for Celo is found as an exchange", bool(hit246) and hit246["type"] == "exchange",
+      str(hit246))
+
+
+
+section("247. Free-tier EVM chains: L1 bridges from the projects' own contract lists, cross-chain search, web picker (add-free-evm-chains 2.2)")
+from chainrecon import bridges as br247, config as cfg247
+from chainrecon.labels import labels as lab247
+from chainrecon.fetchers import etherscan as es247
+import re as re247
+BR247 = {"0xd19d4b5d358258f05d7b411e21a1460d11b0876f": "Linea", "0x051f1d88f0af5763fb888ec4378b4d8b29ea3319": "Linea",
+         "0x95fc37a27a2f68e3a647cdc081f0a89bb47c3012": "Mantle", "0xc54cb22944f2be476e02decfcd7e3e7d3e15a8fb": "Mantle",
+         "0x81014f44b0a345033bb2b3b21c7a1a308b35feea": "Unichain", "0x0bd48f6b86a26d3a217d0fa6ffe2b491b956a7a2": "Unichain",
+         "0x9c4955b92f34148dbcfdcd82e9c9ece5cf2badfe": "Celo", "0xc5c5d157928bdbd2acf6d0777626b6c75a9eaedc": "Celo",
+         "0xa1e2481a9cd0cb0447eeb1cbc26f1b3fff3bec20": "Sonic"}
+hits247 = {a: lab247.lookup(a) for a in BR247}
+check("each new chain's L1 bridge contracts are bridge labels named for the chain, sourced from the project's own docs",
+      all(h and h["type"] == "bridge" and h["name"].startswith(BR247[a] + ":") for a, h in hits247.items())
+      and all(lab247.type_of(a) == "bridge" for a in BR247), str({a: (h or {}).get("name") for a, h in hits247.items()}))
+ME247 = "0x" + "47" * 20
+def txs247(rows):
+    def get(address, chain="eth", limit=1000, sort="desc", **kw):
+        return rows.get(chain, []) if isinstance(rows, dict) else rows
+    return get
+saved247 = (es247.get_txs,)
+try:
+    es247.get_txs = txs247({"eth": [{"from": ME247, "to": "0x81014f44b0a345033bb2b3b21c7a1a308b35feea",
+                                     "value": str(3 * 10 ** 18), "timeStamp": "1790000000", "hash": "0xb1"}]})
+    outs247 = br247.bridge_outflows(ME247, "eth")
+    check("a deposit into Unichain's L1 Standard Bridge is a bridge outflow",
+          len(outs247) == 1 and outs247[0]["bridge"].startswith("Unichain") and outs247[0]["amount"] == 3.0, str(outs247))
+    asked247, unread247 = [], {}
+    def get247(address, chain="eth", limit=1000, sort="desc", **kw):
+        asked247.append(chain)
+        if chain == "linea":
+            raise es247.EtherscanError("Etherscan's shared free quota for linea is spent until 2026-12-01 00:00 UTC")
+        if chain == "unichain":
+            return [{"from": "0x" + "99" * 20, "to": ME247, "value": str(int(2.99 * 10 ** 18)),
+                     "timeStamp": "1790000600", "hash": "0xa1"}]
+        return []
+    es247.get_txs = get247
+    arr247 = br247.find_arrivals(ME247, "eth", 3.0, 1790000000, unread=unread247)
+    check("the cross-chain search asks every new chain, finds the arrival on Unichain, and lists Linea as not read",
+          {"linea", "mantle", "sonic", "unichain", "celo"} <= set(asked247)
+          and [a["chain"] for a in arr247] == ["unichain"] and "linea" in unread247, str((asked247, arr247, unread247)))
+finally:
+    (es247.get_txs,) = saved247
+html247 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+opts247 = set(re247.findall(r'<option value="([a-z]+)">', html247.split('<select id="chain"')[1].split("</select>")[0]))
+check("the web chain picker offers every chain ChainRecon reads", set(ch243.ALL_CHAINS) <= opts247,
+      str(set(ch243.ALL_CHAINS) - opts247))
+ex247 = html247.split("const EXPLORER=")[1].split("};")[0]
+tx247 = html247.split("const TX_EXPLORER=")[1].split("};")[0]
+check("the web page links every EVM chain to its own explorer for addresses and transactions",
+      all(f"{c}:'https://" in ex247 and f"{c}:'https://" in tx247 for c in cfg247.CHAINS))
+from chainrecon import webapp as web247
+cl247 = web247.create_app().test_client() if hasattr(web247, "create_app") else None
+if cl247:
+    j247 = cl247.get("/api/assets?chain=sonic").get_json()
+    check("the asset list for Sonic starts with S (native)", j247["assets"][0]["label"] == "S (native)", str(j247))
+
+
+
+section("248. An unbounded Etherscan list reaches blocks past 99,999,999 (Mantle is past 103M) (add-free-evm-chains 3.1)")
+from chainrecon.fetchers import etherscan as es248
+from chainrecon import config as cfg248
+seen248 = []
+class R248:
+    def raise_for_status(self): pass
+    def json(self): return {"status": "0", "message": "No transactions found", "result": []}
+saved248 = (es248.requests.get, cfg248.ETHERSCAN_API_KEY, es248.time.sleep)
+from chainrecon.fetchers import http as http248
+fresh248 = http248.FRESH
+try:
+    es248.requests.get = lambda url, params=None, timeout=30: (seen248.append(dict(params)), R248())[1]
+    cfg248.ETHERSCAN_API_KEY, es248.time.sleep, http248.FRESH = "selftest-key", (lambda s: None), True
+    es248.get_token_txs("0x" + "48" * 20, "mantle", limit=5)
+    es248.get_txs("0x" + "49" * 20, "mantle", limit=5, endblock=103_000_000)
+    check("with no block bound the list asks up to block 9,999,999,999, so Mantle's blocks past 100M are read",
+          int(seen248[0]["endblock"]) > 1_000_000_000 and seen248[0]["startblock"] == "0", str(seen248[0]))
+    check("a paging cursor past 100M is sent as it is", seen248[1]["endblock"] == "103000000", str(seen248[1]))
+finally:
+    es248.requests.get, cfg248.ETHERSCAN_API_KEY, es248.time.sleep = saved248
+    http248.FRESH = fresh248
 
 
 print("\n" + "=" * 72)

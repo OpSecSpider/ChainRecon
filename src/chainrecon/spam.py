@@ -23,6 +23,8 @@ from chainrecon import assets
 # drowns out the transfers an investigation is actually about.
 DUST = {"btc": 0.0005, "ltc": 0.001, "doge": 5.0, "eth": 0.002, "bsc": 0.005, "polygon": 5.0,
         "arbitrum": 0.002, "optimism": 0.002, "base": 0.002,
+        # about USD 3 at 2026-11-29 prices (add-free-evm-chains decision 4)
+        "linea": 0.002, "unichain": 0.002, "mantle": 10.0, "sonic": 100.0, "celo": 50.0,
         "tron": 5.0, "sol": 0.01, "ton": 0.01, "xrp": 1.0}
 
 

@@ -38,7 +38,8 @@ from chainrecon import addresses  # noqa: E402
 
 KNOWN = ROOT / "src" / "chainrecon" / "labels" / "known.json"
 EVM_NAMES = {"eth": "Ethereum", "bsc": "BNB Chain", "arbitrum": "Arbitrum", "base": "Base",
-             "optimism": "Optimism", "polygon": "Polygon"}
+             "optimism": "Optimism", "polygon": "Polygon", "linea": "Linea", "mantle": "Mantle",
+             "sonic": "Sonic", "unichain": "Unichain", "celo": "Celo"}
 RETIRED = "possibly retired"
 
 # how each exchange's labels are recognised in known.json, by their source
@@ -67,7 +68,8 @@ def entry(address: str, chain: str, name: str, source: str) -> dict:
 # ------------------------------------------------------------------ Binance
 BINANCE_NET = {"BTC": "btc", "LTC": "ltc", "DOGE": "doge", "TRX": "tron", "SOL": "sol", "TON": "ton", "XRP": "xrp",
                "ETH": "eth", "BSC": "bsc",
-               "ARBITRUM": "arbitrum", "MATIC": "polygon", "BASE": "base", "OPTIMISM": "optimism"}
+               "ARBITRUM": "arbitrum", "MATIC": "polygon", "BASE": "base", "OPTIMISM": "optimism",
+               "LINEA": "linea", "MANTLE": "mantle", "SONIC": "sonic", "UNICHAIN": "unichain", "CELO": "celo"}
 
 
 def binance(items: List[dict], today: str) -> List[dict]:
@@ -226,7 +228,8 @@ def pdf_lines(data: bytes) -> List[str]:
 
 
 MEXC_NET = {"bitcoin": "btc", "litecoin": "ltc", "dogecoin": "doge", "ethereum": "eth", "bsc": "bsc", "arbitrum": "arbitrum", "base": "base",
-            "optimism": "optimism", "polygon": "polygon", "solana": "sol", "tron": "tron", "ton": "ton", "xrp": "xrp", "ripple": "xrp"}
+            "optimism": "optimism", "polygon": "polygon", "solana": "sol", "tron": "tron", "ton": "ton", "xrp": "xrp", "ripple": "xrp",
+            "linea": "linea", "mantle": "mantle", "sonic": "sonic", "unichain": "unichain", "celo": "celo"}
 LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl"}
 
 
