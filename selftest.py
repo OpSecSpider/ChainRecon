@@ -16110,7 +16110,7 @@ class Resp244:
     def raise_for_status(self): pass
     def json(self): return self.payload
 QUOTA244 = {"status": "0", "message": "NOTOK",
-            "result": "Community Free API Limit reached. Resets 2026-11-30 00:00:00 UTC. For higher, "
+            "result": "Community Free API Limit reached. Resets 2099-11-30 00:00:00 UTC. For higher, "
                       "uninterrupted limits, please upgrade to a paid plan."}
 answers244, asked244 = [], []
 def get244(url, params=None, timeout=30):
@@ -16129,13 +16129,17 @@ try:
     answers244[:] = [QUOTA244, QUOTA244, QUOTA244]
     said244 = err244(lambda: es244.get_txs(W244, "linea"))
     check("the spent shared quota names the chain and the reset time, and says the wallet is not empty",
-          "shared free quota for linea" in said244 and "until 2026-11-30 00:00 UTC" in said244
+          "shared free quota for linea" in said244 and "until 2099-11-30 00:00 UTC" in said244
           and "not that the wallet is empty" in said244, said244)
     check("the quota answer was asked once, not retried", len(asked244) == 1 and asked244[0]["chainid"] == 59144,
           str(asked244))
     answers244[:] = [{"status": "1", "message": "OK", "result": "2000000000000000000"}]
     check("the quota answer was not cached: the next read asks again and gets the balance",
           es244.get_balance(W244, "linea") == 2.0 and len(asked244) == 2)
+    answers244[:] = [{"status": "0", "message": "NOTOK", "result": "Community Free API Limit reached. Resets 2026-11-30 00:00:00 UTC."}]
+    said244p = err244(lambda: es244.get_balance("0x" + "48" * 20, "linea"))
+    check("a reset time already past is said as spent again since that reset, until the next one",
+          "spent again since its reset at 2026-11-30 00:00 UTC, until Etherscan's next daily reset" in said244p, said244p)
     answers244[:] = [{"status": "0", "message": "NOTOK", "result": "Community Free API Limit reached."}]
     said244b = err244(lambda: es244.get_balance("0x" + "45" * 20, "celo"))
     check("without a reset time in the answer the error still names the chain and the daily reset",

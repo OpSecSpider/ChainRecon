@@ -12,6 +12,7 @@ import json
 import sqlite3
 import re
 import time
+from datetime import datetime, timezone
 from typing import List, Dict, Optional
 
 import requests
@@ -112,7 +113,17 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
             # a shared daily allowance for every free key on this chain; it does not
             # clear in seconds, so no retry (add-free-evm-chains decision 5)
             m = re.search(r"Resets\s+(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)(?::\d\d)?\s*UTC", said)
-            until = f"until {m.group(1)} {m.group(2)} UTC" if m else "until Etherscan's daily reset"
+            until = "until Etherscan's next daily reset"
+            if m:
+                at = f"{m.group(1)} {m.group(2)} UTC"
+                try:
+                    when = datetime.strptime(at, "%Y-%m-%d %H:%M UTC").replace(tzinfo=timezone.utc)
+                except ValueError:
+                    when = None
+                # the named reset can lie in the past: the allowance refilled and was
+                # spent again by other free keys (seen live 2026-11-30)
+                until = (f"until {at}" if when is None or when > datetime.now(timezone.utc)
+                         else f"again since its reset at {at}, until Etherscan's next daily reset")
             raise EtherscanError(
                 f"Etherscan's shared free quota for {chain} is spent {until}: every free key "
                 f"shares one daily allowance on {chain}. Wait for the reset or use a paid "

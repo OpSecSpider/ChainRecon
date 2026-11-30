@@ -14,3 +14,7 @@ A request that fails, is refused, or is rate-limited SHALL be reported as an err
 #### Scenario: Shared free quota on Linea spent
 - **WHEN** the user traces an address with `--chain linea` and Etherscan answers "Community Free API Limit reached. Resets 2026-11-30 00:00:00 UTC"
 - **THEN** the error says the shared free Etherscan quota for Linea is spent until 2026-11-30 00:00 UTC, the wallet is not shown as empty, the request is not retried and the answer is not cached
+
+#### Scenario: Named reset already past
+- **WHEN** Etherscan answers the same text at 08:00 UTC on 2026-11-30, after the reset it names
+- **THEN** the error says the quota was spent again since its reset at 2026-11-30 00:00 UTC and refills at Etherscan's next daily reset
