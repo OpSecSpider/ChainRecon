@@ -20,7 +20,7 @@ EVM chains are one table: `config.CHAINS` maps a name to an Etherscan V2 chainid
 
 7. **Labels.** Network codes added where a source has them: OpenSanctions (`LINEA`, `MANTLE`, `SONIC`, `CELO` if present), Binance/OKX/MEXC PoR maps in `tools/refresh_por.py`, `labels.py` explorer-chainid table (59144, 5000, 146, 130, 42220). Shipped PoR labels regenerated only if the feeds list these networks.
 
-8. **Bridges.** `bridges.py` already iterates `config.CHAINS`; L1 bridge contracts for the new chains go into `known.json` with `type: bridge` and `entity: <chain>` only from a public, checkable source (the projects' own docs), so a trace reaching one says where to continue.
+8. **Bridges.** `bridges.find_arrivals` already searches every chain in `config.CHAINS`, so the new chains are searched without change (a chain under the spent shared quota goes to `unread`, never counted as searched). What was missing are the L1 contracts: nine go into `known.json` as `bridge` labels on `eth`, each sourced to the project's own contract list read 2026-11-30 (docs.linea.build, docs.mantle.xyz, developers.uniswap.org for Unichain, docs.celo.org, docs.soniclabs.com). No `entity` is set: none of these projects has a curated entity record. There is no per-bridge "trace --chain" hint in ChainRecon today; the cross-chain search is how a bridge deposit is followed.
 
 ## Risks
 

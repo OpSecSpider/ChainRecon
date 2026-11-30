@@ -16262,6 +16262,64 @@ check("a Binance reserve wallet listed for Celo is found as an exchange", bool(h
       str(hit246))
 
 
+
+section("247. Free-tier EVM chains: L1 bridges from the projects' own contract lists, cross-chain search, web picker (add-free-evm-chains 2.2)")
+from chainrecon import bridges as br247, config as cfg247
+from chainrecon.labels import labels as lab247
+from chainrecon.fetchers import etherscan as es247
+import re as re247
+BR247 = {"0xd19d4b5d358258f05d7b411e21a1460d11b0876f": "Linea", "0x051f1d88f0af5763fb888ec4378b4d8b29ea3319": "Linea",
+         "0x95fc37a27a2f68e3a647cdc081f0a89bb47c3012": "Mantle", "0xc54cb22944f2be476e02decfcd7e3e7d3e15a8fb": "Mantle",
+         "0x81014f44b0a345033bb2b3b21c7a1a308b35feea": "Unichain", "0x0bd48f6b86a26d3a217d0fa6ffe2b491b956a7a2": "Unichain",
+         "0x9c4955b92f34148dbcfdcd82e9c9ece5cf2badfe": "Celo", "0xc5c5d157928bdbd2acf6d0777626b6c75a9eaedc": "Celo",
+         "0xa1e2481a9cd0cb0447eeb1cbc26f1b3fff3bec20": "Sonic"}
+hits247 = {a: lab247.lookup(a) for a in BR247}
+check("each new chain's L1 bridge contracts are bridge labels named for the chain, sourced from the project's own docs",
+      all(h and h["type"] == "bridge" and h["name"].startswith(BR247[a] + ":") for a, h in hits247.items())
+      and all(lab247.type_of(a) == "bridge" for a in BR247), str({a: (h or {}).get("name") for a, h in hits247.items()}))
+ME247 = "0x" + "47" * 20
+def txs247(rows):
+    def get(address, chain="eth", limit=1000, sort="desc", **kw):
+        return rows.get(chain, []) if isinstance(rows, dict) else rows
+    return get
+saved247 = (es247.get_txs,)
+try:
+    es247.get_txs = txs247({"eth": [{"from": ME247, "to": "0x81014f44b0a345033bb2b3b21c7a1a308b35feea",
+                                     "value": str(3 * 10 ** 18), "timeStamp": "1790000000", "hash": "0xb1"}]})
+    outs247 = br247.bridge_outflows(ME247, "eth")
+    check("a deposit into Unichain's L1 Standard Bridge is a bridge outflow",
+          len(outs247) == 1 and outs247[0]["bridge"].startswith("Unichain") and outs247[0]["amount"] == 3.0, str(outs247))
+    asked247, unread247 = [], {}
+    def get247(address, chain="eth", limit=1000, sort="desc", **kw):
+        asked247.append(chain)
+        if chain == "linea":
+            raise es247.EtherscanError("Etherscan's shared free quota for linea is spent until 2026-12-01 00:00 UTC")
+        if chain == "unichain":
+            return [{"from": "0x" + "99" * 20, "to": ME247, "value": str(int(2.99 * 10 ** 18)),
+                     "timeStamp": "1790000600", "hash": "0xa1"}]
+        return []
+    es247.get_txs = get247
+    arr247 = br247.find_arrivals(ME247, "eth", 3.0, 1790000000, unread=unread247)
+    check("the cross-chain search asks every new chain, finds the arrival on Unichain, and lists Linea as not read",
+          {"linea", "mantle", "sonic", "unichain", "celo"} <= set(asked247)
+          and [a["chain"] for a in arr247] == ["unichain"] and "linea" in unread247, str((asked247, arr247, unread247)))
+finally:
+    (es247.get_txs,) = saved247
+html247 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+opts247 = set(re247.findall(r'<option value="([a-z]+)">', html247.split('<select id="chain"')[1].split("</select>")[0]))
+check("the web chain picker offers every chain ChainRecon reads", set(ch243.ALL_CHAINS) <= opts247,
+      str(set(ch243.ALL_CHAINS) - opts247))
+ex247 = html247.split("const EXPLORER=")[1].split("};")[0]
+tx247 = html247.split("const TX_EXPLORER=")[1].split("};")[0]
+check("the web page links every EVM chain to its own explorer for addresses and transactions",
+      all(f"{c}:'https://" in ex247 and f"{c}:'https://" in tx247 for c in cfg247.CHAINS))
+from chainrecon import webapp as web247
+cl247 = web247.create_app().test_client() if hasattr(web247, "create_app") else None
+if cl247:
+    j247 = cl247.get("/api/assets?chain=sonic").get_json()
+    check("the asset list for Sonic starts with S (native)", j247["assets"][0]["label"] == "S (native)", str(j247))
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
