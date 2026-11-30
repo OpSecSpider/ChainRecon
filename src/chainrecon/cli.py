@@ -949,6 +949,12 @@ def labels_why(
                 console.print(f"            website: {escape(ent['website'])}")
             console.print(f"            record: {escape(ent.get('source') or 'no source recorded')}"
                           + (f", {escape(ent['lastmod'])}" if ent.get("lastmod") else ""))
+            # add-icij-offshore-leaks: the count only; the matches are in `labels entity`
+            from chainrecon.labels import icij as _icij
+            n_icij = _icij.count_for([ent["id"]] + list(ent.get("same_as") or []))
+            if n_icij:
+                console.print(f"            ICIJ Offshore Leaks: {n_icij} same-name records for "
+                              f"{escape(ent['name'])} — `chainrecon labels entity {escape(ent['id'])}`")
         else:
             console.print("  entity  : [dim]none named by the label's source[/dim]")
         if e.get("entities_disagree"):
@@ -1006,6 +1012,27 @@ def labels_hide(
                   "report it to the dataset's maintainers too.[/dim]")
 
 
+def _print_offshore_leaks(ol: Optional[dict]) -> None:
+    """add-icij-offshore-leaks: the same-name ICIJ nodes of an entity, as text."""
+    from rich.markup import escape
+    if not ol or not ol.get("count"):
+        return
+    console.print(f"\n  [bold]Offshore Leaks (ICIJ) — same name only, not a finding: "
+                  f"{ol['count']}[/bold]")
+    for m in ol["matches"]:
+        where = m["jurisdiction"] or m["countries"]
+        console.print("  " + escape(" · ".join(x for x in (
+            m["name"], m["kind"], where, m["leak"], m["validUntil"]) if x)))
+        console.print(f"    [dim]{escape(m['url'] or 'no ICIJ page')}"
+                      f"{'' if m['matchedOn'] == '' else ' — matched on ' + escape(m['matchedOn'])}[/dim]")
+    if ol["count"] > ol["shown"]:
+        console.print(f"  [yellow]showing {ol['shown']} of {ol['count']:,} ICIJ matches"
+                      f"{' (100 stored per entity)' if ol['count'] > 100 else ''}[/yellow]")
+    console.print(f"  [dim]Source: {escape(ol['source'])}"
+                  + (f", archive built {escape(ol['generated'])}" if ol.get("generated") else "")
+                  + "[/dim]")
+
+
 @labels_app.command("entity")
 def labels_entity(
     query: str = typer.Argument(..., help="Entity id (binance, cr:htx), name or website host"),
@@ -1055,6 +1082,7 @@ def labels_entity(
         console.print("  sanction: " + escape("; ".join(x for x in (
             s["list"], s["authority"], f"programme {s['program']}" if s["program"] else "",
             f"since {s['startDate']}" if s["startDate"] else "", url) if x)))
+    _print_offshore_leaks(d.get("offshoreLeaks"))
     c = d["counts"]
     console.print(f"\n  [bold]addresses known on this machine: {c['total']}[/bold]"
                   + (f" on {escape(chain)}" if chain else ""))
@@ -1136,9 +1164,26 @@ def update_labels(
         help="Also import crypto wallets from OpenSanctions (US OFAC, UK, France, Japan, "
              "Israel NBCTF, FBI Lazarus) from data.opensanctions.org, with the listed holders. "
              "CC BY-NC 4.0: non-commercial use only; off by default"),
+    icij_: bool = typer.Option(
+        False, "--icij",
+        help="Also download ICIJ's Offshore Leaks archive (~73 MB, offshoreleaks-data.icij.org) "
+             "and match its names against entity names: same-name leads, never labels. "
+             "ODbL / CC BY-SA, cite ICIJ; off by default"),
+    drop_: bool = typer.Option(
+        False, "--drop",
+        help="With --icij: delete the stored ICIJ archive and matches, and do nothing else"),
 ):
     """Download the latest label lists (OFAC sanctions, etc.) into the local DB."""
     from chainrecon.labels import bulk
+    from chainrecon.labels import icij as _icij
+    if drop_:
+        if not icij_:
+            console.print("[red]--drop works only with --icij[/red]")
+            raise typer.Exit(2)
+        had, gone = _icij.drop()
+        console.print(f"ICIJ Offshore Leaks: deleted {'the archive and ' if had else ''}"
+                      f"{gone} stored matches")
+        return
     console.print("Updating label database…")
     if etherscan_derived:
         console.print(f"  [yellow]Including Etherscan-derived labels.[/yellow] "
@@ -1187,6 +1232,13 @@ def update_labels(
         except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile) as e:
             console.print(f"  [red]✗[/red] OKX signed addresses: {e}")
     console.print(f"  {_t(labels.entities_summary())}")
+    # add-icij-offshore-leaks: download with --icij; otherwise only re-match the
+    # stored archive against the entities just replaced (no network)
+    if icij_:
+        console.print(f"  [yellow]{_t(_icij.LICENCE_NOTE)}[/yellow]")
+    for status, text in _icij.refresh(fetch=icij_):
+        mark = {"ok": "[green]✓[/green]", "err": "[red]✗[/red]"}.get(status, "[dim]–[/dim]")
+        console.print(f"  {mark} {_t(text)}")
     console.print(f"[green]Done.[/green] {labels.count()} curated and imported labels loaded"
                   + (f", plus {sum(s['count'] for s in bulk.sets().values())} exchange addresses"
                      if bulk.sets() else "") + ".")

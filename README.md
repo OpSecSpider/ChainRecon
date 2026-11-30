@@ -383,6 +383,7 @@ chainrecon verify bc1qADDRESS --chain btc
 chainrecon update-labels
 chainrecon update-labels --okx                 # + OKX's ~300k signed deposit addresses (~80 MB once)
 chainrecon update-labels --opensanctions       # + OpenSanctions lists (CC BY-NC 4.0, see below)
+chainrecon update-labels --icij                # + ICIJ Offshore Leaks names (~73 MB, see below)
 chainrecon update-labels --etherscan-derived   # + labels copied from Etherscan (off by default, see below)
 
 # Where a label comes from, and who is behind it
@@ -1241,6 +1242,38 @@ from OpenSanctions. Every label from it cites "OpenSanctions (CC BY-NC 4.0)" and
 list's publisher. No address you investigate is sent to OpenSanctions; lookups stay
 local.
 
+### Offshore Leaks names from ICIJ (`--icij`, off by default)
+
+With `chainrecon update-labels --icij` ChainRecon downloads ICIJ's Offshore Leaks
+Database (Panama, Paradise and Pandora Papers, Bahamas Leaks, Offshore Leaks; one
+~73 MB archive from offshoreleaks-data.icij.org, downloaded again only when ICIJ
+publishes a new one) and compares the names of the offshore companies, officers and
+intermediaries in it with the names of the entities ChainRecon knows (GraphSense
+actors, its own records, OpenSanctions holders). The data holds no crypto
+addresses. A match means **the same name only**: "GEMINI LIMITED, Barbados" in the
+Paradise Papers is very likely not the Gemini exchange, and a sanctioned person's
+name on an officer record may be a namesake. Matches are leads to check on the ICIJ
+page, never a label, a type or a risk, and they do not appear in traces, reports or
+evidence packs.
+
+- `chainrecon labels entity gemini` lists up to 20 matches under "Offshore Leaks
+  (ICIJ) — same name only, not a finding", each with its leak, how current the leak
+  is, and its `offshoreleaks.icij.org/nodes/…` page as text; `--json` and
+  `GET /api/entity` carry them as `offshoreLeaks`.
+- `chainrecon labels why ADDRESS` adds one line with the number of matches of the
+  address's entity.
+- Matching is exact after normalising case, accents, punctuation and a trailing
+  legal form (LTD, LIMITED, INC, OÜ, S.A., …). Generic names ("Exchange", "Bank") and
+  names under four letters never match; a person's name needs two words.
+- The archive stays in `~/.chainrecon/icij/` so matches are redone without the
+  network whenever `update-labels` refreshes the entities. `chainrecon update-labels
+  --icij --drop` deletes it and the matches.
+
+**Licence:** the ICIJ Offshore Leaks Database is licensed under the Open Database
+License (ODbL 1.0) and its contents under Creative Commons Attribution-ShareAlike.
+Always cite the International Consortium of Investigative Journalists. If you
+publish matches, cite ICIJ and share them under the same licence.
+
 ### Risk categories
 
 The label's type says what an address is in a trace (an exchange the trail stops
@@ -1439,6 +1472,7 @@ openspec/          # specs and change history
 
 - More exchanges on Bitcoin, Tron, Solana (now: Binance, OKX, HTX, Bybit, MEXC),
   TON and the EVM chains (now: Binance, HTX, Bybit, MEXC)
+- Off-chain pivots: OCCRP Aleph (needs an account and API key; terms first)
 - More label sources: Chainabuse (needs an API key), more exchange
   deposit-address sets (OKX's is in).
 

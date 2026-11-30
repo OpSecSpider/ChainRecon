@@ -82,7 +82,12 @@ together can point to the wallet, but not the address itself. `update-labels` se
 it only downloads from raw.githubusercontent.com, github.com / codeload.github.com,
 zenodo.org, with `--okx`, www.okx.com / static.okx.com and, with `--opensanctions`,
 data.opensanctions.org (public dataset files over https; no address, key or user data
-is sent, and an artifact URL pointing elsewhere is refused). This is inherent and documented,
+is sent, and an artifact URL pointing elsewhere is refused) and, with `--icij`,
+offshoreleaks-data.icij.org (one GET for the public Offshore Leaks archive, with
+`If-Modified-Since` once a copy is stored; no address, entity name, key or user data
+is sent, a redirect to another host is refused). Matching ICIJ names against entities
+runs locally; the ICIJ REST and Reconciliation APIs are not used, because they would
+receive the names under investigation. This is inherent and documented,
 but a change must not add a host that receives addresses without saying so in
 its design.
 
