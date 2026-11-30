@@ -8,7 +8,7 @@
 address: ChainRecon reads the public on-chain history, labels known entities
 (exchanges, mixers, bridges, sanctioned and phishing wallets), scores risk with
 the reason for every point, and maps where the money went — on Ethereum and the
-EVM chains, Bitcoin, Litecoin, Dogecoin, Tron, Solana and TON.
+EVM chains, Bitcoin, Litecoin, Dogecoin, Tron, Solana, TON and the XRP Ledger.
 
 It is built for the case that actually happens: *someone's crypto was stolen,
 here is the wallet — where did the money go, and where can it still be stopped?*
@@ -91,7 +91,7 @@ chainrecon serve                               # web UI at http://127.0.0.1:8000
 | | Needed? | How to get it |
 |---|---|---|
 | **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base) | **Required** | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon and Arbitrum. BSC, Optimism and Base need a paid Etherscan plan; on a free key ChainRecon says so instead of showing an empty wallet. |
-| **Bitcoin, Litecoin, Dogecoin, Tron, Solana, TON** | **Not required** | Work out of the box via public endpoints. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. |
+| **Bitcoin, Litecoin, Dogecoin, Tron, Solana, TON, XRP** | **Not required** | Work out of the box via public endpoints. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. XRP reads xrplcluster.com, whose quota allows about 1,400 transactions a minute: ChainRecon reads 200 a page, 9 seconds apart. |
 
 ```bash
 export ETHERSCAN_API_KEY=xxxx           # required for EVM chains only
@@ -116,6 +116,7 @@ export CHAINRECON_SOLANA_RPC=https://…  # optional: your own Solana RPC — 1,
 export TONCENTER_API_KEY=xxxx          # optional: toncenter allows ~1 request/s without it
 export TONAPI_KEY=xxxx                 # optional: faster tonapi name lookups on TON
 export TRONSCAN_API_KEY=xxxx           # optional: Tron exchange and scam tags from Tronscan
+export CHAINRECON_XRPL_URL=https://…   # optional: your own rippled/Clio server — 1,000 txs a page, no spacing
 ```
 
 (In PowerShell: `$env:TRONGRID_API_KEY = "xxxx"` and so on.)
@@ -138,6 +139,7 @@ the number either way.
 | Tron (TRX + USDT-TRC20) | `tron` | TronGrid | account |
 | Solana (SOL + SPL) | `sol` | public JSON-RPC | account |
 | TON (TON + jettons, e.g. USDT) | `ton` | toncenter v3 | account |
+| XRP Ledger (XRP + issued tokens, e.g. RLUSD) | `xrp` | XRPL JSON-RPC at xrplcluster.com | account |
 
 Every network is normalized to the same transfer shape, so `profile`, `trace`,
 `funder`, `report` and the web graph behave identically everywhere. The UTXO
@@ -147,7 +149,8 @@ fees are near zero. TON matters for the same reason: USDT on TON is built into
 Telegram's wallet, so scams that start in a Telegram chat often end there. TON
 addresses are accepted in any form (`UQ…`, `EQ…` or raw `0:…`) and shown as
 wallets show them (`UQ…`); jetton transfers are reported between the owners'
-wallets.
+wallets. XRP accounts are accepted as classic `r…` addresses or X-addresses
+(the account plus a destination tag); see [XRP Ledger](#xrp-ledger) below.
 
 ## If your crypto was stolen — start here
 
@@ -575,6 +578,53 @@ In the fragment-api case this found the attacker's KuCoin account directly, and
 the account of the exchange service he cashed out through (its relay deposits
 under one memo every time).
 
+#### XRP Ledger
+
+Exchanges on the XRP Ledger take every customer's deposits on one shared
+account and tell customers apart by the **destination tag**. An account that
+*requires* destination tags (a flag on the ledger) is such a shared deposit
+account; the tag is the lead, the same way a TON memo is:
+
+```
+├── ──480.0000 XRP (1 tx)──▶ ⚪ rEb8TK3gBg…8DuaLh
+│   ├── ↳ destination tag 568854578 — identifies the depositor at the service, which holds its KYC
+│   └── ↳ shared deposit account (requires destination tags) — likely a service; not followed: its other deposits are other customers'
+```
+
+The trace stops there, the graph marks the account as terminal, and the tag
+goes into the case JSON and the report, ready for a request to the service.
+`profile` says when an account requires tags, and an X-address's tag is shown
+as the customer you asked about.
+
+What else differs on XRP:
+
+- **Delivered amounts only.** A payment's `Amount` is not what arrived: with
+  the partial-payment flag it can promise a million XRP and deliver a drop (a
+  known fake-deposit trick). ChainRecon counts only `delivered_amount` and marks
+  partial payments. Failed transactions move nothing but their fee.
+- **Tokens** are an issuer plus a currency code (`rMxCK….524C5553…` is RLUSD).
+  Only RLUSD from Ripple's issuer is priced; any other token shows its issuer
+  and no USD value, and an "RLUSD" from another issuer is flagged as counterfeit.
+- **DEX and AMM trades** show as "XRP Ledger DEX trade" rows on the account and
+  are not followed: the other side is the order book, not an owner.
+- **Funder = activator.** An account exists only once a payment of at least
+  the reserve creates it; `funder` names that payment ("activated by"), and the
+  walk back often ends at an exchange.
+- **Reserve.** 1 XRP (plus 0.2 per trust line, offer or other object) is
+  locked by the ledger. `profile` shows reserved and spendable; `verify`
+  reconciles the balance with what the history's metadata records (transfers,
+  fees, escrows, offers) — CONSISTENT, since the ledger publishes no gross
+  totals — and says the reserve is locked, not missing.
+- **History** is read newest first, 200 transactions a page 9 seconds apart on
+  xrplcluster.com (about 40 seconds for the default 5 pages), 1,000 a page on
+  your own server (`CHAINRECON_XRPL_URL`). If the cluster's quota is spent,
+  ChainRecon waits as long as it asks (up to 90 s) and says so.
+- **THORChain** pays out to XRP and takes XRP in with a memo; both are shown as
+  THORChain's record, with `chainrecon trace r… --chain xrp` for a payout.
+- **Labels:** Binance's 32 XRP reserve wallets ship with ChainRecon; the OFAC,
+  GraphSense and OpenSanctions lists keep their XRP addresses after
+  `update-labels`.
+
 #### Deposit addresses, labelled outright
 
 OKX signs every address that holds customer funds — over 300,000, nearly all of
@@ -856,7 +906,7 @@ it, so the other side of a swap is a **link, not a guess**:
 - **Statuses.** `success`, `pending` (no payout yet, or a streaming swap still
   paying out), refunds with Midgard's reason, trade or secured assets that stay
   on THORChain at a `thor1…` address, and payouts on chains ChainRecon does not
-  read (XRP, Avalanche, Cosmos…) are said as such.
+  read (Avalanche, Cosmos…) are said as such; a payout on XRP gets a `trace … --chain xrp` command.
 - **Limits.** At most 25 Midgard lookups per command (`--max-swaps`, up to
   200); the rest are said as not looked up. Finished swaps are kept in
   `transfers.sqlite` and never asked again; pending ones after 10 minutes.
@@ -1511,6 +1561,9 @@ openspec/          # specs and change history
 - IBM AML-Data (synthetic laundering patterns, CDLA-Sharing) as test data, once
   ChainRecon has a fan-in / fan-out / cycle detector.
 - Block rewards on Litecoin and Dogecoin.
+- More chains: Linea, Mantle, Sonic, Unichain and Celo (free on the same
+  Etherscan key), Bitcoin Cash, Avalanche and Gnosis (Etherscan wants a paid
+  plan there). On XRP: the XRPL EVM sidechain and Axelar bridges.
 
 ## Usage policy and wrong labels
 

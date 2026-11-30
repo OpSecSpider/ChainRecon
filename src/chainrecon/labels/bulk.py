@@ -48,7 +48,7 @@ _OKX_FILE = re.compile(r"https://static\.okx\.com/cdn/okx/por/chain/por_csv_(\d{
 # OKX network name -> chainrecon chain (only the chains chainrecon can trace)
 OKX_NETWORKS = {"BTC": "btc", "TRON": "tron", "SOL": "sol", "ETH": "eth", "BSC": "bsc",
                 "POLYGON": "polygon", "ARBITRUM": "arbitrum", "OPTIMISM": "optimism",
-                "BASE": "base", "TON": "ton"}
+                "BASE": "base", "TON": "ton", "XRP": "xrp"}
 
 _conn: Optional[sqlite3.Connection] = None
 
@@ -502,10 +502,7 @@ _hidden_cache: Dict[tuple, dict] = {}
 
 
 def _hkey(address: str) -> str:
-    a = address.strip()
-    if len(a) == 48 or ":" in a:                       # TON, in whatever spelling
-        a = addresses.ton_friendly(a) or a
-    return a.lower()
+    return addresses.label_key(address).lower()       # TON spellings, XRP X-addresses
 
 
 def hidden() -> Dict[str, List[dict]]:
@@ -890,8 +887,7 @@ def import_okx(source: Optional[str] = None,
             chain = OKX_NETWORKS.get(network)
             if not chain:
                 continue
-            if chain == "ton":          # one spelling per account, the one wallets show
-                addr = addresses.ton_friendly(addr) or addr
+            addr = addresses.canonical(addr, chain)   # one spelling per account (TON, XRP)
             key = addr.lower()
             if key in rows:
                 continue

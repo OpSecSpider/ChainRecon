@@ -44,7 +44,7 @@ THORCHAIN, MAYACHAIN = "thorchain", "mayachain"
 PROTOCOLS = {
     THORCHAIN: {"name": "THORChain", "method": METHOD, "native": "THOR",
                 "chains": {"ETH": "eth", "BSC": "bsc", "BASE": "base", "BTC": "btc", "LTC": "ltc",
-                           "DOGE": "doge", "TRON": "tron", "SOL": "sol"},
+                           "DOGE": "doge", "TRON": "tron", "SOL": "sol", "XRP": "xrp"},
                 "units": {}},
     MAYACHAIN: {"name": "MAYAChain", "method": "mayachain-midgard", "native": "MAYA",
                 "chains": {"ETH": "eth", "ARB": "arbitrum", "BTC": "btc"},
@@ -89,6 +89,9 @@ _HERE = Path(__file__).resolve().parent / "labels"
 CHAIN_MAP = PROTOCOLS[THORCHAIN]["chains"]
 EVM_ROUTER_CHAINS = ("eth", "bsc", "base", "arbitrum")
 UTXO_MEMO_CHAINS = ("btc", "ltc", "doge")
+# chains whose THORChain transactions are told by a memo read with the history: the
+# Bitcoin-like ones (OP_RETURN) and the XRP Ledger (the payment's Memos field)
+MEMO_CHAINS = UTXO_MEMO_CHAINS + ("xrp",)
 
 _routers: Dict[str, Dict[str, str]] = {}      # chain -> {router address: protocol}
 _router_doc: Dict = {}
@@ -201,7 +204,7 @@ def row_kind(row: dict, chain: str, me: str) -> Optional[str]:
         if row.get("to") == me and is_router(row.get("from"), chain):
             return PAYOUT
         return None
-    if chain in UTXO_MEMO_CHAINS:
+    if chain in MEMO_CHAINS:
         kind = row.get("thorchain")
         if kind is None and row.get("hash"):
             from chainrecon import store
@@ -517,7 +520,7 @@ def finding(address: str, chain: str, tx_hash: str, kind: str, res: Dict) -> Dic
 def history_txs(address: str, chain: str) -> List[tuple]:
     """(tx hash, deposit|payout, protocol or None) of the address's own THORChain and
     MAYAChain transactions, newest first; the protocol is None for a Bitcoin-like memo."""
-    if chain not in EVM_ROUTER_CHAINS + UTXO_MEMO_CHAINS:
+    if chain not in EVM_ROUTER_CHAINS + MEMO_CHAINS:
         return []
     from chainrecon import chains
     me = chains.norm_addr(address, chain)

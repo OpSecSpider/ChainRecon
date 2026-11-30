@@ -67,13 +67,14 @@ CURRENCY_CHAINS: Dict[str, Tuple[str, ...]] = {
     "DOGE": ("doge",), "DOGECOIN": ("doge",),
     "SOL": ("sol",), "SOLANA": ("sol",),
     "TON": ("ton",),
+    "XRP": ("xrp",), "RIPPLE": ("xrp",),
     "BSC": ("bsc",), "BNB": ("bsc",),
     "POLYGON": ("polygon",), "MATIC": ("polygon",),
     "ARBITRUM": ("arbitrum",), "OPTIMISM": ("optimism",), "BASE": ("base",),
     "USDT": ("tron", "eth"), "USDC": ("eth", "tron"),
 }
 # every chain tried when the currency is missing or names no traced chain
-ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton")
+ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton", "xrp")
 
 # holder properties kept (decision 7); everything else is dropped while reading
 HOLDER_SCHEMAS = {"Person", "Organization", "Company", "LegalEntity", "PublicBody"}
@@ -235,6 +236,7 @@ def parse(path: Path, today: Optional[str] = None) -> dict:
             if chain is None:
                 skipped[why] = skipped.get(why, 0) + 1
                 continue
+            key = addresses.canonical(key, chain)
             if key.lower() in seen:
                 continue
             seen.add(key.lower())

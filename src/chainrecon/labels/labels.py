@@ -233,27 +233,27 @@ TAGPACK_SKIP = {"black_list"}
 TAGPACK_CURRENCIES: Dict[str, tuple] = {
     "BTC": ("btc",), "ETH": ("eth",), "TRX": ("tron",), "LTC": ("ltc",), "SOL": ("sol",),
     "DOGE": ("doge",), "BSC": ("bsc",), "BEP20": ("bsc",), "MATIC": ("polygon",),
-    "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"),
+    "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"), "XRP": ("xrp",),
 }
 
 # 0xB10C publishes one list per ticker (lists/sanctioned_addresses_<TICKER>.txt).
 # Each ticker maps to the chains ChainRecon traces whose address format it may
 # use, tried in order; a token list (USDT, USDC) mixes chains, so each address
 # takes the first chain it validates for. Tickers with no chain here (XMR, ZEC,
-# DASH, XVG, BTG, BSV, ETC, BCH, XRP) are downloaded only to be counted as
+# DASH, XVG, BTG, BSV, ETC, BCH) are downloaded only to be counted as
 # skipped. Order matters: an address on two lists keeps the first ticker's chain.
 OFAC_TICKERS: Dict[str, tuple] = {
     "XBT": ("btc",), "ETH": ("eth",), "TRX": ("tron",), "LTC": ("ltc",), "SOL": ("sol",),
     "ARB": ("arbitrum",), "BSC": ("bsc",),
     "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"),
     "XMR": (), "ZEC": (), "DASH": (), "XVG": (), "BTG": (), "BSV": (), "ETC": (),
-    "BCH": (), "XRP": (),
+    "BCH": (), "XRP": ("xrp",),
 }
 # An SDN entry is sometimes filed under the wrong ticker (a Tron "T…" address
 # under XBT). For a traced ticker, an address that fits none of its chains is
 # tried against every traced chain before it is skipped: a sanctions list
 # should fail closed.
-OFAC_ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton")
+OFAC_ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton", "xrp")
 
 # eth-labels chainId → (ChainRecon chain, the explorer whose label cloud it is),
 # in the order an address on several chains picks its row. Other chainIds are
@@ -309,7 +309,8 @@ def _etherscan_tag(pack_name: str, source: str) -> bool:
 # wallet-attribution network → ChainRecon chain; other networks are counted and skipped.
 WA_NETWORKS = {"ethereum": "eth", "bsc": "bsc", "polygon": "polygon", "arbitrum": "arbitrum",
                "optimism": "optimism", "base": "base", "tron": "tron", "bitcoin": "btc",
-               "litecoin": "ltc", "dogecoin": "doge", "solana": "sol", "ton": "ton"}
+               "litecoin": "ltc", "dogecoin": "doge", "solana": "sol", "ton": "ton", "ripple": "xrp",
+               "xrp": "xrp"}
 # wallet-attribution category → ChainRecon type. `sanctioned` never makes an
 # address sanctioned (decision 12); darknet, terrorism, extremism, mev and
 # entity keep their name with type unknown until the risk engine adds types.
@@ -413,8 +414,8 @@ def _load() -> None:
         chain = v.get("chain") if isinstance(v, dict) else None
         ok = addresses.validate(k, chain)[0] if chain else _valid(k.lower())
         if ok:
-            if chain == "ton":        # lookups use the canonical "UQ…" spelling; an "EQ…" key never matched
-                k = addresses.ton_friendly(k) or k
+            # lookups use one spelling: TON's "UQ…" (an "EQ…" key never matched), XRP's classic
+            k = addresses.canonical(k, chain) if chain else k
             merged[k.lower()] = v
     # THORChain and MAYAChain routers (specs thorchain-swaps, mayachain-swaps): curated
     # bridge labels from the shipped router list, unless known.json already says something
@@ -573,8 +574,10 @@ def _fetch_ofac(src: dict, today: str, timeout: int) -> tuple:
                 misfiled += chain is not None
             if chain is None:
                 invalid += 1
-            elif a.lower() not in rows:
-                rows[a.lower()] = _row(src, a.lower(), today, chain)
+            else:
+                a = addresses.canonical(a, chain)
+                if a.lower() not in rows:
+                    rows[a.lower()] = _row(src, a.lower(), today, chain)
     parts = []
     if skipped:
         parts.append(f"skipped {sum(skipped.values())} on chains ChainRecon does not trace ("
@@ -648,6 +651,7 @@ def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml,
             if chain is None:
                 invalid += 1
                 continue
+            addr = addresses.canonical(addr, chain)
             confidence = str(t.get("confidence") or "")
             strength = CONFIDENCE_STRENGTH.get(confidence, 0)
             kind = "attribution" if confidence in CONFIDENCE_STRENGTH and strength > 0 \
@@ -944,8 +948,7 @@ def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple
         if not addresses.validate(addr, chain)[0]:
             invalid += 1
             continue
-        if chain == "ton":
-            addr = addresses.ton_friendly(addr) or addr
+        addr = addresses.canonical(addr, chain)
         name = (r.get("label") or "").strip() or (r.get("entity") or "").strip()
         if not name:
             invalid += 1
@@ -1448,8 +1451,7 @@ def describe_dispute(info: dict) -> str:
 def known_entry(address: str) -> Optional[dict]:
     """The curated known.json entry for an address, as recorded (not disputed-adjusted)."""
     _load()
-    if len(address) == 48 or ":" in address:          # TON, in whatever spelling
-        address = addresses.ton_friendly(address) or address
+    address = addresses.label_key(address)          # TON spellings, XRP X-addresses
     return _KNOWN.get(address.lower())
 
 
@@ -1461,8 +1463,7 @@ def attribution(address: str) -> Optional[dict]:
     and explorer tags are not considered. A disputed curated entry is still
     shown, marked, with type `unknown` (decision 14)."""
     _load()
-    if len(address) == 48 or ":" in address:          # TON, in whatever spelling
-        address = addresses.ton_friendly(address) or address
+    address = addresses.label_key(address)          # TON spellings, XRP X-addresses
     hit = _KNOWN.get(address.lower())
     if hit:
         out = dict(as_disputed(hit))
@@ -1530,8 +1531,7 @@ def lookup(address: str) -> Optional[dict]:
     """The one label shown for an address: an exact attribution, else a partial
     (truncated) match from partial.json, else a cached explorer tag."""
     _load()
-    if len(address) == 48 or ":" in address:          # TON, in whatever spelling
-        address = addresses.ton_friendly(address) or address
+    address = addresses.label_key(address)          # TON spellings, XRP X-addresses
     found = attribution(address)
     if found:
         return with_sanctions(address, found)

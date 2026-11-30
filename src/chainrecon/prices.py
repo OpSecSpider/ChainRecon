@@ -36,7 +36,7 @@ _LLAMA_CHAIN = {"eth": "ethereum", "bsc": "bsc", "polygon": "polygon", "arbitrum
 _COINGECKO_NATIVE = {"eth": "ethereum", "bsc": "binancecoin", "polygon": "matic-network",
                      "arbitrum": "ethereum", "optimism": "ethereum", "base": "ethereum",
                      "btc": "bitcoin", "ltc": "litecoin", "doge": "dogecoin",
-                     "tron": "tron", "sol": "solana", "ton": "the-open-network"}
+                     "tron": "tron", "sol": "solana", "ton": "the-open-network", "xrp": "ripple"}
 
 # reasons a price is unknown
 OFFLINE, NO_PRICE, FAILED, OVER_CAP = "offline", "no_price", "failed", "over_cap"
@@ -180,6 +180,9 @@ _NOT_STABLE = object()
 def _stable(contract: str, chain: str, symbol: str):
     """1.0 for a real stablecoin, None for a stable symbol on another contract,
     _NOT_STABLE otherwise. A "USDT" anyone can mint is not worth a dollar."""
+    if any(t.get("stable") and t["contract"].lower() == (contract or "").lower()
+           for t in assets.tokens_for(chain).values()):
+        return 1.0                      # a listed stablecoin (RLUSD on the XRP Ledger)
     if (symbol or "").lower() not in _STABLE:
         return _NOT_STABLE
     if not assets.tokens_for(chain):

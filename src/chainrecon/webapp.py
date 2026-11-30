@@ -51,6 +51,11 @@ def validate(address: str, chain: str):
         from chainrecon import addresses as _a
         if not _a.validate(a, "ton")[0]:
             return f"'{a[:14]}…' is not a TON address (expected UQ…/EQ…, 48 chars)."
+    elif chain == "xrp":
+        from chainrecon import addresses as _a
+        ok, why = _a.validate(a, "xrp")
+        if not ok:
+            return f"'{a[:14]}…' is not an XRP address: {why}."
     return None
 
 

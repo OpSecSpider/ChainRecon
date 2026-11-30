@@ -56,8 +56,16 @@ For a recognised THORChain transaction, ChainRecon SHALL show the swap's other s
 - **THEN** the line says the funds stay on THORChain at that address and gives no trace command
 
 #### Scenario: Destination on a chain ChainRecon does not read
-- **WHEN** the payout is on XRP
+- **WHEN** the payout is on Cosmos (GAIA)
 - **THEN** the leg is shown with its chain name and a note that ChainRecon does not read that chain, and no trace command is given
+
+#### Scenario: Payout on XRP
+- **WHEN** Midgard records a successful swap paying XRP to `r…`
+- **THEN** a line gives `chainrecon trace r… --chain xrp`
+
+#### Scenario: XRP payment with a THORChain memo
+- **WHEN** a traced XRP account paid THORChain's XRP vault with the memo `=:BTC.BTC:bc1q…`
+- **THEN** gateway.liquify.com is asked about that transaction hash only, and the swap is shown under the edge as on Bitcoin
 
 #### Scenario: Findings in a report
 - **WHEN** a report's trace passes a THORChain swap

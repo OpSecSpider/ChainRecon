@@ -84,6 +84,12 @@ def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
         if heuristics.is_payment(r):
             # the page draws nodes by these: one spelling per address, as in the key
             r["from"], r["to"] = frm, to
+        if r.get("kind") == "dex":
+            # a trade on the XRP Ledger's DEX or AMM: no counterparty to follow (add-xrp-chain decision 3)
+            r.update(direction="out" if frm == me else "in", counterparty="", cp_label=None,
+                     cp_type="unknown", cp_entity=None, dex_trade="XRP Ledger DEX trade")
+            r.setdefault("noise", None)
+            continue
         if r.get("kind") == "coinbase":
             # newly mined coins: no sender to follow or label (spec mining-pools)
             r.update(direction="in", counterparty="", cp_label=None, cp_type="unknown", cp_entity=None,

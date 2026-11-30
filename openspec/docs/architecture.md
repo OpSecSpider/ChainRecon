@@ -247,6 +247,31 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   of every counterparty view; `funder.funding_chain` ends at a block reward
   ("newly mined coins"); `verify` counts them as received.
 
+- **XRP Ledger** (`add-xrp-chain`, phase-4 item 4.9). `fetchers/xrpl.py` reads
+  `account_info`, `account_lines`, `account_tx` (marker paging), `server_info`
+  (reserve) over JSON-RPC from xrplcluster.com, or `CHAINRECON_XRPL_URL` (an
+  endpoint variable, redacted in errors). xrplcluster.com meters "units" (2,000 per
+  10 s, 10,000 per minute, 500,000 per hour; `account_tx` about 7 per transaction,
+  measured 2026-11-29), so there a page is 200 transactions and pages start 9 s
+  apart; a spent quota (`tooBusy`, "retry in ~N ms") is waited out up to 90 s,
+  twice, and error answers are never cached (cache keys `xrpl-result:…`). Rows are
+  built per account from the metadata: what arrived is `delivered_amount`; what a
+  sender lost is its own balance change minus the fee; `Payment`, `AccountDelete`,
+  `CheckCash`, `EscrowFinish`, `PaymentChannelClaim` make transfers, DEX/AMM
+  balance changes make `kind` `dex` rows against `xrpl-dex` (not payments:
+  `heuristics.NOT_PAYMENTS`). Issued tokens are `<issuer>.<currency>` (the issuer
+  is the side of the trust line that owes). Rows carry `dest_tag`, `source_tag`,
+  `partial`, `delivered`, `memo` (store v20) and, for a THORChain memo, `thorchain`
+  (`thorchain.MEMO_CHAINS`). `chains.shared_deposit` reads `requireDestinationTag`
+  (cached; offline from the cache): such an account stops the trace and the graph,
+  and tagged payments into it are listed like TON memos (`exchange_deposits`,
+  `memo` "tag N", `dest_tag`, findings' `dest_tags`). `funder` asks the oldest
+  transaction (`forward`, one row) and names the account that created the
+  AccountRoot; `verify` sums the metadata's XRP changes against the validated
+  balance (`consistent` at best) and reports the reserve. Labels keep one spelling
+  per account (`addresses.canonical`, `label_key`: an X-address is its classic
+  address).
+
 - **Phishing domains** (`add-phishing-domains`, phase-4 item 4.21). Websites, not
   addresses. `labels/domains.py`; `update-labels` downloads MetaMask's
   `eth-phishing-detect` `src/config.json` (raw.githubusercontent.com, about 3.6 MB,
@@ -395,6 +420,7 @@ and filters still read the type).
 | tron | `tron.py` | api.trongrid.io | `TRONGRID_API_KEY`, optional |
 | sol | `solana.py` | api.mainnet-beta.solana.com or `CHAINRECON_SOLANA_RPC` | none |
 | ton | `ton.py` | toncenter.com | `TONCENTER_API_KEY`, optional |
+| xrp | `xrpl.py` | xrplcluster.com or `CHAINRECON_XRPL_URL` (JSON-RPC, `api_version` 2) | none; 200 transactions a page 9 s apart on xrplcluster.com (its unit quota), 1,000 on an own server |
 
 Other hosts: api.coingecko.com (native coin prices, keyless, 2.5 s apart; only the
 coin id is sent) and coins.llama.fi (DefiLlama token prices, keyless, 1.0 s apart,
@@ -473,7 +499,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | File | Written by | Holds |
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
-| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from; 14: the Tornado tables are rebuilt from their own rows in a compact layout, then the file is compacted once with `VACUUM` — one stderr line, nothing read again, cursors kept, and ChainRecon versions before it cannot open the store; 15: table `token_meta (chain, contract, name, flagged, seen_at)` `WITHOUT ROWID`, one row per token contract, written by `store.save` (a non-empty name replaces, an empty one never erases; only a flagging source such as TON sets the flag; names cut at 1,000 characters) and left-joined by `store.load`, so stored token rows carry `name` and `flagged` like network rows; on upgrade every token fetch record is made stale with `newest_block`/`newest_ts` cleared, so its next online read starts from the top and fills names — nothing is deleted, `keep-token-names`; 16: tables `thorchain_marks (chain, tx_hash, kind)` — a THORChain deposit, payout or other memo seen in a Bitcoin-like transaction's OP_RETURN when its history was read — and `thorchain_swaps (txid, status, fetched_at, payload)` — Midgard's actions for one inbound or outbound hash (upper-case, no `0x`), at most 64 KB, `success`/`refund`/`failed` kept, `pending` asked again after 10 minutes — both `WITHOUT ROWID` and emptied by `store clear`; 17: `thorchain_swaps.protocol` (`thorchain` or `mayachain`, default `thorchain` for rows stored before); on upgrade native btc/ltc/doge fetch records get `fetched_at` 0, so the next online read marks their memos, and `--offline` says such a history has no marks — `add-thorchain-swaps`; 18: table `chainflip_swaps (deposit_hash, swap_id, state, answer, fetched_at)` `WITHOUT ROWID` — Chainflip's status answer trimmed to the fields shown, under the deposit hash (`0x` on EVM, bare hex elsewhere) or the id asked, at most 64 KB, only `completed`/`refund`/`failed` kept, emptied by `store clear`; Bitcoin vault swaps share `thorchain_marks` under kind `chainflip`; on upgrade native btc fetch records get `fetched_at` 0 so the next online read marks them — `add-chainflip-swaps`); tables `tornado_events` (key `(chain, tx, log_index)`, no commitment or nullifier hash), `tornado_senders` (`WITHOUT ROWID`), `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
+| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from; 14: the Tornado tables are rebuilt from their own rows in a compact layout, then the file is compacted once with `VACUUM` — one stderr line, nothing read again, cursors kept, and ChainRecon versions before it cannot open the store; 15: table `token_meta (chain, contract, name, flagged, seen_at)` `WITHOUT ROWID`, one row per token contract, written by `store.save` (a non-empty name replaces, an empty one never erases; only a flagging source such as TON sets the flag; names cut at 1,000 characters) and left-joined by `store.load`, so stored token rows carry `name` and `flagged` like network rows; on upgrade every token fetch record is made stale with `newest_block`/`newest_ts` cleared, so its next online read starts from the top and fills names — nothing is deleted, `keep-token-names`; 16: tables `thorchain_marks (chain, tx_hash, kind)` — a THORChain deposit, payout or other memo seen in a Bitcoin-like transaction's OP_RETURN when its history was read — and `thorchain_swaps (txid, status, fetched_at, payload)` — Midgard's actions for one inbound or outbound hash (upper-case, no `0x`), at most 64 KB, `success`/`refund`/`failed` kept, `pending` asked again after 10 minutes — both `WITHOUT ROWID` and emptied by `store clear`; 17: `thorchain_swaps.protocol` (`thorchain` or `mayachain`, default `thorchain` for rows stored before); on upgrade native btc/ltc/doge fetch records get `fetched_at` 0, so the next online read marks their memos, and `--offline` says such a history has no marks — `add-thorchain-swaps`; 18: table `chainflip_swaps (deposit_hash, swap_id, state, answer, fetched_at)` `WITHOUT ROWID` — Chainflip's status answer trimmed to the fields shown, under the deposit hash (`0x` on EVM, bare hex elsewhere) or the id asked, at most 64 KB, only `completed`/`refund`/`failed` kept, emptied by `store clear`; Bitcoin vault swaps share `thorchain_marks` under kind `chainflip`; on upgrade native btc fetch records get `fetched_at` 0 so the next online read marks them — `add-chainflip-swaps`; 20: `transfers.dest_tag`, `source_tag`, `partial`, `delivered` for XRP Ledger rows, added in place with nothing dropped — `add-xrp-chain`); tables `tornado_events` (key `(chain, tx, log_index)`, no commitment or nullifier hash), `tornado_senders` (`WITHOUT ROWID`), `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
 | `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only); MetaMask's phishing domain list (`phishing_domains`, `phishing_sources`, written by `labels/domains.py`, about 8 MB); ICIJ Offshore Leaks name matches (`offshore_leaks`, `offshore_leaks_counts`, written by `labels/icij.py`, `--icij` only); BitcoinHeist (`bitcoinheist` dataset, `--bitcoinheist` only); mempool's mining pools (`mining_pools`, with the `mempool-mining-pools` dataset) |
 | `icij/full-oldb.zip`, `icij/full-oldb.zip.last-modified` | `labels/icij.py` (`update-labels --icij`) | ICIJ's Offshore Leaks CSV archive as downloaded (~73 MB) and its `Last-Modified`, kept so that matching is redone offline when entities change; removed by `update-labels --icij --drop` |
 | `bitcoinheist.zip.part` | `labels/bitcoinheist.py` (`update-labels --bitcoinheist`) | the BitcoinHeist zip while it is read; deleted after every import, whether it succeeded or not |
@@ -774,6 +800,14 @@ fuzzy and path entries, about 2,000 strings.
   matches are stored per entity (the full count is kept and shown); `labels entity`
   shows 20. `--offline` gives the same output (lookups read SQLite); `--fresh` does
   not apply.
+
+- **4.9 XRP Ledger.** No graph walk beyond the trace's own caps; a shared deposit
+  account (one that requires destination tags) is never expanded. History pages are
+  bounded by `--history-pages` (1–20): 200 transactions each on xrplcluster.com, 9 s
+  apart, so the default 5 pages take about 40 s and stay under its per-minute quota;
+  1,000 each on an own server. `account_info` answers are cached 5 minutes, newest
+  history pages 1 minute, older pages an hour. `--offline` reads stored rows and the
+  cached `account_info` (shared deposit flag); `verify` needs the network.
 
 ## Global modes
 

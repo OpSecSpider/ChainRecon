@@ -34,6 +34,10 @@ def _one(address: str, chain: str, threshold: float, asset: Optional[dict]) -> O
         # account — the memo is the lead (chains.exchange_deposits), not this address
         if r.get("memo") and labels.type_of(to) == "exchange":
             continue
+        # on the XRP Ledger a tagged payment is the same: the tag names the customer at
+        # the receiving service, so the sender is not a deposit address (add-xrp-chain)
+        if chain == "xrp" and r.get("dest_tag") is not None:
+            continue
         val = r.get("value", 0) or 0
         out_total += val
         # sending *into* another customer's deposit address is a cash-out by
