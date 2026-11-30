@@ -14742,6 +14742,44 @@ check("140 matches of one entity keep 100, in archive order, with the full count
       len(res225b["matches"]) == 100 and res225b["totals"] == {"os:NK-g": 140}
       and res225b["matches"][0]["node_id"] == "100" and res225b["matches"][-1]["node_id"] == "199")
 
+section("226. ICIJ matches stored: tables, dataset row, 100 per entity, --drop (add-icij-offshore-leaks 1.4)")
+import sqlite3 as sqlite226
+from chainrecon.labels import bulk as bulk226, icij as icij226
+real226 = (bulk226.DB_PATH, bulk226.HIDDEN_PATH)
+bulk226.DB_PATH, bulk226.HIDDEN_PATH = dir225 / "bulk_labels.sqlite", dir225 / "hidden_labels.json"
+bulk226._reset()
+try:
+    n226 = icij226.store(res225b, "2026-11-26", "2026-11-29")
+    c226 = sqlite226.connect(bulk226.DB_PATH)
+    cols226 = [r[1] for r in c226.execute("PRAGMA table_info(offshore_leaks)")]
+    stored226 = c226.execute("SELECT COUNT(*) FROM offshore_leaks").fetchone()[0]
+    cnt226 = c226.execute("SELECT total FROM offshore_leaks_counts WHERE entity_id='os:NK-g'").fetchone()
+    c226.close()
+    ds226 = bulk226.datasets().get(icij226.DATASET) or {}
+    check("140 matches store 100 rows with count 140; the dataset row names ICIJ, its licence and build date",
+          n226 == 140 and stored226 == 100 and cnt226 == (140,) and ds226.get("version") == "2026-11-26"
+          and ds226.get("licence") == "ODbL 1.0 (database), CC BY-SA (contents)" and ds226.get("count") == 140
+          and ds226.get("imported_at") == "2026-11-29", f"{n226} {stored226} {cnt226} {ds226}")
+    check("no postal address or relationship column is stored",
+          cols226 == list(icij226.LEAK_COLS) and not any("address" in c or "rel" in c for c in cols226), str(cols226))
+    icij226.store(res225, "2026-11-26")
+    c226 = sqlite226.connect(bulk226.DB_PATH)
+    again226 = c226.execute("SELECT COUNT(*) FROM offshore_leaks").fetchone()[0]
+    c226.close()
+    check("a new run replaces every previous match", again226 == len(res225["matches"]), str(again226))
+    icij226.archive_dir().mkdir(parents=True, exist_ok=True)
+    icij226.archive_path().write_bytes(b"zip")
+    had226, gone226 = icij226.drop()
+    c226 = sqlite226.connect(bulk226.DB_PATH)
+    left226 = c226.execute("SELECT COUNT(*) FROM offshore_leaks").fetchone()[0]
+    c226.close()
+    check("drop deletes the archive, the matches and the dataset row",
+          had226 and gone226 == again226 and left226 == 0 and not icij226.archive_path().exists()
+          and icij226.DATASET not in bulk226.datasets())
+finally:
+    bulk226.DB_PATH, bulk226.HIDDEN_PATH = real226
+    bulk226._reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

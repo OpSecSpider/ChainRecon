@@ -19,8 +19,10 @@ import csv
 import datetime as dt
 import email.utils
 import io
+import json
 import os
 import re
+import sqlite3
 import unicodedata
 import zipfile
 from pathlib import Path
@@ -313,3 +315,99 @@ def match(path: Path, records, per_entity: int = 100) -> dict:
                              "valid_until": (r.get("valid_until") or "").strip(),
                              "matched_on": matched})
     return {"rows": rows, "matches": kept, "totals": totals}
+
+
+# ---------------------------------------------------------------- storage (decision 4)
+LEAK_COLS = ("entity_id", "node_id", "kind", "name", "jurisdiction", "countries", "leak",
+             "valid_until", "matched_on")
+_LEAKS_SQL = ("CREATE TABLE IF NOT EXISTS offshore_leaks (entity_id TEXT NOT NULL, "
+              "node_id TEXT NOT NULL, kind TEXT, name TEXT, jurisdiction TEXT, countries TEXT, "
+              "leak TEXT, valid_until TEXT, matched_on TEXT, "
+              "PRIMARY KEY (entity_id, node_id)) WITHOUT ROWID")
+_COUNTS_SQL = ("CREATE TABLE IF NOT EXISTS offshore_leaks_counts (entity_id TEXT PRIMARY KEY, "
+               "total INTEGER) WITHOUT ROWID")
+PER_ENTITY = 100
+SHOW = 20
+
+
+def entity_records() -> list:
+    """Every entity ChainRecon knows: stored GraphSense and OpenSanctions records
+    and the curated `cr:` ones, as {id, name, aliases, schema}."""
+    from chainrecon.labels import bulk, labels
+    out = []
+    c = bulk._db()
+    if c is not None and bulk._has_table(c, "entities"):
+        for eid, name, aliases, schema in c.execute(
+                "SELECT id, name, aliases, schema FROM entities").fetchall():
+            try:
+                al = [str(a) for a in json.loads(aliases or "[]")]
+            except (TypeError, ValueError):
+                al = []
+            out.append({"id": eid, "name": name or "", "aliases": al,
+                        "schema": schema or "Organization"})
+    for e in labels.curated_entities().values():
+        out.append({"id": e["id"], "name": e["name"], "aliases": list(e.get("aliases") or []),
+                    "schema": e.get("schema") or "Organization"})
+    return out
+
+
+def store(result: dict, generated: str, imported_at: Optional[str] = None) -> int:
+    """Replace the stored matches with `result` (from `match`) in one transaction,
+    with the dataset record; returns the number of matches."""
+    from chainrecon.labels import bulk
+    imported_at = imported_at or today()
+    rows = [tuple(bulk._clean(m.get(col) or "") for col in LEAK_COLS) for m in result["matches"]]
+    total = sum(result["totals"].values())
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(bulk.DB_PATH)
+    try:
+        bulk._create(c)
+        with c:
+            c.execute(_LEAKS_SQL)
+            c.execute(_COUNTS_SQL)
+            c.execute("DELETE FROM offshore_leaks")
+            c.execute("DELETE FROM offshore_leaks_counts")
+            c.executemany(f"INSERT OR IGNORE INTO offshore_leaks VALUES "
+                          f"({','.join('?' * len(LEAK_COLS))})", rows)
+            c.executemany("INSERT INTO offshore_leaks_counts VALUES (?, ?)",
+                          sorted(result["totals"].items()))
+            meta = {"dataset": DATASET, "title": "ICIJ Offshore Leaks Database (name matches)",
+                    "source": "International Consortium of Investigative Journalists (ICIJ), "
+                              "offshoreleaks.icij.org",
+                    "source_kind": "leak-names", "url": URL, "licence": LICENCE, "count": total,
+                    "imported_at": imported_at, "version": generated}
+            c.execute(f"INSERT OR REPLACE INTO datasets VALUES "
+                      f"({','.join('?' * len(bulk.DATASET_COLS))})",
+                      tuple(meta.get(col, "") for col in bulk.DATASET_COLS))
+    finally:
+        c.close()
+    bulk._reset()
+    return total
+
+
+def drop() -> Tuple[bool, int]:
+    """Delete the archive, the matches and the dataset record; contacts nothing.
+    Returns (an archive was deleted, matches deleted)."""
+    from chainrecon.labels import bulk
+    had = False
+    for p in (archive_path(), _stamp_path(), archive_dir() / "full-oldb.zip.part"):
+        try:
+            p.unlink()
+            had = had or p == archive_path()
+        except OSError:
+            pass
+    gone = 0
+    if bulk.DB_PATH.exists():
+        c = sqlite3.connect(bulk.DB_PATH)
+        try:
+            with c:
+                if bulk._has_table(c, "offshore_leaks"):
+                    gone = c.execute("DELETE FROM offshore_leaks").rowcount
+                if bulk._has_table(c, "offshore_leaks_counts"):
+                    c.execute("DELETE FROM offshore_leaks_counts")
+                if bulk._has_table(c, "datasets"):
+                    c.execute("DELETE FROM datasets WHERE dataset = ?", (DATASET,))
+        finally:
+            c.close()
+        bulk._reset()
+    return had, gone
