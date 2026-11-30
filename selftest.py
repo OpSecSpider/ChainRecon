@@ -14111,7 +14111,7 @@ try:
     old216 = c216.execute("SELECT status FROM thorchain_swaps WHERE txid='ABC'").fetchone()
     c216.close()
     check("v17 → v18: chainflip_swaps exists, THORChain rows kept, Bitcoin histories made stale (only Bitcoin)",
-          ver216 >= 18 and "chainflip_swaps" in tabs216 and old216 == ("success",) and f216 == {"btc": 0, "eth": 456}, str((ver216, f216)))
+          ver216 >= 18 and "chainflip_swaps" in tabs216 and old216 == ("success",) and f216.get("btc", 0) == 0 and f216.get("eth") == 456, str((ver216, f216)))
 finally:
     store200.DB_PATH = saved216
 REQ216 = []
@@ -15173,6 +15173,86 @@ finally:
     labels.SOURCES[:] = real231[3]
     bulk231._reset()
     labels._KNOWN.clear()
+
+
+section("232. Coinbase rows on Bitcoin: pool by literal tag, then payout address; stored pool, --offline, store v19 (add-bitcoinheist-and-mining-pools 2.2)")
+import sqlite3 as sqlite232
+from chainrecon.fetchers import bitcoin as btc232
+from chainrecon.labels import bulk as bulk232
+from chainrecon import store as store232
+MINER232 = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+POOLS232 = [{"id": 1, "name": "BlockFills", "tags": ["/BlockfillsPool/"], "addresses": [POOL_A]},
+            {"id": 2, "name": "ULTIMUSPOOL", "tags": [".*"], "addresses": [POOL_B]}]
+
+
+def cb232(txid, script_text, outs, t=1700000000):
+    return {"txid": txid, "status": {"block_time": t},
+            "vin": [{"is_coinbase": True, "scriptsig": script_text.encode().hex(), "prevout": None}],
+            "vout": [{"scriptpubkey_address": a, "value": v} for a, v in outs]}
+
+
+TAGGED232 = cb232("aa" * 32, "\x03\x1b\x7f\x0c/blockfillspool/ mined", [(MINER232, 312500000)], 1700000300)
+PAYOUT232 = cb232("bb" * 32, "nothing here", [(POOL_A, 100000000), (MINER232, 50000000)], 1700000200)
+LITERAL232 = cb232("cc" * 32, "plain text", [(MINER232, 1000)], 1700000100)
+DOTSTAR232 = cb232("dd" * 32, "x.*y", [(MINER232, 2000)], 1700000000)
+OTHER232 = cb232("ee" * 32, "/BlockfillsPool/", [(POOL_A, 5000)], 1699999999)
+check("a coinbase transaction is recognised; an ordinary one is not",
+      btc232.is_coinbase(TAGGED232) and not btc232.is_coinbase({"vin": [{"prevout": {"scriptpubkey_address": POOL_A}}]}))
+names232 = [btc232.coinbase_pool(tx, POOLS232) for tx in (TAGGED232, PAYOUT232, LITERAL232, DOTSTAR232)]
+check("pool named by its tag (any case), then by a paid payout address, else empty; tag '.*' is literal text",
+      names232 == ["BlockFills", "BlockFills", "", "ULTIMUSPOOL"], str(names232))
+check("without stored pools a coinbase transaction names no pool", btc232.coinbase_pool(TAGGED232, []) == "")
+dir232 = pathlib229.Path(tempfile.mkdtemp())
+real232 = (bulk232.DB_PATH, bulk232.HIDDEN_PATH, btc232.raw_txs, store232.DB_PATH, chains.USE_STORE, chains.OFFLINE,
+           btc232.transfers)
+btc232.transfers = REAL_UTXO["transfers"]
+bulk232.DB_PATH, bulk232.HIDDEN_PATH = dir232 / "bulk_labels.sqlite", dir232 / "hidden_labels.json"
+bulk232._reset()
+try:
+    bulk232.replace_dataset({"dataset": "mempool-mining-pools", "title": "t", "source": "s", "source_kind": "community",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-29"}, [], pools=POOLS232)
+    btc232.raw_txs = lambda address, max_txs=500, chain="btc": [TAGGED232, PAYOUT232, LITERAL232, DOTSTAR232, OTHER232]
+    rows232 = btc232.transfers(MINER232)
+    cb_rows232 = [(r["from"], r["to"], round(r["value"], 8), r.get("kind"), r.get("pool")) for r in rows232]
+    check("each coinbase paying the address is one incoming row from `coinbase` with its value and pool; "
+          "one not paying it gives none",
+          cb_rows232 == [("coinbase", MINER232, 3.125, "coinbase", "BlockFills"),
+                         ("coinbase", MINER232, 0.5, "coinbase", "BlockFills"),
+                         ("coinbase", MINER232, 0.00001, "coinbase", ""),
+                         ("coinbase", MINER232, 0.00002, "coinbase", "ULTIMUSPOOL")], str(cb_rows232))
+    store232.DB_PATH = dir232 / "transfers.sqlite"
+    chains.USE_STORE = True
+    store232.save("btc", MINER232, rows232)
+    chains.OFFLINE = True
+    off232 = [(r.get("kind"), r.get("pool")) for r in chains.transfers(MINER232, "btc")]
+    chains.OFFLINE = False
+    check("--offline reads the stored rows with the same kind and pool",
+          off232 == [("coinbase", "BlockFills"), ("coinbase", "BlockFills"), ("coinbase", ""),
+                     ("coinbase", "ULTIMUSPOOL")], str(off232))
+    old232 = dir232 / "old.sqlite"
+    c232 = sqlite232.connect(old232)
+    c232.executescript(
+        "CREATE TABLE transfers (id TEXT PRIMARY KEY, chain TEXT NOT NULL, tx_hash TEXT, from_addr TEXT, to_addr TEXT,"
+        " value REAL, symbol TEXT, contract TEXT, ts INTEGER, fee_share REAL, memo TEXT, kind TEXT, internal INTEGER,"
+        " coinjoin TEXT, confidence TEXT, denomination INTEGER);"
+        "CREATE TABLE fetched (chain TEXT, address TEXT, asset TEXT, fetched_at INTEGER, PRIMARY KEY (chain,address,asset));"
+        "INSERT INTO transfers (id, chain, from_addr, to_addr, value) VALUES ('b','btc','x','y',1),('e','eth','x','y',1);"
+        "INSERT INTO fetched VALUES ('btc','y','',5),('eth','y','',6); PRAGMA user_version=18;")
+    c232.commit(); c232.close()
+    store232.DB_PATH = old232
+    c232 = store232._conn()
+    left232 = c232.execute("SELECT chain FROM transfers").fetchall()
+    fetched232 = c232.execute("SELECT chain FROM fetched").fetchall()
+    cols232 = [r[1] for r in c232.execute("PRAGMA table_info(transfers)")]
+    ver232 = c232.execute("PRAGMA user_version").fetchone()[0]
+    c232.close()
+    check("v18 → v19: a pool column, Bitcoin rows and fetch marks dropped so they are read again, others kept",
+          ver232 >= 19 and "pool" in cols232 and left232 == [("eth",)] and fetched232 == [("eth",)],
+          str((ver232, left232, fetched232)))
+finally:
+    (bulk232.DB_PATH, bulk232.HIDDEN_PATH, btc232.raw_txs, store232.DB_PATH, chains.USE_STORE,
+     chains.OFFLINE, btc232.transfers) = real232
+    bulk232._reset()
 
 
 print("\n" + "=" * 72)

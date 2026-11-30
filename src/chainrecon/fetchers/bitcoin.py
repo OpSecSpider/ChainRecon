@@ -205,6 +205,46 @@ def _out_pairs(tx: dict):
             yield a, o.get("value", 0) / SATS
 
 
+def is_coinbase(tx: dict) -> bool:
+    """A coinbase transaction: newly mined coins, no input from any address."""
+    vin = tx.get("vin") or []
+    return bool(vin) and bool((vin[0] or {}).get("is_coinbase"))
+
+
+def _script_text(hexstr: str) -> str:
+    """The printable ASCII of a coinbase script, where pools put their tag."""
+    try:
+        raw = bytes.fromhex(hexstr or "")
+    except ValueError:
+        return ""
+    return "".join(chr(b) for b in raw if 32 <= b < 127)
+
+
+def coinbase_pool(tx: dict, pools: Optional[List[dict]] = None) -> str:
+    """The pool that mined a coinbase transaction (add-bitcoinheist-and-mining-pools
+    decision 4): first a pool whose tag occurs in the coinbase script, compared as
+    literal text, case-insensitively — tags are untrusted and never compiled as
+    patterns — then a pool one of whose payout addresses the transaction pays;
+    '' when neither."""
+    if pools is None:
+        from chainrecon.labels import bulk
+        try:
+            pools = bulk.mining_pools()
+        except Exception:               # an unreadable labels database names no pool
+            pools = []
+    if not pools:
+        return ""
+    script = _script_text(((tx.get("vin") or [{}])[0] or {}).get("scriptsig", "")).lower()
+    for p in pools:
+        if any(tag and str(tag).lower() in script for tag in p.get("tags") or []):
+            return p["name"]
+    paid = {a.lower() for a, _ in _out_pairs(tx)}
+    for p in pools:
+        if any(str(a).lower() in paid for a in p.get("addresses") or []):
+            return p["name"]
+    return ""
+
+
 def _depth(limit: int, chain: str) -> int:
     """How many transactions of history to read for `limit` transfer rows."""
     depth = max(limit, 200)
@@ -326,6 +366,17 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
         start = len(rows)
         ins = list(_in_pairs(tx))
         outs = list(_out_pairs(tx))
+        if chain == "btc" and is_coinbase(tx):
+            # newly mined coins: no sender, so one row from the sentinel `coinbase`
+            # with the pool that mined it (spec mining-pools); never a counterparty
+            mine_out = sum(v for a, v in outs if a == me)
+            if mine_out > 0:
+                rows.append({"from": "coinbase", "to": me, "value": mine_out, "timestamp": ts,
+                             "hash": h, "symbol": sym, "kind": "coinbase",
+                             "pool": coinbase_pool(tx)})
+            if len(rows) >= limit:
+                break
+            continue
         total_in = sum(v for _, v in ins)
         if total_in <= 0:
             continue
