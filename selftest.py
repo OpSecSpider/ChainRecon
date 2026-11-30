@@ -16222,6 +16222,46 @@ finally:
     es245.get_txs, es245.get_internal_txs, es245.get_token_txs, ch245.USE_STORE, ch245.HISTORY_PAGES = saved245
 
 
+
+section("246. Free-tier EVM chains in label sources: eth-labels chainids, wallet-attribution, OpenSanctions, OKX and Binance PoR (add-free-evm-chains 2.1)")
+from chainrecon.labels import labels as lab246, opensanctions as os246, bulk as bulk246
+import json as json246, pathlib as pl246, sys as sys246
+A246 = "0x" + "46" * 20
+src246 = next(s for s in lab246.SOURCES if s["dataset"] == "eth-labels")
+csv246 = "address,chainId,label,nameTag\n" + "".join(
+    f"{'0x' + f'{i:02x}' * 20},{cid},exchange,Ex {cid}\n"
+    for i, cid in enumerate((59144, 5000, 146, 130, 42220, 43114), start=1))
+rows246, note246 = lab246._ethlabels_rows(csv246, src246, "2026-11-30")
+check("eth-labels rows on Linea, Mantle, Sonic, Unichain, Celo are kept with their chain and explorer; Avalanche is still skipped",
+      sorted(r["chain"] for r in rows246) == ["celo", "linea", "mantle", "sonic", "unichain"]
+      and any("lineascan.build" in r["upstream"] for r in rows246) and "avalanche 1" in note246, note246)
+check("a GraphSense tag citing a new chain's Etherscan label page counts as Etherscan-derived",
+      lab246._etherscan_tag("x", "https://lineascan.build/accounts/label/binance")
+      and lab246._etherscan_tag("x", "https://celoscan.io/labelcloud")
+      and not lab246._etherscan_tag("x", "https://example.org/celo"))
+check("wallet-attribution networks, OKX networks and OpenSanctions currencies name the new chains",
+      all(lab246.WA_NETWORKS[n] == n and bulk246.OKX_NETWORKS[n.upper()] == n
+          for n in ("linea", "mantle", "sonic", "unichain", "celo"))
+      and os246.chain_for(A246, ["MNT"]) == ("mantle", "") and os246.chain_for(A246, ["CELO"]) == ("celo", ""))
+sys246.path.insert(0, str(pl246.Path("tools").resolve()))
+import refresh_por as por246
+feed246 = [{"network": "SONIC", "address": A246, "createTime": 1760486400000},
+           {"network": "CELO", "address": A246, "createTime": 1762819200000},
+           {"network": "AVAXC", "address": "0x" + "47" * 20, "createTime": 1762819200000}]
+ent246 = por246.binance(feed246, "2026-11-30")
+check("Binance PoR: a wallet on Sonic and Celo is one EVM label listing both networks; an untraced network is skipped",
+      len(ent246) == 1 and ent246[0]["chain"] is None and "listed for Sonic, Celo since" in ent246[0]["source"],
+      str(ent246))
+known246 = json246.loads((pl246.Path(lab246.__file__).parent / "known.json").read_text(encoding="utf-8"))
+newnet246 = [k for k, v in known246.items() if v.get("entity") == "binance" and v.get("added") == "2026-11-30"
+             and any(f"listed for {n}" in v["source"] or f", {n} since" in v["source"] for n in ("Linea", "Sonic", "Celo"))]
+check("the shipped list holds Binance's reserve wallets first listed on Linea, Sonic and Celo (18 added 2026-11-30)",
+      len(newnet246) == 18, str(len(newnet246)))
+hit246 = lab246.lookup("0x22b372998318e1acbe6944cc8247dc39307add4f")
+check("a Binance reserve wallet listed for Celo is found as an exchange", bool(hit246) and hit246["type"] == "exchange",
+      str(hit246))
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

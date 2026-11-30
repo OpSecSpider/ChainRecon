@@ -48,7 +48,8 @@ _OKX_FILE = re.compile(r"https://static\.okx\.com/cdn/okx/por/chain/por_csv_(\d{
 # OKX network name -> chainrecon chain (only the chains chainrecon can trace)
 OKX_NETWORKS = {"BTC": "btc", "TRON": "tron", "SOL": "sol", "ETH": "eth", "BSC": "bsc",
                 "POLYGON": "polygon", "ARBITRUM": "arbitrum", "OPTIMISM": "optimism",
-                "BASE": "base", "TON": "ton", "XRP": "xrp"}
+                "BASE": "base", "TON": "ton", "XRP": "xrp", "LINEA": "linea", "MANTLE": "mantle",
+                "SONIC": "sonic", "UNICHAIN": "unichain", "CELO": "celo"}
 
 _conn: Optional[sqlite3.Connection] = None
 

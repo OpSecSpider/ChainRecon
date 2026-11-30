@@ -8,7 +8,7 @@
 
 ## 2. Labels, bridges, UI
 
-- [ ] 2.1 Labels (decision 7): OpenSanctions, PoR maps, explorer chainid table; regenerate shipped PoR labels if feeds list the chains. Verify: selftest — addresses on the new networks kept with the right chain; `update-labels` summary counts them.
+- [x] 2.1 Labels (decision 7): OpenSanctions, PoR maps, explorer chainid table; regenerate shipped PoR labels if feeds list the chains. Verify: selftest — addresses on the new networks kept with the right chain; `update-labels` summary counts them.
 - [ ] 2.2 Bridges and web (decision 8): L1 bridge contracts with sources in `known.json`, web chain picker. Verify: selftest — a trace hop into a listed bridge gives `trace … --chain <name>`; picker lists the chains.
 
 ## 3. Checks and docs
