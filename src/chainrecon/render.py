@@ -360,6 +360,16 @@ def crosschain_tree(address: str, chain: str, results: list) -> Tree:
     return root
 
 
+def block_reward_text(pool: str) -> str:
+    """How a coinbase row is named instead of a sender (spec mining-pools)."""
+    return f"Block reward ({untrusted.plain(pool) if pool else 'unknown miner'})"
+
+
+def mined_text(pool: str) -> str:
+    """What funder search says when the first incoming coins were a block reward."""
+    return f"newly mined coins (block reward, {untrusted.plain(pool) if pool else 'unknown miner'})"
+
+
 def funding_tree(address: str, hops: list, symbol: str = "ETH") -> Tree:
     """Render a backward funding chain: target ← funder ← funder …"""
     root = Tree(addr_label(address))
@@ -370,6 +380,10 @@ def funding_tree(address: str, hops: list, symbol: str = "ETH") -> Tree:
     node = root
     for h in hops:
         when = _ts(h["timestamp"])
+        if h.get("coinbase"):
+            node = node.add(Text(f"◀── {mined_text(h.get('pool'))}: {h['value']:.4f} {symbol}  ({when})"))
+            node.add(Text("↳ the trail starts here: no address funded newly mined coins", style="dim"))
+            break
         edge = Text(f"◀── funded by {h['value']:.4f} {symbol}  ({when})  ")
         node = node.add(Text.assemble(edge, addr_label(h["funder"])))
         if h["terminal"]:

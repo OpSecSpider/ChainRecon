@@ -13,7 +13,7 @@ reads them.
 import math
 from typing import Dict, Iterable, List, Optional
 
-from chainrecon import chains, poisoning, spam
+from chainrecon import chains, heuristics, poisoning, spam
 from chainrecon.labels import labels as _labels
 
 # Step-graph caps (add-graph-summaries decision 4): drawn addresses (a summary node
@@ -81,7 +81,7 @@ def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
     for r in out:
         frm = chains.norm_addr(r.get("from") or "", chain)
         to = chains.norm_addr(r.get("to") or "", chain)
-        if r.get("kind") != "coinjoin":
+        if heuristics.is_payment(r):
             # the page draws nodes by these: one spelling per address, as in the key
             r["from"], r["to"] = frm, to
         if frm == me:
@@ -136,7 +136,7 @@ def classify(rows: List[Dict], chain: str, asset: Optional[Dict] = None) -> List
     seen: Dict[str, Optional[str]] = {}
     for r in rows:
         cp = r.get("counterparty")
-        if r["noise"] is not None or r.get("kind") == "coinjoin" or not cp:
+        if r["noise"] is not None or not heuristics.is_payment(r) or not cp:
             continue
         if cp not in paid_all:
             if cp not in seen:
@@ -158,11 +158,12 @@ def chronology(rows: List[Dict], page: int = 1, per_page: int = 50) -> Dict:
 
 def groups(rows: List[Dict]) -> List[Dict]:
     """Rows per (counterparty, direction, symbol), most transfers first, then
-    the earliest. Amounts are added only within one symbol. CoinJoin rows are
-    left out, as in every counterparty view (spec coinjoin-detection)."""
+    the earliest. Amounts are added only within one symbol. CoinJoin rows and
+    block rewards are left out, as in every counterparty view (specs
+    coinjoin-detection, mining-pools)."""
     agg: Dict[tuple, Dict] = {}
     for r in rows:
-        if r.get("kind") == "coinjoin":
+        if not heuristics.is_payment(r):
             continue
         sym = r.get("symbol") or ""
         k = (r.get("counterparty") or "", r.get("direction"), sym)

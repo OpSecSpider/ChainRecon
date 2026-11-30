@@ -15255,6 +15255,71 @@ finally:
     bulk232._reset()
 
 
+section("233. Coinbase rows are not payments: no counterparty, funder says newly mined, verify reconciles (add-bitcoinheist-and-mining-pools 2.3)")
+from chainrecon import heuristics as heur233, steptrace as st233, offramp as off233, assess as as233, prices as prices233
+import chainrecon.cli as cli233
+from chainrecon.labels import bulk as bulk233
+from chainrecon import store as store233
+from chainrecon.fetchers import bitcoin as btc233
+PAY233 = {"txid": "ff" * 32, "status": {"block_time": 1700000400},
+          "vin": [{"prevout": {"scriptpubkey_address": MINER232, "value": 312500000}}],
+          "vout": [{"scriptpubkey_address": POOL_B, "value": 100000000},
+                   {"scriptpubkey_address": MINER232, "value": 212499000}]}
+H233 = [PAY233, TAGGED232]
+check("is_payment: a CoinJoin round and a block reward are not payments; a plain row is",
+      not heur233.is_payment({"kind": "coinjoin"}) and not heur233.is_payment({"kind": "coinbase"})
+      and heur233.is_payment({}) and heur233.is_payment({"kind": None}))
+dir233 = pathlib229.Path(tempfile.mkdtemp())
+real233 = (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+           btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price)
+bulk233.DB_PATH, bulk233.HIDDEN_PATH = dir233 / "bulk_labels.sqlite", dir233 / "hidden_labels.json"
+bulk233._reset()
+try:
+    bulk233.replace_dataset({"dataset": "mempool-mining-pools", "title": "t", "source": "s", "source_kind": "community",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-29"}, [], pools=POOLS232)
+    btc233.transfers, btc233.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    btc233.raw_txs = lambda address, max_txs=500, chain="btc": H233 if address == MINER232 else []
+    btc233.stats = lambda address, chain="btc": {"received": 5.24999, "sent": 3.125, "balance": 2.12499,
+                                                 "tx_count": 2, "funded_outputs": 2}
+    btc233.balance = lambda address, chain="btc": 2.12499
+    prices233.native_price = lambda chain: None
+    store233.DB_PATH = dir233 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    rows233 = chains.transfers(MINER232, "btc")
+    check("the history holds the block reward and the payment",
+          sorted(((r["from"], r.get("kind") or "") for r in rows233), key=str) == [(MINER232, ""), ("coinbase", "coinbase")],
+          str(rows233))
+    ann233 = st233.classify(st233.annotate(rows233, MINER232, "btc"), "btc")
+    cps233 = [g["counterparty"] for g in st233.groups(ann233)]
+    check("step trace: no counterparty group named coinbase; the paid address is one",
+          "coinbase" not in cps233 and POOL_B in cps233, str(cps233))
+    asr233 = as233.assess(MINER232, "btc")
+    check("assessment and off-ramp check never name coinbase",
+          "coinbase" not in json231.dumps(asr233.get("signals", []), default=str)
+          and "coinbase" not in json231.dumps(off233.detect(MINER232, "btc"), default=str), str(asr233)[:400])
+    prof233 = " ".join(CliRunner().invoke(cli233.app, ["profile", MINER232, "--chain", "btc"]).output.split())
+    check("profile lists no counterparty named coinbase", " coinbase " not in f" {prof233} ".replace("Block reward", ""),
+          prof233[-600:])
+    fun233 = " ".join(CliRunner().invoke(cli233.app, ["funder", MINER232, "--chain", "btc"]).output.split())
+    check("funder prints newly mined coins with the pool and names no funder address",
+          "newly mined coins (block reward, BlockFills)" in fun233 and "funded by" not in fun233
+          and "the trail starts here" in fun233, fun233)
+    hops233 = __import__("chainrecon.funder", fromlist=["x"]).funding_chain(MINER232, "btc")
+    check("the funding chain has one hop: coinbase, its pool, terminal, no funder",
+          len(hops233) == 1 and hops233[0]["coinbase"] and hops233[0]["pool"] == "BlockFills"
+          and hops233[0]["funder"] == "" and hops233[0]["terminal"], str(hops233))
+    ff233 = __import__("chainrecon.funder", fromlist=["x"]).first_funder(MINER232, "btc")
+    check("first_funder without `mined` skips the block reward as before", ff233 is None, str(ff233))
+    ver233 = __import__("chainrecon.verify", fromlist=["x"]).reconcile(MINER232, "btc")
+    check("verify counts the block reward as received and reconciles",
+          ver233["status"] == "verified" and abs(ver233["computed_received"] - 3.125) < 1e-9,
+          str({k: ver233.get(k) for k in ("status", "computed_received", "chain_received", "notes")}))
+finally:
+    (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+     btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price) = real233
+    bulk233._reset()
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
