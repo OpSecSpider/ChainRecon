@@ -220,6 +220,33 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   from the numeric id) and as a count in `labels why`; a match never gives a label,
   type or risk. Licence ODbL (database) and CC BY-SA (contents), ICIJ cited.
 
+- **BitcoinHeist ransomware addresses** (`add-bitcoinheist-and-mining-pools`,
+  phase-4 item 4.10). `labels/bitcoinheist.py`. `update-labels --bitcoinheist`
+  downloads UCI dataset 526 (archive.ics.uci.edu, 116 MB zip; 300 MB cap, same-host
+  redirects; checked for `BitcoinHeistData.csv`, its header and 1 GB uncompressed)
+  to `~/.chainrecon/bitcoinheist.zip.part`, streams it keeping only rows whose
+  `label` is a ransomware family, and deletes the file. One weak label per address
+  in dataset `bitcoinheist` (`Ransomware: <Family>`, the Montreal, Princeton or
+  Padua study as upstream, last date seen as `lastmod`; at most 100,000 addresses,
+  20,849 on 2026-11-29). The data is frozen and UCI sends no `Last-Modified` or
+  `ETag`, so it is not in `SOURCES`: a plain `update-labels` neither downloads nor
+  replaces it; `--bitcoinheist --drop` removes it. Risk comes from the `ransomware`
+  category rule. Licence CC BY 4.0.
+
+- **Mining pools and block rewards** (`add-bitcoinheist-and-mining-pools`, 4.10).
+  mempool's `pools-v2.json` (raw.githubusercontent.com, 36 KB, MIT) is a `SOURCES`
+  entry: pool payout addresses become weak `miner` labels (dataset
+  `mempool-mining-pools`; an address under two pools gets none) and the pools'
+  names, links, coinbase tags and addresses go to `mining_pools`, replaced with the
+  dataset. `fetchers/bitcoin.transfers` turns a coinbase transaction paying the
+  address into one row `from` `coinbase`, `kind` `coinbase`, with `pool`: the pool
+  whose tag occurs in the coinbase script (literal, case-insensitive; tags are never
+  compiled as patterns), else the pool whose payout address it pays, else empty.
+  `transfers.pool` stores it (store v19 re-reads Bitcoin histories).
+  `heuristics.is_payment` (not `coinjoin`, not `coinbase`) keeps block rewards out
+  of every counterparty view; `funder.funding_chain` ends at a block reward
+  ("newly mined coins"); `verify` counts them as received.
+
 - **Phishing domains** (`add-phishing-domains`, phase-4 item 4.21). Websites, not
   addresses. `labels/domains.py`; `update-labels` downloads MetaMask's
   `eth-phishing-detect` `src/config.json` (raw.githubusercontent.com, about 3.6 MB,
@@ -432,7 +459,8 @@ investigation, and is the only command that reads pool events from the network.
 raw.githubusercontent.com (ScamSniffer, OFAC/0xB10C, eth-labels, wallet-attribution,
 MetaMask eth-phishing-detect's and ScamSniffer's domain lists),
 github.com and its redirect codeload.github.com (GraphSense TagPacks zip),
-zenodo.org (Ransomwhere), www.okx.com / static.okx.com (`--okx` only) and
+zenodo.org (Ransomwhere), archive.ics.uci.edu (`--bitcoinheist` only: one GET for
+the BitcoinHeist zip), www.okx.com / static.okx.com (`--okx` only) and
 data.opensanctions.org (`--opensanctions` only: the catalog, six `index.json` files
 and, when a source's version changed, its `entities.ftm.json`; plain GETs, an artifact
 URL on another host is refused) and offshoreleaks-data.icij.org (`--icij` only: one
@@ -446,8 +474,9 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
 | `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from; 14: the Tornado tables are rebuilt from their own rows in a compact layout, then the file is compacted once with `VACUUM` — one stderr line, nothing read again, cursors kept, and ChainRecon versions before it cannot open the store; 15: table `token_meta (chain, contract, name, flagged, seen_at)` `WITHOUT ROWID`, one row per token contract, written by `store.save` (a non-empty name replaces, an empty one never erases; only a flagging source such as TON sets the flag; names cut at 1,000 characters) and left-joined by `store.load`, so stored token rows carry `name` and `flagged` like network rows; on upgrade every token fetch record is made stale with `newest_block`/`newest_ts` cleared, so its next online read starts from the top and fills names — nothing is deleted, `keep-token-names`; 16: tables `thorchain_marks (chain, tx_hash, kind)` — a THORChain deposit, payout or other memo seen in a Bitcoin-like transaction's OP_RETURN when its history was read — and `thorchain_swaps (txid, status, fetched_at, payload)` — Midgard's actions for one inbound or outbound hash (upper-case, no `0x`), at most 64 KB, `success`/`refund`/`failed` kept, `pending` asked again after 10 minutes — both `WITHOUT ROWID` and emptied by `store clear`; 17: `thorchain_swaps.protocol` (`thorchain` or `mayachain`, default `thorchain` for rows stored before); on upgrade native btc/ltc/doge fetch records get `fetched_at` 0, so the next online read marks their memos, and `--offline` says such a history has no marks — `add-thorchain-swaps`; 18: table `chainflip_swaps (deposit_hash, swap_id, state, answer, fetched_at)` `WITHOUT ROWID` — Chainflip's status answer trimmed to the fields shown, under the deposit hash (`0x` on EVM, bare hex elsewhere) or the id asked, at most 64 KB, only `completed`/`refund`/`failed` kept, emptied by `store clear`; Bitcoin vault swaps share `thorchain_marks` under kind `chainflip`; on upgrade native btc fetch records get `fetched_at` 0 so the next online read marks them — `add-chainflip-swaps`); tables `tornado_events` (key `(chain, tx, log_index)`, no commitment or nullifier hash), `tornado_senders` (`WITHOUT ROWID`), `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
-| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only); MetaMask's phishing domain list (`phishing_domains`, `phishing_sources`, written by `labels/domains.py`, about 8 MB); ICIJ Offshore Leaks name matches (`offshore_leaks`, `offshore_leaks_counts`, written by `labels/icij.py`, `--icij` only) |
+| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only); MetaMask's phishing domain list (`phishing_domains`, `phishing_sources`, written by `labels/domains.py`, about 8 MB); ICIJ Offshore Leaks name matches (`offshore_leaks`, `offshore_leaks_counts`, written by `labels/icij.py`, `--icij` only); BitcoinHeist (`bitcoinheist` dataset, `--bitcoinheist` only); mempool's mining pools (`mining_pools`, with the `mempool-mining-pools` dataset) |
 | `icij/full-oldb.zip`, `icij/full-oldb.zip.last-modified` | `labels/icij.py` (`update-labels --icij`) | ICIJ's Offshore Leaks CSV archive as downloaded (~73 MB) and its `Last-Modified`, kept so that matching is redone offline when entities change; removed by `update-labels --icij --drop` |
+| `bitcoinheist.zip.part` | `labels/bitcoinheist.py` (`update-labels --bitcoinheist`) | the BitcoinHeist zip while it is read; deleted after every import, whether it succeeded or not |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
 | `tonapi_names.json`, `tronscan_tags.json` | `labels/tonapi.py`, `labels/tronscan.py` | explorer tags, cached for 7 days |
@@ -733,6 +762,12 @@ fuzzy and path entries, about 2,000 strings.
   runs on that table. The first download reports progress, can be interrupted and
   resumed, and respects the source's rate limit. Candidate pairs per deposit are
   capped and ranked by confidence (done in `add-tornado-linking`, see above).
+- **4.10 BitcoinHeist and mining pools.** No graph walk. The BitcoinHeist download
+  is capped at 300 MB and its CSV at 1 GB uncompressed, read as a stream; memory holds
+  the ransomware addresses (~21 k; import fails above 100,000). The zip is deleted
+  after import. Coinbase rows add nothing to fetch: the pool is named from the
+  transaction already read and the local `mining_pools` table. `--offline` reads the
+  stored `pool`.
 - **4.23 ICIJ Offshore Leaks.** No graph walk. The archive download is capped at
   200 MB and each member at 1 GB uncompressed; members are read as streams, so
   memory holds the entity-name index (~12 k forms) and the matches. At most 100
