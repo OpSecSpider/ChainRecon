@@ -20,7 +20,7 @@ Checked live on 2026-11-29 with the owner's free key (`module=account&action=txl
 - **Dust levels** about USD 3 each at 2026-11-29 prices: 0.002 ETH on Linea and Unichain, 10 MNT, 100 S, 50 CELO.
 - **Prices.** Native coins from CoinGecko, tokens from DefiLlama by chain name.
 - **Shared daily quota said plainly.** Etherscan's "Community Free API Limit reached … Resets …" is reported as the chain's shared free quota being spent until the reset time it names, never as an empty wallet, and not retried. Linea and Celo are listed in `chainrecon chains` as "free, shared daily quota".
-- **Celo's native coin is also a token.** CELO transfers appear both as native transactions and as ERC-20 `Transfer` events of the CELO token contract (0x471EcE3750Da237f93B8E339c536989b8978a438). Token rows of that contract are not added to holdings or flows a second time.
+- **Celo's native coin is also a token.** CELO moved through the ERC-20 interface of the CELO contract (0x471EcE3750Da237f93B8E339c536989b8978a438) shows only as a token `Transfer` event; plain sends show only as native transactions. Celo's native history reads both and keeps a move once; the all-token history leaves the contract out.
 - **Labels.** Lists that already name these chains keep their addresses: OpenSanctions and Binance/OKX PoR network codes, eth-labels/Etherscan-derived chainids, GraphSense where present. Counts in the `update-labels` summary.
 - **Bridges.** Known canonical bridge contracts on Ethereum for these chains (Linea message service, Mantle, Unichain and Celo bridges if listed in `known.json` sources) give a `trace … --chain <name>` hint, as Base and Optimism bridges do today.
 
@@ -38,7 +38,7 @@ Affected: every command with `--chain` (new values), `chains`, web chain picker,
 None.
 
 ### Modified Capabilities
-- `evm-history`: dust levels for the five chains; Celo's token double not counted twice.
+- `evm-history`: dust levels for the five chains; CELO moved through its token contract read once as native CELO.
 - `network-access`: Etherscan's shared daily free quota is reported as such.
 
 ## Impact

@@ -8,6 +8,8 @@ wrong asset (fake "USDT" tokens are routinely airdropped to poison wallets).
 """
 from typing import Optional, Dict
 
+from chainrecon import config
+
 # chain -> symbol -> {contract, symbol, stable}
 TOKENS: Dict[str, Dict[str, dict]] = {
     "eth": {
@@ -40,7 +42,7 @@ TOKENS: Dict[str, Dict[str, dict]] = {
 }
 
 # chains where token tracing is supported at all
-TOKEN_CHAINS = set(TOKENS) | {"bsc", "polygon", "arbitrum", "optimism", "base"}
+TOKEN_CHAINS = set(TOKENS) | set(config.CHAINS)
 
 
 def tokens_for(chain: str) -> Dict[str, dict]:

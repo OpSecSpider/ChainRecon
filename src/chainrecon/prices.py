@@ -32,11 +32,16 @@ _STABLE = {"usdt", "usdc", "dai", "busd", "tusd", "usdp", "gusd", "frax", "lusd"
 
 # DefiLlama chain id per chain (checked live 2026-11-27, TON in raw and friendly form)
 _LLAMA_CHAIN = {"eth": "ethereum", "bsc": "bsc", "polygon": "polygon", "arbitrum": "arbitrum",
-                "optimism": "optimism", "base": "base", "tron": "tron", "sol": "solana", "ton": "ton"}
+                "optimism": "optimism", "base": "base", "tron": "tron", "sol": "solana", "ton": "ton",
+                # checked live 2026-11-29 (USDC on each)
+                "linea": "linea", "mantle": "mantle", "sonic": "sonic", "unichain": "unichain",
+                "celo": "celo"}
 _COINGECKO_NATIVE = {"eth": "ethereum", "bsc": "binancecoin", "polygon": "matic-network",
                      "arbitrum": "ethereum", "optimism": "ethereum", "base": "ethereum",
                      "btc": "bitcoin", "ltc": "litecoin", "doge": "dogecoin",
-                     "tron": "tron", "sol": "solana", "ton": "the-open-network", "xrp": "ripple"}
+                     "tron": "tron", "sol": "solana", "ton": "the-open-network", "xrp": "ripple",
+                     "linea": "ethereum", "unichain": "ethereum", "mantle": "mantle",
+                     "sonic": "sonic-3", "celo": "celo"}
 
 # reasons a price is unknown
 OFFLINE, NO_PRICE, FAILED, OVER_CAP = "offline", "no_price", "failed", "over_cap"

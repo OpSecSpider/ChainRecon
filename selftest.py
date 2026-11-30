@@ -16150,6 +16150,78 @@ finally:
     es244.requests.get, config244.ETHERSCAN_API_KEY, es244.time.sleep = real244
 
 
+
+section("245. Free-tier EVM chains: dust, prices, token chains; CELO moved through its token contract read once as native CELO (add-free-evm-chains 1.3)")
+from chainrecon import chains as ch245, config as cfg245, spam as spam245, prices as prices245, assets as assets245
+from chainrecon.fetchers import etherscan as es245
+check("dust levels: 0.002 ETH on Linea and Unichain, 10 MNT, 100 S, 50 CELO",
+      [spam245.dust_threshold(c) for c in ("linea", "unichain", "mantle", "sonic", "celo")] == [0.002, 0.002, 10.0, 100.0, 50.0])
+check("native prices: ETH on Linea and Unichain, CoinGecko mantle, sonic-3, celo; DefiLlama chain names",
+      [prices245._COINGECKO_NATIVE[c] for c in ("linea", "unichain", "mantle", "sonic", "celo")]
+      == ["ethereum", "ethereum", "mantle", "sonic-3", "celo"]
+      and all(prices245._LLAMA_CHAIN[c] == c for c in ("linea", "mantle", "sonic", "unichain", "celo")))
+check("every EVM chain has a dust level, a CoinGecko native id, a DefiLlama name and token support",
+      not [c for c in cfg245.CHAINS for m in (spam245.DUST, prices245._COINGECKO_NATIVE, prices245._LLAMA_CHAIN)
+           if c not in m] and set(cfg245.CHAINS) <= assets245.TOKEN_CHAINS)
+ME245, A245, B245, POOL245 = "0x" + "45" * 20, "0x" + "a1" * 20, "0x" + "b2" * 20, "0x" + "c3" * 20
+CELO245 = "0x471EcE3750Da237f93B8E339c536989b8978a438"
+E18 = 10 ** 18
+def tx245(h, f, t, v, blk, **kw):
+    return {"hash": h, "from": f, "to": t, "value": str(v), "timeStamp": str(1_790_000_000 + blk),
+            "blockNumber": str(blk), "isError": "0", **kw}
+NORMAL245 = [tx245("0x01", A245, ME245, 300 * E18, 10),             # plain CELO in: no token event
+             tx245("0x02", ME245, POOL245, 0, 11),                   # contract call moving CELO by the token
+             tx245("0x03", ME245, B245, 120 * E18, 12)]              # plain send that also emitted an event
+TOKEN245 = [tx245("0x02", ME245, B245, 80 * E18, 11, contractAddress=CELO245, tokenSymbol="CELO",
+                  tokenName="Celo native asset", tokenDecimal="18"),
+            tx245("0x03", ME245, B245, 120 * E18, 12, contractAddress=CELO245, tokenSymbol="CELO",
+                  tokenName="Celo native asset", tokenDecimal="18"),
+            tx245("0x04", POOL245, ME245, 5 * E18, 13, contractAddress=CELO245, tokenSymbol="CELO",
+                  tokenName="Celo native asset", tokenDecimal="18"),
+            tx245("0x05", A245, ME245, 7 * 10 ** 6, 14, contractAddress="0x" + "d4" * 20, tokenSymbol="USDC",
+                  tokenName="USDC", tokenDecimal="6")]
+asked245 = []
+def list245(rows, name):
+    def get(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
+        asked245.append((name, chain, contract))
+        out = [r for r in rows if not contract or r.get("contractAddress", "").lower() == contract.lower()]
+        out = [r for r in out if (endblock is None or int(r["blockNumber"]) <= endblock)
+               and (startblock is None or int(r["blockNumber"]) >= startblock)]
+        return sorted(out, key=lambda r: int(r["blockNumber"]), reverse=(sort == "desc"))[:limit]
+    return get
+saved245 = (es245.get_txs, es245.get_internal_txs, es245.get_token_txs, ch245.USE_STORE, ch245.HISTORY_PAGES)
+try:
+    ch245.USE_STORE, ch245.HISTORY_PAGES = False, 5
+    es245.get_txs, es245.get_internal_txs = list245(NORMAL245, "txlist"), list245([], "internal")
+    es245.get_token_txs = list245(TOKEN245, "tokentx")
+    rows245, hist245 = ch245._evm_native(ME245, "celo", 1000)
+    moves245 = sorted((r["hash"], r["from"], r["to"], r["value"]) for r in rows245 if r["value"] > 0)
+    check("Celo native history: plain CELO, CELO moved through the token contract, and a send seen in both lists once",
+          moves245 == [("0x01", A245, ME245, 300.0), ("0x02", ME245, B245, 80.0),
+                       ("0x03", ME245, B245, 120.0), ("0x04", POOL245, ME245, 5.0)], str(moves245))
+    check("the token-contract rows are native rows: symbol CELO, no contract",
+          all(r["symbol"] == "CELO" and not r.get("contract") for r in rows245))
+    check("the token list was asked only for the CELO contract",
+          [a for a in asked245 if a[0] == "tokentx"] == [("tokentx", "celo", CELO245.lower())], str(asked245))
+    check("the read is complete: every list ended on a short page", hist245.complete and not hist245.cut)
+    old245, _ = ch245._evm_native(ME245, "celo", 1000, oldest=True)
+    check("a start-of-history read on Celo also adds the token-contract moves once",
+          sorted(r["hash"] for r in old245 if r["value"] > 0) == ["0x01", "0x02", "0x03", "0x04"],
+          str([(r["hash"], r["value"]) for r in old245]))
+    asked245.clear()
+    toks245, _ = ch245._evm_token(ME245, "celo", None, 1000)
+    check("Celo all-token history leaves the CELO contract out (it is native history) and keeps other tokens",
+          [(r["hash"], r["symbol"]) for r in toks245] == [("0x05", "USDC")], str(toks245))
+    one245, _ = ch245._evm_token(ME245, "celo", CELO245, 1000)
+    check("asking for the CELO contract by name still gives its rows", len(one245) == 3)
+    asked245.clear()
+    eth245, _ = ch245._evm_native(ME245, "mantle", 1000)
+    check("on other chains native history reads no token list",
+          not [a for a in asked245 if a[0] == "tokentx"] and sorted(r["hash"] for r in eth245) == ["0x01", "0x02", "0x03"])
+finally:
+    es245.get_txs, es245.get_internal_txs, es245.get_token_txs, ch245.USE_STORE, ch245.HISTORY_PAGES = saved245
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

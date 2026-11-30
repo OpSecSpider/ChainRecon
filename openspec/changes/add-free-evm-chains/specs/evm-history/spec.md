@@ -21,9 +21,13 @@ When ChainRecon reads an EVM address's native-coin history (normal and internal 
 
 ## ADDED Requirements
 
-### Requirement: Celo's native coin is not counted twice
-On Celo, token history rows of the CELO token contract (0x471EcE3750Da237f93B8E339c536989b8978a438) SHALL NOT be added to token holdings or flows, because the same transfers are read as native CELO history.
+### Requirement: CELO moved through its token contract is native CELO, once
+On Celo, ChainRecon SHALL read native CELO history from normal transactions, internal transactions and the token transfers of the CELO contract (0x471EcE3750Da237f93B8E339c536989b8978a438), keeping a token transfer only when no normal or internal row has the same hash, sender, receiver and amount, and showing it as native CELO. The all-token history SHALL leave that contract out.
 
-#### Scenario: CELO sent once
-- **WHEN** a Celo address sends 100 CELO in one transaction, which Etherscan lists both as a native transaction and as a token transfer of the CELO contract
-- **THEN** the address's flows show 100 CELO sent once and its token holdings do not list the CELO contract
+#### Scenario: CELO sent through the token interface
+- **WHEN** a Celo address calls a contract with transaction value 0 that moves 80 CELO from it through the CELO token contract
+- **THEN** its native history shows 80 CELO sent in that transaction
+
+#### Scenario: CELO seen in both lists
+- **WHEN** a Celo address sends 120 CELO in a transaction that Etherscan lists both as a native transaction and as a CELO token transfer
+- **THEN** its native history shows 120 CELO sent once and its token holdings do not list the CELO contract
