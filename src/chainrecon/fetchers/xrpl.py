@@ -151,3 +151,229 @@ def activation(account: str) -> Optional[dict]:
     created it, when the server's history reaches back that far."""
     txs, _ = account_tx(account, pages=1, forward=True, limit=1)
     return txs[0] if txs else None
+
+
+# ---------------------------------------------------------------- rows
+# design.md decisions 2–4: rows from validated tesSUCCESS transactions; what
+# arrived is `delivered_amount`, never Amount/DeliverMax; what a sender lost is its
+# own balance change in the metadata (minus the fee for XRP). Issued tokens are
+# `<issuer>.<currency>`; DEX and AMM trades are `dex` rows, never a counterparty.
+
+RIPPLE_EPOCH = 946684800
+PARTIAL = 0x00020000                 # tfPartialPayment
+DEX = "xrpl-dex"                     # the other side of a DEX/AMM trade row
+TRANSFER_TYPES = {"Payment", "AccountDelete", "CheckCash", "EscrowFinish", "PaymentChannelClaim"}
+DEX_NODES = {"Offer", "AMM"}
+DEX_TYPES = {"OfferCreate", "AMMDeposit", "AMMWithdraw", "AMMCreate", "AMMBid", "AMMClawback"}
+
+
+def currency_symbol(code: str) -> str:
+    """A 3-character code as is; a 40-hex code decoded when it is printable ASCII
+    (RLUSD is 524C5553440…), else the hex."""
+    c = str(code or "")
+    if len(c) == 40 and all(ch in "0123456789abcdefABCDEF" for ch in c):
+        raw = bytes.fromhex(c)
+        if raw[:1] == b"\x00" and raw[12:15].isascii() and raw[12:15].strip(b"\x00"):
+            text = raw[12:15].decode("ascii", "replace")         # standard code in a 160-bit field
+        else:
+            text = raw.rstrip(b"\x00").decode("ascii", "replace")
+        return text if text and all(32 < ord(ch) < 127 for ch in text) else c.upper()
+    return c
+
+
+def token_contract(issuer: str, currency: str) -> str:
+    return f"{issuer}.{currency}"
+
+
+def parse_amount(a) -> Optional[Tuple[str, float]]:
+    """("", XRP) for drops, ("<issuer>.<currency>", value) for an issued token,
+    None for anything else (MPTs, malformed)."""
+    try:
+        if isinstance(a, (str, int)):
+            return "", int(a) / DROPS
+        if isinstance(a, dict) and a.get("currency") and a.get("issuer"):
+            if a["currency"] == "XRP":
+                return None
+            return token_contract(a["issuer"], a["currency"]), float(a["value"])
+    except (TypeError, ValueError):
+        return None
+    return None
+
+
+def _nodes(meta: dict):
+    for n in meta.get("AffectedNodes") or []:
+        for kind, body in n.items():
+            yield kind, body.get("LedgerEntryType"), body
+
+
+def deltas(meta: dict, me: str) -> Dict[str, float]:
+    """Balance changes of `me` in one transaction: "" XRP (fee included), else
+    `<issuer>.<currency>` for a trust line (positive: `me` holds more)."""
+    out: Dict[str, float] = {}
+    for kind, etype, body in _nodes(meta):
+        new = body.get("FinalFields") or body.get("NewFields") or {}
+        old = body.get("PreviousFields") or {}
+        if etype == "AccountRoot" and new.get("Account") == me:
+            if kind == "CreatedNode":
+                before, after = 0, int(new.get("Balance", 0))
+            elif "Balance" not in old:
+                continue                       # touched, balance unchanged
+            else:
+                before = int(old["Balance"])
+                after = 0 if kind == "DeletedNode" else int(new.get("Balance", 0))
+            if after != before:
+                out[""] = out.get("", 0.0) + (after - before) / DROPS
+        elif etype == "RippleState":
+            low = (new.get("LowLimit") or {}).get("issuer")
+            high = (new.get("HighLimit") or {}).get("issuer")
+            if me not in (low, high):
+                continue
+            nb = new.get("Balance") or {}
+            ob = old.get("Balance") if "Balance" in old else (None if kind != "CreatedNode" else {"value": "0"})
+            if kind == "DeletedNode" and "Balance" not in old:
+                continue
+            if ob is None:
+                continue
+            try:
+                after = 0.0 if kind == "DeletedNode" else float(nb.get("value", 0))
+                before = float(ob.get("value", 0))
+            except (TypeError, ValueError):
+                continue
+            sign = 1 if me == low else -1          # Balance is from the low account's side
+            # the issuer is the side that owes: `me` when its holding is negative
+            issuer = me if min(sign * after, sign * before) < 0 else (high if me == low else low)
+            d = sign * (after - before)
+            if d:
+                k = token_contract(issuer, nb.get("currency") or ob.get("currency") or "")
+                out[k] = out.get(k, 0.0) + d
+    return {k: round(v, 15) for k, v in out.items() if abs(v) > 1e-15}
+
+
+def _ts(t: dict) -> int:
+    iso = t.get("close_time_iso")
+    if iso:
+        from datetime import datetime
+        try:
+            return int(datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=__import__("datetime").timezone.utc).timestamp())
+        except ValueError:
+            pass
+    d = (t.get("tx_json") or {}).get("date")
+    return int(d) + RIPPLE_EPOCH if isinstance(d, int) else 0
+
+
+def _memo(tx: dict) -> str:
+    """The first memo's data as text, when it is printable (THORChain memos, notes)."""
+    for m in tx.get("Memos") or []:
+        data = (m.get("Memo") or {}).get("MemoData")
+        if not data:
+            continue
+        try:
+            text = bytes.fromhex(data).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        text = "".join(ch for ch in text if ch.isprintable())[:200]
+        if text:
+            return text
+    return ""
+
+
+def _parties(tx: dict, meta: dict) -> Tuple[str, str]:
+    """(sender, receiver) of a value-moving transaction."""
+    typ = tx.get("TransactionType")
+    if typ in ("Payment", "AccountDelete"):
+        return tx.get("Account", ""), tx.get("Destination", "")
+    want = {"CheckCash": "Check", "EscrowFinish": "Escrow", "PaymentChannelClaim": "PayChannel"}[typ]
+    for _kind, etype, body in _nodes(meta):
+        if etype == want:
+            f = body.get("FinalFields") or {}
+            if f.get("Account"):
+                return f["Account"], f.get("Destination", "")
+    if typ == "EscrowFinish":
+        return tx.get("Owner", ""), ""
+    return "", tx.get("Account", "")
+
+
+def _symbol(contract: str) -> str:
+    return currency_symbol(contract.split(".", 1)[1]) if contract else "XRP"
+
+
+def _row(frm: str, to: str, contract: str, value: float, t: dict, tx: dict, **extra) -> Dict:
+    r = {"from": frm, "to": to, "value": value, "timestamp": _ts(t), "hash": t.get("hash", ""),
+         "symbol": _symbol(contract)}
+    if contract:
+        r["contract"] = contract
+    if tx.get("DestinationTag") is not None:
+        r["dest_tag"] = int(tx["DestinationTag"])
+    if tx.get("SourceTag") is not None:
+        r["source_tag"] = int(tx["SourceTag"])
+    memo = _memo(tx)
+    if memo:
+        r["memo"] = memo
+    r.update({k: v for k, v in extra.items() if v not in (None, "", False)})
+    return r
+
+
+def rows_for(me: str, t: dict) -> List[Dict]:
+    """Rows of one `account_tx` entry, seen from account `me`."""
+    tx, meta = t.get("tx_json") or t.get("tx") or {}, t.get("meta") or {}
+    if not t.get("validated") or meta.get("TransactionResult") != "tesSUCCESS":
+        return []                     # a failed transaction moved nothing but its fee
+    typ = tx.get("TransactionType")
+    d = deltas(meta, me)
+    fee = int(tx.get("Fee") or 0) / DROPS if tx.get("Account") == me else 0.0
+    if "" in d and fee:
+        d[""] = round(d[""] + fee, 15)       # what moved, not what was burned
+        if abs(d[""]) < 1e-15:
+            del d[""]
+    out: List[Dict] = []
+    if typ in TRANSFER_TYPES:
+        frm, to = _parties(tx, meta)
+        if frm == to == me or not (frm and to):
+            if frm == to == me:              # a payment to oneself converts through the DEX
+                return _dex_rows(me, d, t, tx)
+            return []
+        delivered = parse_amount(meta.get("delivered_amount")) if "delivered_amount" in meta \
+            else parse_amount(meta.get("DeliveredAmount"))
+        partial = typ == "Payment" and bool(int(tx.get("Flags") or 0) & PARTIAL)
+        if to == me:
+            if delivered:
+                out.append(_row(frm, me, delivered[0], delivered[1], t, tx, partial=partial))
+            else:
+                out += [_row(frm, me, k, v, t, tx) for k, v in d.items() if v > 0]
+        elif frm == me:
+            paid = {k: -v for k, v in d.items() if v < 0}
+            got = f"{delivered[1]:g} {_symbol(delivered[0])}" if delivered else ""
+            for k, v in paid.items():
+                cross = bool(delivered) and delivered[0] != k
+                out.append(_row(me, to, k, v, t, tx, partial=partial,
+                                delivered=got if cross else ""))
+            if not paid and delivered:
+                out.append(_row(me, to, delivered[0], delivered[1], t, tx, partial=partial))
+        else:
+            # `me` was a step on someone's payment path (rippling): balances moved
+            # through it, nothing was sent or received in its own name
+            return _dex_rows(me, d, t, tx) if _touches_dex(meta) else []
+        return out
+    if typ in DEX_TYPES or _touches_dex(meta):
+        return _dex_rows(me, d, t, tx)
+    return []
+
+
+def _touches_dex(meta: dict) -> bool:
+    return any(etype in DEX_NODES for _k, etype, _b in _nodes(meta))
+
+
+def _dex_rows(me: str, d: Dict[str, float], t: dict, tx: dict) -> List[Dict]:
+    """A DEX or AMM trade: one `dex` row per asset that moved, never a counterparty."""
+    return [_row(me, DEX, k, -v, t, tx, kind="dex") if v < 0 else _row(DEX, me, k, v, t, tx, kind="dex")
+            for k, v in d.items()]
+
+
+def transfers(me: str, txs: List[dict]) -> List[Dict]:
+    """All rows of a list of `account_tx` entries, seen from `me`, newest first."""
+    rows: List[Dict] = []
+    for t in txs:
+        rows += rows_for(me, t)
+    rows.sort(key=lambda r: r.get("timestamp", 0), reverse=True)
+    return rows

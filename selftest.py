@@ -15498,6 +15498,121 @@ finally:
         os236.environ["CHAINRECON_XRPL_URL"] = env236
 
 
+section("237. XRP rows: delivered amounts, partial payments, failed transactions, AccountDelete, CheckCash, EscrowFinish, cross-currency, DEX, tokens (add-xrp-chain 1.3)")
+from chainrecon.fetchers import xrpl as xrpl237
+ME237, EX237 = "rGWrZyQqhTp9Xu7G5Pkayo7bXjH4k4QYpf", "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh"
+ISS237 = "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"
+OTHER237 = "r9cZA1mLK5R5Am25ArfXFmqgNwjZgnfk59"
+RL237 = "524C555344000000000000000000000000000000"
+
+
+def root237(acct, before, after, kind="ModifiedNode"):
+    if kind == "CreatedNode":
+        return {kind: {"LedgerEntryType": "AccountRoot", "NewFields": {"Account": acct, "Balance": str(after)}}}
+    if kind == "DeletedNode":
+        return {kind: {"LedgerEntryType": "AccountRoot", "FinalFields": {"Account": acct, "Balance": "0"},
+                       "PreviousFields": {"Balance": str(before)}}}
+    return {kind: {"LedgerEntryType": "AccountRoot", "FinalFields": {"Account": acct, "Balance": str(after)},
+                   "PreviousFields": {"Balance": str(before)}}}
+
+
+def line237(holder, issuer, cur, before, after):
+    # holder is the low account here: Balance is the holder's holding
+    return {"ModifiedNode": {"LedgerEntryType": "RippleState",
+                             "FinalFields": {"Balance": {"currency": cur, "issuer": "rrrrrrrrrrrrrrrrrrrrBZbvji",
+                                                         "value": str(after)},
+                                             "LowLimit": {"issuer": holder, "currency": cur, "value": "1e9"},
+                                             "HighLimit": {"issuer": issuer, "currency": cur, "value": "0"}},
+                             "PreviousFields": {"Balance": {"currency": cur, "issuer": "rrrrrrrrrrrrrrrrrrrrBZbvji",
+                                                            "value": str(before)}}}}
+
+
+def tx237(h, tx, nodes, result="tesSUCCESS", delivered=None, iso="2026-11-28T01:17:40Z"):
+    meta = {"TransactionResult": result, "AffectedNodes": nodes}
+    if delivered is not None:
+        meta["delivered_amount"] = delivered
+    return {"hash": h, "validated": True, "close_time_iso": iso, "tx_json": tx, "meta": meta}
+
+
+partial237 = tx237("P1", {"TransactionType": "Payment", "Account": OTHER237, "Destination": EX237, "Fee": "12",
+                          "DeliverMax": "1000000000000", "Flags": 0x00020000, "DestinationTag": 77},
+                   [root237(OTHER237, 2000012, 1999999), root237(EX237, 5000000, 5000001)], delivered="1")
+r237 = xrpl237.rows_for(EX237, partial237)
+check("a partial payment's row holds delivered_amount (0.000001 XRP), never Amount, and is marked partial",
+      len(r237) == 1 and r237[0]["value"] == 0.000001 and r237[0].get("partial") is True
+      and r237[0]["from"] == OTHER237 and r237[0]["dest_tag"] == 77 and r237[0]["symbol"] == "XRP", str(r237))
+dry237 = tx237("F1", {"TransactionType": "Payment", "Account": ME237, "Destination": EX237, "Fee": "12",
+                      "DeliverMax": "5000000"}, [root237(ME237, 100000000, 99999988)], result="tecPATH_DRY")
+check("a failed transaction (tecPATH_DRY) makes no row", xrpl237.rows_for(ME237, dry237) == [])
+sent237 = tx237("S1", {"TransactionType": "Payment", "Account": ME237, "Destination": EX237, "Fee": "12",
+                       "DeliverMax": "25000000", "DestinationTag": 568854578, "SourceTag": 9},
+                [root237(ME237, 100000000, 74999988), root237(EX237, 5000000, 30000000)], delivered="25000000")
+s237 = xrpl237.rows_for(ME237, sent237)
+check("the sender's row is its balance drop minus the fee, with destination and source tags",
+      len(s237) == 1 and s237[0]["value"] == 25.0 and s237[0]["to"] == EX237
+      and s237[0]["dest_tag"] == 568854578 and s237[0]["source_tag"] == 9 and "contract" not in s237[0], str(s237))
+del237 = tx237("D1", {"TransactionType": "AccountDelete", "Account": ME237, "Destination": EX237, "Fee": "2000000",
+                      "DestinationTag": 4242},
+               [root237(ME237, 12000000, 0, "DeletedNode"), root237(EX237, 5000000, 15000000)], delivered="10000000")
+d237 = xrpl237.rows_for(EX237, del237) + xrpl237.rows_for(ME237, del237)
+check("AccountDelete sends the remaining balance with its tag, seen from both sides",
+      len(d237) == 2 and all(r["value"] == 10.0 and r["from"] == ME237 and r["to"] == EX237
+                             and r["dest_tag"] == 4242 for r in d237), str(d237))
+check_node237 = {"DeletedNode": {"LedgerEntryType": "Check", "FinalFields": {"Account": OTHER237, "Destination": ME237}}}
+cash237 = tx237("C1", {"TransactionType": "CheckCash", "Account": ME237, "Fee": "12", "Amount": "3000000"},
+                [check_node237, root237(OTHER237, 9000000, 6000000), root237(ME237, 1000000, 3999988)],
+                delivered="3000000")
+c237 = xrpl237.rows_for(ME237, cash237)
+check("CheckCash: from the check's writer to the casher, delivered amount",
+      len(c237) == 1 and c237[0]["from"] == OTHER237 and c237[0]["to"] == ME237 and c237[0]["value"] == 3.0, str(c237))
+esc_node237 = {"DeletedNode": {"LedgerEntryType": "Escrow",
+                               "FinalFields": {"Account": OTHER237, "Destination": ME237, "Amount": "7000000"}}}
+esc237 = tx237("E1", {"TransactionType": "EscrowFinish", "Account": ME237, "Owner": OTHER237, "Fee": "12"},
+               [esc_node237, root237(ME237, 1000000, 7999988)])
+e237 = xrpl237.rows_for(ME237, esc237)
+check("EscrowFinish: from the escrow's owner, the amount from the balance change (fee added back)",
+      len(e237) == 1 and e237[0]["from"] == OTHER237 and e237[0]["value"] == 7.0, str(e237))
+cross237 = tx237("X1", {"TransactionType": "Payment", "Account": ME237, "Destination": EX237, "Fee": "12",
+                        "DeliverMax": {"currency": "USD", "issuer": ISS237, "value": "50"}, "SendMax": "110000000"},
+                 [root237(ME237, 200000000, 94999988), line237(EX237, ISS237, "USD", 0, 50)],
+                 delivered={"currency": "USD", "issuer": ISS237, "value": "50"})
+x237 = xrpl237.rows_for(ME237, cross237)
+xr237 = xrpl237.rows_for(EX237, cross237)
+check("cross-currency: the sender pays 105 XRP and the row says 50 USD was delivered; the receiver gets 50 USD",
+      len(x237) == 1 and x237[0]["value"] == 105.0 and x237[0]["symbol"] == "XRP" and x237[0]["delivered"] == "50 USD"
+      and len(xr237) == 1 and xr237[0]["value"] == 50.0 and xr237[0]["contract"] == f"{ISS237}.USD"
+      and xr237[0]["symbol"] == "USD", str((x237, xr237)))
+offer237 = tx237("O1", {"TransactionType": "OfferCreate", "Account": ME237, "Fee": "12",
+                        "TakerGets": "100000000", "TakerPays": {"currency": "USD", "issuer": ISS237, "value": "50"}},
+                 [root237(ME237, 200000000, 99999988), line237(ME237, ISS237, "USD", 0, 50),
+                  {"DeletedNode": {"LedgerEntryType": "Offer", "FinalFields": {"Account": OTHER237}}}])
+o237 = sorted(xrpl237.rows_for(ME237, offer237), key=lambda r: r["symbol"])
+check("an OfferCreate crossing gives dex rows (100 XRP out, 50 USD in) whose other side is the DEX",
+      [(r["symbol"], r["value"], r["kind"], r["from"], r["to"]) for r in o237]
+      == [("USD", 50.0, "dex", "xrpl-dex", ME237), ("XRP", 100.0, "dex", ME237, "xrpl-dex")], str(o237))
+rl237 = tx237("R1", {"TransactionType": "Payment", "Account": OTHER237, "Destination": ME237, "Fee": "12",
+                     "DeliverMax": {"currency": RL237, "issuer": ISS237, "value": "12.5"},
+                     "Memos": [{"Memo": {"MemoData": "3D3A4254432E4254433A626331717878"}}]},
+              [root237(OTHER237, 9000012, 9000000), line237(ME237, ISS237, RL237, 0, 12.5)],
+              delivered={"currency": RL237, "issuer": ISS237, "value": "12.5"})
+k237 = xrpl237.rows_for(ME237, rl237)
+check("a 40-hex currency is shown decoded (RLUSD), the contract keeps issuer and raw code, the memo is decoded",
+      len(k237) == 1 and k237[0]["symbol"] == "RLUSD" and k237[0]["contract"] == f"{ISS237}.{RL237}"
+      and k237[0]["memo"] == "=:BTC.BTC:bc1qxx", str(k237))
+check("the issuer's own side of a line files the token under itself",
+      xrpl237.deltas(rl237["meta"], ISS237) == {f"{ISS237}.{RL237}": -12.5}, str(xrpl237.deltas(rl237["meta"], ISS237)))
+check("a currency code that is not printable stays hex",
+      xrpl237.currency_symbol("FF" * 20) == "FF" * 20 and xrpl237.currency_symbol("USD") == "USD")
+fund237 = tx237("A1", {"TransactionType": "Payment", "Account": EX237, "Destination": ME237, "Fee": "12",
+                       "DeliverMax": "20000000"},
+                [root237(EX237, 90000012, 70000000), root237(ME237, 0, 20000000, "CreatedNode")], delivered="20000000")
+check("the payment that creates the account is a normal incoming row",
+      [(r["from"], r["value"]) for r in xrpl237.rows_for(ME237, fund237)] == [(EX237, 20.0)])
+all237 = xrpl237.transfers(ME237, [fund237, sent237, offer237])
+check("rows of a page are newest first with timestamps from close_time_iso",
+      all237[0]["timestamp"] == 1795828660 and len(all237) == 4)
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
