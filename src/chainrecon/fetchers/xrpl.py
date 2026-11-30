@@ -415,6 +415,10 @@ def _row(frm: str, to: str, contract: str, value: float, t: dict, tx: dict, **ex
     memo = _memo(tx)
     if memo:
         r["memo"] = memo
+        from chainrecon import thorchain          # a swap in or out of THORChain (spec thorchain-swaps)
+        kind = thorchain.memo_kind(memo)
+        if kind:
+            r["thorchain"] = kind
     r.update({k: v for k, v in extra.items() if v not in (None, "", False)})
     return r
 

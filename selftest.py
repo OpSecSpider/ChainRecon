@@ -13375,9 +13375,11 @@ tr202 = tc199.legs(act202(ins=[{"address": "thor1trader", "coins": [{"amount": "
 check("trade asset: the funds stay on THORChain at the thor1 address, said once, no trace command",
       len(tr202["out"]) == 1 and "stays on THORChain at thor1trader (trade asset)" in tc199.swap_text(tr202)
       and tc199.follow_command(tr202["out"][0]) is None, tc199.swap_text(tr202))
-xrp202 = tc199.legs(act202(outs=[{"address": "rNecxocU4AqhGSnjE5x1DieenbxcxQzT56", "coins": [{"amount": "10000000000", "asset": "XRP.XRP"}], "txID": "EE" * 32}]))
-check("a payout on XRP names the chain, says ChainRecon does not read it, no command",
-      "on XRP (not read by ChainRecon)" in tc199.swap_text(xrp202) and tc199.follow_command(xrp202["out"][0]) is None)
+# (XRP was the example of a chain not read until add-xrp-chain; Cosmos is now)
+xrp202 = tc199.legs(act202(outs=[{"address": "cosmos1qq0wq6f8wzc5h9gg2ws0mn3u0y8tkg6c2xa7kv", "coins": [{"amount": "10000000000", "asset": "GAIA.ATOM"}], "txID": "EE" * 32}]))
+check("a payout on Cosmos names the chain, says ChainRecon does not read it, no command",
+      "on GAIA (not read by ChainRecon)" in tc199.swap_text(xrp202) and tc199.follow_command(xrp202["out"][0]) is None,
+      tc199.swap_text(xrp202))
 bad202 = tc199.legs(act202(outs=[{"address": "bc1q<script>alert(1)</script>", "coins": [{"amount": "1", "asset": "BTC.BTC"}], "txID": "EF" * 32}],
                            memo="=" + "x" * 500))
 check("a malformed destination gets no command; the memo is cut to 200 characters",
@@ -15961,6 +15963,48 @@ try:
 finally:
     (xrpl238.account_tx, xrpl238.account_info, xrpl238.reserve, chains.OFFLINE, chains.USE_STORE,
      store238.DB_PATH, prices238.native_price) = real240
+
+
+section("241. THORChain on XRP: payout trace command, Memos read as THORChain marks, only the hash asked (add-xrp-chain 2.4)")
+pay241 = tc199.legs(act202(outs=[{"address": EX237, "coins": [{"amount": "10000000000", "asset": "XRP.XRP"}],
+                                  "txID": "EE" * 32}]))
+check("a THORChain payout on XRP gets a trace command on xrp",
+      tc199.follow_command(pay241["out"][0]) == f"chainrecon trace {EX237} --chain xrp"
+      and "not read by ChainRecon" not in tc199.swap_text(pay241), tc199.swap_text(pay241))
+VAULT241 = "rDZ4B7RsjnqvApqUAQz1rWpjtzTXWkY8tF"
+swapdep241 = tx237("C0FFEE" + "0" * 58, {"TransactionType": "Payment", "Account": ME237, "Destination": VAULT241,
+                                         "Fee": "12", "DeliverMax": "250000000",
+                                         "Memos": [{"Memo": {"MemoData": "=:BTC.BTC:bc1qxx:0/1/0".encode().hex().upper()}}]},
+                   [root237(ME237, 300000000, 49999988), root237(VAULT241, 1, 250000001)], delivered="250000000")
+rows241 = xrpl237.rows_for(ME237, swapdep241)
+check("an XRP payment with a THORChain swap memo is marked as a deposit",
+      len(rows241) == 1 and rows241[0]["thorchain"] == "deposit" and rows241[0]["memo"].startswith("=:BTC.BTC"),
+      str(rows241))
+note241 = dict(swapdep241, tx_json=dict(swapdep241["tx_json"], Memos=[{"Memo": {"MemoData": "hello".encode().hex()}}]))
+check("an ordinary memo is no THORChain mark",
+      [("thorchain" in r, r.get("memo")) for r in xrpl237.rows_for(ME237, note241)] == [(False, "hello")])
+real241 = (store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, tc199.lookup, prices238.native_price)
+ASK241 = []
+try:
+    store238.DB_PATH = pathlib229.Path(tempfile.mkdtemp()) / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, True
+    prices238.native_price = lambda chain: None
+    store238.save("xrp", ME237, xrpl237.transfers(ME237, [swapdep241]))
+    check("the mark is kept in the store and read back for the edge",
+          trace239.thorchain_edge(ME237, VAULT241, "xrp") == (["C0FFEE" + "0" * 58], True)
+          and tc199.history_txs(ME237, "xrp") == [("C0FFEE" + "0" * 58, "deposit", None)])
+
+    def look241(h, protocol=None):
+        ASK241.append((h, protocol))
+        return {"status": "found", "reason": "", "txid": h, "protocol": "thorchain", "host": "gateway.liquify.com",
+                "overall": "success", "swaps": [pay241]}
+    tc199.lookup = look241
+    t241 = text239(trace239.build(ME237, "xrp", 2, 5)[0])
+    check("the trace asks Midgard about that hash only and shows the swap under the edge",
+          ASK241 == [("C0FFEE" + "0" * 58, None)] and "THORChain swap" in t241 and "vault — not followed" in t241,
+          t241[:1200])
+finally:
+    store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, tc199.lookup, prices238.native_price = real241
 
 
 print("\n" + "=" * 72)

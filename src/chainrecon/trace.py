@@ -184,7 +184,7 @@ def _tornado_lines(child, sender, to, ctx, findings):
 def thorchain_edge(address, to, chain, asset=None, direction="out"):
     """THORChain transactions on the edge address→to (out) or to→address (in), from the
     chain's own data (spec thorchain-swaps): ([tx hashes], every tx on the edge is one)."""
-    if chain not in thorchain.EVM_ROUTER_CHAINS + thorchain.UTXO_MEMO_CHAINS:
+    if chain not in thorchain.EVM_ROUTER_CHAINS + thorchain.MEMO_CHAINS:
         return [], False
     if chain in thorchain.EVM_ROUTER_CHAINS and not thorchain.is_router(to, chain):
         return [], False            # on EVM chains only a router edge can be THORChain's

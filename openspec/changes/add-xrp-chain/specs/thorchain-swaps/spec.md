@@ -33,7 +33,11 @@ For a recognised THORChain transaction, ChainRecon SHALL show the swap's other s
 
 #### Scenario: Payout on XRP
 - **WHEN** Midgard records a successful swap paying XRP to `r…`
-- **THEN** a line gives `chainrecon trace r… --chain xrp`, with the payout's destination tag when Midgard records one
+- **THEN** a line gives `chainrecon trace r… --chain xrp`
+
+#### Scenario: XRP payment with a THORChain memo
+- **WHEN** a traced XRP account paid THORChain's XRP vault with the memo `=:BTC.BTC:bc1q…`
+- **THEN** gateway.liquify.com is asked about that transaction hash only, and the swap is shown under the edge as on Bitcoin
 
 #### Scenario: Findings in a report
 - **WHEN** a report's trace passes a THORChain swap
