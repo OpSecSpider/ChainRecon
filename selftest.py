@@ -16101,6 +16101,55 @@ check("`chainrecon chains` lists the new chains, the quota note on Linea and Cel
       and "xrp" in text243, text243)
 
 
+
+section("244. Etherscan's shared daily free quota is said with its reset time, not retried, not cached (add-free-evm-chains 1.2)")
+from chainrecon import config as config244
+from chainrecon.fetchers import etherscan as es244
+class Resp244:
+    def __init__(self, payload): self.payload = payload
+    def raise_for_status(self): pass
+    def json(self): return self.payload
+QUOTA244 = {"status": "0", "message": "NOTOK",
+            "result": "Community Free API Limit reached. Resets 2026-11-30 00:00:00 UTC. For higher, "
+                      "uninterrupted limits, please upgrade to a paid plan."}
+answers244, asked244 = [], []
+def get244(url, params=None, timeout=30):
+    asked244.append(dict(params or {}))
+    return Resp244(answers244.pop(0))
+real244 = (es244.requests.get, config244.ETHERSCAN_API_KEY, es244.time.sleep)
+es244.requests.get, config244.ETHERSCAN_API_KEY, es244.time.sleep = get244, "selftest-key", (lambda s: None)
+W244 = "0x" + "44" * 20
+def err244(fn):
+    try:
+        fn()
+        return "no error"
+    except es244.EtherscanError as e:
+        return str(e)
+try:
+    answers244[:] = [QUOTA244, QUOTA244, QUOTA244]
+    said244 = err244(lambda: es244.get_txs(W244, "linea"))
+    check("the spent shared quota names the chain and the reset time, and says the wallet is not empty",
+          "shared free quota for linea" in said244 and "until 2026-11-30 00:00 UTC" in said244
+          and "not that the wallet is empty" in said244, said244)
+    check("the quota answer was asked once, not retried", len(asked244) == 1 and asked244[0]["chainid"] == 59144,
+          str(asked244))
+    answers244[:] = [{"status": "1", "message": "OK", "result": "2000000000000000000"}]
+    check("the quota answer was not cached: the next read asks again and gets the balance",
+          es244.get_balance(W244, "linea") == 2.0 and len(asked244) == 2)
+    answers244[:] = [{"status": "0", "message": "NOTOK", "result": "Community Free API Limit reached."}]
+    said244b = err244(lambda: es244.get_balance("0x" + "45" * 20, "celo"))
+    check("without a reset time in the answer the error still names the chain and the daily reset",
+          "shared free quota for celo" in said244b and "daily reset" in said244b, said244b)
+    answers244[:] = [{"status": "0", "message": "NOTOK",
+                      "result": "Free API access is not supported for this chain. Please upgrade your api plan."}]
+    said244c = err244(lambda: es244.get_balance("0x" + "46" * 20, "base"))
+    check("the paid-plan refusal is unchanged", "free plan does not cover base" in said244c and "quota" not in said244c,
+          said244c)
+    check("no API key in any of the errors", "selftest-key" not in said244 + said244b + said244c)
+finally:
+    es244.requests.get, config244.ETHERSCAN_API_KEY, es244.time.sleep = real244
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

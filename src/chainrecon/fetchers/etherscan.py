@@ -10,6 +10,7 @@ returns is raised (and never cached); only "No transactions found" is empty.
 """
 import json
 import sqlite3
+import re
 import time
 from typing import List, Dict, Optional
 
@@ -107,6 +108,16 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
         if "rate limit" in said.lower() and _tries < 4:
             time.sleep(1 + _tries)
             return _call(chain, params, cache_age, _tries + 1, cache)
+        if "free api limit reached" in said.lower():
+            # a shared daily allowance for every free key on this chain; it does not
+            # clear in seconds, so no retry (add-free-evm-chains decision 5)
+            m = re.search(r"Resets\s+(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)(?::\d\d)?\s*UTC", said)
+            until = f"until {m.group(1)} {m.group(2)} UTC" if m else "until Etherscan's daily reset"
+            raise EtherscanError(
+                f"Etherscan's shared free quota for {chain} is spent {until}: every free key "
+                f"shares one daily allowance on {chain}. Wait for the reset or use a paid "
+                "Etherscan API plan (https://etherscan.io/apis). ChainRecon cannot read "
+                f"{chain} until then — it is not that the wallet is empty.")
         if "not supported for this chain" in said:
             raise EtherscanError(
                 f"Etherscan's free plan does not cover {chain}: its history needs a paid "
