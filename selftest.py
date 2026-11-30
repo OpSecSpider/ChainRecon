@@ -14780,6 +14780,69 @@ finally:
     bulk226.DB_PATH, bulk226.HIDDEN_PATH = real226
     bulk226._reset()
 
+section("227. update-labels --icij: licence, report lines, re-match without network, --drop (add-icij-offshore-leaks 1.5)")
+import pathlib as pathlib227
+from chainrecon.labels import bulk as bulk227, icij as icij227, domains as domains227
+import chainrecon.cli as cli227
+dir227 = pathlib227.Path(tempfile.mkdtemp())
+real227 = (bulk227.DB_PATH, bulk227.HIDDEN_PATH, icij227.requests.get, labels.update, domains227.update_all)
+bulk227.DB_PATH, bulk227.HIDDEN_PATH = dir227 / "bulk_labels.sqlite", dir227 / "hidden_labels.json"
+bulk227._reset()
+labels.update = lambda **kw: []
+domains227.update_all = lambda *a, **kw: []
+icij227.requests.get = icij_get
+GAR227 = {"id": "NK-g227", "schema": "Organization", "name": "Garantex Europe OU", "aliases": [],
+          "jurisdictions": [], "topics": [], "sanctions": [], "lastmod": ""}
+
+
+def run227(*args):
+    return " ".join(CliRunner().invoke(cli227.app, ["update-labels", *args]).output.split())
+
+
+try:
+    icij227.drop()
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = []
+    plain227 = run227()
+    check("without --icij and no archive: ICIJ is not contacted and not mentioned",
+          not ICIJ_SEEN and "ICIJ" not in plain227, plain227[-300:])
+    bulk227.replace_dataset({"dataset": "os-gb_fcdo_sanctions", "title": "t", "source": "s",
+                             "source_kind": "official-list", "url": "", "licence": "CC BY-NC 4.0",
+                             "imported_at": "2026-11-29"}, [], holders=[GAR227])
+    ICIJ_NEXT[:] = [IcijResp(icij224.URL, body=icij_zip(ROWS225), headers={"Last-Modified": LM224})]
+    first227 = run227("--icij")
+    check("--icij prints the licence and citation rule, then rows per kind and matches",
+          "Open Database License" in first227 and "always cite the International Consortium" in first227
+          and "archive built 2026-11-26" in first227
+          and "read 6 entities, 1 others, 1 intermediaries, 3 officers; 3 matches for 2 entities" in first227,
+          first227[-700:])
+    ICIJ_NEXT[:] = [IcijResp(icij224.URL, status=304)]
+    second227 = run227("--icij")
+    check("a second --icij run says unchanged since the date and still matches",
+          "unchanged since 2026-11-26" in second227 and "3 matches for 2 entities" in second227, second227[-400:])
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = [requests224.ConnectionError("must not be asked")]
+    redo227 = run227()
+    check("without --icij the stored archive is re-matched, ICIJ is not contacted",
+          not ICIJ_SEEN and "ICIJ matches redone: 3 for 2 entities (archive built 2026-11-26)" in redo227,
+          redo227[-400:])
+    ICIJ_NEXT[:] = [requests224.ConnectionError("no route to host")]
+    fail227 = run227("--icij")
+    check("a failed download keeps the previous archive and matches",
+          "no route to host; kept the previous archive and matches" in fail227
+          and "3 matches for 2 entities" in fail227, fail227[-400:])
+    nodrop227 = CliRunner().invoke(cli227.app, ["update-labels", "--drop"])
+    ICIJ_SEEN.clear()
+    drop227 = run227("--icij", "--drop")
+    check("--drop needs --icij; --icij --drop deletes archive and matches and contacts nothing",
+          nodrop227.exit_code == 2 and "only with --icij" in nodrop227.output
+          and "deleted the archive and 3 stored matches" in drop227 and not ICIJ_SEEN
+          and not icij227.archive_path().exists() and "Updating label database" not in drop227, drop227)
+finally:
+    (bulk227.DB_PATH, bulk227.HIDDEN_PATH, icij227.requests.get, labels.update,
+     domains227.update_all) = real227
+    bulk227._reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

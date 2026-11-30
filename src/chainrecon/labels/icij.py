@@ -411,3 +411,44 @@ def drop() -> Tuple[bool, int]:
             c.close()
         bulk._reset()
     return had, gone
+
+
+# ---------------------------------------------------------------- update-labels (decisions 1, 5)
+def _kept() -> str:
+    return "kept the previous archive and matches" if archive_path().exists() \
+        else "no previous archive to keep"
+
+
+def refresh(fetch: bool, timeout: int = 120) -> list:
+    """What `update-labels` prints about ICIJ, as (status, text) with status
+    'ok', 'err' or 'note'. With `fetch` the archive is downloaded when it changed;
+    without it nothing is contacted and matching is redone from the stored
+    archive, if any, against the current entities."""
+    out = []
+    if fetch:
+        try:
+            _, note = download(timeout)
+            out.append(("note", f"ICIJ Offshore Leaks: {note}"))
+        except (requests.RequestException, ValueError, OSError) as e:
+            out.append(("err", f"ICIJ Offshore Leaks: {untrusted.plain(e)}; {_kept()}"))
+    if not archive_path().exists():
+        return out
+    try:
+        generated = check_archive(archive_path())
+        result = match(archive_path(), entity_records(), PER_ENTITY)
+        total = store(result, generated)
+    except (ValueError, OSError, csv.Error, sqlite3.Error, zipfile.BadZipFile) as e:
+        out.append(("err", f"ICIJ Offshore Leaks: could not match the stored archive: "
+                           f"{untrusted.plain(e)}; kept the previous matches"))
+        return out
+    ents = len(result["totals"])
+    if fetch:
+        r = result["rows"]
+        out.append(("ok", f"ICIJ Offshore Leaks (archive built {generated or 'on an unknown date'}): "
+                          f"read {r['entity']:,} entities, {r['other']:,} others, "
+                          f"{r['intermediary']:,} intermediaries, {r['officer']:,} officers; "
+                          f"{total:,} matches for {ents:,} entities"))
+    else:
+        out.append(("ok", f"ICIJ matches redone: {total:,} for {ents:,} entities "
+                          f"(archive built {generated or 'on an unknown date'})"))
+    return out

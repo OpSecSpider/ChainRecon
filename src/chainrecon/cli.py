@@ -1136,9 +1136,26 @@ def update_labels(
         help="Also import crypto wallets from OpenSanctions (US OFAC, UK, France, Japan, "
              "Israel NBCTF, FBI Lazarus) from data.opensanctions.org, with the listed holders. "
              "CC BY-NC 4.0: non-commercial use only; off by default"),
+    icij_: bool = typer.Option(
+        False, "--icij",
+        help="Also download ICIJ's Offshore Leaks archive (~73 MB, offshoreleaks-data.icij.org) "
+             "and match its names against entity names: same-name leads, never labels. "
+             "ODbL / CC BY-SA, cite ICIJ; off by default"),
+    drop_: bool = typer.Option(
+        False, "--drop",
+        help="With --icij: delete the stored ICIJ archive and matches, and do nothing else"),
 ):
     """Download the latest label lists (OFAC sanctions, etc.) into the local DB."""
     from chainrecon.labels import bulk
+    from chainrecon.labels import icij as _icij
+    if drop_:
+        if not icij_:
+            console.print("[red]--drop works only with --icij[/red]")
+            raise typer.Exit(2)
+        had, gone = _icij.drop()
+        console.print(f"ICIJ Offshore Leaks: deleted {'the archive and ' if had else ''}"
+                      f"{gone} stored matches")
+        return
     console.print("Updating label database…")
     if etherscan_derived:
         console.print(f"  [yellow]Including Etherscan-derived labels.[/yellow] "
@@ -1187,6 +1204,13 @@ def update_labels(
         except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile) as e:
             console.print(f"  [red]✗[/red] OKX signed addresses: {e}")
     console.print(f"  {_t(labels.entities_summary())}")
+    # add-icij-offshore-leaks: download with --icij; otherwise only re-match the
+    # stored archive against the entities just replaced (no network)
+    if icij_:
+        console.print(f"  [yellow]{_t(_icij.LICENCE_NOTE)}[/yellow]")
+    for status, text in _icij.refresh(fetch=icij_):
+        mark = {"ok": "[green]✓[/green]", "err": "[red]✗[/red]"}.get(status, "[dim]–[/dim]")
+        console.print(f"  {mark} {_t(text)}")
     console.print(f"[green]Done.[/green] {labels.count()} curated and imported labels loaded"
                   + (f", plus {sum(s['count'] for s in bulk.sets().values())} exchange addresses"
                      if bulk.sets() else "") + ".")
