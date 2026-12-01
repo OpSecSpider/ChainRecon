@@ -16579,6 +16579,61 @@ finally:
     chains.transfers, chains.history_cut, prices73.token_prices, prices73.token_reason = saved254
 
 
+
+section("255. The record of every read: history_record, history_cut on top of it, history_stopped for a read that stopped at its limit (fix-tokens-cut-note 1.1)")
+real255 = store.DB_PATH
+saved255 = (es73.get_token_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES,
+            dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr255-")) / "transfers.sqlite"
+STOP255, DONE255, CUT255 = "0x" + "a5" * 20, "0x" + "b5" * 20, "0x" + "c5" * 20
+FROM255 = "0x" + "d5" * 20
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 2
+    chains._READS.clear()
+    # 150 real incoming USDT transfers, read with limit 100: one full page, 100 rows count — stop
+    calls255 = []
+    es73.get_token_txs = server83([tok83(25_500 + i, FROM255, STOP255, 5, 1000 + i) for i in range(150)], calls255)
+    chains.transfers(STOP255, "eth", limit=100, asset=chains._ALL_TOKENS)
+    rec255 = chains.history_record(STOP255, "eth", "*")
+    check("limit stop: one page, a record that is neither cut nor complete, kept in _READS",
+          len(calls255) == 1 and rec255 and not rec255["cut"] and not rec255["complete"] and rec255["rows"] == 100
+          and chains._READS.get(("eth", STOP255, "*")) == rec255, str(rec255))
+    check("limit stop: history_cut says nothing, history_stopped gives the record",
+          chains.history_cut(STOP255, "eth", "*") is None
+          and (chains.history_stopped(STOP255.upper().replace("0X", "0x"), "eth", "*") or {}).get("rows") == 100)
+    # 30 transfers, limit 100: a short page, the whole history
+    es73.get_token_txs = server83([tok83(25_700 + i, FROM255, DONE255, 5, 2000 + i) for i in range(30)], [])
+    chains.transfers(DONE255, "eth", limit=100, asset=chains._ALL_TOKENS)
+    rec255b = chains.history_record(DONE255, "eth", "*")
+    check("whole history: a complete record; neither cut nor stopped",
+          rec255b and rec255b["complete"] and not rec255b["cut"] and chains.history_cut(DONE255, "eth", "*") is None
+          and chains.history_stopped(DONE255, "eth", "*") is None, str(rec255b))
+    # 300 zero-value rows, limit 100, two pages at most: cut at the page cap
+    es73.get_token_txs = server83([tok83(25_900 + i, FROM255, CUT255, 0, 3000 + i) for i in range(300)], [])
+    chains.transfers(CUT255, "eth", limit=100, asset=chains._ALL_TOKENS)
+    check("page cap: history_cut gives the record, history_stopped says nothing",
+          (chains.history_cut(CUT255, "eth", "*") or {}).get("pages") == 2
+          and chains.history_stopped(CUT255, "eth", "*") is None)
+    # from the store: this process's reads forgotten
+    chains._READS.clear()
+    check("from the store: the same three answers",
+          (chains.history_stopped(STOP255, "eth", "*") or {}).get("rows") == 100
+          and chains.history_stopped(DONE255, "eth", "*") is None and chains.history_cut(DONE255, "eth", "*") is None
+          and (chains.history_cut(CUT255, "eth", "*") or {}).get("pages") == 2
+          and chains.history_stopped(CUT255, "eth", "*") is None)
+    check("never read: no record", chains.history_record("0x" + "e5" * 20, "eth", "*") is None)
+    chains.USE_STORE = False
+    check("store off and not read here: no record, nothing stopped",
+          chains.history_record(STOP255, "eth", "*") is None and chains.history_stopped(STOP255, "eth", "*") is None)
+    chains.USE_STORE = True
+    check("a chain without records (Solana, Bitcoin): None",
+          chains.history_record("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc") is None
+          and chains.history_record("So11111111111111111111111111111111111111112", "sol", "*") is None)
+finally:
+    store.DB_PATH = real255
+    (es73.get_token_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES, reads255) = saved255
+    chains._READS.clear(); chains._READS.update(reads255)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
