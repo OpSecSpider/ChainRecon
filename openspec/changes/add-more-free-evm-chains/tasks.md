@@ -7,7 +7,7 @@
 
 ## 2. Labels, bridges, UI
 
-- [ ] 2.1 Labels (decision 5): eth-labels chainids and explorer pattern, wallet-attribution, OKX, OpenSanctions, PoR maps; Binance reserve wallets on these chains into `known.json`. Verify: selftest — rows kept with the right chain; shipped count.
+- [x] 2.1 Labels (decision 5): eth-labels chainids and explorer pattern, wallet-attribution, OKX, OpenSanctions, PoR maps; Binance reserve wallets on these chains into `known.json`. Verify: selftest — rows kept with the right chain; shipped count.
 - [ ] 2.2 Bridges and web (decision 6): L1 bridge contracts from the projects' own docs where they exist; web picker and explorer maps. Verify: selftest — bridge labels, picker lists every chain.
 
 ## 3. Checks and docs

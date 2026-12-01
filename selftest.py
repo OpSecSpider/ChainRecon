@@ -16429,6 +16429,42 @@ if hasattr(web250, "create_app"):
     check("the asset list on Stable starts with USDT0 (native)", j250["assets"][0]["label"] == "USDT0 (native)", str(j250))
 
 
+
+section("251. More free-tier EVM chains in label sources; Binance reserve wallets on Sei, Berachain, World Chain, Plasma, Stable, HyperEVM (add-more-free-evm-chains 2.1)")
+from chainrecon.labels import labels as lab251, opensanctions as os251, bulk as bulk251
+import json as json251, pathlib as pl251
+CIDS251 = {2741: "abstract", 80094: "berachain", 480: "worldchain", 1329: "sei", 999: "hyperevm",
+           143: "monad", 9745: "plasma", 988: "stable"}
+src251 = next(s for s in lab251.SOURCES if s["dataset"] == "eth-labels")
+csv251 = "address,chainId,label,nameTag\n" + "".join(
+    f"{'0x' + f'{i:02x}' * 20},{cid},exchange,Ex {cid}\n" for i, cid in enumerate(CIDS251, start=1))
+rows251, note251 = lab251._ethlabels_rows(csv251, src251, "2026-11-30")
+check("eth-labels rows on the eight chains are kept with their chain; World Chain is no longer skipped",
+      sorted(r["chain"] for r in rows251) == sorted(CIDS251.values()) and "worldchain" not in note251, note251)
+check("their explorers' label pages count as Etherscan-derived",
+      all(lab251._etherscan_tag("x", f"https://{h}/accounts/label/binance")
+          for h in ("abscan.org", "berascan.com", "worldscan.org", "seiscan.io", "hyperevmscan.io",
+                    "monadscan.com", "plasmascan.to", "stablescan.xyz")))
+A251 = "0x" + "51" * 20
+check("wallet-attribution, OKX and OpenSanctions name the chains (SEIEVM → sei, MON → monad, XPL → plasma)",
+      lab251.WA_NETWORKS["world chain"] == "worldchain" and bulk251.OKX_NETWORKS["SEIEVM"] == "sei"
+      and os251.chain_for(A251, ["MON"]) == ("monad", "") and os251.chain_for(A251, ["XPL"]) == ("plasma", ""))
+sys.path.insert(0, str(pl251.Path("tools").resolve()))
+import refresh_por as por251
+check("Binance PoR network codes WLD and HYPE are World Chain and HyperEVM (every listed address has EVM history there)",
+      por251.BINANCE_NET["WLD"] == "worldchain" and por251.BINANCE_NET["HYPE"] == "hyperevm"
+      and por251.BINANCE_NET["SEIEVM"] == "sei")
+known251 = json251.loads((pl251.Path(lab251.__file__).parent / "known.json").read_text(encoding="utf-8"))
+names251 = ("Sei", "Berachain", "World Chain", "Plasma", "Stable", "HyperEVM")
+on251 = [k for k, v in known251.items() if v.get("entity") == "binance"
+         and any(f"listed for {n}" in v["source"] or f", {n} since" in v["source"] or f", {n}," in v["source"]
+                 for n in names251)]
+check("the shipped list holds Binance reserve wallets listed on these chains (24 added 2026-11-30)", len(on251) >= 24,
+      str(len(on251)))
+hit251 = lab251.lookup("0x2cdbaa8910260da43d67df9faa5a160e162d6aca")
+check("Binance's Stable reserve wallet is found as an exchange", bool(hit251) and hit251["type"] == "exchange", str(hit251))
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
