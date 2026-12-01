@@ -386,18 +386,31 @@ def tokens(
 
     Spam and counterfeit tokens — a fake "USDT", a name that is a phishing link —
     are hidden and never priced; --all lists them with the reason."""
+    if chains_mod.is_utxo(chain):
+        from chainrecon.fetchers import bitcoin as bitcoin_mod
+        console.print(f"[dim]{bitcoin_mod.NETWORKS[chain]['name']} has no tokens; `profile` and `trace` "
+                      "read its coin.[/dim]")
+        return
     try:
-        holdings = chains_mod.token_holdings(address, chain)
+        summary = chains_mod.token_summary(address, chain)
     except (chains_mod.ChainError, etherscan.EtherscanError) as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
+    holdings = summary["holdings"]
     cut = chains_mod.history_cut(address, chain, "*")
     if cut:
         # numbers and dates formatted by ChainRecon only — no chain text
         console.print(f"[yellow]⚠ {chains_mod.cut_summary(cut, token=True)['note']}[/yellow] "
                       "[dim](holdings below are from the part that was read)[/dim]")
     if not holdings:
-        console.print("[dim]No token transfers found for this address on this chain.[/dim]")
+        if not summary["transfers"]:
+            console.print("[dim]No token transfers found for this address on this chain.[/dim]")
+        else:
+            # ChainRecon's own counts only — no token name or symbol from the chain
+            n, k = summary["transfers"], summary["tokens"]
+            console.print(f"[dim]Read {n:,} token transfer{'s' if n != 1 else ''} of {k:,} "
+                          f"token{'s' if k != 1 else ''}; none leaves a positive balance in the part read "
+                          "(what came in was sent on, or came in before it).[/dim]")
         return
     console.print(render.holdings_table(address, chain, holdings, show_all))
 

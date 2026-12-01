@@ -1114,9 +1114,18 @@ def token_holdings(address: str, chain: str = "eth", limit: int = 1000) -> List[
     Read like every other all-token history (`transfers(asset=*)`): served from the
     store when fresh, paged on EVM chains; `history_cut(address, chain, "*")` then
     says whether that history was cut."""
+    return token_summary(address, chain, limit)["holdings"]
+
+
+def token_summary(address: str, chain: str = "eth", limit: int = 1000) -> Dict:
+    """Token holdings plus what they were computed from, in one read.
+
+    `holdings` as `token_holdings`; `transfers` = token transfers read, `tokens` =
+    distinct tokens they touched (spam included: it was read). Lets `tokens` tell
+    "nothing read" from "read, but nothing left in the part read"."""
     check(chain)
     if is_utxo(chain):
-        return []
+        return {"holdings": [], "transfers": 0, "tokens": 0}
     me = norm_addr(address, chain)
     rows = transfers(address, chain, limit, asset=_ALL_TOKENS)
 
@@ -1133,5 +1142,6 @@ def token_holdings(address: str, chain: str = "eth", limit: int = 1000) -> List[
         if r.get("from") == me:
             rec["net"] -= r.get("value", 0.0)
         rec["txs"] += 1
-    return sorted([h for h in agg.values() if h["net"] > 1e-9],
+    held = sorted([h for h in agg.values() if h["net"] > 1e-9],
                   key=lambda h: h["net"], reverse=True)
+    return {"holdings": held, "transfers": len(rows), "tokens": len(agg)}

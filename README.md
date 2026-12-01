@@ -1036,6 +1036,13 @@ Only the real stablecoin contract gets the $1 — a token anyone minted and call
 domain), and on TON anything the indexer flags as a scam. `--all` lists them
 with the reason.
 
+Holdings are the net of the transfers read (in − out per token). When nothing is
+left to show, `tokens` says why: no token transfer was found; or N transfers of K
+tokens were read but none leaves a positive balance in that part (what came in
+was sent on, or came in before it — typical of busy exchange wallets); or the
+chain has no tokens (Bitcoin, Litecoin, Dogecoin — `profile` and `trace` read
+the coin).
+
 ### Caching & rate limits
 
 Every API response is cached in SQLite under `~/.chainrecon/`, so re-running a

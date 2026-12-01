@@ -16482,6 +16482,103 @@ check("the ZK Stack shared bridge says it serves several chains, so a deposit is
       "zkSync Era" in hit252["0xd7f9f54194c633f36ccd5f3da84ad4a1c38cb2cb"]["name"])
 
 
+
+section("253. Token holdings with what they were computed from: transfers and tokens read (fix-tokens-empty-message 1.1)")
+ME253 = "0x" + "a7" * 20
+TK253 = "0x" + "b7" * 20
+TK253b = "0x" + "c7" * 20
+
+
+def row253(frm, to, value, contract=TK253, symbol="TKA"):
+    return {"contract": contract, "symbol": symbol, "name": symbol, "from": frm, "to": to, "value": value,
+            "flagged": False}
+
+
+OUT253 = [row253(ME253, "0x" + f"{i + 0x2530:040x}", 5.0) for i in range(1000)]
+MIX253 = [row253("0x" + "d7" * 20, ME253, 40.0), row253(ME253, "0x" + "d8" * 20, 15.0),
+          row253(ME253, "0x" + "d9" * 20, 3.0, contract=TK253b, symbol="TKB")]
+feed253 = {"rows": []}
+calls253 = []
+saved253 = chains.transfers
+
+
+def fake253(address, chain="eth", limit=1000, asset=None, **k):
+    calls253.append((address, chain))
+    return list(feed253["rows"])
+
+
+chains.transfers = fake253
+try:
+    feed253["rows"] = []
+    s253 = chains.token_summary(ME253, "eth")
+    check("no token transfer read: no holdings, 0 transfers, 0 tokens",
+          s253 == {"holdings": [], "transfers": 0, "tokens": 0}, str(s253))
+    feed253["rows"] = OUT253
+    s253 = chains.token_summary(ME253, "eth")
+    check("1,000 outgoing transfers of one token: no holdings, but 1,000 transfers of 1 token read",
+          s253["holdings"] == [] and s253["transfers"] == 1000 and s253["tokens"] == 1, str({k: v for k, v in s253.items() if k != "holdings"}))
+    feed253["rows"] = MIX253
+    s253 = chains.token_summary(ME253, "eth")
+    check("mixed: one token held (25), the one only sent is counted but not held",
+          [(h["contract"], h["net"]) for h in s253["holdings"]] == [(TK253, 25.0)]
+          and s253["transfers"] == 3 and s253["tokens"] == 2, str(s253))
+    check("token_holdings returns token_summary's holdings unchanged",
+          chains.token_holdings(ME253, "eth") == s253["holdings"])
+    calls253.clear()
+    check("a UTXO chain: empty summary and no read",
+          chains.token_summary("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc") == {"holdings": [], "transfers": 0, "tokens": 0}
+          and not calls253, str(calls253))
+finally:
+    chains.transfers = saved253
+
+
+
+section("254. `tokens` says why it shows no holdings: nothing read, nothing left in the part read, or a chain without tokens (fix-tokens-empty-message 1.2)")
+LINK254 = "Claim at usdt-bonus.example"
+saved254 = (chains.transfers, chains.history_cut, prices73.token_prices, prices73.token_reason)
+chains.transfers = fake253
+chains.history_cut = lambda *a, **k: None
+prices73.token_prices = lambda held, chain="eth": {}
+prices73.token_reason = lambda chain, contract: None
+
+
+def run254(*args):
+    """cli.console writes to sys.stdout since section 243, past CliRunner's capture — so read it here."""
+    buf = io249.StringIO()
+    cli39.console.file = buf
+    try:
+        r = CliRunner().invoke(cli39.app, ["tokens", *args])
+    finally:
+        cli39.console.file = sys.stdout
+    return r.exit_code, " ".join((r.output + buf.getvalue()).split())
+
+
+try:
+    feed253["rows"] = [dict(r, symbol=LINK254, name=LINK254) for r in OUT253]
+    code254, out254 = run254(ME253, "--chain", "plasma")
+    check("only outgoing transfers: says 1,000 transfers of 1 token were read and none leaves a positive balance",
+          code254 == 0 and "Read 1,000 token transfers of 1 token; none leaves a positive balance in the part read" in out254
+          and "No token transfers found" not in out254, out254)
+    check("that line carries no token name or symbol from the chain", "usdt-bonus" not in out254 and "Claim" not in out254, out254)
+    feed253["rows"] = []
+    code254, out254 = run254(ME253, "--chain", "eth")
+    check("no token transfer: the old line", code254 == 0 and "No token transfers found for this address on this chain" in out254,
+          out254)
+    calls253.clear()
+    code254, out254 = run254("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "--chain", "btc")
+    check("Bitcoin: says the chain has no tokens, no read",
+          code254 == 0 and "Bitcoin has no tokens" in out254 and not calls253 and "No token transfers" not in out254, out254)
+    code254, out254 = run254("DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L", "--chain", "doge")
+    check("Dogecoin: same", "Dogecoin has no tokens" in out254 and not calls253, out254)
+    feed253["rows"] = MIX253
+    code254, out254 = run254(ME253, "--chain", "eth")
+    check("holdings exist: the table as before, none of the empty lines",
+          code254 == 0 and "Token holdings" in out254 and "TKA" in out254 and "25" in out254
+          and "none leaves" not in out254 and "No token transfers" not in out254, out254)
+finally:
+    chains.transfers, chains.history_cut, prices73.token_prices, prices73.token_reason = saved254
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

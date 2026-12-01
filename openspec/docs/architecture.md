@@ -613,7 +613,10 @@ The record is stored under the asset key (contract, or `*` for all tokens) in th
 same version-10 columns, with the same incremental, `--fresh` and `--offline`
 rules; `chains.history_cut(address, chain, asset_key)` answers it. `token_holdings`
 reads through `transfers(asset=*)` (store reuse), and `tokens` prints the cut line
-when that read was cut.
+when that read was cut. `token_holdings` is a wrapper over `token_summary`, which
+also returns the transfers and distinct tokens read, so an empty `tokens` can tell
+"nothing read" from "read, but no positive net in the part read"; on UTXO chains
+`tokens` answers without a read (`fix-tokens-empty-message`).
 
 **TRC-20 token history pages** (`add-trc20-history-paging`). The same poisoning
 fills Tron histories. One-token reads send `contract_address` (the base58 contract
