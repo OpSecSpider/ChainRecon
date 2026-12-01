@@ -8,7 +8,6 @@ How much of an EVM address's native-coin history ChainRecon reads, so that dust 
 ### Requirement: Dust does not use up the history limit
 When ChainRecon reads an EVM address's native-coin history (normal and internal transactions), `--limit` SHALL count only rows sent by the address itself and rows carrying at least the chain's dust level (about USD 3 of its native coin; the levels are listed in the scenario below). Incoming dust, failed transactions and zero-value calls SHALL still be returned and stored, but SHALL NOT count toward `--limit`.
 
-
 #### Scenario: Dust level per chain
 - **WHEN** an incoming native transfer is smaller than its chain's dust level: 0.002 ETH on Ethereum, Arbitrum, Optimism, Base, Linea, Unichain, Abstract and World Chain; 0.005 BNB on BSC; 5 MATIC on Polygon; 10 MNT on Mantle; 100 S on Sonic; 50 CELO on Celo; 40 BERA on Berachain; 80 SEI on Sei; 0.05 HYPE on HyperEVM; 300 MON on Monad; 70 XPL on Plasma; 1 USDT0 on Stable
 - **THEN** it is stored and returned but does not count toward `--limit`
@@ -218,3 +217,18 @@ On a chain whose native coin is also a token contract (Celo's CELO 0x471EcE3750D
 #### Scenario: USDT0 on Stable seen in both lists
 - **WHEN** a Stable address sends 25 USDT0 natively, which Etherscan lists as a native transaction of 25 and as a USDT0 token transfer of 25 (6 decimals)
 - **THEN** its native history shows 25 USDT0 sent once and its token holdings do not list USDT0
+
+### Requirement: Token holdings say why none are shown
+When `tokens` has no holding to show, it SHALL say which case applies: no token transfer was read; token transfers were read but none leaves a positive balance in the part read, with the number of transfers and tokens read; or the chain has no tokens (Bitcoin, Litecoin, Dogecoin), in which case nothing is read. The line SHALL contain only ChainRecon's own counts, no token name or symbol from the chain.
+
+#### Scenario: Only outgoing transfers read
+- **WHEN** `tokens` runs on an address whose read token history holds 1,000 outgoing USDT0 transfers and no incoming one
+- **THEN** the output says 1,000 token transfers of 1 token were read and none leaves a positive balance, and does not say that no token transfers were found
+
+#### Scenario: No token transfers
+- **WHEN** `tokens` runs on an address with no token transfer
+- **THEN** the output says no token transfers were found for the address on that chain
+
+#### Scenario: A chain without tokens
+- **WHEN** `tokens --chain btc` runs
+- **THEN** the output says the chain has no tokens and no history request is made
