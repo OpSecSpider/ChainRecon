@@ -9,7 +9,7 @@
 
 - [x] 2.1 Live check (owner's free key): `tokens` on Binance's Plasma wallet shows the new line. Verify: output in HANDOFF.md.
 - [x] 2.2 Docs: `README.md` if it quotes the message, `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: wording matches.
-- [ ] 2.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate fix-tokens-empty-message --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 2.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate fix-tokens-empty-message --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
