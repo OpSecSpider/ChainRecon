@@ -16482,6 +16482,56 @@ check("the ZK Stack shared bridge says it serves several chains, so a deposit is
       "zkSync Era" in hit252["0xd7f9f54194c633f36ccd5f3da84ad4a1c38cb2cb"]["name"])
 
 
+
+section("253. Token holdings with what they were computed from: transfers and tokens read (fix-tokens-empty-message 1.1)")
+ME253 = "0x" + "a7" * 20
+TK253 = "0x" + "b7" * 20
+TK253b = "0x" + "c7" * 20
+
+
+def row253(frm, to, value, contract=TK253, symbol="TKA"):
+    return {"contract": contract, "symbol": symbol, "name": symbol, "from": frm, "to": to, "value": value,
+            "flagged": False}
+
+
+OUT253 = [row253(ME253, "0x" + f"{i + 0x2530:040x}", 5.0) for i in range(1000)]
+MIX253 = [row253("0x" + "d7" * 20, ME253, 40.0), row253(ME253, "0x" + "d8" * 20, 15.0),
+          row253(ME253, "0x" + "d9" * 20, 3.0, contract=TK253b, symbol="TKB")]
+feed253 = {"rows": []}
+calls253 = []
+saved253 = chains.transfers
+
+
+def fake253(address, chain="eth", limit=1000, asset=None, **k):
+    calls253.append((address, chain))
+    return list(feed253["rows"])
+
+
+chains.transfers = fake253
+try:
+    feed253["rows"] = []
+    s253 = chains.token_summary(ME253, "eth")
+    check("no token transfer read: no holdings, 0 transfers, 0 tokens",
+          s253 == {"holdings": [], "transfers": 0, "tokens": 0}, str(s253))
+    feed253["rows"] = OUT253
+    s253 = chains.token_summary(ME253, "eth")
+    check("1,000 outgoing transfers of one token: no holdings, but 1,000 transfers of 1 token read",
+          s253["holdings"] == [] and s253["transfers"] == 1000 and s253["tokens"] == 1, str({k: v for k, v in s253.items() if k != "holdings"}))
+    feed253["rows"] = MIX253
+    s253 = chains.token_summary(ME253, "eth")
+    check("mixed: one token held (25), the one only sent is counted but not held",
+          [(h["contract"], h["net"]) for h in s253["holdings"]] == [(TK253, 25.0)]
+          and s253["transfers"] == 3 and s253["tokens"] == 2, str(s253))
+    check("token_holdings returns token_summary's holdings unchanged",
+          chains.token_holdings(ME253, "eth") == s253["holdings"])
+    calls253.clear()
+    check("a UTXO chain: empty summary and no read",
+          chains.token_summary("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc") == {"holdings": [], "transfers": 0, "tokens": 0}
+          and not calls253, str(calls253))
+finally:
+    chains.transfers = saved253
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -2,7 +2,7 @@
 
 ## 1. Code
 
-- [ ] 1.1 `chains.token_summary` and `token_holdings` as its wrapper (decisions 1, 4). Verify: selftest — counts for no rows, only outgoing rows, mixed rows; `token_holdings` unchanged on existing seeds.
+- [x] 1.1 `chains.token_summary` and `token_holdings` as its wrapper (decisions 1, 4). Verify: selftest — counts for no rows, only outgoing rows, mixed rows; `token_holdings` unchanged on existing seeds.
 - [ ] 1.2 `cli.tokens` three empty cases (decisions 2, 3). Verify: selftest — CLI output for each case (CliRunner, stubbed reads), no network call on a UTXO chain, holdings table unchanged when holdings exist.
 
 ## 2. Checks and docs
