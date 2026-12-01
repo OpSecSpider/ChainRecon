@@ -381,6 +381,7 @@ def tokens(
     address: str = typer.Argument(..., help="Address to inspect (0x…)"),
     chain: str = CHAIN_OPT,
     show_all: bool = typer.Option(False, "--all", help="Also list spam and counterfeit tokens"),
+    limit: int = typer.Option(1000, "--limit", min=1, help="How many token transfers to read"),
 ):
     """Show an address's token holdings (approx from transfer history) with USD.
 
@@ -392,7 +393,7 @@ def tokens(
                       "read its coin.[/dim]")
         return
     try:
-        summary = chains_mod.token_summary(address, chain)
+        summary = chains_mod.token_summary(address, chain, limit)
     except (chains_mod.ChainError, etherscan.EtherscanError) as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
@@ -402,6 +403,12 @@ def tokens(
         # numbers and dates formatted by ChainRecon only — no chain text
         console.print(f"[yellow]⚠ {chains_mod.cut_summary(cut, token=True)['note']}[/yellow] "
                       "[dim](holdings below are from the part that was read)[/dim]")
+    else:
+        stopped = chains_mod.history_stopped(address, chain, "*")
+        if stopped:
+            # numbers and dates formatted by ChainRecon only — no chain text
+            console.print(f"[yellow]⚠ {chains_mod.limit_note(stopped)}[/yellow] "
+                          "[dim](holdings below are from the part that was read)[/dim]")
     if not holdings:
         if not summary["transfers"]:
             console.print("[dim]No token transfers found for this address on this chain.[/dim]")

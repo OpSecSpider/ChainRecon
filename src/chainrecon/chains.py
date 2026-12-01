@@ -866,6 +866,18 @@ def cut_note(c: Dict) -> str:
             f"{c['dust']} of them {dust}){back} — older transfers not read; raise --history-pages")
 
 
+
+def limit_note(rec: Dict, token: bool = True) -> str:
+    """'read the latest 1,000 token transfers, back to 2025-10-02 — older ones not read
+    (the read stops at --limit)' for a read that stopped at its limit (`history_stopped`).
+    Formatted by ChainRecon only — no token name or symbol from the chain."""
+    ts = rec.get("oldest_ts")
+    back = (", back to " + datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")) if ts else ""
+    rows = int(rec.get("rows") or 0)
+    what = "token transfer" if token else "transaction"
+    return (f"read the latest {rows:,} {what}{'s' if rows != 1 else ''}{back} — older ones not read "
+            "(the read stops at --limit)")
+
 _ALL_TOKENS = {"contract": None, "symbol": "*"}   # every token: rows filed under "*"
 
 USE_STORE = True      # keep a local copy of what we fetch

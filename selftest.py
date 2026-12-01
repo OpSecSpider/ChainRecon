@@ -16634,6 +16634,62 @@ finally:
     (es73.get_token_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES, reads255) = saved255
     chains._READS.clear(); chains._READS.update(reads255)
 
+
+section("256. `tokens` warns when its read stopped at --limit; `tokens --limit` (fix-tokens-cut-note 1.2)")
+saved256 = (chains.transfers, chains.history_cut, chains.history_stopped, prices73.token_prices, prices73.token_reason)
+limits256 = []
+
+
+def fake256(address, chain="eth", limit=1000, asset=None, **k):
+    limits256.append(limit)
+    return list(feed253["rows"])
+
+
+STOPREC256 = {"pages": 1, "rows": 1000, "dust": 0, "cut": False, "complete": False, "oldest_ts": 1_759_363_200}
+CUTREC256 = {"pages": 5, "rows": 5000, "dust": 4990, "cut": True, "complete": False, "oldest_ts": 1_740_182_400}
+state256 = {"cut": None, "stopped": None}
+chains.transfers = fake256
+chains.history_cut = lambda *a, **k: state256["cut"]
+chains.history_stopped = lambda *a, **k: state256["stopped"]
+prices73.token_prices = lambda held, chain="eth": {}
+prices73.token_reason = lambda chain, contract: None
+LINE256 = "read the latest 1,000 token transfers, back to 2025-10-02 — older ones not read (the read stops at --limit)"
+try:
+    check("limit_note: ChainRecon's own count and UTC date",
+          saved256[0] is not None and chains.limit_note(STOPREC256) == LINE256, chains.limit_note(STOPREC256))
+    check("limit_note: one row, no date", chains.limit_note({"rows": 1}) ==
+          "read the latest 1 token transfer — older ones not read (the read stops at --limit)")
+    feed253["rows"] = MIX253
+    state256.update(cut=None, stopped=STOPREC256)
+    code256, out256 = run254(ME253, "--chain", "eth")
+    check("stopped at the limit, holdings: the warning, then the table as before",
+          code256 == 0 and LINE256 in out256 and "holdings below are from the part that was read" in out256
+          and "Token holdings" in out256 and out256.index(LINE256) < out256.index("Token holdings")
+          and "history cut" not in out256, out256)
+    feed253["rows"] = [dict(r, symbol=LINK254, name=LINK254) for r in OUT253]
+    code256, out256 = run254(ME253, "--chain", "plasma")
+    check("stopped at the limit, nothing held: the warning, then the empty-case line",
+          code256 == 0 and LINE256 in out256 and "none leaves a positive balance" in out256
+          and out256.index(LINE256) < out256.index("none leaves"), out256)
+    check("the warning carries no token name or symbol from the chain", "usdt-bonus" not in out256, out256)
+    state256.update(cut=CUTREC256, stopped=STOPREC256)
+    code256, out256 = run254(ME253, "--chain", "eth")
+    check("cut: only the history-cut line, not the limit warning",
+          "history cut: read 5 pages" in out256 and "the read stops at --limit" not in out256, out256)
+    state256.update(cut=None, stopped=None)
+    feed253["rows"] = MIX253
+    code256, out256 = run254(ME253, "--chain", "eth")
+    check("whole history read: neither line",
+          "Token holdings" in out256 and "the read stops at --limit" not in out256 and "history cut" not in out256, out256)
+    limits256.clear()
+    code256, out256 = run254(ME253, "--chain", "eth", "--limit", "5000")
+    check("--limit 5000 reaches the token read; default stays 1,000",
+          code256 == 0 and limits256 == [5000] and (run254(ME253, "--chain", "eth"), limits256)[1] == [5000, 1000], str(limits256))
+    code256, out256 = run254(ME253, "--chain", "eth", "--limit", "0")
+    check("--limit 0 is refused", code256 != 0)
+finally:
+    chains.transfers, chains.history_cut, chains.history_stopped, prices73.token_prices, prices73.token_reason = saved256
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
