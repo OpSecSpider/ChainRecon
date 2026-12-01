@@ -1,6 +1,6 @@
 # Handoff — add-more-free-evm-chains
 
-Branch `feat/more-free-evm-chains` off main 14710b6. Phase-4 item 4.9, third change (owner picked six chains + Plasma and Stable on 2026-11-30). All tasks 1.1–3.3 done; nothing pushed. Next: archive and sync specs, merge into main on the owner's word.
+Branch `feat/more-free-evm-chains` off main 14710b6. Phase-4 item 4.9, third change (owner picked six chains + Plasma and Stable on 2026-11-30). All tasks 1.1–3.3 done. Archived 2026-11-30 (evm-history synced; dust levels and native-token contracts moved into scenarios to keep requirements under 500 characters) and merged into main on the owner's word.
 
 Commits: proposal e0ac50f; 1.1 0c143d9 (web moved here); 1.2 74454ed; 2.1 7a1667d; 2.2 e9189be; Stable decimals fix 5234a25; docs and checks in the last commit.
 
