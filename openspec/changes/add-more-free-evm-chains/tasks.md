@@ -12,9 +12,9 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 Live check (owner's free key): `profile`, `trace`, `tokens`, `verify` on one active address per chain; on Stable whether fee events appear as rows. Verify: numbers in HANDOFF.md.
-- [ ] 3.2 Docs: `README.md`, `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: each chain, symbol and note named.
-- [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-more-free-evm-chains --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 3.1 Live check (owner's free key): `profile`, `trace`, `tokens`, `verify` on one active address per chain; on Stable whether fee events appear as rows. Verify: numbers in HANDOFF.md.
+- [x] 3.2 Docs: `README.md`, `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: each chain, symbol and note named.
+- [x] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-more-free-evm-chains --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
