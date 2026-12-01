@@ -237,8 +237,12 @@ def _tx_key(tx: dict, internal: bool):
 # txlist shows value 0 and no internal row. Plain CELO sends make no event. So the
 # native history there is txlist + txlistinternal + this contract's tokentx rows not
 # already in the first two, and the all-token history leaves the contract out
-# (add-free-evm-chains decision 6, checked on chain 2026-11-30).
-NATIVE_TOKEN = {"celo": "0x471ece3750da237f93b8e339c536989b8978a438"}
+# (add-free-evm-chains decision 6, checked on chain 2026-11-30). Stable's gas coin
+# USDT0 is the same kind of double, except that a plain send there does emit the
+# token's Transfer too, so the dedup below does most of the work
+# (add-more-free-evm-chains decision 4).
+NATIVE_TOKEN = {"celo": "0x471ece3750da237f93b8e339c536989b8978a438",
+                "stable": "0x779ded0c9e1022225f8e0630b35a9b54be713736"}
 
 
 def _native_token_row(tx: dict, chain: str) -> Optional[Dict]:
