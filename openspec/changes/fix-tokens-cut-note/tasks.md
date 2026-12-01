@@ -7,8 +7,8 @@
 
 ## 2. Checks and docs
 
-- [ ] 2.1 Live check (owner's free key): `tokens` on Binance's Plasma wallet 0x31a1… shows the line; with a larger `--limit` the date goes further back. Verify: output in HANDOFF.md.
-- [ ] 2.2 Docs: `README.md`, `docs/architecture.md` if it covers `tokens`, `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: wording matches.
+- [x] 2.1 Live check (owner's free key): `tokens` on Binance's Plasma wallet 0x31a1… shows the line; with a larger `--limit` the date goes further back. Verify: output in HANDOFF.md.
+- [x] 2.2 Docs: `README.md`, `docs/architecture.md` if it covers `tokens`, `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: wording matches.
 - [ ] 2.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate fix-tokens-cut-note --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up

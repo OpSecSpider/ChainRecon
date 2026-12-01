@@ -616,7 +616,13 @@ reads through `transfers(asset=*)` (store reuse), and `tokens` prints the cut li
 when that read was cut. `token_holdings` is a wrapper over `token_summary`, which
 also returns the transfers and distinct tokens read, so an empty `tokens` can tell
 "nothing read" from "read, but no positive net in the part read"; on UTXO chains
-`tokens` answers without a read (`fix-tokens-empty-message`).
+`tokens` answers without a read (`fix-tokens-empty-message`). `chains.history_record`
+gives the record of every read (this process's `_READS`, then the store), cut or not;
+`history_cut` and `history_stopped` sit on top of it. A token read that stopped because
+`--limit` rows counted is neither cut nor complete: `tokens` then prints "read the latest
+N token transfers, back to <date> — older ones not read (the read stops at --limit)"
+(`chains.limit_note`) where the cut line would be, and takes `--limit`
+(`fix-tokens-cut-note`).
 
 **TRC-20 token history pages** (`add-trc20-history-paging`). The same poisoning
 fills Tron histories. One-token reads send `contract_address` (the base58 contract
