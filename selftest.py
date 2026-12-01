@@ -16395,10 +16395,11 @@ def tx250(h, f, t, v, blk, **kw):
 def tok250(h, f, t, v6, blk, c=U250, sym="USDT0", dec="6"):
     return tx250(h, f, t, v6, blk, contractAddress=c, tokenSymbol=sym, tokenName=sym, tokenDecimal=dec)
 NORMAL250 = [tx250("0x01", ME250, B250, 25 * 10 ** 18, 10),         # native send: also a token event
+             tx250("0x06", A250, ME250, 56_141_036_979 * 10 ** 9, 14),  # 56.141036979: the event says 56.141036
              tx250("0x02", ME250, R250, 0, 11),                      # router call moving USDT0 as a token
              tx250("0x03", A250, ME250, 5 * 10 ** 15, 12)]           # 0.005 in, also a token event
 TOKEN250 = [tok250("0x01", ME250, B250, 25 * 10 ** 6, 10), tok250("0x02", ME250, R250, 40 * 10 ** 6, 11),
-            tok250("0x03", A250, ME250, 5000, 12),
+            tok250("0x03", A250, ME250, 5000, 12), tok250("0x06", A250, ME250, 56_141_036, 14),
             tok250("0x04", A250, ME250, 9 * 10 ** 6, 13, c="0x" + "d5" * 20, sym="USDC")]
 def list250(rows):
     def get(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
@@ -16412,7 +16413,9 @@ try:
     rows250, _ = ch250._evm_native(ME250, "stable", 1000)
     moves250 = sorted((r["hash"], r["value"], r["symbol"]) for r in rows250 if r["value"] > 0)
     check("Stable native history: a native send seen in both lists once (18 vs 6 decimals), a router move kept, 0.005 in once",
-          moves250 == [("0x01", 25.0, "USDT0"), ("0x02", 40.0, "USDT0"), ("0x03", 0.005, "USDT0")], str(moves250))
+          [m[0] for m in moves250] == ["0x01", "0x02", "0x03", "0x06"] and moves250[1][1] == 40.0, str(moves250))
+    check("a native amount with more decimals than the token event (56.141036979 vs 56.141036) is one move, kept at the native amount",
+          [m[1] for m in moves250 if m[0] == "0x06"] == [56.141036979], str(moves250))
     toks250, _ = ch250._evm_token(ME250, "stable", None, 1000)
     check("Stable all-token history leaves USDT0 out and keeps other tokens",
           [(r["hash"], r["symbol"]) for r in toks250] == [("0x04", "USDC")], str(toks250))

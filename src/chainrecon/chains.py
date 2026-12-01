@@ -11,6 +11,7 @@ Native coins and tokens are kept strictly separate: summing 5 TRX with 250 USDT
 would be meaningless, so a caller always asks for one asset at a time.
 """
 import contextlib
+import math
 import contextvars
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
@@ -254,14 +255,22 @@ def _native_token_row(tx: dict, chain: str) -> Optional[Dict]:
             "timestamp": r["timestamp"], "hash": r["hash"], "symbol": symbol(chain)}
 
 
-def _same_move(row: Dict):
-    return (row.get("hash", ""), row.get("from", ""), row.get("to", ""), round(row.get("value", 0.0), 12))
+# decimals of each NATIVE_TOKEN contract: Stable's USDT0 event carries 6 while the
+# native value carries 18 (56.141036979 native is a 56.141036 event, seen live
+# 2026-11-30), so a move is compared at the token's precision, cut down, not rounded
+NATIVE_TOKEN_DECIMALS = {"celo": 18, "stable": 6}
 
 
-def _add_native_token(rows: List[Dict], extra: List[Dict]) -> List[Dict]:
+def _same_move(row: Dict, decimals: int = 18):
+    units = math.floor(row.get("value", 0.0) * 10 ** decimals + 1e-3)
+    return (row.get("hash", ""), row.get("from", ""), row.get("to", ""), units)
+
+
+def _add_native_token(rows: List[Dict], extra: List[Dict], chain: str = "") -> List[Dict]:
     """`extra` rows (native-coin contract events) not already a native or internal row."""
-    have = {_same_move(r) for r in rows}
-    return rows + [r for r in extra if _same_move(r) not in have]
+    dec = NATIVE_TOKEN_DECIMALS.get(chain, 18)
+    have = {_same_move(r, dec) for r in rows}
+    return rows + [r for r in extra if _same_move(r, dec) not in have]
 
 
 def _counts(row: Dict, me: str, threshold: float) -> bool:
@@ -418,7 +427,7 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
                                          a, c, limit=limit, contract=con, **kw),
                                      address, chain, limit, pages,
                                      build=lambda tx: _native_token_row(tx, chain), key=_token_key)
-            rows = _add_native_token(rows, got)
+            rows = _add_native_token(rows, got, chain)
             hist.pages = max(hist.pages, info["pages"])
             hist.cut = hist.cut or info["cut"]
         hist.complete = False           # a start-of-history slice, never the whole of it
@@ -440,7 +449,7 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
             extra, c = _evm_list(etherscan.get_token_txs, address, chain, limit, pages, since,
                                  build=lambda tx: _native_token_row(tx, chain), key=_token_key,
                                  counts=counts, contract=NATIVE_TOKEN[chain])
-            rows = _add_native_token(rows, extra)
+            rows = _add_native_token(rows, extra, chain)
             infos.append(c)
         hist.pages = max(i["pages"] for i in infos)
         hist.dust = sum(i["dust"] for i in infos)
