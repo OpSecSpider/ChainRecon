@@ -16348,6 +16348,41 @@ finally:
     http248.FRESH = fresh248
 
 
+
+section("249. More free-tier EVM chains: Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma, Stable (add-more-free-evm-chains 1.1)")
+from chainrecon import config as cfg249, chains as ch249, spam as spam249, prices as prices249, addresses as addr249
+NEW249 = {"abstract": (2741, "ETH", "abscan.org", 0.002, "ethereum", "abstract"),
+          "berachain": (80094, "BERA", "berascan.com", 40.0, "berachain-bera", "berachain"),
+          "worldchain": (480, "ETH", "worldscan.org", 0.002, "ethereum", "wc"),
+          "sei": (1329, "SEI", "seiscan.io", 80.0, "sei-network", "sei"),
+          "hyperevm": (999, "HYPE", "hyperevmscan.io", 0.05, "hyperliquid", "hyperliquid"),
+          "monad": (143, "MON", "monadscan.com", 300.0, "monad", "monad"),
+          "plasma": (9745, "XPL", "plasmascan.to", 70.0, "plasma", "plasma"),
+          "stable": (988, "USDT0", "stablescan.xyz", 1.0, "usdt0", "stable")}
+A249 = "0x" + "49" * 20
+bad249 = [n for n, (cid, sym, host, dust, cg, ll) in NEW249.items()
+          if not (cfg249.CHAINS.get(n) == cid and ch249.is_evm(n) and ch249.SYMBOL[n] == sym
+                  and ch249.EXPLORER[n].format(A249) == f"https://{host}/address/{A249}"
+                  and ch249.TX_EXPLORER[n].format("0x1") == f"https://{host}/tx/0x1"
+                  and spam249.dust_threshold(n) == dust and prices249._COINGECKO_NATIVE[n] == cg
+                  and prices249._LLAMA_CHAIN[n] == ll and addr249.validate(A249, n)[0])]
+check("each chain: chainid, symbol, explorer links, dust level, CoinGecko and DefiLlama ids, 0x addresses", not bad249,
+      str(bad249))
+check("none of them is marked paid or under the shared quota",
+      not (set(NEW249) & (cfg249.PAID_PLAN_CHAINS | cfg249.SHARED_QUOTA_CHAINS)))
+import io as io249, contextlib as cl249
+from chainrecon import cli as cli249
+out249 = io249.StringIO()
+with cl249.redirect_stdout(out249):
+    cli249.console.file = out249
+    try:
+        cli249.chains()
+    finally:
+        cli249.console.file = sys.stdout
+check("`chainrecon chains` lists the eight chains with their chainids",
+      all(f"{n:<10} chainid {v[0]}" in out249.getvalue() for n, v in NEW249.items()), out249.getvalue())
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -25,6 +25,9 @@ DUST = {"btc": 0.0005, "ltc": 0.001, "doge": 5.0, "eth": 0.002, "bsc": 0.005, "p
         "arbitrum": 0.002, "optimism": 0.002, "base": 0.002,
         # about USD 3 at 2026-11-29 prices (add-free-evm-chains decision 4)
         "linea": 0.002, "unichain": 0.002, "mantle": 10.0, "sonic": 100.0, "celo": 50.0,
+        # about USD 3 at 2026-11-30 prices (add-more-free-evm-chains decision 3)
+        "abstract": 0.002, "worldchain": 0.002, "berachain": 40.0, "sei": 80.0, "hyperevm": 0.05,
+        "monad": 300.0, "plasma": 70.0, "stable": 1.0,
         "tron": 5.0, "sol": 0.01, "ton": 0.01, "xrp": 1.0}
 
 

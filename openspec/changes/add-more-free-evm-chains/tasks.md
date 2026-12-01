@@ -2,7 +2,7 @@
 
 ## 1. Chains in
 
-- [ ] 1.1 `config.py`, `chains.py`, `spam.py`, `prices.py`: eight chains with chainids, symbols, explorers, dust, CoinGecko and DefiLlama ids (decisions 1–3). Verify: selftest — each chain's id, symbol, links, dust, price ids; the existing per-map completeness checks pass; `chainrecon chains` lists them.
+- [x] 1.1 `config.py`, `chains.py`, `spam.py`, `prices.py`: eight chains with chainids, symbols, explorers, dust, CoinGecko and DefiLlama ids (decisions 1–3). web picker and explorer maps moved here from 2.2 (the completeness checks of add-free-evm-chains require them). Verify: selftest — each chain's id, symbol, links, dust, price ids; the existing per-map completeness checks pass; `chainrecon chains` lists them.
 - [ ] 1.2 Stable's USDT0 as `NATIVE_TOKEN` (decision 4). Verify: selftest — native send seen in both lists kept once (18 vs 6 decimals), value-0 token move kept, all-token history without USDT0, asset list shows USDT0 (native).
 
 ## 2. Labels, bridges, UI

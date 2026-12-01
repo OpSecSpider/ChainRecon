@@ -42,6 +42,15 @@ CHAINS = {
     "sonic": 146,
     "unichain": 130,
     "celo": 42220,
+    # add-more-free-evm-chains (checked live 2026-11-30)
+    "abstract": 2741,
+    "berachain": 80094,
+    "worldchain": 480,
+    "sei": 1329,
+    "hyperevm": 999,
+    "monad": 143,
+    "plasma": 9745,
+    "stable": 988,
 }
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
 PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}

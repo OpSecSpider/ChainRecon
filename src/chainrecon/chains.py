@@ -30,7 +30,9 @@ ALL_CHAINS = sorted(EVM_CHAINS | NON_EVM)
 SYMBOL = {"eth": "ETH", "bsc": "BNB", "polygon": "MATIC", "arbitrum": "ETH",
           "optimism": "ETH", "base": "ETH", "btc": "BTC", "ltc": "LTC", "doge": "DOGE", "tron": "TRX", "sol": "SOL",
           "ton": "TON", "xrp": "XRP",
-          "linea": "ETH", "mantle": "MNT", "sonic": "S", "unichain": "ETH", "celo": "CELO"}
+          "linea": "ETH", "mantle": "MNT", "sonic": "S", "unichain": "ETH", "celo": "CELO",
+          "abstract": "ETH", "berachain": "BERA", "worldchain": "ETH", "sei": "SEI", "hyperevm": "HYPE",
+          "monad": "MON", "plasma": "XPL", "stable": "USDT0"}
 
 EXPLORER = {
     "eth": "https://etherscan.io/address/{}", "bsc": "https://bscscan.com/address/{}",
@@ -43,6 +45,14 @@ EXPLORER = {
     "linea": "https://lineascan.build/address/{}", "mantle": "https://mantlescan.xyz/address/{}",
     "sonic": "https://sonicscan.org/address/{}", "unichain": "https://uniscan.xyz/address/{}",
     "celo": "https://celoscan.io/address/{}",
+    "abstract": "https://abscan.org/address/{}",
+    "berachain": "https://berascan.com/address/{}",
+    "worldchain": "https://worldscan.org/address/{}",
+    "sei": "https://seiscan.io/address/{}",
+    "hyperevm": "https://hyperevmscan.io/address/{}",
+    "monad": "https://monadscan.com/address/{}",
+    "plasma": "https://plasmascan.to/address/{}",
+    "stable": "https://stablescan.xyz/address/{}",
 }
 
 TX_EXPLORER = {
@@ -56,6 +66,14 @@ TX_EXPLORER = {
     "linea": "https://lineascan.build/tx/{}", "mantle": "https://mantlescan.xyz/tx/{}",
     "sonic": "https://sonicscan.org/tx/{}", "unichain": "https://uniscan.xyz/tx/{}",
     "celo": "https://celoscan.io/tx/{}",
+    "abstract": "https://abscan.org/tx/{}",
+    "berachain": "https://berascan.com/tx/{}",
+    "worldchain": "https://worldscan.org/tx/{}",
+    "sei": "https://seiscan.io/tx/{}",
+    "hyperevm": "https://hyperevmscan.io/tx/{}",
+    "monad": "https://monadscan.com/tx/{}",
+    "plasma": "https://plasmascan.to/tx/{}",
+    "stable": "https://stablescan.xyz/tx/{}",
 }
 
 _UPSTREAM_ERRORS = (etherscan.EtherscanError, bitcoin.BitcoinError,
