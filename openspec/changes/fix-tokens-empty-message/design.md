@@ -7,7 +7,7 @@
 ## Decisions
 
 1. **Counts from the same read.** `token_summary` builds the per-token aggregate once and returns `{"holdings": [...], "transfers": len(rows), "tokens": len(agg)}`; nothing is read twice. `token_holdings` is a one-line wrapper so the selftest stubs and `drain.py` keep working.
-2. **UTXO checked in the CLI** with `chains.is_utxo` before reading, so no request is made; the chain's display name comes from `config.CHAINS`.
+2. **UTXO checked in the CLI** with `chains.is_utxo` before reading, so no request is made; the chain's display name comes from `bitcoin.NETWORKS` (Bitcoin, Litecoin, Dogecoin).
 3. **Wording uses only ChainRecon's numbers** — counts, no token symbol or name from the chain (same rule as the cut note).
 4. **Spam rows count** in `transfers` and `tokens`: they were read; hiding them is the table's job.
 

@@ -12,7 +12,7 @@ The same empty list also comes back on Bitcoin, Litecoin and Dogecoin, which hav
 - **`tokens` says which empty case it is:**
   - no token transfer read → the current line, unchanged;
   - transfers read, no token with a positive net → "Read N token transfers of K token(s); none leaves a positive balance in the part read (what came in was sent on, or came in before it)."; when the history was cut, the cut line already printed above it says why older transfers are missing;
-  - a UTXO chain → "<Chain> has no tokens; `balance` and `trace` read its coin."
+  - a UTXO chain → "<Chain> has no tokens; `profile` and `trace` read its coin."
 - No change when holdings exist, to the table, to spam hiding or to prices.
 
 Not in scope: the case where every positive holding is spam and `--all` is not given (the table's caption already says how many are hidden); computing balances from token `balanceOf` calls.
