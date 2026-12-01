@@ -1043,6 +1043,12 @@ was sent on, or came in before it — typical of busy exchange wallets); or the
 chain has no tokens (Bitcoin, Litecoin, Dogecoin — `profile` and `trace` read
 the coin).
 
+`tokens` reads the latest 1,000 token transfers that count (`--limit` changes
+it). When the history is longer, a warning above the holdings says how many
+were read and back to which date, so a balance from the part read is not taken
+for the whole; when pages ran out first (`--history-pages`), the history-cut
+line says so instead.
+
 ### Caching & rate limits
 
 Every API response is cached in SQLite under `~/.chainrecon/`, so re-running a

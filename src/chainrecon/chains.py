@@ -782,26 +782,24 @@ def _extend(address: str, chain: str, new: List[Dict], inc: History,
     return rows, hist
 
 
-# What this process's own EVM and TRC-20 reads covered, by (chain, address, asset key — "" native,
-# a contract, "*" every token): the record when cut, None when read and not cut. Asked
-# before the store, so a run without the store (USE_STORE off) still reports its cuts
-# and never reads someone else's record.
+# What this process's own EVM, Tron and XRP reads covered, by (chain, address, asset key — ""
+# native, a contract, "*" every token): the record of every read, cut or not. Asked before
+# the store, so a run without the store (USE_STORE off) still reports its cuts and limit
+# stops and never reads someone else's record.
 _READS: Dict[Tuple[str, str, str], Optional[Dict]] = {}
 
 
 def _remember_read(chain: str, address: str, hist: "History", asset_key: str = "") -> None:
-    _READS[(chain, address.lower(), asset_key)] = hist.as_dict() if hist.cut else None
+    _READS[(chain, address.lower(), asset_key)] = hist.as_dict()
 
 
-def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Optional[Dict]:
-    """The record of a history that was cut (pages, rows, dust, oldest block and
-    date), or None — not cut, never read, or read before records said so. A read made
-    by this process answers first; otherwise the store, so it works offline."""
+def history_record(address: str, chain: str = "eth", asset_key: str = "") -> Optional[Dict]:
+    """The record of the last read of a history, cut or not (pages, rows, dust, oldest
+    block and date, cut, complete), or None — never read, or a chain without records.
+    A read made by this process answers first; otherwise the store, so it works offline."""
     if not (is_evm(chain) or chain in ("tron", "xrp")):
         return None        # EVM histories, native and TRC-20 ones on Tron, XRP Ledger histories
     asset_key = (asset_key or "").lower()
-    if is_evm(chain):
-        address = address.lower()      # as transfers() files it
     key = (chain, address.lower(), asset_key)
     if key in _READS:
         return _READS[key]
@@ -809,10 +807,24 @@ def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Option
         return None
     from chainrecon import store
     try:
-        rec = store.history(chain, address, asset_key)
+        # EVM addresses are filed lower case (as transfers() files them), others as given
+        return store.history(chain, address.lower() if is_evm(chain) else address, asset_key)
     except Exception:
         return None
+
+
+def history_cut(address: str, chain: str = "eth", asset_key: str = "") -> Optional[Dict]:
+    """The record of a history that was cut (pages, rows, dust, oldest block and
+    date), or None — not cut, never read, or read before records said so."""
+    rec = history_record(address, chain, asset_key)
     return rec if rec and rec.get("cut") else None
+
+
+def history_stopped(address: str, chain: str = "eth", asset_key: str = "") -> Optional[Dict]:
+    """The record of a read that stopped at its limit — neither cut nor at the history's
+    end, so older transfers were not read — or None."""
+    rec = history_record(address, chain, asset_key)
+    return rec if rec and not rec.get("cut") and not rec.get("complete") else None
 
 
 def asset_key(asset: Optional[dict]) -> str:
@@ -853,6 +865,18 @@ def cut_note(c: Dict) -> str:
     return (f"history cut: read {c['pages']} pages ({c['rows']} {rows}, "
             f"{c['dust']} of them {dust}){back} — older transfers not read; raise --history-pages")
 
+
+
+def limit_note(rec: Dict, token: bool = True) -> str:
+    """'read the latest 1,000 token transfers, back to 2025-10-02 — older ones not read
+    (the read stops at --limit)' for a read that stopped at its limit (`history_stopped`).
+    Formatted by ChainRecon only — no token name or symbol from the chain."""
+    ts = rec.get("oldest_ts")
+    back = (", back to " + datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")) if ts else ""
+    rows = int(rec.get("rows") or 0)
+    what = "token transfer" if token else "transaction"
+    return (f"read the latest {rows:,} {what}{'s' if rows != 1 else ''}{back} — older ones not read "
+            "(the read stops at --limit)")
 
 _ALL_TOKENS = {"contract": None, "symbol": "*"}   # every token: rows filed under "*"
 
