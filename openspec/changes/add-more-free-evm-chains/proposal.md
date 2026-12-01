@@ -18,7 +18,7 @@ Checked live on 2026-11-30 with the owner's free key (`txlist`, `eth_blockNumber
 - **Dust levels** about USD 3 at 2026-11-30 prices: 0.002 ETH (Abstract, World Chain), 40 BERA, 80 SEI, 0.05 HYPE, 300 MON, 70 XPL, 1 USDT0.
 - **Stable like Celo.** `chains.NATIVE_TOKEN` gains Stable's USDT0 contract: native history adds its token transfers not already a native or internal row, compared after each side's decimals (18 native, 6 token); the all-token history leaves it out. Priced as a stablecoin.
 - **Labels.** eth-labels chainids, wallet-attribution and OKX network names, OpenSanctions currencies, and the Binance PoR networks that are these chains' EVM side (checked per network code in task 2.1; Binance lists SEIEVM, BERA, WLD, PLASMA, STABLE, HYPE). Binance reserve wallets on them added to `known.json`.
-- **Bridges.** Official L1 bridge or portal contracts of the chains that have one, taken from the projects' own docs, as `bridge` labels on `eth` (as for Linea… in add-free-evm-chains); HyperEVM's HyperCore transfer address only if Hyperliquid's docs name it.
+- **Bridges.** Abstract's ZK Stack shared bridge and BridgeHub, World Chain's standard bridge and portal, and HyperEVM's HYPE system address, from the projects' own docs, as `bridge` labels; the other five chains document only third-party bridges, so none are labelled for them.
 
 Not in scope: Katana and the other free chains, paid chains, Sei's Cosmos-side addresses (`sei1…`) and HyperCore (Hyperliquid L1) balances — only the EVM side of each chain is read.
 

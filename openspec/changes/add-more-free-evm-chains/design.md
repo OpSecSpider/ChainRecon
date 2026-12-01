@@ -16,7 +16,7 @@ add-free-evm-chains made a new Etherscan chain mostly data: `config.CHAINS` driv
 
 5. **Labels.** eth-labels: chainids 2741, 80094, 480, 1329, 999, 143, 9745, 988 with their explorers, which also join the Etherscan-label-page pattern. Binance PoR: a network code maps to one of these chains only when its addresses are 0x EVM addresses (SEIEVM yes; HYPE may be HyperCore — included only if its listed addresses have EVM history on HyperEVM, checked in 2.1). wallet-attribution, OKX and OpenSanctions get the plain names.
 
-6. **Bridges.** Only contracts a project's own documentation names for Ethereum mainnet (as in add-free-evm-chains). Sei, Monad, HyperEVM, Berachain have no canonical rollup bridge on Ethereum; the task records what each project's docs say instead of guessing.
+6. **Bridges.** Only contracts a project's own documentation names (read 2026-11-30). Abstract: the ZK Stack Shared Bridge and BridgeHub on Ethereum (docs.abs.xyz) — shared by every ZK Stack chain, zkSync Era included, so the labels say so and a deposit there is not read as Abstract alone. World Chain: L1StandardBridgeProxy and OptimismPortalProxy (docs.world.org). HyperEVM: HYPE's system address 0x2222…2222 for HyperCore ↔ HyperEVM transfers (Hyperliquid docs), labelled on `hyperevm`; HyperCore itself is not read. Berachain's canonical bridge runs on LayerZero with no Ethereum address in its docs; Sei, Monad, Plasma and Stable name only third-party bridges (LayerZero, CCIP, Hyperlane, Wormhole, CCTP…), and Sei's IBC is off since 2026-07-31 — no labels for those. Two older selftests used 0x22…22 as a made-up address; they now use 0xdd…dd.
 
 ## Risks
 

@@ -1154,7 +1154,7 @@ check("the 0.1 ETH Tornado pool is labelled as such", labels.label_of(POOL) == "
 # ---------------------------------------------------------------- gas-funding clusters
 section("24. EVM clustering by gas funding")
 from chainrecon import gascluster
-F, A1, A2, A3, NOT_SIB = ("0x" + c * 40 for c in "f123a")
+F, A1, A2, A3, NOT_SIB = ("0x" + c * 40 for c in "f1d3a")   # 0x22…22 is HYPE's real system address
 BRIDGE, VICT = "0x" + "b" * 40, "0x" + "e" * 40
 t = 1_700_000_000
 hist24 = {
@@ -1583,7 +1583,7 @@ FIX38 = {"fx-official": ("Official", "official-list", 3, "attribution", "sanctio
          "fx-research": ("Research", "research", 2, "attribution", "scam"),
          "fx-community": ("Community", "community", 1, "attribution", "scam"),
          "fx-heur": ("Heuristic", "", 0, "heuristic", "mixer")}
-(ALL38, SELF38, OKX38, R2_38, C1_38, H0_38, HP38, P1_38, KN38) = ("0x" + c * 40 for c in "123456789")
+(ALL38, SELF38, OKX38, R2_38, C1_38, H0_38, HP38, P1_38, KN38) = ("0x" + c * 40 for c in "1d3456789")   # not 0x22…22: a real label
 HT38 = "T" + "R" * 33
 HOLD38 = {"fx-official": [ALL38, KN38],
           "fx-self": [ALL38, SELF38],
@@ -16463,6 +16463,20 @@ check("the shipped list holds Binance reserve wallets listed on these chains (24
       str(len(on251)))
 hit251 = lab251.lookup("0x2cdbaa8910260da43d67df9faa5a160e162d6aca")
 check("Binance's Stable reserve wallet is found as an exchange", bool(hit251) and hit251["type"] == "exchange", str(hit251))
+
+
+
+section("252. Bridges of the eight chains: only what each project's own docs name (add-more-free-evm-chains 2.2)")
+from chainrecon.labels import labels as lab252
+BR252 = {"0xd7f9f54194c633f36ccd5f3da84ad4a1c38cb2cb": "ZK Stack", "0x303a465b659cbb0ab36ee643ea362c509eeb5213": "ZK Stack",
+         "0x470458c91978d2d929704489ad730dc3e3001113": "World Chain", "0xd5ec14a83b7d95be1e2ac12523e2dee12cbeea6c": "World Chain",
+         "0x2222222222222222222222222222222222222222": "Hyperliquid"}
+hit252 = {a: lab252.lookup(a) for a in BR252}
+check("Abstract's ZK Stack shared bridge, World Chain's standard bridge and portal, and the HYPE system address are bridge labels",
+      all(h and h["type"] == "bridge" and h["name"].startswith(BR252[a] + ":") for a, h in hit252.items()),
+      str({a: (h or {}).get("name") for a, h in hit252.items()}))
+check("the ZK Stack shared bridge says it serves several chains, so a deposit is not read as Abstract alone",
+      "zkSync Era" in hit252["0xd7f9f54194c633f36ccd5f3da84ad4a1c38cb2cb"]["name"])
 
 
 print("\n" + "=" * 72)
