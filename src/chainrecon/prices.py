@@ -35,13 +35,19 @@ _LLAMA_CHAIN = {"eth": "ethereum", "bsc": "bsc", "polygon": "polygon", "arbitrum
                 "optimism": "optimism", "base": "base", "tron": "tron", "sol": "solana", "ton": "ton",
                 # checked live 2026-11-29 (USDC on each)
                 "linea": "linea", "mantle": "mantle", "sonic": "sonic", "unichain": "unichain",
-                "celo": "celo"}
+                "celo": "celo",
+                # checked live 2026-11-30 (USDC/USDT on each); DefiLlama's own names
+                "abstract": "abstract", "berachain": "berachain", "worldchain": "wc", "sei": "sei",
+                "hyperevm": "hyperliquid", "monad": "monad", "plasma": "plasma", "stable": "stable"}
 _COINGECKO_NATIVE = {"eth": "ethereum", "bsc": "binancecoin", "polygon": "matic-network",
                      "arbitrum": "ethereum", "optimism": "ethereum", "base": "ethereum",
                      "btc": "bitcoin", "ltc": "litecoin", "doge": "dogecoin",
                      "tron": "tron", "sol": "solana", "ton": "the-open-network", "xrp": "ripple",
                      "linea": "ethereum", "unichain": "ethereum", "mantle": "mantle",
-                     "sonic": "sonic-3", "celo": "celo"}
+                     "sonic": "sonic-3", "celo": "celo",
+                     "abstract": "ethereum", "worldchain": "ethereum", "berachain": "berachain-bera",
+                     "sei": "sei-network", "hyperevm": "hyperliquid", "monad": "monad",
+                     "plasma": "plasma", "stable": "usdt0"}
 
 # reasons a price is unknown
 OFFLINE, NO_PRICE, FAILED, OVER_CAP = "offline", "no_price", "failed", "over_cap"

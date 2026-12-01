@@ -261,6 +261,16 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   Unbounded Etherscan lists ask up to block 9,999,999,999 (`etherscan.OPEN_END`):
   the old 99,999,999 hid every Mantle row past block 100M.
 
+- **More free-tier EVM chains** (`add-more-free-evm-chains`, 4.9). Abstract 2741,
+  Berachain 80094, World Chain 480 (`worldchain`), Sei 1329, HyperEVM 999,
+  Monad 143, Plasma 9745, Stable 988 (`stable`, gas coin USDT0). Only the EVM
+  side is read. Stable joins `chains.NATIVE_TOKEN`; `NATIVE_TOKEN_DECIMALS`
+  compares a native move with its token event at the token's precision, cut
+  down (Stable 6, Celo 18), since Stable's native values carry 18 decimals and
+  the events 6. Binance PoR codes SEIEVM, BERA, WLD, PLASMA, STABLE, HYPE map to
+  these chains (every listed address has EVM history there, checked
+  2026-11-30).
+
 - **XRP Ledger** (`add-xrp-chain`, phase-4 item 4.9). `fetchers/xrpl.py` reads
   `account_info`, `account_lines`, `account_tx` (marker paging), `server_info`
   (reserve) over JSON-RPC from xrplcluster.com, or `CHAINRECON_XRPL_URL` (an
@@ -428,7 +438,7 @@ and filters still read the type).
 
 | Chain | Fetcher | Host | Key |
 |---|---|---|---|
-| eth, bsc, polygon, arbitrum, optimism, base, linea, mantle, sonic, unichain, celo | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan; linea/celo share a daily free quota |
+| eth, bsc, polygon, arbitrum, optimism, base, linea, mantle, sonic, unichain, celo, abstract, berachain, worldchain, sei, hyperevm, monad, plasma, stable | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan; linea/celo share a daily free quota |
 | btc, ltc | `bitcoin.py` (Esplora) | mempool.space, litecoinspace.org | none |
 | doge | `bitcoin.py` (BlockCypher) | api.blockcypher.com | none, ~100 calls/hour |
 | tron | `tron.py` | api.trongrid.io | `TRONGRID_API_KEY`, optional |

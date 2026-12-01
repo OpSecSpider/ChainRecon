@@ -1154,7 +1154,7 @@ check("the 0.1 ETH Tornado pool is labelled as such", labels.label_of(POOL) == "
 # ---------------------------------------------------------------- gas-funding clusters
 section("24. EVM clustering by gas funding")
 from chainrecon import gascluster
-F, A1, A2, A3, NOT_SIB = ("0x" + c * 40 for c in "f123a")
+F, A1, A2, A3, NOT_SIB = ("0x" + c * 40 for c in "f1d3a")   # 0x22…22 is HYPE's real system address
 BRIDGE, VICT = "0x" + "b" * 40, "0x" + "e" * 40
 t = 1_700_000_000
 hist24 = {
@@ -1583,7 +1583,7 @@ FIX38 = {"fx-official": ("Official", "official-list", 3, "attribution", "sanctio
          "fx-research": ("Research", "research", 2, "attribution", "scam"),
          "fx-community": ("Community", "community", 1, "attribution", "scam"),
          "fx-heur": ("Heuristic", "", 0, "heuristic", "mixer")}
-(ALL38, SELF38, OKX38, R2_38, C1_38, H0_38, HP38, P1_38, KN38) = ("0x" + c * 40 for c in "123456789")
+(ALL38, SELF38, OKX38, R2_38, C1_38, H0_38, HP38, P1_38, KN38) = ("0x" + c * 40 for c in "1d3456789")   # not 0x22…22: a real label
 HT38 = "T" + "R" * 33
 HOLD38 = {"fx-official": [ALL38, KN38],
           "fx-self": [ALL38, SELF38],
@@ -16346,6 +16346,140 @@ try:
 finally:
     es248.requests.get, cfg248.ETHERSCAN_API_KEY, es248.time.sleep = saved248
     http248.FRESH = fresh248
+
+
+
+section("249. More free-tier EVM chains: Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma, Stable (add-more-free-evm-chains 1.1)")
+from chainrecon import config as cfg249, chains as ch249, spam as spam249, prices as prices249, addresses as addr249
+NEW249 = {"abstract": (2741, "ETH", "abscan.org", 0.002, "ethereum", "abstract"),
+          "berachain": (80094, "BERA", "berascan.com", 40.0, "berachain-bera", "berachain"),
+          "worldchain": (480, "ETH", "worldscan.org", 0.002, "ethereum", "wc"),
+          "sei": (1329, "SEI", "seiscan.io", 80.0, "sei-network", "sei"),
+          "hyperevm": (999, "HYPE", "hyperevmscan.io", 0.05, "hyperliquid", "hyperliquid"),
+          "monad": (143, "MON", "monadscan.com", 300.0, "monad", "monad"),
+          "plasma": (9745, "XPL", "plasmascan.to", 70.0, "plasma", "plasma"),
+          "stable": (988, "USDT0", "stablescan.xyz", 1.0, "usdt0", "stable")}
+A249 = "0x" + "49" * 20
+bad249 = [n for n, (cid, sym, host, dust, cg, ll) in NEW249.items()
+          if not (cfg249.CHAINS.get(n) == cid and ch249.is_evm(n) and ch249.SYMBOL[n] == sym
+                  and ch249.EXPLORER[n].format(A249) == f"https://{host}/address/{A249}"
+                  and ch249.TX_EXPLORER[n].format("0x1") == f"https://{host}/tx/0x1"
+                  and spam249.dust_threshold(n) == dust and prices249._COINGECKO_NATIVE[n] == cg
+                  and prices249._LLAMA_CHAIN[n] == ll and addr249.validate(A249, n)[0])]
+check("each chain: chainid, symbol, explorer links, dust level, CoinGecko and DefiLlama ids, 0x addresses", not bad249,
+      str(bad249))
+check("none of them is marked paid or under the shared quota",
+      not (set(NEW249) & (cfg249.PAID_PLAN_CHAINS | cfg249.SHARED_QUOTA_CHAINS)))
+import io as io249, contextlib as cl249
+from chainrecon import cli as cli249
+out249 = io249.StringIO()
+with cl249.redirect_stdout(out249):
+    cli249.console.file = out249
+    try:
+        cli249.chains()
+    finally:
+        cli249.console.file = sys.stdout
+check("`chainrecon chains` lists the eight chains with their chainids",
+      all(f"{n:<10} chainid {v[0]}" in out249.getvalue() for n, v in NEW249.items()), out249.getvalue())
+
+
+
+section("250. Stable's USDT0: native coin and ERC-20 at once, each move read once as native (add-more-free-evm-chains 1.2)")
+from chainrecon import chains as ch250
+from chainrecon.fetchers import etherscan as es250
+ME250, A250, B250, R250 = "0x" + "50" * 20, "0x" + "a5" * 20, "0x" + "b5" * 20, "0x" + "c5" * 20
+U250 = "0x779Ded0c9e1022225f8E0630b35a9b54bE713736"
+def tx250(h, f, t, v, blk, **kw):
+    return {"hash": h, "from": f, "to": t, "value": str(v), "timeStamp": str(1_790_000_000 + blk),
+            "blockNumber": str(blk), "isError": "0", **kw}
+def tok250(h, f, t, v6, blk, c=U250, sym="USDT0", dec="6"):
+    return tx250(h, f, t, v6, blk, contractAddress=c, tokenSymbol=sym, tokenName=sym, tokenDecimal=dec)
+NORMAL250 = [tx250("0x01", ME250, B250, 25 * 10 ** 18, 10),         # native send: also a token event
+             tx250("0x06", A250, ME250, 56_141_036_979 * 10 ** 9, 14),  # 56.141036979: the event says 56.141036
+             tx250("0x02", ME250, R250, 0, 11),                      # router call moving USDT0 as a token
+             tx250("0x03", A250, ME250, 5 * 10 ** 15, 12)]           # 0.005 in, also a token event
+TOKEN250 = [tok250("0x01", ME250, B250, 25 * 10 ** 6, 10), tok250("0x02", ME250, R250, 40 * 10 ** 6, 11),
+            tok250("0x03", A250, ME250, 5000, 12), tok250("0x06", A250, ME250, 56_141_036, 14),
+            tok250("0x04", A250, ME250, 9 * 10 ** 6, 13, c="0x" + "d5" * 20, sym="USDC")]
+def list250(rows):
+    def get(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
+        out = [r for r in rows if not contract or r.get("contractAddress", "").lower() == contract.lower()]
+        return sorted(out, key=lambda r: int(r["blockNumber"]), reverse=(sort == "desc"))[:limit]
+    return get
+saved250 = (es250.get_txs, es250.get_internal_txs, es250.get_token_txs, ch250.USE_STORE, ch250.HISTORY_PAGES)
+try:
+    ch250.USE_STORE, ch250.HISTORY_PAGES = False, 5
+    es250.get_txs, es250.get_internal_txs, es250.get_token_txs = list250(NORMAL250), list250([]), list250(TOKEN250)
+    rows250, _ = ch250._evm_native(ME250, "stable", 1000)
+    moves250 = sorted((r["hash"], r["value"], r["symbol"]) for r in rows250 if r["value"] > 0)
+    check("Stable native history: a native send seen in both lists once (18 vs 6 decimals), a router move kept, 0.005 in once",
+          [m[0] for m in moves250] == ["0x01", "0x02", "0x03", "0x06"] and moves250[1][1] == 40.0, str(moves250))
+    check("a native amount with more decimals than the token event (56.141036979 vs 56.141036) is one move, kept at the native amount",
+          [m[1] for m in moves250 if m[0] == "0x06"] == [56.141036979], str(moves250))
+    toks250, _ = ch250._evm_token(ME250, "stable", None, 1000)
+    check("Stable all-token history leaves USDT0 out and keeps other tokens",
+          [(r["hash"], r["symbol"]) for r in toks250] == [("0x04", "USDC")], str(toks250))
+    from chainrecon import spam as spam250
+    check("0.005 USDT0 in is dust on Stable (1 USDT0 level) and does not count toward --limit",
+          spam250.dust_threshold("stable") == 1.0 and not ch250._counts(rows250[-1] if rows250[-1]["hash"] == "0x03"
+                                                                         else [r for r in rows250 if r["hash"] == "0x03"][0],
+                                                                         ME250, spam250.dust_threshold("stable")))
+finally:
+    es250.get_txs, es250.get_internal_txs, es250.get_token_txs, ch250.USE_STORE, ch250.HISTORY_PAGES = saved250
+from chainrecon import webapp as web250
+if hasattr(web250, "create_app"):
+    j250 = web250.create_app().test_client().get("/api/assets?chain=stable").get_json()
+    check("the asset list on Stable starts with USDT0 (native)", j250["assets"][0]["label"] == "USDT0 (native)", str(j250))
+
+
+
+section("251. More free-tier EVM chains in label sources; Binance reserve wallets on Sei, Berachain, World Chain, Plasma, Stable, HyperEVM (add-more-free-evm-chains 2.1)")
+from chainrecon.labels import labels as lab251, opensanctions as os251, bulk as bulk251
+import json as json251, pathlib as pl251
+CIDS251 = {2741: "abstract", 80094: "berachain", 480: "worldchain", 1329: "sei", 999: "hyperevm",
+           143: "monad", 9745: "plasma", 988: "stable"}
+src251 = next(s for s in lab251.SOURCES if s["dataset"] == "eth-labels")
+csv251 = "address,chainId,label,nameTag\n" + "".join(
+    f"{'0x' + f'{i:02x}' * 20},{cid},exchange,Ex {cid}\n" for i, cid in enumerate(CIDS251, start=1))
+rows251, note251 = lab251._ethlabels_rows(csv251, src251, "2026-11-30")
+check("eth-labels rows on the eight chains are kept with their chain; World Chain is no longer skipped",
+      sorted(r["chain"] for r in rows251) == sorted(CIDS251.values()) and "worldchain" not in note251, note251)
+check("their explorers' label pages count as Etherscan-derived",
+      all(lab251._etherscan_tag("x", f"https://{h}/accounts/label/binance")
+          for h in ("abscan.org", "berascan.com", "worldscan.org", "seiscan.io", "hyperevmscan.io",
+                    "monadscan.com", "plasmascan.to", "stablescan.xyz")))
+A251 = "0x" + "51" * 20
+check("wallet-attribution, OKX and OpenSanctions name the chains (SEIEVM → sei, MON → monad, XPL → plasma)",
+      lab251.WA_NETWORKS["world chain"] == "worldchain" and bulk251.OKX_NETWORKS["SEIEVM"] == "sei"
+      and os251.chain_for(A251, ["MON"]) == ("monad", "") and os251.chain_for(A251, ["XPL"]) == ("plasma", ""))
+sys.path.insert(0, str(pl251.Path("tools").resolve()))
+import refresh_por as por251
+check("Binance PoR network codes WLD and HYPE are World Chain and HyperEVM (every listed address has EVM history there)",
+      por251.BINANCE_NET["WLD"] == "worldchain" and por251.BINANCE_NET["HYPE"] == "hyperevm"
+      and por251.BINANCE_NET["SEIEVM"] == "sei")
+known251 = json251.loads((pl251.Path(lab251.__file__).parent / "known.json").read_text(encoding="utf-8"))
+names251 = ("Sei", "Berachain", "World Chain", "Plasma", "Stable", "HyperEVM")
+on251 = [k for k, v in known251.items() if v.get("entity") == "binance"
+         and any(f"listed for {n}" in v["source"] or f", {n} since" in v["source"] or f", {n}," in v["source"]
+                 for n in names251)]
+check("the shipped list holds Binance reserve wallets listed on these chains (24 added 2026-11-30)", len(on251) >= 24,
+      str(len(on251)))
+hit251 = lab251.lookup("0x2cdbaa8910260da43d67df9faa5a160e162d6aca")
+check("Binance's Stable reserve wallet is found as an exchange", bool(hit251) and hit251["type"] == "exchange", str(hit251))
+
+
+
+section("252. Bridges of the eight chains: only what each project's own docs name (add-more-free-evm-chains 2.2)")
+from chainrecon.labels import labels as lab252
+BR252 = {"0xd7f9f54194c633f36ccd5f3da84ad4a1c38cb2cb": "ZK Stack", "0x303a465b659cbb0ab36ee643ea362c509eeb5213": "ZK Stack",
+         "0x470458c91978d2d929704489ad730dc3e3001113": "World Chain", "0xd5ec14a83b7d95be1e2ac12523e2dee12cbeea6c": "World Chain",
+         "0x2222222222222222222222222222222222222222": "Hyperliquid"}
+hit252 = {a: lab252.lookup(a) for a in BR252}
+check("Abstract's ZK Stack shared bridge, World Chain's standard bridge and portal, and the HYPE system address are bridge labels",
+      all(h and h["type"] == "bridge" and h["name"].startswith(BR252[a] + ":") for a, h in hit252.items()),
+      str({a: (h or {}).get("name") for a, h in hit252.items()}))
+check("the ZK Stack shared bridge says it serves several chains, so a deposit is not read as Abstract alone",
+      "zkSync Era" in hit252["0xd7f9f54194c633f36ccd5f3da84ad4a1c38cb2cb"]["name"])
 
 
 print("\n" + "=" * 72)

@@ -49,7 +49,10 @@ _OKX_FILE = re.compile(r"https://static\.okx\.com/cdn/okx/por/chain/por_csv_(\d{
 OKX_NETWORKS = {"BTC": "btc", "TRON": "tron", "SOL": "sol", "ETH": "eth", "BSC": "bsc",
                 "POLYGON": "polygon", "ARBITRUM": "arbitrum", "OPTIMISM": "optimism",
                 "BASE": "base", "TON": "ton", "XRP": "xrp", "LINEA": "linea", "MANTLE": "mantle",
-                "SONIC": "sonic", "UNICHAIN": "unichain", "CELO": "celo"}
+                "SONIC": "sonic", "UNICHAIN": "unichain", "CELO": "celo", "ABSTRACT": "abstract",
+                "BERACHAIN": "berachain", "BERA": "berachain", "WORLDCHAIN": "worldchain", "SEI": "sei",
+                "SEIEVM": "sei", "HYPEREVM": "hyperevm", "MONAD": "monad", "PLASMA": "plasma",
+                "STABLE": "stable"}
 
 _conn: Optional[sqlite3.Connection] = None
 

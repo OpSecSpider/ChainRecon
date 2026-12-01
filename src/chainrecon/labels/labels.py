@@ -264,8 +264,12 @@ ETHLABELS_CHAINS: Dict[int, tuple] = {
     8453: ("base", "basescan.org"), 59144: ("linea", "lineascan.build"),
     5000: ("mantle", "mantlescan.xyz"), 146: ("sonic", "sonicscan.org"),
     130: ("unichain", "uniscan.xyz"), 42220: ("celo", "celoscan.io"),
+    2741: ("abstract", "abscan.org"), 80094: ("berachain", "berascan.com"),
+    480: ("worldchain", "worldscan.org"), 1329: ("sei", "seiscan.io"),
+    999: ("hyperevm", "hyperevmscan.io"), 143: ("monad", "monadscan.com"),
+    9745: ("plasma", "plasmascan.to"), 988: ("stable", "stablescan.xyz"),
 }
-ETHLABELS_UNTRACED = {43114: "avalanche", 480: "worldchain", 100: "gnosis"}
+ETHLABELS_UNTRACED = {43114: "avalanche", 100: "gnosis"}
 # Etherscan label slug → ChainRecon type. Only slugs that name a category map;
 # the hundreds of service names (bitget, deribit, 0x-protocol…) stay `unknown`
 # with their name: most of their rows are deposit addresses without the
@@ -300,6 +304,8 @@ WA_ETHERSCAN = {"etherscan-labels"}
 _ETHERSCAN_LABEL_PAGE = re.compile(
     r"(?:etherscan\.io|bscscan\.com|polygonscan\.com|arbiscan\.io|basescan\.org|"
     r"lineascan\.build|mantlescan\.xyz|sonicscan\.org|uniscan\.xyz|celoscan\.io|"
+    r"abscan\.org|berascan\.com|worldscan\.org|seiscan\.io|hyperevmscan\.io|monadscan\.com|"
+    r"plasmascan\.to|stablescan\.xyz|"
     r"ftmscan\.com|snowtrace\.io)/(?:accounts/label|labelcloud|tokens/label)", re.I)
 
 
@@ -314,7 +320,9 @@ WA_NETWORKS = {"ethereum": "eth", "bsc": "bsc", "polygon": "polygon", "arbitrum"
                "optimism": "optimism", "base": "base", "tron": "tron", "bitcoin": "btc",
                "litecoin": "ltc", "dogecoin": "doge", "solana": "sol", "ton": "ton", "ripple": "xrp",
                "xrp": "xrp", "linea": "linea", "mantle": "mantle", "sonic": "sonic",
-               "unichain": "unichain", "celo": "celo"}
+               "unichain": "unichain", "celo": "celo", "abstract": "abstract",
+               "berachain": "berachain", "worldchain": "worldchain", "world chain": "worldchain",
+               "sei": "sei", "hyperevm": "hyperevm", "monad": "monad", "plasma": "plasma", "stable": "stable"}
 # wallet-attribution category → ChainRecon type. `sanctioned` never makes an
 # address sanctioned (decision 12); darknet, terrorism, extremism, mev and
 # entity keep their name with type unknown until the risk engine adds types.
