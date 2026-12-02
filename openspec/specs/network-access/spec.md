@@ -7,7 +7,7 @@ ChainRecon reads public blockchain data from third-party APIs. Which hosts it co
 ## Requirements
 
 ### Requirement: Known hosts only
-ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md` ("Chains and their sources"): during analysis the chain APIs, price APIs, explorer-tag services, the freeze-check RPC, gateway.liquify.com and midgard.mayachain.info (Midgard), chainflip-swap.chainflip.io, xrplcluster.com; other hosts only on the commands that need them.
+ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md` ("Chains and their sources"): during analysis the chain APIs, price APIs, explorer-tag services, the freeze-check RPC, gateway.liquify.com and midgard.mayachain.info (Midgard), chainflip-swap.chainflip.io, xrplcluster.com, api.haskoin.com; other hosts only on the commands that need them.
 
 #### Scenario: Label lists only on request
 - **WHEN** the user runs any command other than `update-labels`
@@ -36,6 +36,10 @@ ChainRecon SHALL contact only the hosts listed in `openspec/docs/architecture.md
 #### Scenario: Tracing an XRP address
 - **WHEN** the user runs `chainrecon trace r… --chain xrp` on an address with no THORChain transaction
 - **THEN** history comes from xrplcluster.com and prices from api.coingecko.com, and no other host is contacted
+
+#### Scenario: Tracing a Bitcoin Cash address
+- **WHEN** the user runs `chainrecon trace bitcoincash:q… --chain bch` on an address with no THORChain transaction
+- **THEN** history comes from api.haskoin.com and prices from api.coingecko.com, and no other host is contacted
 
 ### Requirement: Own endpoints replace the defaults
 `CHAINRECON_SOLANA_RPC`, `CHAINRECON_ETH_RPC`, `CHAINRECON_MIDGARD_URL`, `CHAINRECON_MAYA_MIDGARD_URL`, `CHAINRECON_CHAINFLIP_URL` and `CHAINRECON_XRPL_URL` SHALL replace their default host.
