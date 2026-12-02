@@ -2,7 +2,9 @@
 
 Branch `feat/avalanche-chain` off main e05f62f. Phase-4 item 4.9, fourth change. Owner picked Avalanche + Gnosis on 2026-12-01, then kept Avalanche only: Gnosis has no free source (gnosis.blockscout.com → gnosisscan.io paid; Routescan "chain not supported"; api.blockscout.com 402 without key) and goes to add-blockscout-fallback.
 
-State: approved 2026-12-01 ("Так, починай"). 1.1 46eb496, 1.2 383cfb6, 2.1 0473d07, 2.2 115a0a0, 3.1 in the next commit; 3.2–3.3 open.
+State: approved 2026-12-01 ("Так, починай"). All tasks done: 1.1 46eb496, 1.2 383cfb6, 2.1 0473d07, 2.2 115a0a0, 3.1 f31bbaf, 3.2 35e52c6, 3.3 the last commit. Nothing pushed.
+
+Checks: selftest 2180/0 offline with no keys (sections 258–261), `openspec validate add-avalanche-chain --strict`, specs 29/29, `labels audit` checksums pass. Next: archive (network-access gains "Avalanche through Routescan, keyless"; evm-history dust adds 0.5 AVAX), merge into main and push on the owner's word.
 
 ## Live (2026-12-01, keyless: ETHERSCAN_API_KEY unset)
 
