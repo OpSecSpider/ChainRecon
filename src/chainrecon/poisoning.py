@@ -60,6 +60,8 @@ def _body(address: str, chain: str) -> str:
         return chains.norm_addr(address, chain)[2:]     # drop the "UQ" flag bytes
     if chain == "xrp":
         return chains.norm_addr(address, chain)[1:]     # every classic address starts with r
+    if chain == "bch":                                  # wallets show CashAddr without its prefix
+        return chains.norm_addr(address, chain).split(":", 1)[-1][1:]   # and q/p is the type
     a = address if chains.case_sensitive(chain) else address.lower()
     for p in ("0x", "bc1q", "bc1p", "bc1", "tb1q", "T"):
         if a.startswith(p) and (p != "T" or chain == "tron"):

@@ -17364,6 +17364,18 @@ back270 = dict(act270, **{"in": act270["out"], "out": act270["in"]})
 check("a payout to Bitcoin Cash can be followed with --chain bch",
       tc270.follow_command(tc270.legs(back270)["out"][0]) == f"chainrecon trace {ME270} --chain bch")
 
+section("271. Shortened Bitcoin Cash addresses show the payload, not the constant prefix (add-bch-chain 3.1)")
+from chainrecon import render as rd271, poisoning as po271
+A271 = "bitcoincash:qzrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv"
+check("terminal and graph nodes: qzrv45gag6…zlj7pv", rd271.shorten(A271) == "qzrv45gag6…zlj7pv"
+      and rd271.shorten("0x" + "ab" * 20) == "0xabababab…ababab")
+check("poisoning compares the CashAddr body after the q/p type letter",
+      po271._body(A271, "bch") == "zrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv"
+      and po271.short(A271, "bch") == "bitcoincash:qzrv45g…zlj7pv")
+html271 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("the web shorteners drop the bitcoincash: prefix too",
+      html271.count("if(a.startsWith('bitcoincash:')) a=a.slice(12);") == 2)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

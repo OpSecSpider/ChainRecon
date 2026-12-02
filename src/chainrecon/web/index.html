@@ -441,7 +441,7 @@ async function api(path){
 }
 const fmtUsd=v=>v==null?'—':(Math.abs(v)>=1e6?'$'+(v/1e6).toFixed(2)+'M':Math.abs(v)>=1e3?'$'+(v/1e3).toFixed(1)+'K':'$'+v.toFixed(2));
 const fmtTs=t=>t?new Date(t*1000).toISOString().slice(0,16).replace('T',' '):'—';
-const short=a=>a.slice(0,10)+'…'+a.slice(-6);
+const short=a=>{ a=String(a??''); if(a.startsWith('bitcoincash:')) a=a.slice(12); return a.slice(0,10)+'…'+a.slice(-6); };
 // Everything from the backend is data: token symbols and names come straight
 // from the chain, where anyone can deploy a token called whatever they like.
 const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1480,7 +1480,7 @@ function txControls(s){
     `</div>`;
 }
 const fmtVal=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:8});
-const shortCp=a=>{ a=String(a??''); return a.length>14?a.slice(0,7)+'…'+a.slice(-5):a; };
+const shortCp=a=>{ a=String(a??''); if(a.startsWith('bitcoincash:')) a=a.slice(12); return a.length>14?a.slice(0,7)+'…'+a.slice(-5):a; };
 // noise rows by reason: hidden by default, listed and marked when noise is shown
 function hiddenText(h,shown){
   const parts=Object.entries(h||{}).filter(([,n])=>Number(n)>0).map(([k,n])=>`${Number(n)} ${NOISE_NAME[k]||k}`);

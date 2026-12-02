@@ -13,7 +13,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 Live check (keyless): `balance`, `profile`, `trace`, `cluster`, `verify` on one active BCH address and one OFAC BCH address. Verify: numbers in HANDOFF.md.
+- [x] 3.1 Live check (keyless): `balance`, `profile`, `trace`, `cluster`, `verify` on one active BCH address and one OFAC BCH address. Verify: numbers in HANDOFF.md. Found live: shortened BCH addresses showed only `bitcoincas…`; `render.shorten`, the web shorteners and poisoning's body now skip the prefix (selftest section 271). (There is no `balance` command; `profile` shows the balance.)
 - [ ] 3.2 Docs: `README.md` (source, Haskoin test-bench note, roadmap line), `openspec/docs/architecture.md` (hosts table), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: chain, host, limits named.
 - [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-bch-chain --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 

@@ -23,7 +23,7 @@ def addr_label(address: str) -> Text:
         "bridge": "cyan", "exchange": "green", "unknown": "white",
     }.get(t, "white")
     name = labels.label_of(address)
-    short = address[:10] + "…" + address[-6:]
+    short = shorten(address)
     txt = Text()
     txt.append(labels.icon(address) + " ")
     txt.append(short, style=color)
@@ -457,7 +457,7 @@ def drain_report(res: dict):
             for d in res["next"]:
                 amt = f"{d['value']:,.4f} {d['symbol']}" if d.get("value") is not None else "—"
                 nx.add_row(untrusted.rich(d["exchange"]), untrusted.rich(d.get("memo") or "—"), amt,
-                           untrusted.rich(d["from"][:10] + "…" + d["from"][-6:]))
+                           untrusted.rich(shorten(d["from"])))
             parts += [Text(""), nx]
         steps = ["This seed phrase is burned. Make a new wallet with a new seed phrase; never type it "
                  "into a site, bot or \"support\" chat again.",
@@ -571,9 +571,17 @@ def _ago(seconds: int) -> str:
     return f"{s / 86400:.1f} days"
 
 
-def _short(a) -> str:
-    a = untrusted.plain(a or "")
+def shorten(a) -> str:
+    """First 10 and last 6 characters; a Bitcoin Cash address without its constant
+    "bitcoincash:" prefix, which would otherwise fill the first part."""
+    a = a or ""
+    if a.startswith("bitcoincash:"):
+        a = a[len("bitcoincash:"):]
     return a[:10] + "…" + a[-6:] if len(a) > 20 else a
+
+
+def _short(a) -> str:
+    return shorten(untrusted.plain(a or ""))
 
 
 def tornado_event_line(e: dict) -> str:

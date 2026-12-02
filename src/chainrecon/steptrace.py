@@ -595,7 +595,7 @@ def to_graph(f: Dict, facts: Optional[Dict[str, Dict]] = None, group: str = "non
 
     def node(a: str) -> Dict:
         if a not in nodes:
-            nodes[a] = {"id": a, "short": a[:10] + "…" + a[-6:] if len(a) > 18 else a, "type": "unknown", "label": ""}
+            nodes[a] = {"id": a, "short": render.shorten(a) if len(a) > 18 else a, "type": "unknown", "label": ""}
         return nodes[a]
     if base:
         for n in base["nodes"]:

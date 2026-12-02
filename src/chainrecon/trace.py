@@ -509,7 +509,7 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
         if key not in nodes:
             nodes[key] = {
                 "id": key,
-                "short": addr[:10] + "…" + addr[-6:],
+                "short": render.shorten(addr),
                 "type": labels.type_of(addr),
                 "label": labels.label_of(addr),
                 "entity": labels.entity_of(addr),
