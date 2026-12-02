@@ -16695,9 +16695,10 @@ section("257. Binance reserve wallets refreshed from the PoR feed on 2026-12-01 
 from chainrecon.labels import labels as lab257
 import json as json257, pathlib as pl257
 known257 = json257.loads((pl257.Path(lab257.__file__).parent / "known.json").read_text(encoding="utf-8"))
-# the 19 Avalanche-only wallets of add-avalanche-chain (same day) are counted in section 260
+# the 19 Avalanche-only wallets of add-avalanche-chain (same day) are counted in section 260,
+# the 42 Bitcoin Cash wallets of add-bch-chain in section 269
 fam257 = [v for v in known257.values() if "market/por/address" in (v.get("source") or "")
-          and "listed for Avalanche since" not in v["source"]]
+          and "listed for Avalanche since" not in v["source"] and v.get("chain") != "bch"]
 check("the shipped list holds 584 Binance reserve wallets from the feed (415 before, 169 added 2026-12-01)",
       len(fam257) == 584 and sum(v.get("added") == "2026-12-01" for v in fam257) == 169, str(len(fam257)))
 check("every wallet added 2026-12-01 is a Binance reserve wallet: exchange, entity binance, self-published",
@@ -16868,7 +16869,8 @@ known260 = json260.loads((pl260.Path(lab260.__file__).parent / "known.json").rea
 av260 = [v for v in known260.values() if "listed for Avalanche since" in (v.get("source") or "")]
 check("19 Binance reserve wallets listed only for Avalanche were added (Binance labels 584 → 603)",
       len(av260) == 19 and all(v.get("entity") == "binance" and v["type"] == "exchange" for v in av260)
-      and sum("market/por/address" in (v.get("source") or "") for v in known260.values()) == 603, str(len(av260)))
+      and sum("market/por/address" in (v.get("source") or "") and v.get("chain") != "bch"
+              for v in known260.values()) == 603, str(len(av260)))
 hit260 = lab260.lookup("0x9f8c163cba728e99993abe7495f06c0a3c8ac8b9")
 check("Binance's busy C-Chain hot wallet 0x9f8c…c8b9 is found as a Binance reserve wallet",
       bool(hit260) and hit260["type"] == "exchange" and "Avalanche" in hit260.get("source", ""), str(hit260))
@@ -17271,6 +17273,64 @@ check("web picker, links and placeholder know bch",
       and "Bitcoin Cash address" in html268)
 check("pre-fork note: said for a transfer before 1 August 2017, not after",
       "split" in bt268.prefork_note([{"timestamp": 1_400_000_000}]) and bt268.prefork_note([{"timestamp": 1_700_000_000}]) == "")
+
+section("269. Bitcoin Cash labels: OFAC BCH list, TagPack, OpenSanctions, OKX, wallet-attribution, Binance PoR — one CashAddr key (add-bch-chain 2.1)")
+import json as json269, zipfile as zip269, pathlib as pl269
+import requests as requests269
+from chainrecon.labels import labels as labels269, opensanctions as os269, bulk as bulk269
+from chainrecon import addresses as ad269
+LEG269, CASH269 = "18M8bJWMzWHDBMxoLqjHHAffdRy4SrzkfB", "qpf2cphc5dkuclkqur7lhj2yuqq9pk3hmukle77vhq"   # real OFAC BCH rows
+OFACSRC269 = next(s for s in labels269.SOURCES if s["format"] == "ofac-tickers")
+class Resp269:
+    def __init__(self, text): self.text = text
+    def raise_for_status(self): pass
+real269 = requests269.get
+try:
+    requests269.get = lambda url, timeout=None, **k: Resp269(f"{LEG269}\n{CASH269}\n" if url.endswith("_BCH.txt")
+                                                             else (f"{LEG269}\n" if url.endswith("_XBT.txt") else ""))
+    rows269, note269, err269 = labels269._fetch_ofac(OFACSRC269, "2026-12-01", 5)
+finally:
+    requests269.get = real269
+by269 = {r["key"]: r["chain"] for r in rows269}
+check("the OFAC BCH list is read: both rows on bch under their prefixed CashAddr",
+      err269 is None and by269.get(ad269.bch_cashaddr(LEG269)) == "bch"
+      and by269.get("bitcoincash:" + CASH269) == "bch", str(by269))
+check("the same legacy address on the XBT list stays a Bitcoin row; BCH is not counted as skipped",
+      by269.get(LEG269.lower()) == "btc" and "BCH" not in note269, str((by269, note269)))
+check("a CashAddr filed under another ticker falls back to bch, a legacy one to btc",
+      labels269.OFAC_ANY_CHAIN[-1] == "bch" and labels269.OFAC_ANY_CHAIN.index("btc") < labels269.OFAC_ANY_CHAIN.index("bch"))
+TP269 = next(s for s in labels269.SOURCES if s["format"] == "tagpacks")
+pack269 = ("title: t\ncreator: c\nconfidence: ownership\nlastmod: 2026-01-01\ncurrency: BCH\ntags:\n"
+           "  - address: '1Dice5ycHmxDHUFVkdKGgrwsDDK1mPES3U'\n    label: satoshidice\n    category: gambling\n")
+tp269, _ = labels269._tagpack_rows({"x.yaml": pack269}, TP269, "2026-12-01", labels269._yaml())
+check("a GraphSense tag with currency BCH is a bch label under its CashAddr",
+      [(r["key"], r["chain"]) for r in tp269] == [(ad269.bch_cashaddr("1Dice5ycHmxDHUFVkdKGgrwsDDK1mPES3U"), "bch")], str(tp269))
+check("OpenSanctions currency BCH picks bch; a legacy address with no currency stays btc",
+      os269.chain_for(LEG269, ["BCH"]) == ("bch", "") and os269.chain_for("bitcoincash:" + CASH269, ["Bitcoin Cash"]) == ("bch", "")
+      and os269.chain_for(LEG269, []) == ("btc", "") and os269.chain_for(CASH269, []) == ("bch", ""))
+check("wallet-attribution's bitcoin-cash network maps to bch", labels269.WA_NETWORKS["bitcoin-cash"] == "bch")
+OKXBCH269 = "33ngcLW8QQtYuR7HjoU4sgtEbeezNocfP8"     # real OKX row, por_csv_2026110100
+okx269 = "\n".join(["coin,amount", "BCH,1", "",
+    "coin,Type,Network,Snapshot Height,address,amount,message,signature1,signature2,redeem script/ public key,EOA1,EOA2",
+    f"BCH,Non Staking,BCH,1,{OKXBCH269},1,I am an OKX address,SIG,,,,"]) + "\n"
+zip269p = os.path.join(os.environ["CHAINRECON_HOME"], "okx_por_269.zip")
+with zip269.ZipFile(zip269p, "w") as z:
+    z.writestr("okx_por_2026110100_V1.csv", okx269)
+n269, _ = bulk269.import_okx(zip269p)
+hit269 = labels.lookup(ad269.bch_cashaddr(OKXBCH269))
+check("an OKX BCH row is stored on bch and found by its CashAddr",
+      n269 == 1 and hit269 and hit269["name"] == "OKX deposit address", str(hit269))
+bulk269.import_okx(okx_zip)          # back to section 10's set
+known269 = json269.loads((pl269.Path(labels269.__file__).parent / "known.json").read_text(encoding="utf-8"))
+bch269 = {k: v for k, v in known269.items() if v.get("chain") == "bch"}
+check("the shipped list holds Binance's 42 BCH reserve wallets, each a prefixed CashAddr",
+      len(bch269) == 42 and all(v["name"].startswith("Binance reserve wallet") and v.get("entity") == "binance"
+                                for v in bch269.values())
+      and all(k.startswith("bitcoincash:") and ad269.cashaddr_decode(k) for k in bch269), str(len(bch269)))
+one269 = next(iter(bch269))
+check("a Binance BCH wallet is found by its CashAddr, entity Binance; Binance labels 603 → 645",
+      ((labels269.lookup(one269) or {}).get("entity") or {}).get("id") == "binance"
+      and sum("market/por/address" in (v.get("source") or "") for v in known269.values()) == 645)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

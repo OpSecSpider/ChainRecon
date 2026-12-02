@@ -8,7 +8,7 @@
 
 ## 2. Labels and swaps
 
-- [ ] 2.1 Labels (decision 8): OFAC BCH, OKX, Binance PoR, OpenSanctions, TagPack, wallet-attribution — each name checked in its file first. Verify: selftest — rows kept as `bch` in CashAddr; counts in HANDOFF.md.
+- [x] 2.1 Labels (decision 8): OFAC BCH, OKX, Binance PoR, OpenSanctions, TagPack, wallet-attribution — each name checked in its file first. Verify: selftest — rows kept as `bch` in CashAddr; counts in HANDOFF.md.
 - [ ] 2.2 THORChain BCH (decision 9); MAYAChain and Chainflip checked for BCH. Verify: selftest — a BCH THORChain memo is recognised and the swap looked up.
 
 ## 3. Checks and docs

@@ -56,7 +56,9 @@ OKX_NETWORKS = {"BTC": "btc", "TRON": "tron", "SOL": "sol", "ETH": "eth", "BSC":
                 # fix-okx-linea-native-spam 1.1 (file por_csv_2026110100): Linea is spelled
                 # ETH_LINEA; Dogecoin and Litecoin were read chains never mapped. Names are
                 # mapped one by one: no ETH_ prefix stripping (ETH-ROBINHOOD is another chain)
-                "ETH_LINEA": "linea", "DOGE": "doge", "LTC": "ltc"}
+                "ETH_LINEA": "linea", "DOGE": "doge", "LTC": "ltc",
+                # add-bch-chain 2.1 (file por_csv_2026110100): 21 signed BCH rows, legacy 3…
+                "BCH": "bch"}
 
 _conn: Optional[sqlite3.Connection] = None
 
