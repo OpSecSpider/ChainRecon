@@ -17,7 +17,7 @@ from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
 from chainrecon import trace as trace_mod, funder as funder_mod, offramp as offramp_mod
 from chainrecon import assets, prices, config, chains
-from chainrecon import risk as risk_mod
+from chainrecon import risk as risk_mod, patterns as patterns_mod
 
 _WEB_DIR = Path(__file__).parent / "web"
 
@@ -309,6 +309,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "risk_categories": labels.risk_categories(addr),
             "screening": risk_mod.screening(),
             "heuristics": _mixer_leads(addr, chain),
+            "patterns": patterns_mod.as_json(patterns_mod.of_address(addr, chain, rows)),
             "explorer": chains.explorer_url(addr, chain),
             "deposits": chains.exchange_deposits(addr, chain)[:5],
         })

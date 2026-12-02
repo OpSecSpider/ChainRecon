@@ -24,7 +24,7 @@ from chainrecon.labels import labels
 import time
 
 from chainrecon import render, trace as trace_mod, report as report_mod, assets, prices, funder as funder_mod, offramp as offramp_mod, bridges as bridges_mod, watch as watch_mod, heuristics
-from chainrecon import thorchain as thorchain_mod
+from chainrecon import thorchain as thorchain_mod, patterns as patterns_mod
 
 ASSET_OPT = typer.Option(
     "eth", "--asset", "-a",
@@ -153,6 +153,8 @@ def investigate(
     if r["findings"]:
         console.print("\n[bold]Key destinations[/bold]")
         for f in r["findings"]:
+            if f.get("type") == "pattern":
+                continue                       # listed under the tree, not a destination
             colour = {"exchange": "green", "offramp": "green", "mixer": "magenta",
                       "sanctioned": "red", "bridge": "cyan"}.get(f["type"], "white")
             amount = f"{f['value_reached']} {f.get('symbol','')}"
@@ -165,6 +167,8 @@ def investigate(
             for line in report_mod._link_lines(f):
                 console.print(f"  [magenta]{_t(line)}[/magenta]")
     _swaps_unasked_note()
+    if r.get("patterns") and r["tree"] is None:
+        _print_patterns(r["patterns"])       # otherwise the tree's own block shows them
 
     # --- guidance ---
     g = r["guidance"]
@@ -228,7 +232,19 @@ def profile(
             console.print(render.deposits_table(deposits))
     else:
         console.print("[dim]No transactions found for this address on this chain.[/dim]")
+    _print_patterns(patterns_mod.of_address(address, chain, rows))
     _profile_tornado(address, chain, rows)
+
+
+def _print_patterns(res: dict, short=None) -> None:
+    """Flow patterns as leads (spec flow-patterns); chain text escaped."""
+    if not res["patterns"] and not patterns_mod.notes(res):
+        return
+    console.print(Text("Flow patterns (heuristic — leads, not labels)", style="bold magenta"))
+    for p in res["patterns"]:
+        console.print(Text(untrusted.plain(f"  ↳ {patterns_mod.line(p, short or render.shorten)}"), style="magenta"))
+    for n in patterns_mod.notes(res):
+        console.print(Text(f"  {n}", style="dim"))
 
 
 def _profile_xrp(address: str):
@@ -2393,6 +2409,32 @@ def case_export(name: str = CASE_ARG,
     if r["pdf_note"]:
         console.print(f"[yellow]{_t(r['pdf_note'])}[/yellow]")
     console.print(f"[dim]SHA-256 of the JSON: {r['digest']} · nothing was fetched[/dim]")
+
+
+@case_app.command("patterns")
+def case_patterns(name: str = CASE_ARG,
+                  graph: List[int] = typer.Option([], "--graph", "-g", help="Graph number (repeat; default: all)")):
+    """Flow patterns (fan-out, fan-in, gather-scatter, scatter-gather, cycle) in the case's
+    step graphs — leads, not labels. Nothing is fetched."""
+    from chainrecon import case as case_mod, casefile
+    case = _case_call(case_mod.load, name)
+    chosen = _case_call(casefile._choose, case, graph or None)
+    if not chosen:
+        console.print("[dim]The case has no step graphs.[/dim]")
+        return
+    for g in chosen:
+        d = _case_call(casefile.graph_data, g)
+        console.print(Text(untrusted.plain(f"Graph {d['n']}" + (f" — {d['title']}" if d["title"] else "")
+                                           + f" ({d['chain']}, {d['transfers']} transfers)"), style="bold"))
+        pj = d["patterns"]
+        if not pj["items"]:
+            console.print("  [dim]No flow pattern found.[/dim]")
+        for x in pj["items"]:
+            console.print(Text(untrusted.plain(f"  ↳ {x['line']}"), style="magenta"))
+        for n in pj["notes"]:
+            console.print(Text(f"  {n}", style="dim"))
+    console.print("[dim]Leads, not labels: no address gets a label or risk points from a pattern. "
+                  "Nothing was fetched.[/dim]")
 
 
 @case_app.command("drop-graph")

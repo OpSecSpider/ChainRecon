@@ -42,6 +42,16 @@ METHODS: Dict[str, str] = {
                                   "those deposits",
     "tornado-fifo": "matched first-in, first-out in time order within the pool; it is the weakest rule and "
                     "says only which withdrawals are nearest",
+    "fan-out": "one address paying many different addresses within a day is how funds are split for "
+               "layering, but payroll, airdrops and own-wallet top-ups look the same",
+    "fan-in": "many different addresses paying one address within a day is how split funds are swept "
+              "together, but a shop or a collection wallet looks the same",
+    "gather-scatter": "an address that sweeps funds from many and splits them over many again within a day "
+                      "is probably a layering hop",
+    "scatter-gather": "funds split over several addresses that all pay the same other address soon after "
+                      "were probably moved by one party through throwaway wallets",
+    "cycle": "funds that come back to their first sender through other addresses in time order may be "
+             "round-tripped to blur their origin; refunds and own transfers look the same",
     "xmr-atomic-swap": "a P2WSH output spent with the script <A> CHECKSIGVERIFY <B> CHECKSIG is the lock "
                        "of a BTC→Monero atomic swap, so the other side of the trade is on Monero",
 }

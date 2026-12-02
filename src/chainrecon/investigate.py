@@ -24,7 +24,8 @@ def _dedupe(findings: List[dict]) -> List[dict]:
     best: Dict[tuple, dict] = {}
     for f in findings:
         # a CoinJoin step is its own finding beside whatever else the address is
-        k = (f["address"], f.get("protocol") if f.get("method") == "coinjoin" else None)
+        k = (f["address"], f.get("protocol") if f.get("method") == "coinjoin" else
+             (f["pattern"], f["first"]) if f.get("type") == "pattern" else None)
         cur = best.get(k)
         if cur is None or f["value_reached"] > cur["value_reached"]:
             best[k] = f
@@ -52,9 +53,13 @@ def analyse(address: str, chain: str = "eth", asset: Optional[dict] = None,
         result["transfers"] = len(rows)
         result["first_seen"] = rows[-1]["timestamp"] if rows else None
         result["last_seen"] = rows[0]["timestamp"] if rows else None
+        # the address's own fans, from the history just read (spec flow-patterns)
+        from chainrecon import patterns as patterns_mod
+        result["patterns"] = patterns_mod.of_address(address, chain, rows, asset)
     except chains.ChainError as e:
         result["errors"].append(str(e))
         result["balance"], result["transfers"] = 0.0, 0
+        result["patterns"] = None
 
     try:
         tree, findings = trace_mod.build(address, chain, depth, branching, asset)

@@ -1,0 +1,480 @@
+"""Flow patterns: fan-out, fan-in, gather-scatter, scatter-gather and cycle (spec flow-patterns).
+
+The shapes are those of IBM AML-Data (Altman et al., "Realistic Synthetic Financial
+Transactions for Anti-Money Laundering Models", NeurIPS 2023, arXiv 2306.16424, sec. 3.2):
+a fan-out or fan-in is one address with payments to or from at least k different
+addresses; a gather-scatter is a fan-in and a fan-out of the same address; a
+scatter-gather is a fan-out of v and a fan-in of u through the same intermediaries; a
+cycle starts and ends at one address and visits the others at most once. The paper
+gives no thresholds; the ones below are ours (add-flow-patterns design decision 2) and
+are printed with every result.
+
+Every result is a heuristic lead (`heuristics.mark`): it never becomes a label, risk
+points or a trace stop. `detect` is pure — rows in, results out, no network, store or
+labels; callers pass `is_service` and drop noise first (`prepare`).
+"""
+from bisect import bisect_left, bisect_right
+from statistics import mean, pstdev
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
+
+from chainrecon import heuristics
+
+MIN_DEGREE = 5               # distinct counterparties for a fan
+WINDOW = 24 * 3600           # seconds a fan, and each half-step of a scatter-gather, may take
+GATHER_LAG = 24 * 3600       # a gather-scatter's fan-out starts at most this long after its fan-in
+SG_MIN = 3                   # intermediaries of a scatter-gather
+SG_MAX_RECIPIENTS = 100      # recipients of one centre looked at for a scatter-gather
+MAX_CYCLE = 6                # addresses in a cycle
+CYCLE_WINDOW = 7 * 24 * 3600
+CYCLE_DUST = 0.01            # a two-address loop whose smaller payment is under this share of the larger
+MAX_STEPS = 200_000          # search steps for cycles (and gather-scatter pairings)
+SIMILAR_CV = 0.25            # coefficient of variation under which a fan's amounts are "similar"
+MANY = 10                    # a fan this wide is `medium` whatever its amounts
+MAX_TXIDS = 50
+
+RULES: Dict[str, str] = {
+    "fan-out": f"at least {MIN_DEGREE} distinct recipients within 24 h",
+    "fan-in": f"at least {MIN_DEGREE} distinct senders within 24 h",
+    "gather-scatter": f"a fan-in, then within 24 h a fan-out of at least half its value "
+                      f"(each at least {MIN_DEGREE} addresses)",
+    "scatter-gather": f"at least {SG_MIN} recipients of one address pay one other address "
+                      f"within 24 h of receiving",
+    "cycle": f"payments in time order return to their first sender through 2–{MAX_CYCLE} "
+             f"addresses within 7 days",
+}
+
+Row = Dict
+_NO_SERVICE: Callable[[str], bool] = lambda a: False
+
+
+def prepare(rows: Iterable[Row], address: str, chain: str, asset: Optional[dict] = None) -> List[Row]:
+    """One address's history with `from`/`to` normalised and noise marked, as the step
+    panel marks it (add-flow-patterns decision 6). Rows are copied, not changed."""
+    from chainrecon import steptrace
+    out = steptrace.annotate([dict(r) for r in rows], address, chain)
+    return steptrace.classify(out, chain, asset)
+
+
+def _usable(rows: Iterable[Row]) -> Tuple[List[Row], int]:
+    keep, no_time = [], 0
+    for r in rows:
+        if not heuristics.is_payment(r) or r.get("noise"):
+            continue
+        frm, to = r.get("from") or "", r.get("to") or ""
+        if not frm or not to or frm == to or (r.get("value") or 0) <= 0:
+            continue
+        if not r.get("timestamp"):
+            no_time += 1
+            continue
+        keep.append(r)
+    return keep, no_time
+
+
+def _confidence(amounts: List[float], degree: int) -> str:
+    if degree >= MANY:
+        return "medium"
+    m = mean(amounts)
+    return "medium" if m > 0 and pstdev(amounts) / m <= SIMILAR_CV else "low"
+
+
+def _windows(pays: List[Row], other: str) -> List[Tuple[int, int, int]]:
+    """(distinct, i, j) for every window pays[i:j] starting at pays[i] and lasting at most
+    WINDOW, with at least MIN_DEGREE distinct `other` ends; `pays` sorted by time."""
+    out, j, count = [], 0, {}
+    for i in range(len(pays)):
+        t0 = pays[i]["timestamp"]
+        while j < len(pays) and pays[j]["timestamp"] - t0 <= WINDOW:
+            k = pays[j][other]
+            count[k] = count.get(k, 0) + 1
+            j += 1
+        if len(count) >= MIN_DEGREE:
+            out.append((len(count), i, j))
+        k = pays[i][other]
+        count[k] -= 1
+        if not count[k]:
+            del count[k]
+    return out
+
+
+def _txids(rows: Iterable[Row]) -> List[str]:
+    return list(dict.fromkeys(r["hash"] for r in rows if r.get("hash")))
+
+
+def _fan(method: str, centre: str, pays: List[Row], other: str) -> dict:
+    totals: Dict[str, float] = {}
+    for r in pays:
+        totals[r[other]] = totals.get(r[other], 0.0) + r["value"]
+    tx = _txids(pays)
+    return heuristics.mark({
+        "centre": centre, "members": list(totals), "degree": len(totals),
+        "first": pays[0]["timestamp"], "last": pays[-1]["timestamp"],
+        "value": round(sum(totals.values()), 8), "symbol": pays[0].get("symbol") or "",
+        "txids": tx[:MAX_TXIDS], "tx_count": len(tx),
+        "confidence": _confidence(list(totals.values()), len(totals)), "rule": RULES[method]}, method)
+
+
+def _densest(wins):
+    # most distinct ends; ties: the earliest window
+    return max(wins, key=lambda w: (w[0], -w[1])) if wins else None
+
+
+def _gather_scatter(centre, ins, outs, fin, fout, budget):
+    """The densest fan-in followed by a qualifying fan-out, or None."""
+    starts = [r["timestamp"] for r in outs]
+    best = None
+    for d_in, i, j in sorted(fin, key=lambda w: (-w[0], w[1])):
+        lo_t, hi_t = ins[i]["timestamp"], ins[j - 1]["timestamp"] + GATHER_LAG
+        v_in = sum(r["value"] for r in ins[i:j])
+        a, b = bisect_left(starts, lo_t), bisect_right(starts, hi_t)
+        for d_out, k, m in fout:
+            budget[0] -= 1
+            if budget[0] < 0:
+                return best
+            if a <= k < b and sum(r["value"] for r in outs[k:m]) >= v_in / 2:
+                if best is None or (d_in + d_out, -lo_t) > best[0]:
+                    best = ((d_in + d_out, -lo_t), (i, j, k, m))
+        if best:
+            break
+    return best
+
+
+def _fans(rows: List[Row], centres: Optional[Set[str]], is_service, budget) -> Tuple[list, Set[str]]:
+    by_out: Dict[Tuple[str, str], List[Row]] = {}
+    by_in: Dict[Tuple[str, str], List[Row]] = {}
+    for r in rows:
+        sym = r.get("symbol") or ""
+        by_out.setdefault((r["from"], sym), []).append(r)
+        by_in.setdefault((r["to"], sym), []).append(r)
+    keys = set(by_out) | set(by_in)
+    if centres is not None:
+        keys = {k for k in keys if k[0] in centres}
+    found, skipped = [], set()
+    for centre, sym in sorted(keys):
+        outs = sorted(by_out.get((centre, sym), []), key=lambda r: r["timestamp"])
+        ins = sorted(by_in.get((centre, sym), []), key=lambda r: r["timestamp"])
+        fout, fin = _windows(outs, "to"), _windows(ins, "from")
+        if not fout and not fin:
+            continue
+        if is_service(centre):
+            skipped.add(centre)
+            continue
+        gs = _gather_scatter(centre, ins, outs, fin, fout, budget) if fin and fout else None
+        if gs:
+            i, j, k, m = gs[1]
+            a, b = _fan("fan-in", centre, ins[i:j], "from"), _fan("fan-out", centre, outs[k:m], "to")
+            found.append(heuristics.mark({
+                "centre": centre, "members": a["members"] + [x for x in b["members"] if x not in a["members"]],
+                "senders": a["members"], "recipients": b["members"],
+                "degree": a["degree"] + b["degree"], "first": a["first"], "last": b["last"],
+                "value": a["value"], "value_out": b["value"], "symbol": sym,
+                "txids": list(dict.fromkeys(a["txids"] + b["txids"]))[:MAX_TXIDS],
+                "tx_count": a["tx_count"] + b["tx_count"], "confidence": "medium",
+                "rule": RULES["gather-scatter"]}, "gather-scatter"))
+            continue
+        d = _densest(fout)
+        if d:
+            found.append(_fan("fan-out", centre, outs[d[1]:d[2]], "to"))
+        d = _densest(fin)
+        if d:
+            found.append(_fan("fan-in", centre, ins[d[1]:d[2]], "from"))
+    return found, skipped
+
+
+def detect(rows: Iterable[Row], *, centres: Optional[Iterable[str]] = None, graph: bool = False,
+           is_service: Callable[[str], bool] = _NO_SERVICE) -> Dict:
+    """{"patterns", "skipped_services", "no_time", "cut"} for payment rows whose `from`/`to`
+    are already normalised (decision 1). `centres` limits fan and gather-scatter centres;
+    `graph` also looks for scatter-gather and cycle among all the rows given."""
+    usable, no_time = _usable(rows)
+    budget = [MAX_STEPS]
+    cs = set(centres) if centres is not None else None
+    found, skipped = _fans(usable, cs, is_service, budget)
+    if graph:
+        sg, s1 = _scatter_gather(usable, is_service)
+        cy, s2 = _cycles(usable, is_service, budget)
+        found += sg + cy
+        skipped |= s1 | s2
+    found.sort(key=lambda p: (p["first"], p["method"], p.get("centre") or ""))
+    return {"patterns": found, "skipped_services": len(skipped), "services": sorted(skipped),
+            "no_time": no_time, "cut": budget[0] < 0}
+
+
+def _scatter_gather(rows: List[Row], is_service) -> Tuple[list, Set[str]]:
+    """v pays at least SG_MIN intermediaries within WINDOW, each of which pays the same u
+    within WINDOW of receiving (decision 2). One result per (v, u, symbol)."""
+    out_of: Dict[Tuple[str, str], List[Row]] = {}
+    deg_in: Dict[Tuple[str, str], int] = {}
+    deg_out: Dict[Tuple[str, str], int] = {}
+    for r in rows:
+        sym = r.get("symbol") or ""
+        out_of.setdefault((r["from"], sym), []).append(r)
+        deg_out[(r["from"], sym)] = deg_out.get((r["from"], sym), 0) + 1
+        deg_in[(r["to"], sym)] = deg_in.get((r["to"], sym), 0) + 1
+    for k in out_of:
+        out_of[k].sort(key=lambda r: r["timestamp"])
+    found, skipped = [], set()
+    for (v, sym), pays in sorted(out_of.items()):
+        if len({r["to"] for r in pays}) < SG_MIN:
+            continue
+        # u -> [(t_vm, m, row v->m, row m->u)]
+        legs: Dict[str, List[tuple]] = {}
+        seen_m: List[str] = []
+        for a in pays:
+            m = a["to"]
+            if m not in seen_m:
+                if len(seen_m) >= SG_MAX_RECIPIENTS:
+                    continue
+                seen_m.append(m)
+            for b in out_of.get((m, sym), ()):
+                u = b["to"]
+                if u == v or u == m or not (a["timestamp"] <= b["timestamp"] <= a["timestamp"] + WINDOW):
+                    continue
+                legs.setdefault(u, []).append((a["timestamp"], m, a, b))
+        for u, ls in sorted(legs.items()):
+            if len({m for _, m, _, _ in ls}) < SG_MIN:
+                continue
+            if is_service(v) or is_service(u):
+                skipped.add(v if is_service(v) else u)
+                continue
+            ls.sort(key=lambda x: x[0])
+            best, j, count = None, 0, {}
+            for i in range(len(ls)):        # densest WINDOW of v's legs
+                while j < len(ls) and ls[j][0] - ls[i][0] <= WINDOW:
+                    count[ls[j][1]] = count.get(ls[j][1], 0) + 1
+                    j += 1
+                if len(count) >= SG_MIN and (best is None or len(count) > best[0]):
+                    best = (len(count), i, j)
+                count[ls[i][1]] -= 1
+                if not count[ls[i][1]]:
+                    del count[ls[i][1]]
+            if not best:
+                continue
+            part = ls[best[1]:best[2]]
+            mids = list(dict.fromkeys(m for _, m, _, _ in part))
+            if any(is_service(m) for m in mids):
+                skipped.update(m for m in mids if is_service(m))
+                continue
+            exclusive = all(deg_in.get((m, sym)) == 1 and deg_out.get((m, sym)) == 1 for m in mids)
+            first_legs = list({id(a): a for _, _, a, _ in part}.values())
+            second = list({id(b): b for _, _, _, b in part}.values())
+            tx = _txids(first_legs + second)
+            found.append(heuristics.mark({
+                "centre": v, "gatherer": u, "members": [v] + mids + [u], "intermediaries": mids,
+                "degree": len(mids), "first": min(a["timestamp"] for a in first_legs),
+                "last": max(b["timestamp"] for b in second),
+                "value": round(sum(a["value"] for a in first_legs), 8),
+                "value_out": round(sum(b["value"] for b in second), 8), "symbol": sym,
+                "txids": tx[:MAX_TXIDS], "tx_count": len(tx),
+                "confidence": "high" if exclusive else "medium", "rule": RULES["scatter-gather"]},
+                "scatter-gather"))
+    return found, skipped
+
+
+def _cycles(rows: List[Row], is_service, budget) -> Tuple[list, Set[str]]:
+    """Time-respecting loops of 2..MAX_CYCLE addresses within CYCLE_WINDOW (decision 2).
+    One result per set of members and symbol: the earliest loop."""
+    adj: Dict[Tuple[str, str], List[Row]] = {}
+    for r in rows:
+        adj.setdefault((r["from"], r.get("symbol") or ""), []).append(r)
+    times: Dict[Tuple[str, str], List[int]] = {}
+    for k in adj:
+        adj[k].sort(key=lambda r: r["timestamp"])
+        times[k] = [r["timestamp"] for r in adj[k]]
+    best: Dict[tuple, List[Row]] = {}
+    skipped: Set[str] = set()
+    service = {}
+
+    def svc(a):
+        if a not in service:
+            service[a] = bool(is_service(a))
+        return service[a]
+
+    for (start, sym) in sorted(adj):
+        if svc(start):
+            continue
+        for first in adj[(start, sym)]:
+            t0 = first["timestamp"]
+            stack = [(first, [first], {start, first["to"]})]
+            while stack:
+                last, path, on = stack.pop()
+                budget[0] -= 1
+                if budget[0] < 0:
+                    return _cycle_results(best), skipped
+                node = last["to"]
+                if svc(node):
+                    skipped.add(node)
+                    continue
+                key = (node, sym)
+                if key not in adj:
+                    continue
+                lo = bisect_left(times[key], last["timestamp"])
+                hi = bisect_right(times[key], t0 + CYCLE_WINDOW)
+                for nxt in adj[key][lo:hi]:
+                    if nxt is last or nxt.get("hash") and nxt.get("hash") == last.get("hash"):
+                        continue
+                    to = nxt["to"]
+                    if to == start:
+                        loop = path + [nxt]
+                        members = tuple(sorted({r["from"] for r in loop}))
+                        k = (members, sym)
+                        if len(loop) == 2:
+                            a, b = loop[0]["value"], loop[1]["value"]
+                            if min(a, b) < CYCLE_DUST * max(a, b):
+                                continue
+                        if k not in best or best[k][0]["timestamp"] > t0:
+                            best[k] = loop
+                    elif to not in on and len(path) + 1 < MAX_CYCLE:
+                        stack.append((nxt, path + [nxt], on | {to}))
+    return _cycle_results(best), skipped
+
+
+def _cycle_results(best: Dict[tuple, List[Row]]) -> list:
+    out = []
+    for (members, sym), loop in sorted(best.items(), key=lambda kv: kv[1][0]["timestamp"]):
+        tx = _txids(loop)
+        order = [r["from"] for r in loop]
+        out.append(heuristics.mark({
+            "centre": order[0], "members": order, "degree": len(order),
+            "first": loop[0]["timestamp"], "last": loop[-1]["timestamp"],
+            "value": round(loop[0]["value"], 8), "returned": round(loop[-1]["value"], 8), "symbol": sym,
+            "txids": tx[:MAX_TXIDS], "tx_count": len(tx),
+            "confidence": "low" if len(order) == 2 else "medium", "rule": RULES["cycle"]}, "cycle"))
+    return out
+
+
+SERVICE_TYPES = ("exchange", "mixer", "bridge", "dex", "service")
+
+
+def is_service(address: str, chain: str) -> bool:
+    """Fanning in and out is this address's business (decision 3): a service label, a
+    THORChain/MAYAChain router, a Chainflip vault, or a custodial mixer's stored cluster."""
+    from chainrecon import chainflip, mixers, thorchain
+    from chainrecon.labels import labels
+    return (labels.type_of(address) in SERVICE_TYPES or thorchain.is_router(address, chain)
+            or chainflip.is_vault(address, chain) or bool(mixers.lead(address, chain)))
+
+
+def of_address(address: str, chain: str, rows: Iterable[Row], asset: Optional[dict] = None) -> Dict:
+    """Fans and gather-scatter of one address over the history a command already read."""
+    from chainrecon import chains
+    me = chains.norm_addr(address, chain)
+    if is_service(me, chain):
+        return {"patterns": [], "skipped_services": 1, "services": [me], "no_time": 0, "cut": False}
+    return detect(prepare(rows, address, chain, asset), centres={me},
+                  is_service=lambda a: is_service(a, chain))
+
+
+def of_graph(histories: Dict[str, List[Row]], chain: str, asset: Optional[dict],
+             centres: Iterable[str], drawn: Iterable[str]) -> Dict:
+    """Patterns of a trace (decision 4): fans and gather-scatter of the expanded
+    addresses (`centres`) over every row read for them; scatter-gather and cycle over
+    the rows whose both ends are drawn. `histories` maps each expanded address to the
+    rows the walk read for it — nothing is read here."""
+    from chainrecon import chains
+    norm = lambda a: chains.norm_addr(a, chain)
+    merged: Dict[str, Row] = {}
+    noisy: Set[str] = set()
+    for address, rows in histories.items():
+        for r in prepare(rows, address, chain, asset):
+            k = r.get("key") or id(r)
+            if r.get("noise"):
+                noisy.add(k)
+            merged.setdefault(k, r)
+    rows = [r for k, r in merged.items() if k not in noisy]
+    svc = {}
+
+    def service(a):
+        if a not in svc:
+            svc[a] = is_service(a, chain)
+        return svc[a]
+
+    fans = detect(rows, centres={norm(c) for c in centres}, is_service=service)
+    shown = {norm(a) for a in drawn}
+    shapes = detect([r for r in rows if r.get("from") in shown and r.get("to") in shown],
+                    centres=set(), graph=True, is_service=service)
+    services = sorted(set(fans["services"]) | set(shapes["services"]))
+    found = sorted(fans["patterns"] + shapes["patterns"], key=lambda p: (p["first"], p["method"], p.get("centre") or ""))
+    return {"patterns": found, "skipped_services": len(services), "services": services,
+            "no_time": fans["no_time"], "cut": fans["cut"] or shapes["cut"]}
+
+
+def as_json(res: Optional[Dict], short: Callable[[str], str] = lambda a: a) -> Dict:
+    """Results with their line and description, for /api/* (the page escapes them)."""
+    if not res:
+        return {"items": [], "notes": [], "cut": False}
+    return {"items": [dict(p, line=line(p, short), description=describe(p)) for p in res["patterns"]],
+            "notes": notes(res), "cut": res["cut"]}
+
+
+def by_address(res: Optional[Dict]) -> Dict[str, List[str]]:
+    """{address: [methods]} of the results it is centre or member of."""
+    out: Dict[str, List[str]] = {}
+    for p in (res or {}).get("patterns", []):
+        for a in dict.fromkeys(([p["centre"]] if p.get("centre") else []) + list(p.get("members") or [])):
+            if p["method"] not in out.setdefault(a, []):
+                out[a].append(p["method"])
+    return out
+
+
+def finding(p: dict, price: Optional[float]) -> dict:
+    """The trace finding for one result: risk 0, no label (spec flow-patterns)."""
+    from chainrecon import prices, render
+    return heuristics.mark({
+        "address": p.get("centre") or p["members"][0], "type": "pattern", "label": line(p, render.shorten),
+        "pattern": p["method"], "confidence": p["confidence"], "members": list(p["members"]),
+        "first": p["first"], "last": p["last"], "rule": p["rule"], "txids": list(p["txids"]),
+        "risk": 0, "value_reached": p["value"], "symbol": p["symbol"],
+        "usd_reached": prices.usd(p["value"], price), "tx_count": p["tx_count"]}, p["method"])
+
+
+def span(seconds: int) -> str:
+    seconds = max(0, int(seconds))
+    if seconds < 3600:
+        return f"{max(1, seconds // 60)} min"
+    if seconds < 2 * 86400:
+        return f"{seconds // 3600} h"
+    return f"{seconds // 86400} days"
+
+
+def _amount(v: float, sym: str) -> str:
+    return f"{v:,.6g} {sym}".strip()
+
+
+def line(p: dict, short: Callable[[str], str] = lambda a: a) -> str:
+    """One line for a result; addresses pass through `short` (callers escape them)."""
+    m, took = p["method"], span(p["last"] - p["first"])
+    if m == "fan-out":
+        what = f"fan-out: {p['degree']} recipients in {took}, {_amount(p['value'], p['symbol'])}"
+    elif m == "fan-in":
+        what = f"fan-in: {p['degree']} senders in {took}, {_amount(p['value'], p['symbol'])}"
+    elif m == "gather-scatter":
+        what = (f"gather-scatter: {len(p['senders'])} senders, then {len(p['recipients'])} recipients "
+                f"in {took}, {_amount(p['value'], p['symbol'])} in, {_amount(p['value_out'], p['symbol'])} out")
+    elif m == "scatter-gather":
+        what = (f"scatter-gather: {short(p['centre'])} → {p['degree']} addresses → {short(p['gatherer'])} "
+                f"in {took}, {_amount(p['value'], p['symbol'])}")
+    else:
+        what = (f"cycle: {' → '.join(short(a) for a in p['members'] + [p['members'][0]])} in {took}, "
+                f"{_amount(p['value'], p['symbol'])} out, {_amount(p['returned'], p['symbol'])} back")
+    if m in ("fan-out", "fan-in", "gather-scatter") and p.get("centre") and short(p["centre"]) != p["centre"]:
+        what = f"{short(p['centre'])} {what}"
+    return f"{what} — confidence {p['confidence']} [{heuristics.tag(m)}]"
+
+
+def notes(res: Dict) -> List[str]:
+    """What the search left out, in words."""
+    out = []
+    n = res.get("skipped_services") or 0
+    if n:
+        out.append(f"{n} service address{'es' if n != 1 else ''} not checked for patterns: "
+                   "fanning in and out is their business")
+    if res.get("no_time"):
+        out.append(f"{res['no_time']} transfer(s) without a time left out of the pattern search")
+    if res.get("cut"):
+        out.append(f"pattern search cut at {MAX_STEPS:,} steps; the patterns shown are those found so far")
+    return out
+
+
+def describe(p: dict) -> str:
+    """One line for the terminal and case files; the words come from the rules."""
+    return f"{heuristics.METHODS[p['method']]} ({p['rule']})"

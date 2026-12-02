@@ -9874,7 +9874,7 @@ check("CSV: the first 16 columns keep their order and the new ones follow to_his
       rows147[0][:16] == ["from", "from_label", "from_kind", "to", "to_label", "to_kind", "amount", "symbol", "usd",
                           "transfers", "memo", "chain", "from_explorer", "to_explorer", "from_history_cut",
                           "to_history_cut"]
-      and rows147[0][16:] == ["from_entity", "from_cluster", "from_risk", "to_entity", "to_cluster", "to_risk"], str(rows147[0]))
+      and rows147[0][16:22] == ["from_entity", "from_cluster", "from_risk", "to_entity", "to_cluster", "to_risk"], str(rows147[0]))
 row147 = next(r for r in rows147[1:] if r[3] == BN143)
 check("CSV: the edge to Binance has to_entity and to_risk 20", row147[19] == "binance" and row147[21] == "20", str(row147))
 sum147 = next(r for r in rows147[1:] if r[5] == "summary")
@@ -17722,6 +17722,358 @@ finally:
     chains.USE_STORE, chains.OFFLINE = store276u, off276
     for n, f in saved276.items():
         setattr(bitcoin, n, f)
+
+
+section("277. Fan-out, fan-in and gather-scatter over payment rows (add-flow-patterns 1.1)")
+from chainrecon import patterns as pat277, heuristics as heur277
+H277 = 3600
+T277 = 1_700_000_000
+
+
+def r277(frm, to, v, dt, sym="ETH", h=None, **kw):
+    return dict({"from": frm, "to": to, "value": v, "symbol": sym, "timestamp": T277 + dt,
+                 "hash": h or f"{frm}-{to}-{dt}-{v}"}, **kw)
+
+
+fo5 = [r277("c", f"m{i}", 1.0, i * H277) for i in range(5)]
+d277 = pat277.detect(fo5)
+p277 = d277["patterns"]
+check("fan-out: 5 recipients within 5 h → one fan-out, degree 5, heuristic",
+      len(p277) == 1 and p277[0]["method"] == "fan-out" and p277[0]["centre"] == "c" and p277[0]["degree"] == 5
+      and heur277.is_heuristic(p277[0]) and p277[0]["tx_count"] == 5 and p277[0]["value"] == 5.0, str(p277))
+check("fan-out: equal amounts → confidence medium; rule printed",
+      p277[0]["confidence"] == "medium" and "24 h" in p277[0]["rule"]
+      and "layering" in pat277.describe(p277[0]), str(p277[0]))
+check("fan-out: 4 recipients → nothing", pat277.detect(fo5[:4])["patterns"] == [])
+spread277 = [r277("c", f"m{i}", 1.0, i * 7 * H277) for i in range(6)]
+check("fan-out: 6 recipients spread so no 24 h holds 5 → nothing", pat277.detect(spread277)["patterns"] == [])
+edge277 = [r277("c", f"m{i}", 1.0, i * 6 * H277) for i in range(5)]
+check("fan-out: 5th payment exactly 24 h after the 1st counts",
+      [p["degree"] for p in pat277.detect(edge277)["patterns"]] == [5])
+uneven277 = [r277("c", f"m{i}", v, i) for i, v in enumerate((0.01, 5, 0.3, 40, 2))]
+check("fan-out: very different amounts, under 10 recipients → confidence low",
+      pat277.detect(uneven277)["patterns"][0]["confidence"] == "low")
+wide277 = [r277("c", f"m{i}", v, i) for i, v in enumerate((0.01, 5, 0.3, 40, 2, 7, 1, 9, 3, 11))]
+check("fan-out: 10 recipients → medium whatever the amounts",
+      pat277.detect(wide277)["patterns"][0]["confidence"] == "medium")
+dup277 = [r277("c", "m0", 1.0, i) for i in range(8)] + [r277("c", f"m{i}", 1.0, 10 + i) for i in range(1, 4)]
+check("fan-out: repeated payments to one address count once (4 distinct → nothing)",
+      pat277.detect(dup277)["patterns"] == [])
+fi277 = [r277(f"s{i}", "c", 2.0, i * H277) for i in range(6)]
+pi277 = pat277.detect(fi277)["patterns"]
+check("fan-in: 6 senders within a day → one fan-in, degree 6",
+      [(p["method"], p["centre"], p["degree"]) for p in pi277] == [("fan-in", "c", 6)], str(pi277))
+gs277 = fi277 + [r277("c", f"m{i}", 2.0, 8 * H277 + i * H277) for i in range(6)]
+pg277 = pat277.detect(gs277)["patterns"]
+check("gather-scatter: fan-in then fan-out within 24 h → one gather-scatter instead of two fans",
+      [p["method"] for p in pg277] == ["gather-scatter"] and pg277[0]["senders"] == [f"s{i}" for i in range(6)]
+      and len(pg277[0]["recipients"]) == 6 and pg277[0]["degree"] == 12 and pg277[0]["value_out"] == 12.0,
+      str(pg277))
+late277 = fi277 + [r277("c", f"m{i}", 2.0, 60 * H277 + i) for i in range(6)]
+check("fan-out two days after the fan-in → separate fan-in and fan-out",
+      sorted(p["method"] for p in pat277.detect(late277)["patterns"]) == ["fan-in", "fan-out"])
+small277 = fi277 + [r277("c", f"m{i}", 0.1, 8 * H277 + i) for i in range(6)]
+check("fan-out under half the fan-in's value → separate fans, no gather-scatter",
+      sorted(p["method"] for p in pat277.detect(small277)["patterns"]) == ["fan-in", "fan-out"])
+mixed277 = [r277("c", f"m{i}", 1.0, i, sym="ETH" if i < 3 else "USDT") for i in range(6)]
+check("symbols never mixed: 3 ETH + 3 USDT recipients → nothing", pat277.detect(mixed277)["patterns"] == [])
+noisy277 = ([r277("c", f"m{i}", 1.0, i, kind="coinjoin") for i in range(3)]
+            + [r277("c", f"n{i}", 1.0, 10 + i, noise="dust") for i in range(3)]
+            + [r277("c", f"k{i}", 1.0, 20 + i) for i in range(2)])
+check("coinjoin rows and noise rows do not count", pat277.detect(noisy277)["patterns"] == [])
+notime277 = fo5[:4] + [dict(r277("c", "m9", 1.0, 0), timestamp=None)]
+dn277 = pat277.detect(notime277)
+check("rows without a time are dropped and counted", dn277["patterns"] == [] and dn277["no_time"] == 1, str(dn277))
+ds277 = pat277.detect(fo5 + [r277("hot", f"u{i}", 1.0, i) for i in range(50)], is_service=lambda a: a == "hot")
+check("a service centre is skipped and counted; others still found",
+      [p["centre"] for p in ds277["patterns"]] == ["c"] and ds277["skipped_services"] == 1, str(ds277))
+check("centres limit fan centres", pat277.detect(fo5 + fi277, centres={"x"})["patterns"] == [])
+check("every pattern method has a description", all(m in heur277.METHODS for m in pat277.RULES))
+
+section("278. Scatter-gather and cycle among a graph's transfers; bounded search (add-flow-patterns 1.2)")
+sg278 = [r277("v", f"m{i}", 3.0, i * H277) for i in range(3)] + [r277(f"m{i}", "u", 2.9, 2 * H277 + i * H277) for i in range(3)]
+p278 = pat277.detect(sg278, graph=True)["patterns"]
+sgs278 = [p for p in p278 if p["method"] == "scatter-gather"]
+check("scatter-gather: v → 3 intermediaries → u within a day, exclusive → high",
+      len(sgs278) == 1 and sgs278[0]["centre"] == "v" and sgs278[0]["gatherer"] == "u"
+      and sgs278[0]["intermediaries"] == ["m0", "m1", "m2"] and sgs278[0]["confidence"] == "high"
+      and sgs278[0]["value"] == 9.0 and sgs278[0]["tx_count"] == 6, str(p278))
+check("scatter-gather is graph-only", not [p for p in pat277.detect(sg278)["patterns"] if p["method"] == "scatter-gather"])
+busy278 = sg278 + [r277("m0", "elsewhere", 1.0, 30 * H277)]
+check("scatter-gather: an intermediary with other payments → medium",
+      [p["confidence"] for p in pat277.detect(busy278, graph=True)["patterns"] if p["method"] == "scatter-gather"] == ["medium"])
+slow278 = [r277("v", f"m{i}", 3.0, i) for i in range(3)] + [r277(f"m{i}", "u", 2.9, 2 * 24 * H277 + i) for i in range(3)]
+check("scatter-gather: intermediaries pay u two days later → nothing",
+      not [p for p in pat277.detect(slow278, graph=True)["patterns"] if p["method"] == "scatter-gather"])
+two278 = sg278[:2] + sg278[3:5]
+check("scatter-gather: 2 intermediaries → nothing",
+      not [p for p in pat277.detect(two278, graph=True)["patterns"] if p["method"] == "scatter-gather"])
+dsg278 = pat277.detect(sg278, graph=True, is_service=lambda a: a == "u")
+check("scatter-gather into a service → nothing, counted",
+      not [p for p in dsg278["patterns"] if p["method"] == "scatter-gather"] and dsg278["skipped_services"] >= 1, str(dsg278))
+cy278 = [r277("A", "B", 1.0, 0), r277("B", "C", 0.9, H277), r277("C", "A", 0.8, 2 * H277)]
+pc278 = pat277.detect(cy278, graph=True)["patterns"]
+check("cycle: A → B → C → A in time order → one cycle, medium, starts at A",
+      [(p["method"], p["members"], p["confidence"], p["returned"]) for p in pc278]
+      == [("cycle", ["A", "B", "C"], "medium", 0.8)], str(pc278))
+wrong278 = [r277("A", "B", 1.0, 2 * H277), r277("B", "C", 0.9, H277), r277("C", "A", 0.8, 0)]
+check("cycle: the same payments out of time order → nothing",
+      not [p for p in pat277.detect(wrong278, graph=True)["patterns"] if p["method"] == "cycle"])
+week278 = [r277("A", "B", 1.0, 0), r277("B", "C", 0.9, H277), r277("C", "A", 0.8, 8 * 24 * H277)]
+check("cycle: loop longer than 7 days → nothing",
+      not [p for p in pat277.detect(week278, graph=True)["patterns"] if p["method"] == "cycle"])
+pair278 = [r277("A", "B", 5.0, 0), r277("B", "A", 4.0, H277)]
+check("cycle: two-address loop → confidence low",
+      [p["confidence"] for p in pat277.detect(pair278, graph=True)["patterns"]] == ["low"])
+dust278 = [r277("A", "B", 5.0, 0), r277("B", "A", 0.01, H277)]
+check("cycle: two-address loop with a dust return → dropped", pat277.detect(dust278, graph=True)["patterns"] == [])
+ex278 = [r277("A", "X", 1.0, 0), r277("X", "A", 1.0, H277)]
+dex278 = pat277.detect(ex278, graph=True, is_service=lambda a: a == "X")
+check("cycle through an exchange → dropped and counted",
+      dex278["patterns"] == [] and dex278["skipped_services"] == 1, str(dex278))
+long278 = [r277(f"n{i}", f"n{(i + 1) % 7}", 1.0, i * H277) for i in range(7)]
+check("cycle of 7 addresses (over the cap of 6) → nothing",
+      pat277.detect(long278, graph=True)["patterns"] == [])
+again278 = cy278 + [r277("A", "B", 1.0, 10 * H277), r277("B", "C", 1.0, 11 * H277), r277("C", "A", 1.0, 12 * H277)]
+pa278 = [p for p in pat277.detect(again278, graph=True)["patterns"] if p["method"] == "cycle"]
+check("cycle: one result per member set, the earliest loop",
+      len(pa278) == 1 and pa278[0]["first"] == T277, str(pa278))
+real_max278 = pat277.MAX_STEPS
+try:
+    pat277.MAX_STEPS = 5
+    dense278 = [r277(f"q{i}", f"q{j}", 1.0, i * 10 + j) for i in range(6) for j in range(6) if i != j]
+    check("search over its step limit → cut", pat277.detect(dense278, graph=True)["cut"] is True)
+finally:
+    pat277.MAX_STEPS = real_max278
+check("ordinary small graph → not cut", pat277.detect(cy278, graph=True)["cut"] is False)
+
+section("279. Profile, investigate and /api/profile show the address's own fans (add-flow-patterns 2.1)")
+from typer.testing import CliRunner as Runner279
+import chainrecon.cli as cli279
+import chainrecon.webapp as wa279
+from chainrecon import investigate as inv279
+ME279 = "0x" + "a7" * 20
+ROWS279 = [{"from": ME279, "to": "0x" + f"{i + 1:02x}" * 20, "value": 1.5, "symbol": "ETH",
+            "timestamp": 1_795_000_000 + i * 600, "hash": "0x" + f"{i + 1:02x}" * 32} for i in range(7)]
+CALLS279 = []
+
+
+def run279(args):
+    import io as io279
+    from rich.console import Console as Console279
+    real = cli279.console
+    cli279.console = Console279(record=True, width=400, file=io279.StringIO())
+    try:
+        res = Runner279().invoke(cli279.app, args)
+        return " ".join((cli279.console.export_text() + res.output).split()) or repr(res.exception)
+    finally:
+        cli279.console = real
+
+
+def hist279(addr, chain="eth", limit=1000, asset=None, **kw):
+    CALLS279.append(addr)
+    return [] if asset else [dict(r) for r in ROWS279 if addr.lower() in (r["from"], r["to"])]
+
+
+saved279 = (chains.transfers, chains.balance, prices.native_price, chains.OFFLINE)
+try:
+    chains.transfers, chains.balance = hist279, (lambda a, c="eth": 0.25)
+    prices.native_price = lambda c="eth": None
+    out279 = run279(["profile", ME279, "--chain", "eth"])
+    check("profile: 'Flow patterns' block with a fan-out line and its heuristic tag",
+          "Flow patterns (heuristic" in out279 and "fan-out: 7 recipients in 1 h, 10.5 ETH" in out279
+          and "confidence medium [heuristic: fan-out]" in out279, out279[-600:])
+    check("profile reads no more history for patterns (one read for the profile, one for deposits)",
+          CALLS279.count(ME279) == 2, str(CALLS279))
+    j279 = wa279.create_app().test_client().get(f"/api/profile?address={ME279}&chain=eth").get_json()
+    items279 = (j279.get("patterns") or {}).get("items") or []
+    check("/api/profile: patterns.items with method, degree, line, description, kind heuristic",
+          [(x["method"], x["degree"], x["kind"]) for x in items279] == [("fan-out", 7, "heuristic")]
+          and "fan-out" in items279[0]["line"] and "layering" in items279[0]["description"], str(j279.get("patterns")))
+    check("/api/profile: risk and label unchanged by the pattern", j279["risk"] == labels.risk_score(ME279)
+          and j279["label"] is None)
+    r279 = inv279.analyse(ME279, "eth", None, 1, 3)
+    check("investigate result carries the fan-out", [p["method"] for p in r279["patterns"]["patterns"]] == ["fan-out"],
+          str(r279.get("patterns"))[:300])
+    chains.OFFLINE = True
+    off279 = run279(["profile", ME279, "--chain", "eth"])
+    check("--offline style run gives the same pattern line", "fan-out: 7 recipients in 1 h" in off279)
+    hot279 = labels.type_of
+    labels.type_of = lambda a, *x, **k: "exchange" if a.lower() == ME279 else hot279(a, *x, **k)
+    try:
+        ex279 = run279(["profile", ME279, "--chain", "eth"])
+    finally:
+        labels.type_of = hot279
+    check("profile of a service: no pattern, says it was not checked",
+          "fan-out:" not in ex279 and "1 service address not checked" in ex279, ex279[-400:])
+finally:
+    chains.transfers, chains.balance, prices.native_price, chains.OFFLINE = saved279
+
+section("280. Trace and /api/trace show fans of expanded addresses and cycles among drawn ones (add-flow-patterns 2.2)")
+from chainrecon import trace as tr280, patterns as pat280
+R280, A280, B280 = "0x" + "b1" * 20, "0x" + "b2" * 20, "0x" + "b3" * 20
+T280 = 1_795_100_000
+ROWS280 = ([{"from": R280, "to": "0x" + f"{0xc0 + i:02x}" * 20, "value": 2.0, "symbol": "ETH",
+             "timestamp": T280 + i * 300, "hash": "0x" + f"{0xc0 + i:02x}" * 32} for i in range(6)]
+           + [{"from": R280, "to": A280, "value": 50.0, "symbol": "ETH", "timestamp": T280 + 4000, "hash": "0x" + "e1" * 32},
+              {"from": A280, "to": B280, "value": 49.0, "symbol": "ETH", "timestamp": T280 + 5000, "hash": "0x" + "e2" * 32},
+              {"from": B280, "to": R280, "value": 48.0, "symbol": "ETH", "timestamp": T280 + 6000, "hash": "0x" + "e3" * 32}])
+READS280 = []
+
+
+def hist280(addr, chain="eth", limit=1000, asset=None, **kw):
+    READS280.append(addr.lower())
+    return [] if asset else [dict(r) for r in ROWS280 if addr.lower() in (r["from"], r["to"])]
+
+
+saved280 = (chains.transfers, prices.native_price, pat280.of_graph)
+try:
+    chains.transfers, prices.native_price = hist280, (lambda c="eth": None)
+    tree280, f280 = tr280.build(R280, "eth", 3, 10)
+    from rich.console import Console as Console280
+    import io as io280
+    con280 = Console280(record=True, width=400, file=io280.StringIO())
+    con280.print(tree280)
+    t280 = " ".join(con280.export_text().split())
+    check("tree: Flow patterns block with the root's fan-out and the cycle among drawn addresses",
+          "Flow patterns (heuristic" in t280 and "fan-out: 7 recipients" in t280
+          and "cycle: 0xb1b1b1b1…b1b1b1 → 0xb2b2b2b2…b2b2b2 → 0xb3b3b3b3…b3b3b3 → 0xb1b1b1b1…b1b1b1" in t280, t280[-900:])
+    pf280 = [f for f in f280 if f.get("type") == "pattern"]
+    check("findings: one per pattern, heuristic, risk 0",
+          sorted(f["method"] for f in pf280) == ["cycle", "fan-out"] and all(f["risk"] == 0 and f["kind"] == "heuristic" for f in pf280),
+          str(pf280)[:400])
+    n_reads280 = len(READS280)
+    READS280.clear()
+    g280 = tr280.build_graph(R280, "eth", 3, 10)
+    reads_on280 = len(READS280)
+    gp280 = [x["method"] for x in g280["patterns"]["items"]]
+    nodes280 = {n["id"]: n for n in g280["nodes"]}
+    check("graph JSON: patterns list and node methods",
+          sorted(gp280) == ["cycle", "fan-out"] and nodes280[R280]["patterns"] == ["fan-out", "cycle"]
+          and nodes280[B280]["patterns"] == ["cycle"], f"{g280['patterns']} {nodes280.get(R280)}")
+    pat280.of_graph = lambda *a, **k: {"patterns": [], "skipped_services": 0, "services": [], "no_time": 0, "cut": False}
+    READS280.clear()
+    g280off = tr280.build_graph(R280, "eth", 3, 10)
+    strip280 = lambda g: (sorted((n["id"], n["type"], n["level"], n["terminal"]) for n in g["nodes"]),
+                          sorted((e["from"], e["to"], e["value"], e["tx"]) for e in g["edges"]))
+    check("drawing unchanged: the same nodes and edges with detection off; no extra read",
+          strip280(g280) == strip280(g280off) and len(READS280) == reads_on280, f"{len(READS280)} {reads_on280}")
+    pat280.of_graph = saved280[2]
+    gin280 = tr280.build_graph(B280, "eth", 3, 10, direction="in")
+    check("backward trace: the cycle among drawn addresses is found too",
+          "cycle" in [x["method"] for x in gin280["patterns"]["items"]], str(gin280["patterns"])[:300])
+    j280 = wa279.create_app().test_client().get(f"/api/trace?address={R280}&chain=eth&depth=3&branching=10").get_json()
+    check("/api/trace carries patterns.items with lines",
+          sorted(x["method"] for x in j280["patterns"]["items"]) == ["cycle", "fan-out"]
+          and all("[heuristic:" in x["line"] for x in j280["patterns"]["items"]), str(j280.get("patterns"))[:300])
+    check("pattern findings never change labels or risk", labels.risk_score(R280) == 0 and labels.lookup(R280) is None)
+finally:
+    chains.transfers, prices.native_price, pat280.of_graph = saved280
+
+section("281. case patterns, case export and report case files list flow patterns; no label or risk (add-flow-patterns 2.3)")
+import json as json281, tempfile as tempfile281
+from pathlib import Path as Path281
+from chainrecon import case as case281, casefile as cf281, report as rep281
+S281, A281, B281 = "0x" + "d1" * 20, "0x" + "d2" * 20, "0x" + "d3" * 20
+
+
+def row281(i, frm, to, value, t):
+    return {"key": f"0x{i:064x}:{frm}:{to}::0", "hash": f"0x{i:064x}", "from": frm, "to": to, "value": value,
+            "symbol": "ETH", "timestamp": t, "counterparty": to, "cp_type": "unknown", "cp_label": None}
+
+
+F281 = {"chainrecon_steps": 2, "chain": "eth", "asset": "native", "seed": S281, "fanout": 20,
+        "saved": "2026-12-02T10:00:00Z", "notes": {},
+        "steps": [{"address": S281, "keys": [f"0x{1:064x}:{S281}:{A281}::0"], "edges": [row281(1, S281, A281, 10.0, 1_795_200_000)]},
+                  {"address": A281, "keys": [f"0x{2:064x}:{A281}:{B281}::0"], "edges": [row281(2, A281, B281, 9.0, 1_795_203_600)]},
+                  {"address": B281, "keys": [f"0x{3:064x}:{B281}:{S281}::0"], "edges": [row281(3, B281, S281, 8.0, 1_795_207_200)]}]}
+tmp281 = Path281(tempfile281.mkdtemp(prefix="cr281-"))
+saved281 = (case281.CASES_DIR, chains.transfers, chains.balance, prices.native_price)
+try:
+    case281.CASES_DIR = tmp281 / "cases"
+    case281.new("loop281")
+    (tmp281 / "g.json").write_text(json281.dumps(F281), encoding="utf-8")
+    case281.add_graph("loop281", str(tmp281 / "g.json"))
+    chains.transfers = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network read in case patterns"))
+    o281 = run279(["case", "patterns", "loop281"])
+    check("case patterns: the cycle of the stored graph, as a lead, nothing fetched",
+          "Graph 1" in o281 and "cycle: 0xd1d1d1d1…d1d1d1 → 0xd2d2d2d2…d2d2d2 → 0xd3d3d3d3…d3d3d3 → 0xd1d1d1d1…d1d1d1" in o281
+          and "[heuristic: cycle]" in o281 and "Nothing was fetched" in o281, o281[-500:])
+    w281 = cf281.write("loop281", tmp281 / "out")
+    paths281 = {Path281(p).suffix: Path281(p) for p in w281["paths"]}
+    js281 = json281.loads(paths281[".json"].read_text(encoding="utf-8"))
+    html281 = paths281[".html"].read_text(encoding="utf-8")
+    check("case export JSON: graph patterns with the cycle and the rule text",
+          [x["method"] for x in js281["graphs"][0]["patterns"]["items"]] == ["cycle"]
+          and "7 days" in js281["graphs"][0]["patterns"]["rules"]["cycle"], str(js281["graphs"][0].get("patterns"))[:300])
+    check("case export HTML: a Flow patterns part with the heuristic tag and the cycle line",
+          "<h3>Flow patterns</h3>" in html281 and "heuristic: cycle" in html281 and "cycle: 0xd1d1d1d1" in html281)
+    esc281 = "".join(cf281._patterns_html({"items": [{"method": "cycle", "line": "<b>x</b>"}], "notes": [],
+                                            "rules": {"cycle": "r"}}))
+    check("case export HTML escapes pattern lines", "<b>x</b>" not in esc281 and "&lt;b&gt;x&lt;/b&gt;" in esc281)
+    chains.transfers, chains.balance = hist280, (lambda a, c="eth": 0.0)
+    prices.native_price = lambda c="eth": None
+    d281, raw281, dig281 = rep281.build(R280, "eth", 3, 10)
+    pk281 = [f for f in d281["key_findings"] if f.get("type") == "pattern"]
+    md281 = rep281._render_md(d281, "x.json")
+    h281 = rep281.render_html(d281, raw281, dig281, "x.json")
+    check("report: pattern findings kept beside others, with method and risk 0",
+          sorted(f["method"] for f in pk281) == ["cycle", "fan-out"] and all(f["risk"] == 0 for f in pk281), str(pk281)[:300])
+    check("report Markdown: Flow patterns part with the rule and the cycle line",
+          "**Flow patterns.**" in md281 and "Rule: payments in time order return" in md281 and "cycle:" in md281)
+    check("report HTML: Flow patterns section with description and rule",
+          "<h2>Flow patterns</h2>" in h281 and "Rule: at least 5 distinct recipients within 24 h" in h281
+          and "heuristic: fan-out" in h281)
+    real_of281 = pat280.of_graph
+    pat280.of_graph = lambda *a, **k: {"patterns": [], "skipped_services": 0, "services": [], "no_time": 0, "cut": False}
+    try:
+        d281b, _r, _d = rep281.build(R280, "eth", 3, 10)
+    finally:
+        pat280.of_graph = real_of281
+    check("report risk score and labels equal a run without patterns",
+          d281["summary"]["risk_score"] == d281b["summary"]["risk_score"] and labels.lookup(R280) is None
+          and [f for f in d281["key_findings"] if f.get("type") != "pattern"] == d281b["key_findings"],
+          f"{d281['summary']['risk_score']} {d281b['summary']['risk_score']}")
+finally:
+    case281.CASES_DIR, chains.transfers, chains.balance, prices.native_price = saved281
+
+section("282. Exports carry a patterns node attribute; the page shows patterns as leads (add-flow-patterns 2.4)")
+from chainrecon import export as ex282
+import csv as csv282, io as io282
+saved282 = (chains.transfers, prices.native_price)
+try:
+    chains.transfers, prices.native_price = hist280, (lambda c="eth": None)
+    g282 = tr280.build_graph(R280, "eth", 3, 10)
+    gml282 = ex282.render(g282, "eth", "graphml")
+    check("GraphML: patterns key declared, root node has 'fan-out, cycle'",
+          'attr.name="patterns"' in gml282 and '<data key="n_patterns">fan-out, cycle</data>' in gml282, gml282[:400])
+    gexf282 = ex282.render(g282, "eth", "gexf")
+    check("GEXF: patterns attribute with the methods", 'title="patterns"' in gexf282 and 'value="fan-out, cycle"' in gexf282)
+    rows282 = list(csv282.reader(io282.StringIO(ex282.render(g282, "eth", "csv"))))
+    head282 = rows282[0]
+    check("CSV: from_patterns / to_patterns appended after the old columns",
+          head282[-2:] == ["from_patterns", "to_patterns"] and head282[:22] == ex282.CSV_HEAD[:22], str(head282))
+    fr282 = [r for r in rows282[1:] if r[0] == R280 and r[3] == A280]
+    check("CSV: the cycle edge's ends carry their methods (a fan-out recipient is a member of it)",
+          fr282 and fr282[0][-2] == "fan-out, cycle" and fr282[0][-1] == "fan-out, cycle", str(fr282))
+    evil282 = dict(g282, nodes=[dict(n, patterns=["=cmd()"]) if n["id"] == A280 else n for n in g282["nodes"]])
+    crow282 = [r for r in csv282.reader(io282.StringIO(ex282.render(evil282, "eth", "csv"))) if r and r[3] == A280]
+    check("CSV neutralises a pattern cell that would start a formula", crow282 and crow282[0][-1] == "'=cmd()", str(crow282))
+finally:
+    chains.transfers, prices.native_price = saved282
+saved282b = case281.CASES_DIR
+try:
+    case281.CASES_DIR = tmp281 / "cases"
+    p282 = cf281.write_graph("loop281", 1, "graphml", tmp281 / "out")
+    sg282 = Path281(p282).read_text(encoding="utf-8")
+    check("step graph GraphML: the cycle's members carry 'cycle'", sg282.count('<data key="n_patterns">cycle</data>') == 3, sg282[:300])
+finally:
+    case281.CASES_DIR = saved282b
+html282 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("web: pattern banner and tooltip lines, escaped; cleared on a new investigation and on Open",
+      'id="patBanner"' in html282 and "esc(p.line)" in html282 and "patternsOf(n.id)" in html282
+      and "PATTERNS=[]; renderPatterns();\n  if(mode()==='step')" in html282 and "journal=J; PATTERNS=[]; renderPatterns();" in html282)
+check("web: saved file leaves patterns out", "patterns:undefined" in html282)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

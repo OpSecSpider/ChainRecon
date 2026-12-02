@@ -5,7 +5,7 @@ from rich.text import Text
 
 from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
-from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin, deadend, thorchain, chainflip
+from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin, deadend, thorchain, chainflip, patterns
 
 
 def _outflows(address, chain, top, asset, direction="out", rest=False):
@@ -113,6 +113,8 @@ class _Ctx:
         self.symbol = symbol
         self.price = price
         self.direction = direction
+        self.expanded = []      # addresses the walk expanded, and those it drew (flow patterns)
+        self.drawn = set()
 
 
 def _edge_text(ctx, to, val, cnt):
@@ -400,6 +402,8 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
         if findings is not None:
             findings.append(coinjoin_finding(address, step, ctx.symbol, ctx.price))
     outs = _ctx_outflows(ctx, address)
+    ctx.expanded.append(address)
+    ctx.drawn.update([address] + [to for to, _, _ in outs])
     _thorchain_unmarked_note(node, address, ctx)
     cut = history_cut(address, ctx.chain, ctx.asset)
     if cut:
@@ -473,8 +477,38 @@ def build(address, chain, depth, branching, asset=None, direction="out"):
 
     root = Tree(render.addr_label(address))
     findings = []
-    _expand(root, address, ctx, depth, set(), findings, is_root=True)
+    from chainrecon import chains
+    with chains.recording() as read:
+        _expand(root, address, ctx, depth, set(), findings, is_root=True)
+    res = trace_patterns(read, ctx.chain, ctx.asset, ctx.expanded, ctx.drawn | {address})
+    pattern_lines(root, res)
+    findings.extend(patterns.finding(p, price) for p in res["patterns"])
     return root, findings
+
+
+def trace_patterns(rows_read, chain, asset, expanded, drawn):
+    """Flow patterns of a trace from the rows its walk read (spec flow-patterns)."""
+    from chainrecon import chains
+    histories = {}
+    for a in expanded:
+        k = chains.norm_addr(a, chain)
+        if k in rows_read:
+            address, rows = rows_read[k]
+            histories[address] = rows
+    return patterns.of_graph(histories, chain, asset, histories.keys(), drawn)
+
+
+def pattern_lines(root, res):
+    """The 'Flow patterns' block under the tree: leads, not labels."""
+    notes = patterns.notes(res)
+    if not res["patterns"] and not notes:
+        return
+    block = root.add(Text("Flow patterns (heuristic — leads, not labels)", style="bold magenta"))
+    from chainrecon import untrusted
+    for p in res["patterns"]:
+        block.add(Text(untrusted.plain(patterns.line(p, render.shorten)), style="magenta"))
+    for n in notes:
+        block.add(Text(n, style="dim"))
 
 
 def build_tree(address, chain, depth, branching, asset=None, direction="out"):
@@ -527,6 +561,7 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
         return nodes[key]
 
     memo = {}
+    expanded = []       # addresses the walk expanded (flow patterns)
 
     def gflows(addr):
         """An address's flows (and what --branching leaves out), read once."""
@@ -564,6 +599,7 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
         # what --branching leaves out, from the same read: the page draws it as a
         # summary node (add-graph-summaries decision 3); the tree and exports ignore it
         outs, others = gflows(addr)
+        expanded.append(addr)
         if others["count"]:
             nodes[key]["others"] = {"count": others["count"], "value": round(others["value"], 8),
                                     "tx": others["tx"], "usd": prices.usd(others["value"], price)}
@@ -608,9 +644,16 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
                 continue
             _walk(to, d - 1, seen, False, hop + 1)
 
-    _walk(address, depth, set(), True, 0)
+    with _c.recording() as read:
+        _walk(address, depth, set(), True, 0)
     for n in nodes.values():                 # labels found by enrichment after the node was made
         if n["type"] != "coinjoin":
             n["type"], n["label"] = labels.type_of(n["id"]), labels.label_of(n["id"])
+    res = trace_patterns(read, chain, asset, expanded, [k for k, n in nodes.items() if n["type"] != "coinjoin"])
+    on = patterns.by_address(res)
+    for k, n in nodes.items():
+        if k in on:
+            n["patterns"] = on[k]
     return {"nodes": list(nodes.values()), "edges": edges,
-            "symbol": symbol, "direction": direction, "history_cut": cuts}
+            "symbol": symbol, "direction": direction, "history_cut": cuts,
+            "patterns": patterns.as_json(res, render.shorten)}
