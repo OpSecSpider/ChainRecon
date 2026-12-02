@@ -13,7 +13,7 @@
 
 - [x] 3.1 Live check: `tokens` on Binance's Polygon wallet and on 0xcdda…05f2 on Abstract (no coin-contract row); native history of a Polygon address with `transfer()` sends (`--refresh`) shows the real counterpart. Verify: output in HANDOFF.md.
 - [x] 3.2 Docs: `README.md`, `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: wording matches.
-- [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate fix-native-token-double-row --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate fix-native-token-double-row --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 

@@ -2,7 +2,11 @@
 
 Branch `fix/native-token-double-row` off main be0d071. Fixes the "seen, not fixed" item of fix-okx-linea-native-spam: Polygon 0x…1010 and Abstract 0x…800a shown in `tokens` next to the native balance.
 
-State: approved 2026-12-01 ("супер тоді роби таску"). One commit per task. Nothing pushed.
+State: proposal 34bb05c; approved 2026-12-01 ("супер тоді роби таску"). All tasks done, one commit each: 1.1 8f569b7, 2.1 d899b9d, 2.2 97cce83, 3.1 f57608c, 3.2 6b0b77a, 3.3 the last commit. Nothing pushed.
+
+Checks: selftest 2215/0 offline without ETHERSCAN_API_KEY (main: 2197; sections 264–265 add 18), `openspec validate fix-native-token-double-row --strict`, specs 29/29. Next: archive (evm-history: 'A native coin that is also a token is read once as native' modified, 'A coin contract that only mirrors native moves is left out of tokens' added), merge into main and push on the owner's word.
+
+Not done, seen: Mantle's 0xdead…0000 cannot be listed (Etherscan times out) and Optimism is not read; Abstract fee rows to the bootloader 0x…8001 stay in native history as before.
 
 ## 1.1 On-chain check (Etherscan V2, 2026-12-01, research script outside the repo)
 
