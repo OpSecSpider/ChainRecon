@@ -52,9 +52,13 @@ def analyse(address: str, chain: str = "eth", asset: Optional[dict] = None,
         result["transfers"] = len(rows)
         result["first_seen"] = rows[-1]["timestamp"] if rows else None
         result["last_seen"] = rows[0]["timestamp"] if rows else None
+        # the address's own fans, from the history just read (spec flow-patterns)
+        from chainrecon import patterns as patterns_mod
+        result["patterns"] = patterns_mod.of_address(address, chain, rows, asset)
     except chains.ChainError as e:
         result["errors"].append(str(e))
         result["balance"], result["transfers"] = 0.0, 0
+        result["patterns"] = None
 
     try:
         tree, findings = trace_mod.build(address, chain, depth, branching, asset)

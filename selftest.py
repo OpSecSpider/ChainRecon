@@ -17847,6 +17847,68 @@ finally:
     pat277.MAX_STEPS = real_max278
 check("ordinary small graph → not cut", pat277.detect(cy278, graph=True)["cut"] is False)
 
+section("279. Profile, investigate and /api/profile show the address's own fans (add-flow-patterns 2.1)")
+from typer.testing import CliRunner as Runner279
+import chainrecon.cli as cli279
+import chainrecon.webapp as wa279
+from chainrecon import investigate as inv279
+ME279 = "0x" + "a7" * 20
+ROWS279 = [{"from": ME279, "to": "0x" + f"{i + 1:02x}" * 20, "value": 1.5, "symbol": "ETH",
+            "timestamp": 1_795_000_000 + i * 600, "hash": "0x" + f"{i + 1:02x}" * 32} for i in range(7)]
+CALLS279 = []
+
+
+def run279(args):
+    import io as io279
+    from rich.console import Console as Console279
+    real = cli279.console
+    cli279.console = Console279(record=True, width=400, file=io279.StringIO())
+    try:
+        res = Runner279().invoke(cli279.app, args)
+        return " ".join((cli279.console.export_text() + res.output).split()) or repr(res.exception)
+    finally:
+        cli279.console = real
+
+
+def hist279(addr, chain="eth", limit=1000, asset=None, **kw):
+    CALLS279.append(addr)
+    return [] if asset else [dict(r) for r in ROWS279 if addr.lower() in (r["from"], r["to"])]
+
+
+saved279 = (chains.transfers, chains.balance, prices.native_price, chains.OFFLINE)
+try:
+    chains.transfers, chains.balance = hist279, (lambda a, c="eth": 0.25)
+    prices.native_price = lambda c="eth": None
+    out279 = run279(["profile", ME279, "--chain", "eth"])
+    check("profile: 'Flow patterns' block with a fan-out line and its heuristic tag",
+          "Flow patterns (heuristic" in out279 and "fan-out: 7 recipients in 1 h, 10.5 ETH" in out279
+          and "confidence medium [heuristic: fan-out]" in out279, out279[-600:])
+    check("profile reads no more history for patterns (one read for the profile, one for deposits)",
+          CALLS279.count(ME279) == 2, str(CALLS279))
+    j279 = wa279.create_app().test_client().get(f"/api/profile?address={ME279}&chain=eth").get_json()
+    items279 = (j279.get("patterns") or {}).get("items") or []
+    check("/api/profile: patterns.items with method, degree, line, description, kind heuristic",
+          [(x["method"], x["degree"], x["kind"]) for x in items279] == [("fan-out", 7, "heuristic")]
+          and "fan-out" in items279[0]["line"] and "layering" in items279[0]["description"], str(j279.get("patterns")))
+    check("/api/profile: risk and label unchanged by the pattern", j279["risk"] == labels.risk_score(ME279)
+          and j279["label"] is None)
+    r279 = inv279.analyse(ME279, "eth", None, 1, 3)
+    check("investigate result carries the fan-out", [p["method"] for p in r279["patterns"]["patterns"]] == ["fan-out"],
+          str(r279.get("patterns"))[:300])
+    chains.OFFLINE = True
+    off279 = run279(["profile", ME279, "--chain", "eth"])
+    check("--offline style run gives the same pattern line", "fan-out: 7 recipients in 1 h" in off279)
+    hot279 = labels.type_of
+    labels.type_of = lambda a, *x, **k: "exchange" if a.lower() == ME279 else hot279(a, *x, **k)
+    try:
+        ex279 = run279(["profile", ME279, "--chain", "eth"])
+    finally:
+        labels.type_of = hot279
+    check("profile of a service: no pattern, says it was not checked",
+          "fan-out:" not in ex279 and "1 service address not checked" in ex279, ex279[-400:])
+finally:
+    chains.transfers, chains.balance, prices.native_price, chains.OFFLINE = saved279
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

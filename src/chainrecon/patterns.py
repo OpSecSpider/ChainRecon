@@ -342,6 +342,76 @@ def _cycle_results(best: Dict[tuple, List[Row]]) -> list:
     return out
 
 
+SERVICE_TYPES = ("exchange", "mixer", "bridge", "dex", "service")
+
+
+def is_service(address: str, chain: str) -> bool:
+    """Fanning in and out is this address's business (decision 3): a service label, a
+    THORChain/MAYAChain router, a Chainflip vault, or a custodial mixer's stored cluster."""
+    from chainrecon import chainflip, mixers, thorchain
+    from chainrecon.labels import labels
+    return (labels.type_of(address) in SERVICE_TYPES or thorchain.is_router(address, chain)
+            or chainflip.is_vault(address, chain) or bool(mixers.lead(address, chain)))
+
+
+def of_address(address: str, chain: str, rows: Iterable[Row], asset: Optional[dict] = None) -> Dict:
+    """Fans and gather-scatter of one address over the history a command already read."""
+    from chainrecon import chains
+    me = chains.norm_addr(address, chain)
+    if is_service(me, chain):
+        return {"patterns": [], "skipped_services": 1, "no_time": 0, "cut": False}
+    return detect(prepare(rows, address, chain, asset), centres={me},
+                  is_service=lambda a: is_service(a, chain))
+
+
+def span(seconds: int) -> str:
+    seconds = max(0, int(seconds))
+    if seconds < 3600:
+        return f"{max(1, seconds // 60)} min"
+    if seconds < 2 * 86400:
+        return f"{seconds // 3600} h"
+    return f"{seconds // 86400} days"
+
+
+def _amount(v: float, sym: str) -> str:
+    return f"{v:,.6g} {sym}".strip()
+
+
+def line(p: dict, short: Callable[[str], str] = lambda a: a) -> str:
+    """One line for a result; addresses pass through `short` (callers escape them)."""
+    m, took = p["method"], span(p["last"] - p["first"])
+    if m == "fan-out":
+        what = f"fan-out: {p['degree']} recipients in {took}, {_amount(p['value'], p['symbol'])}"
+    elif m == "fan-in":
+        what = f"fan-in: {p['degree']} senders in {took}, {_amount(p['value'], p['symbol'])}"
+    elif m == "gather-scatter":
+        what = (f"gather-scatter: {len(p['senders'])} senders, then {len(p['recipients'])} recipients "
+                f"in {took}, {_amount(p['value'], p['symbol'])} in, {_amount(p['value_out'], p['symbol'])} out")
+    elif m == "scatter-gather":
+        what = (f"scatter-gather: {short(p['centre'])} → {p['degree']} addresses → {short(p['gatherer'])} "
+                f"in {took}, {_amount(p['value'], p['symbol'])}")
+    else:
+        what = (f"cycle: {' → '.join(short(a) for a in p['members'] + [p['members'][0]])} in {took}, "
+                f"{_amount(p['value'], p['symbol'])} out, {_amount(p['returned'], p['symbol'])} back")
+    if m in ("fan-out", "fan-in", "gather-scatter") and p.get("centre") and short(p["centre"]) != p["centre"]:
+        what = f"{short(p['centre'])} {what}"
+    return f"{what} — confidence {p['confidence']} [{heuristics.tag(m)}]"
+
+
+def notes(res: Dict) -> List[str]:
+    """What the search left out, in words."""
+    out = []
+    n = res.get("skipped_services") or 0
+    if n:
+        out.append(f"{n} service address{'es' if n != 1 else ''} not checked for patterns: "
+                   "fanning in and out is their business")
+    if res.get("no_time"):
+        out.append(f"{res['no_time']} transfer(s) without a time left out of the pattern search")
+    if res.get("cut"):
+        out.append(f"pattern search cut at {MAX_STEPS:,} steps; the patterns shown are those found so far")
+    return out
+
+
 def describe(p: dict) -> str:
     """One line for the terminal and case files; the words come from the rules."""
     return f"{heuristics.METHODS[p['method']]} ({p['rule']})"

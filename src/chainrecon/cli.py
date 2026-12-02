@@ -24,7 +24,7 @@ from chainrecon.labels import labels
 import time
 
 from chainrecon import render, trace as trace_mod, report as report_mod, assets, prices, funder as funder_mod, offramp as offramp_mod, bridges as bridges_mod, watch as watch_mod, heuristics
-from chainrecon import thorchain as thorchain_mod
+from chainrecon import thorchain as thorchain_mod, patterns as patterns_mod
 
 ASSET_OPT = typer.Option(
     "eth", "--asset", "-a",
@@ -165,6 +165,8 @@ def investigate(
             for line in report_mod._link_lines(f):
                 console.print(f"  [magenta]{_t(line)}[/magenta]")
     _swaps_unasked_note()
+    if r.get("patterns"):
+        _print_patterns(r["patterns"])
 
     # --- guidance ---
     g = r["guidance"]
@@ -228,7 +230,19 @@ def profile(
             console.print(render.deposits_table(deposits))
     else:
         console.print("[dim]No transactions found for this address on this chain.[/dim]")
+    _print_patterns(patterns_mod.of_address(address, chain, rows))
     _profile_tornado(address, chain, rows)
+
+
+def _print_patterns(res: dict, short=None) -> None:
+    """Flow patterns as leads (spec flow-patterns); chain text escaped."""
+    if not res["patterns"] and not patterns_mod.notes(res):
+        return
+    console.print(Text("Flow patterns (heuristic — leads, not labels)", style="bold magenta"))
+    for p in res["patterns"]:
+        console.print(Text(untrusted.plain(f"  ↳ {patterns_mod.line(p, short or render.shorten)}"), style="magenta"))
+    for n in patterns_mod.notes(res):
+        console.print(Text(f"  {n}", style="dim"))
 
 
 def _profile_xrp(address: str):
