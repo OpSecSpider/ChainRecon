@@ -8,9 +8,10 @@
 4. **Zero-value outputs stay skipped**, as now (`v <= 0`). A plain OP_RETURN memo with no value makes no row. THORChain and Chainflip memo parsing does not change.
 5. **CoinJoin rows**: an address-less output inside a CoinJoin round gets the CoinJoin mark like the other rows of that transaction.
 6. **`change()`** already sums only the address's own outputs, so its result is unchanged. Its "sent" share now uses all inputs (decision 3).
+8. **Clusters and pool matching stay address-only.** `_in_pairs` / `_out_pairs` take `scripts=False` there (`co_inputs` reads `_in_addrs`), so a sentinel never joins a cluster or matches a payout address.
 7. **Store v21** clears `transfers` and `fetched` for btc, ltc, bch, doge, as v19 did for btc. A few re-reads are cheaper than showing totals that are known to be wrong.
 
 ## Risks
 
 - Early-era addresses with many P2PK rows now show a large "script" line where they used to show nothing. This is correct, and the profile wording has to make clear the money went to a key, not to an address.
-- BlockCypher may return a derived P2PKH address for P2PK outputs. If it does, Dogecoin would show a counterparty that the other backends show as `script:p2pk`. Task 1.1 checks this on one live transaction and either maps it to `script:p2pk` or writes the difference down.
+- BlockCypher (Dogecoin) is checked (2026-12-02, tx `f4184fc5…` on its BTC endpoint): it names a P2PK entry by the derived P2PKH address (`script_type` `pay-to-pubkey`, `addresses` `[1Q2TWHE3…]`) and indexes it under that address, so its own totals count it. Such entries keep BlockCypher's address. Only entries with no address get `script:<type>`, mapped from `script_type` (`pay-to-multi-pubkey-hash` → multisig, `null-data` → op_return, else nonstandard). As a result Dogecoin shows a P2PK key as an address, while Esplora and Haskoin chains show `script:p2pk`. Both reconcile against their own backend's totals.

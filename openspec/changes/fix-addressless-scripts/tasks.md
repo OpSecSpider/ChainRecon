@@ -2,7 +2,7 @@
 
 ## 1. Parsing
 
-- [ ] 1.1 Script type for every input and output: Esplora `scriptpubkey_type`; Haskoin from `pkscript` (P2PK, multisig, OP_RETURN, else nonstandard); BlockCypher `script_type` (check one live P2PK output for a derived address). `_in_pairs` / `_out_pairs` yield `script:<type>` for address-less entries with value > 0. Verify: fixtures of tx `f4184fc5…` (P2PK out), `ea44e972…` (P2PK in), a bare-multisig and a valued OP_RETURN output, in Esplora and Haskoin shape.
+- [x] 1.1 Script type for every input and output: Esplora `scriptpubkey_type`; Haskoin from `pkscript` (P2PK, multisig, OP_RETURN, else nonstandard); BlockCypher `script_type` (check one live P2PK output for a derived address). `_in_pairs` / `_out_pairs` yield `script:<type>` for address-less entries with value > 0. Verify: fixtures of tx `f4184fc5…` (P2PK out), `ea44e972…` (P2PK in), a bare-multisig and a valued OP_RETURN output, in Esplora and Haskoin shape.
 - [ ] 1.2 `transfers()`: shares and fee over all inputs and outputs; rows to and from `script:<type>` with `kind` `script` and `script_type`; a spend that pays only script outputs still makes rows. Verify: selftest, where the received and sent sums of the fixtures equal the chain's figures and `fee_share` equals the real fee.
 
 ## 2. Views and store

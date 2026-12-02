@@ -17487,6 +17487,63 @@ finally:
     dom272._reset()
     labels._KNOWN.clear()
 
+section("273. Inputs and outputs without an address carry their script type on every backend (fix-addressless-scripts 1.1)")
+from chainrecon.fetchers import bitcoin as bt273
+PK273 = "41" + "04" + "ae" * 64 + "ac"                       # 65-byte key push, OP_CHECKSIG
+PKC273 = "21" + "02" + "11" * 32 + "ac"                      # compressed key
+MS273 = "51" + "21" + "02" + "22" * 32 + "21" + "03" + "33" * 32 + "52ae"   # 1-of-2 bare multisig
+check("pkscript types: P2PK (both key sizes), multisig, OP_RETURN, nonstandard, P2PKH is not P2PK",
+      [bt273._script_type(x) for x in (PK273, PKC273, MS273, "6a0548656c6c6f", "ac", "zz",
+                                       "76a914" + "00" * 20 + "88ac")]
+      == ["p2pk", "p2pk", "multisig", "op_return", "nonstandard", "nonstandard", "nonstandard"])
+# Esplora's shape of tx ea44e972… (block 92,240): Hal Finney's 10 BTC P2PK output into 15kDh…
+ESP273 = {"txid": "ea44e972", "status": {"block_time": 1290000000},
+          "vin": [{"prevout": {"scriptpubkey_type": "p2pk", "value": 1000000000}}],
+          "vout": [{"scriptpubkey_type": "p2pkh", "scriptpubkey_address": "15kDhRAcpgsugmh6mQsTcCHdvbsuYncEEV",
+                    "value": 1000000000}]}
+ESP2_273 = {"txid": "mixed", "status": {"block_time": 1},
+            "vin": [{"prevout": {"scriptpubkey_type": "p2pkh", "scriptpubkey_address": "1A", "value": 100}}],
+            "vout": [{"scriptpubkey_type": "p2pk", "value": 10}, {"scriptpubkey_type": "multisig", "value": 20},
+                     {"scriptpubkey_type": "op_return", "value": 5}, {"scriptpubkey_type": "op_return", "value": 0},
+                     {"scriptpubkey_type": "unknown", "value": 7},
+                     {"scriptpubkey_type": "p2pkh", "scriptpubkey_address": "1B", "value": 50}]}
+check("Esplora: a P2PK input is script:p2pk with its value",
+      list(bt273._in_pairs(ESP273)) == [("script:p2pk", 10.0)])
+check("Esplora outputs: p2pk, multisig, valued OP_RETURN, unknown → nonstandard; a 0-value memo makes no pair",
+      list(bt273._out_pairs(ESP2_273)) == [("script:p2pk", 1e-07), ("script:multisig", 2e-07),
+                                           ("script:op_return", 5e-08), ("script:nonstandard", 7e-08),
+                                           ("1B", 5e-07)])
+check("scripts=False keeps the address-only view (clusters, pool payout match)",
+      list(bt273._in_pairs(ESP273, scripts=False)) == [] and
+      list(bt273._out_pairs(ESP2_273, scripts=False)) == [("1B", 5e-07)])
+check("a coinbase input is never a script party",
+      list(bt273._in_pairs({"vin": [{"is_coinbase": True, "prevout": None}]})) == [])
+HK273 = {"txid": "ea44e972", "time": 1290000000, "block": {"height": 92240},
+         "inputs": [{"coinbase": False, "address": None, "pkscript": PK273, "value": 1000000000}],
+         "outputs": [{"address": "bitcoincash:qq6qel8luq57dy6lfe89swdzla0jn3a9wycks5zchg", "value": 1000000000,
+                      "pkscript": "76a914340cfcffe029e6935f4e4e5839a2ff5f29c7a57188ac"},
+                     {"address": None, "pkscript": MS273, "value": 3},
+                     {"address": None, "pkscript": "6a0548656c6c6f", "value": 0}]}
+hk273 = bt273._from_haskoin(HK273)
+check("Haskoin: the P2PK input and the multisig output get their type from pkscript; the memo stays op_return",
+      list(bt273._in_pairs(hk273)) == [("script:p2pk", 10.0)]
+      and [o.get("scriptpubkey_type") for o in hk273["vout"]] == [None, "multisig", "op_return"]
+      and list(bt273._out_pairs(hk273))[1:] == [("script:multisig", 3e-08)])
+BC273 = {"hash": "x", "confirmed": "2010-11-01T00:00:00Z",
+         "inputs": [{"addresses": ["12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S"], "script_type": "pay-to-pubkey",
+                     "output_value": 5000000000}, {"addresses": None, "script_type": "pay-to-multi-pubkey-hash",
+                                                    "output_value": 4}],
+         "outputs": [{"addresses": ["1Q2TWHE3GMdB6BZKafqwxXtWAWgFt5Jvm3"], "script_type": "pay-to-pubkey",
+                      "value": 1000000000}, {"addresses": None, "script_type": "nonstandard", "value": 6},
+                     {"addresses": None, "script_type": "null-data", "value": 0, "data_hex": "00"}]}
+bc273 = bt273._from_blockcypher(BC273)
+check("BlockCypher: a P2PK entry keeps the derived address BlockCypher indexes it under; one with no address gets its type",
+      list(bt273._in_pairs(bc273)) == [("12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S", 50.0), ("script:multisig", 4e-08)]
+      and list(bt273._out_pairs(bc273)) == [("1Q2TWHE3GMdB6BZKafqwxXtWAWgFt5Jvm3", 10.0), ("script:nonstandard", 6e-08)]
+      and bc273["vout"][2]["scriptpubkey_type"] == "null-data")
+check("is_script tells the sentinel from an address",
+      bt273.is_script("script:p2pk") and not bt273.is_script("1B") and not bt273.is_script(None))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
