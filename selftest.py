@@ -15681,7 +15681,7 @@ try:
     tags238 = c238.execute("SELECT dest_tag, source_tag FROM transfers WHERE chain='xrp' AND tx_hash='S1'").fetchone()
     ver238 = c238.execute("PRAGMA user_version").fetchone()[0]
     c238.close()
-    check("tags are stored in their own columns (store v20)", tags238 == (568854578, 9) and ver238 == 20,
+    check("tags are stored in their own columns (store v20)", tags238 == (568854578, 9) and ver238 >= 20,
           str((tags238, ver238)))
     chains.OFFLINE = True
     off238 = chains.transfers(ME237, "xrp")
@@ -15717,16 +15717,16 @@ try:
     store238._conn().close()
     c238 = sqlite238.connect(old238)
     c238.execute("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) "
-                 "VALUES ('k','btc','h','a','b',1.0,'BTC',5)")
+                 "VALUES ('k','eth','h','a','b',1.0,'ETH',5)")
     c238.execute("PRAGMA user_version=19")
     c238.commit()
     c238.close()
     store238._conn().close()
     c238 = sqlite238.connect(old238)
-    kept238 = c238.execute("SELECT count(*) FROM transfers WHERE chain='btc'").fetchone()[0]
+    kept238 = c238.execute("SELECT count(*) FROM transfers WHERE chain='eth'").fetchone()[0]
     ver238 = c238.execute("PRAGMA user_version").fetchone()[0]
     c238.close()
-    check("the v20 upgrade touches no other chain's rows", kept238 == 1 and ver238 == 20, str((kept238, ver238)))
+    check("the v20 upgrade touches no other chain's rows", kept238 == 1 and ver238 >= 20, str((kept238, ver238)))
     check("XRP is priced by CoinGecko id 'ripple'", prices238._COINGECKO_NATIVE.get("xrp") == "ripple")
     rl238 = assets238.resolve_asset("rlusd", "xrp")["contract"]
     p238 = prices238.token_prices([{"contract": rl238, "symbol": "RLUSD"},
@@ -17665,6 +17665,62 @@ try:
 finally:
     chains.USE_STORE = store275
     for n, f in saved275.items():
+        setattr(bitcoin, n, f)
+
+section("276. Store v21 re-reads UTXO histories; script rows keep kind and type offline and in /api/transfers (fix-addressless-scripts 2.2)")
+import tempfile as tempfile276, sqlite3 as sqlite276
+from pathlib import Path as Path276
+from chainrecon import store as store276, webapp as webapp276
+real276 = store276.DB_PATH
+dir276 = Path276(tempfile276.mkdtemp())
+saved276 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs", "stats")}
+store276u, off276 = chains.USE_STORE, chains.OFFLINE
+try:
+    store276.DB_PATH = dir276 / "v20.sqlite"
+    store276._conn().close()
+    c276 = sqlite276.connect(store276.DB_PATH)
+    c276.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) VALUES (?,?,?,?,?,?,?,?)",
+                     [(f"k{c}", c, "h", "a", "b", 1.0, "X", 5) for c in ("btc", "ltc", "bch", "doge", "eth", "tron")])
+    c276.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES (?,?,?,?,?,?)",
+                     [(c, "a", "", 1_800_000_000, 1, 1) for c in ("btc", "ltc", "bch", "doge", "eth")])
+    c276.execute("PRAGMA user_version=20")
+    c276.commit(); c276.close()
+    store276._conn().close()
+    c276 = sqlite276.connect(store276.DB_PATH)
+    left276 = sorted(r[0] for r in c276.execute("SELECT chain FROM transfers"))
+    fet276 = sorted(r[0] for r in c276.execute("SELECT chain FROM fetched"))
+    ver276 = c276.execute("PRAGMA user_version").fetchone()[0]
+    c276.close()
+    check("v20 → v21: btc, ltc, bch, doge rows and fetch records dropped, others kept",
+          left276 == ["eth", "tron"] and fet276 == ["eth"] and ver276 == 21, str((left276, fet276, ver276)))
+    store276.DB_PATH = dir276 / "new.sqlite"
+    bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H274 if address == ME274 else []
+    rows276 = bitcoin.transfers(ME274, 100)
+    store276.save("btc", ME274, rows276)
+    back276 = store276.load("btc", ME274)
+    sc276 = sorted((r["from"], r["to"], r.get("kind"), r.get("script_type")) for r in back276 if r.get("kind"))
+    check("stored script rows come back with kind script and their type",
+          sc276 == sorted([("script:p2pk", ME274, "script", "p2pk"), ("script:p2pk", ME274, "script", "p2pk"),
+                           (ME274, "script:p2pk", "script", "p2pk"), (ME274, "script:multisig", "script", "multisig")])
+          and len(back276) == len(rows276), str(sc276))
+    chains.USE_STORE, chains.OFFLINE = True, True
+    if hasattr(chains, "_READS"):
+        chains._READS.clear()
+    bitcoin.raw_txs = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network read offline"))
+    j276 = webapp276.create_app().test_client().get(f"/api/transfers?address={ME274}&chain=btc&per_page=50").get_json()
+    items276 = j276.get("rows") or j276.get("items") or []
+    sc276b = sorted((x.get("kind"), x.get("script_type"), x.get("counterparty"), x.get("script_output"))
+                    for x in items276 if x.get("kind") == "script")
+    check("/api/transfers offline: script rows with kind, script_type, no counterparty, their wording",
+          sc276b == sorted([("script", "p2pk", "", "From P2PK outputs"), ("script", "p2pk", "", "From P2PK outputs"),
+                            ("script", "p2pk", "", "Paid to P2PK outputs"),
+                            ("script", "multisig", "", "Paid to bare multisig outputs")]),
+          f"{list(j276)[:6]} {sc276b}")
+finally:
+    store276.DB_PATH = real276
+    chains.USE_STORE, chains.OFFLINE = store276u, off276
+    for n, f in saved276.items():
         setattr(bitcoin, n, f)
 
 print("\n" + "=" * 72)

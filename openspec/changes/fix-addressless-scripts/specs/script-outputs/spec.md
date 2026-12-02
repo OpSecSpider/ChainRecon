@@ -20,7 +20,7 @@ On UTXO chains (btc, ltc, bch, doge), an input or output with a value above zero
 - **THEN** no row is made for that output, and THORChain or Chainflip marks are read as before
 
 ### Requirement: Script rows reconcile and are not payments
-Script rows SHALL count in balances, the local store, `verify`, CSV and `GET /api/transfers` (with `kind` and `script_type`), and SHALL NOT make `script:<type>` a counterparty, a trace or graph node, a cluster member or a funder. Profiles and the web side panel SHALL list them on their own line per type and direction. Funder search SHALL say the first funds came from an output without an address when the earliest incoming row is a script row.
+Script rows SHALL count in balances, the local store, `verify` and `GET /api/transfers` (with `kind` and `script_type`), and SHALL NOT make `script:<type>` a counterparty, a trace or graph node (so not a row of the CSV edge list either), a cluster member or a funder. Profiles and the web side panel SHALL list them on their own line per type and direction. Funder search SHALL say the first funds came from an output without an address when the earliest incoming row is a script row.
 
 #### Scenario: Verify an address funded from P2PK outputs
 - **WHEN** `chainrecon verify 15kDhRAcpgsugmh6mQsTcCHdvbsuYncEEV --chain btc` runs with the full history read
