@@ -17,4 +17,4 @@
 
 ## Workflow follow-up
 
-- Archive, sync specs, merge into `main` and push when the owner asks.
+- [x] Archive, sync specs, merge into `main` and push when the owner asks.
