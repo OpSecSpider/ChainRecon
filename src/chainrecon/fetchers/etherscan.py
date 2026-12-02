@@ -7,6 +7,10 @@ Etherscan's free plan does not cover every chain: BNB Chain, Base and Optimism
 need a paid plan. Etherscan says so in an error, which used to pass for an
 empty history — a wallet there looked untouched. Now any error Etherscan
 returns is raised (and never cached); only "No transactions found" is empty.
+
+Avalanche is read from Routescan's keyless Etherscan-compatible API instead
+(config.ROUTESCAN_CHAINS, add-avalanche-chain): same parameters, same answers,
+no chainid and no key sent, 2 requests a second and 10,000 a day per IP.
 """
 import json
 import sqlite3
@@ -68,6 +72,77 @@ def _failed(data: dict) -> bool:
 
 MIN_INTERVAL = 0.22        # the free plan allows 5 calls a second
 _last_call = 0.0
+MIN_INTERVAL_ROUTESCAN = 0.5   # Routescan keyless: 2 calls a second
+_last_routescan = 0.0
+RETRIES = 4
+
+
+def source_name(chain: str) -> str:
+    """The service a chain's EVM data comes from, for notes and errors."""
+    return "Routescan (api.routescan.io)" if chain in config.ROUTESCAN_CHAINS else "Etherscan"
+
+
+def _daily_limit(text: str) -> bool:
+    t = text.lower()
+    return any(w in t for w in ("daily", "per day", "/day", "day limit", "calls/day"))
+
+
+def _routescan(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
+               _tries: int = 0) -> dict:
+    """One Routescan request (decisions 2-3): the Etherscan params without chainid or key.
+    429 and "rate limit" answers are retried; a daily limit is raised at once. Errors
+    are never cached."""
+    url = config.ROUTESCAN_CHAINS[chain]
+    where = source_name(chain)
+    key = f"{chain}:" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
+    from chainrecon.fetchers import http
+    cached = None if (http.FRESH or not cache) else _cache_get(key, cache_age)
+    if cached is not None and not _failed(cached):
+        return cached
+
+    def spent() -> EtherscanError:
+        return EtherscanError(
+            f"{where} daily limit for keyless use is spent (10,000 calls a day per IP). Wait for "
+            f"it to refill; ChainRecon cannot read {chain} until then — it is not that the "
+            "wallet is empty.")
+
+    global _last_routescan
+    wait = MIN_INTERVAL_ROUTESCAN - (time.time() - _last_routescan)
+    if wait > 0:
+        time.sleep(wait)
+    _last_routescan = time.time()
+    try:
+        resp = requests.get(url, params=params, timeout=30)
+        code = getattr(resp, "status_code", 200)
+        if code == 429:
+            text = getattr(resp, "text", "") or ""
+            if _daily_limit(text):
+                raise spent()
+            if _tries < RETRIES:
+                try:
+                    after = float((getattr(resp, "headers", None) or {}).get("Retry-After", 0))
+                except ValueError:
+                    after = 0.0
+                time.sleep(max(after, 1 + _tries))
+                return _routescan(chain, params, cache_age, cache, _tries + 1)
+            raise EtherscanError(
+                f"{where} rate limit reached (HTTP 429 after {RETRIES} retries). Wait a little, "
+                f"or lower --depth/--branching; the wallet on {chain} is not empty.")
+        resp.raise_for_status()
+        data = resp.json()
+    except (requests.RequestException, ValueError) as e:
+        raise EtherscanError(config.redact(f"{where} request failed: {e}")) from None
+    if _failed(data):
+        said = str(data.get("result") or data.get("message") or "")
+        if _daily_limit(said):
+            raise spent()
+        if "rate limit" in said.lower() and _tries < RETRIES:
+            time.sleep(1 + _tries)
+            return _routescan(chain, params, cache_age, cache, _tries + 1)
+        raise EtherscanError(f"{where} answered: {said}")
+    if cache:
+        _cache_put(key, data)
+    return data
 
 
 def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int = 0,
@@ -76,6 +151,8 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
     (pool event pages: large, and stored in their own table instead)."""
     if chain not in config.CHAINS:
         raise EtherscanError(f"unsupported chain '{chain}'. Options: {list(config.CHAINS)}")
+    if chain in config.ROUTESCAN_CHAINS:
+        return _routescan(chain, params, cache_age, cache)
     if not config.ETHERSCAN_API_KEY:
         raise EtherscanError(
             "No API key. Get a free one at https://etherscan.io/myapikey "

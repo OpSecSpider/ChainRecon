@@ -54,6 +54,13 @@ CHAINS = {
     # add-avalanche-chain: read through Routescan, not Etherscan (checked live 2026-12-01)
     "avalanche": 43114,
 }
+# EVM chains read from Routescan's keyless Etherscan-compatible API instead of
+# Etherscan (Avalanche: paid-only on Etherscan V2). Same parameters and answers; no
+# chainid and no key are sent; 2 requests a second and 10,000 a day per IP keyless
+# (docs.routescan.io, read 2026-12-01). add-avalanche-chain decision 2.
+ROUTESCAN_CHAINS = {
+    "avalanche": "https://api.routescan.io/v2/network/mainnet/evm/43114/etherscan/api",
+}
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
 PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}
 # on the free plan, but every free key shares one daily allowance per chain; once

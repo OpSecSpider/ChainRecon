@@ -30,7 +30,8 @@ from chainrecon import trace as trace_mod
 from chainrecon.labels import audit, labels
 
 SOURCES = {"btc": "mempool.space", "tron": "TronGrid", "sol": "Solana JSON-RPC",
-           "ton": "toncenter", "xrp": "XRP Ledger JSON-RPC"}
+           "ton": "toncenter", "xrp": "XRP Ledger JSON-RPC",
+           "avalanche": "Routescan (Etherscan-compatible API)"}
 
 
 def _now() -> str:

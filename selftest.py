@@ -16736,6 +16736,112 @@ check("the web picker offers avalanche and links to snowtrace.io",
       '<option value="avalanche">avalanche</option>' in html258
       and "avalanche:'https://snowtrace.io'" in html258 and "avalanche:'https://snowtrace.io/tx/'" in html258)
 
+
+section("259. Avalanche through Routescan: keyless, no chainid, paced, limits are errors (add-avalanche-chain 1.2)")
+from chainrecon import config as cfg259, cli as cli259, report as rep259
+from chainrecon.fetchers import etherscan as es259
+import io as io259, contextlib as cl259
+
+
+class Resp259:
+    def __init__(self, data=None, code=200, text="", headers=None):
+        self._data, self.status_code, self.text, self.headers = data, code, text, headers or {}
+
+    def json(self):
+        if self._data is None:
+            raise ValueError("no json")
+        return self._data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise es259.requests.HTTPError(f"{self.status_code} error")
+
+
+CALLS259, QUEUE259, SLEPT259 = [], [], []
+def get259(url, params=None, timeout=None, **kw):
+    CALLS259.append((url, dict(params or {})))
+    return QUEUE259.pop(0) if QUEUE259 else Resp259({"status": "1", "message": "OK", "result": []})
+state259 = (es259.requests.get, cfg259.ETHERSCAN_API_KEY, es259.time.sleep)
+es259.requests.get, es259.time.sleep = get259, (lambda s: SLEPT259.append(s))
+try:
+    cfg259.ETHERSCAN_API_KEY = "SECRETKEY259xyz"
+    ok259 = Resp259({"status": "1", "message": "OK", "result": [{"hash": "0xa"}]})
+    QUEUE259[:] = [ok259]
+    got259 = es259._call("avalanche", {"module": "account", "action": "txlist", "address": "0x" + "59" * 20,
+                                       "page": "1", "offset": "1000"}, cache=False)
+    url259, q259 = CALLS259[-1]
+    check("an Avalanche request goes to api.routescan.io's chain-43114 Etherscan API",
+          url259 == "https://api.routescan.io/v2/network/mainnet/evm/43114/etherscan/api" and got259["result"] == [{"hash": "0xa"}],
+          url259)
+    check("with an Etherscan key set, neither the key nor chainid is sent to Routescan",
+          "apikey" not in q259 and "chainid" not in q259 and "SECRETKEY259xyz" not in repr(q259) and q259["action"] == "txlist",
+          repr(q259))
+    cfg259.ETHERSCAN_API_KEY = ""
+    n259 = len(CALLS259)
+    es259._call("avalanche", {"module": "account", "action": "balance", "address": "0x" + "59" * 20}, cache=False)
+    check("Avalanche is read without ETHERSCAN_API_KEY", len(CALLS259) == n259 + 1)
+    try:
+        es259._call("eth", {"module": "account", "action": "balance", "address": "0x" + "59" * 20}, cache=False)
+        err259 = ""
+    except es259.EtherscanError as e:
+        err259 = str(e)
+    check("an Etherscan chain without the key still stops before any request",
+          "ETHERSCAN_API_KEY" in err259 and len(CALLS259) == n259 + 1, err259)
+
+    SLEPT259.clear()
+    QUEUE259[:] = [Resp259(None, 429, "Too Many Requests", {"Retry-After": "3"}), ok259]
+    got259 = es259._call("avalanche", {"module": "account", "action": "txlist", "address": "0x" + "5a" * 20}, cache=False)
+    check("HTTP 429 is retried, honouring Retry-After", got259["result"] == [{"hash": "0xa"}] and 3.0 in SLEPT259, repr(SLEPT259))
+    QUEUE259[:] = [Resp259(None, 429, "Too Many Requests")] * 5
+    try:
+        es259._call("avalanche", {"module": "account", "action": "txlist", "address": "0x" + "5b" * 20}, cache=False)
+        err259 = ""
+    except es259.EtherscanError as e:
+        err259 = str(e)
+    check("a 429 that does not clear names Routescan and says the wallet is not empty",
+          "Routescan (api.routescan.io) rate limit reached" in err259 and "not empty" in err259, err259)
+
+    p259 = {"module": "account", "action": "txlist", "address": "0x" + "5c" * 20, "page": "1"}
+    QUEUE259[:] = [Resp259({"status": "0", "message": "NOTOK", "result": "Max calls per day limit reached"})]
+    n259 = len(CALLS259)
+    try:
+        es259._call("avalanche", p259)
+        err259 = ""
+    except es259.EtherscanError as e:
+        err259 = str(e)
+    check("a daily-limit answer is raised at once: Routescan, keyless daily limit, not an empty wallet",
+          "daily limit for keyless use is spent" in err259 and "not that the wallet is empty" in err259
+          and len(CALLS259) == n259 + 1, err259)
+    QUEUE259[:] = [ok259]
+    got259 = es259._call("avalanche", p259)
+    check("the limit answer was not cached: the next call asks again and its answer is used",
+          len(CALLS259) == n259 + 2 and got259["result"] == [{"hash": "0xa"}])
+    es259._call("avalanche", p259)
+    check("a good Routescan answer is cached under the chain and params (no second request)", len(CALLS259) == n259 + 2)
+    QUEUE259[:] = [Resp259(None, 429, "You have exceeded 10000 calls/day")]
+    try:
+        es259._call("avalanche", {"module": "account", "action": "txlist", "address": "0x" + "5d" * 20}, cache=False)
+        err259 = ""
+    except es259.EtherscanError as e:
+        err259 = str(e)
+    check("an HTTP 429 that names the daily limit is not retried", "daily limit" in err259, err259)
+    check("Routescan requests are spaced 0.5 s apart (2 a second)", es259.MIN_INTERVAL_ROUTESCAN == 0.5)
+finally:
+    es259.requests.get, cfg259.ETHERSCAN_API_KEY, es259.time.sleep = state259
+
+out259 = io259.StringIO()
+with cl259.redirect_stdout(out259):
+    cli259.console.file = out259
+    try:
+        cli259.chains()
+    finally:
+        cli259.console.file = sys.stdout
+txt259 = out259.getvalue()
+check("`chainrecon chains` lists avalanche under Routescan, not under the Etherscan key",
+      "Routescan, no API key needed" in txt259 and "avalanche  chainid 43114" in txt259
+      and txt259.index("avalanche") > txt259.index("Routescan"), txt259)
+check("reports name Routescan as Avalanche's data source", rep259.SOURCES["avalanche"].startswith("Routescan"))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
