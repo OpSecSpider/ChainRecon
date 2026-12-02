@@ -12,7 +12,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 Live check: `chainrecon verify 15kDhRAcpgsugmh6mQsTcCHdvbsuYncEEV --chain btc` is VERIFIED (received 104.63018456), plus the BCH address of 2026-12-01 if it can be found again. Write the result in HANDOFF.md.
+- [x] 3.1 Live check: `chainrecon verify 15kDhRAcpgsugmh6mQsTcCHdvbsuYncEEV --chain btc` is VERIFIED (received 104.63018456), plus the BCH address of 2026-12-01 if it can be found again. Write the result in HANDOFF.md.
 - [ ] 3.2 Docs: README (verify, rows without an address), architecture (store v21), `ЛОКАЛЬНІ-ЗМІНИ.md` with 4.4 and 4.1 closed and the reason. Full checks: selftest offline with no keys, 0 failed; `openspec validate fix-addressless-scripts --strict`; `openspec validate --specs --strict`.
 
 ## Workflow follow-up
