@@ -2,7 +2,9 @@
 
 Branch `feat/bch-chain` off main 0ebc331. Phase-4 item 4.9, fifth change: Bitcoin Cash, read keyless from Haskoin.
 
-State: approved 2026-12-01 ("Так, починай"). Done: 1.1 648dec9, 1.2 8618b37, 1.3 c58adf8, 2.1 1020cd8, 2.2 5f34fd5, 3.1 (this commit). Nothing pushed.
+State: approved 2026-12-01 ("Так, починай"). All tasks done: 1.1 648dec9, 1.2 8618b37, 1.3 c58adf8, 2.1 1020cd8, 2.2 5f34fd5, 3.1 9e0beca, 3.2 5c77e82, 3.3 the last commit. Nothing pushed.
+
+Checks: selftest 2268/0 with no keys set (sections 266–271), `openspec validate add-bch-chain --strict`, specs 29/29, `labels audit` clean. Next: archive (new spec bch-history; network-access 'Known hosts only' gains api.haskoin.com; address-clusters adds Bitcoin Cash), merge into main and push on the owner's word.
 
 ## Live (2026-12-01, keyless)
 
