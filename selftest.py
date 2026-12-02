@@ -16873,6 +16873,18 @@ hit260 = lab260.lookup("0x9f8c163cba728e99993abe7495f06c0a3c8ac8b9")
 check("Binance's busy C-Chain hot wallet 0x9f8c…c8b9 is found as a Binance reserve wallet",
       bool(hit260) and hit260["type"] == "exchange" and "Avalanche" in hit260.get("source", ""), str(hit260))
 
+
+section("261. A token called AVAX on Avalanche is a counterfeit (add-avalanche-chain 3.1, seen live)")
+from chainrecon import spam as spam261, assets as assets261
+check("the 'AṾAX' token (symbol AVAX) sent to a Binance reserve wallet on the C-Chain is hidden as a counterfeit",
+      spam261.verdict("avalanche", "0x6feac4d63bb8c91be09d0b1f536632b2fe3c53da", "AVAX", "AṾAX")
+      == "counterfeit AVAX (the coin itself is not a token)")
+check("WAVAX (the wrapped coin) is not called a counterfeit",
+      spam261.verdict("avalanche", "0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7", "WAVAX", "Wrapped AVAX") is None)
+check("a token called AVAX on another chain is not judged by Avalanche's coin",
+      spam261.verdict("arbitrum", "0x" + "61" * 20, "AVAX", "Avalanche") is None)
+check("--asset avax means the native coin", assets261.resolve_asset("avax", "avalanche") is None)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

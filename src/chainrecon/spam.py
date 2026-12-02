@@ -57,7 +57,10 @@ _HANDLE = re.compile(r"(^|\s)@[a-z0-9_]{4,}", re.I)
 _BAIT = re.compile(r"\b(claim|unlock|airdrop|reward|voucher|visit|bonus|giveaway)\b", re.I)
 
 # a token named after the chain's own coin is never that coin
-_NATIVE = {"eth": "ETH", "tron": "TRX", "ton": "TON", "xrp": "XRP"}
+_NATIVE = {"eth": "ETH", "tron": "TRX", "ton": "TON", "xrp": "XRP",
+           # AVAX has no token contract (WAVAX is the wrapped one); seen live 2026-12-01:
+           # "AṾAX" with symbol AVAX airdropped to a Binance reserve wallet (add-avalanche-chain 3.1)
+           "avalanche": "AVAX"}
 
 
 def plain(text: str) -> str:
