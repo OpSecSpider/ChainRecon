@@ -887,6 +887,17 @@ token's transfers too and keeps each move once, compared at the token's
 precision (USDT0 events carry 6 decimals, native values 18); `tokens` does
 not list the coin a second time.
 
+Polygon's POL is also a token at the system contract 0x…1010. A `transfer()`
+call on that contract with the POL as transaction value shows in the native
+lists as two halves (sender → 0x…1010, then 0x…1010 → receiver), so the trail
+used to stop at the contract. Native history on Polygon reads the contract's
+token transfers too and puts the real move (sender → receiver) in place of the
+two halves. On Abstract every ETH move is also an event of the L2BaseToken
+0x…800a; the native lists already hold every move, so that contract is just
+left out of `tokens`. Native histories stored before this fix keep the halves
+until read again with `--refresh`; `tokens` leaves the coin contracts out of
+stored rows at once.
+
 ### THORChain swaps (cross-chain links)
 
 THORChain swaps coins between chains through its own vaults: a deposit on one
