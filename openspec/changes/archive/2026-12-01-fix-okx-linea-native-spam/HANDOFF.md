@@ -71,3 +71,5 @@ Seen, not fixed: Polygon's `0x…1010` POL events show up in the all-token histo
 - Celo: not run, Etherscan's shared Celo/Linea quota was spent until 2026-12-02 00:00 UTC; the CELO contract case is in selftest 263 and was checked on chain in add-free-evm-chains.
 
 Seen, not fixed: on Polygon and Abstract the coin's own token contract shows in `tokens` as a token next to the native balance (as on Celo before add-free-evm-chains decision 6) — a separate change if wanted.
+
+Archived 2026-12-01: address-labels ('OKX network names are all mapped') and evm-history ('A token named after its chain's coin is a counterfeit') synced; specs 29/29.
