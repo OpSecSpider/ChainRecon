@@ -462,6 +462,7 @@ server only reads cases, it never writes them.
 chainrecon case export ronin                       # ronin-case.html, .json (+ .pdf with the pdf extra)
 chainrecon case export ronin --graph 2 --group entity
 chainrecon case export ronin --graph 1 --format graphml   # one step graph for Gephi, yEd, Maltego
+chainrecon case patterns ronin                     # flow patterns in the step graphs (leads, not labels)
 ```
 
 `case export` turns the case into a file to hand over: its addresses with label,
@@ -887,6 +888,43 @@ of listing strangers.
 
 On the Ronin bridge exploiter this finds the 18 laundering wallets it set up
 with 1,000–3,300 ETH each in April 2022; from any one of them, its 17 siblings.
+
+### Flow patterns: fan-out, fan-in, cycles (heuristic)
+
+```bash
+chainrecon profile ADDRESS --chain btc      # the address's own fans
+chainrecon trace ADDRESS --chain eth        # fans of every expanded address, cycles on the drawing
+chainrecon case patterns my-case            # the same over a case's saved step graphs
+```
+
+Layering has shapes. ChainRecon names five of them, with the definitions of
+IBM's AML-Data paper (Altman et al., NeurIPS 2023) and thresholds of its own,
+printed with each result:
+
+| Pattern | What it means here |
+|---|---|
+| `fan-out` | one address pays at least 5 different addresses within 24 hours |
+| `fan-in` | at least 5 different addresses pay one address within 24 hours |
+| `gather-scatter` | a fan-in, then within 24 hours a fan-out of at least half its value |
+| `scatter-gather` | at least 3 recipients of one address pay one other address within 24 hours of receiving |
+| `cycle` | payments in time order come back to their first sender through 2–6 addresses within 7 days |
+
+Each comes with its addresses, time span, value, transactions and a confidence
+(`low`, `medium`, `high`). On the DMM Bitcoin hack address `trace` shows
+"fan-out: 10 recipients in 1 min, 4,502.89 BTC". The trace tree gets a *Flow
+patterns* block, the web page lists them under the graph and in node tooltips,
+case files and reports have a *Flow patterns* part, and graph exports a
+`patterns` node attribute (CSV: `from_patterns`, `to_patterns`).
+
+They are leads, not findings about an owner. Payroll, airdrops, a shop, refunds
+and someone moving coins between their own wallets look the same. A pattern
+never gives an address a label or risk points and never changes where a trace
+goes. An exchange, mixer, bridge, DEX or other service with a label is never the
+centre of a pattern, since fanning in and out is its business; the output says
+how many were skipped. Nothing extra is read: patterns come from the transfers
+the command has already read, without noise rows (dust, fake tokens) or CoinJoin
+rounds. Scatter-gathers and cycles in a trace use only the drawn addresses, so
+what is named can be seen on the graph.
 
 ### Cross-chain tracing (bridges)
 
@@ -1657,8 +1695,9 @@ openspec/          # specs and change history
   RolodETH is not imported: it stopped in 2023 and its sources are Etherscan
   labels, lists already imported, and NFT minters and DAO voters (not who controls
   an address).
-- IBM AML-Data (synthetic laundering patterns, CDLA-Sharing) as test data, once
-  ChainRecon has a fan-in / fan-out / cycle detector.
+- IBM AML-Data (synthetic laundering patterns, CDLA-Sharing) as a benchmark for
+  the flow-pattern detector; the files are on Kaggle behind a login and are
+  downloaded by hand. Bipartite and stack patterns are not detected yet.
 - Block rewards on Litecoin and Dogecoin.
 - CashFusion detection on Bitcoin Cash, if cases need it.
 - More chains: Gnosis (Etherscan wants a paid plan, and its

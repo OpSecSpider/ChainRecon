@@ -19,8 +19,8 @@
 
 ## 4. Docs and checks
 
-- [ ] 4.1 README (flow patterns, what each means, that they are leads; roadmap line for IBM AML-Data updated), `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
-- [ ] 4.2 Full checks: `python3 selftest.py` in a scratch venv with `.[web,pdf,labels]` (0 failed), `openspec validate add-flow-patterns --strict`, specs validate; HANDOFF.md current.
+- [x] 4.1 README (flow patterns, what each means, that they are leads; roadmap line for IBM AML-Data updated), `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
+- [x] 4.2 Full checks: `python3 selftest.py` in a scratch venv with `.[web,pdf,labels]` (0 failed), `openspec validate add-flow-patterns --strict`, specs validate; HANDOFF.md current.
 
 ## Workflow follow-up
 

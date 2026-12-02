@@ -22,6 +22,8 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
 
   heuristics.py — marks inferred links (never labels)
   coinjoin.py — recognises Bitcoin CoinJoin rounds (heuristic: coinjoin)
+  patterns.py — flow patterns over transfer rows: fan-out, fan-in, gather-scatter,
+                scatter-gather, cycle (heuristic: the pattern's name)
   cluster.py — transitive common-input clusters on UTXO chains, stored in
                transfers.sqlite and grown across runs (heuristic: common-input)
   mixers.py — custodial mixers (Blender.io, Sinbad, ChipMixer, Bitcoin Fog): the
@@ -149,7 +151,7 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   "listed by OFAC per …; not on the current list" (`bulk.sanctions_notes`).
 - **Heuristics.** `heuristics.py` names the inference methods (off-ramp forwarding,
   bridge timing, first funder, gas funding, common input, coinjoin, lightning-channel,
-  xmr-atomic-swap). Results of `offramp`,
+  xmr-atomic-swap, and the five flow patterns). Results of `offramp`,
   `funder`, `gascluster` and `bridges` carry `kind = "heuristic"` and `method`; they
   are worded "probably" / "likely" and never written to the label database.
 - **Local hide list.** `labels hide` writes `hidden_labels.json`; hidden imported
@@ -420,6 +422,23 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   only and forbid automated access and republishing, its rows cite no sources and
   no addresses; SlowMist Hacked has no API and states no terms.
 
+- **Flow patterns.** `patterns.detect(rows, centres, graph, is_service)` is pure: payment
+  rows (no `kind`, no `noise`, a timestamp, a positive value), grouped by symbol.
+  Fans: a sliding 24 h window per address with at least 5 distinct counterparties, the
+  densest reported; a fan-in followed within 24 h by a fan-out of at least half its
+  value is one `gather-scatter`. With `graph=True`: `scatter-gather` (3 recipients of v
+  pay one u within 24 h) and time-respecting `cycle` (2–6 addresses, 7 days, a DFS
+  bounded at 200,000 steps, then `cut`). `is_service` (label type exchange, mixer,
+  bridge, dex, service; THORChain router; Chainflip vault; mixer cluster) keeps
+  services out of every pattern, counted. Callers: `profile`/`investigate`/`/api/profile`
+  (`of_address` over the history read, noise marked by `steptrace.classify`); `trace`
+  and `build_graph` run inside `chains.recording()`, a context variable through which
+  `chains.flows` hands back the rows it read, so `of_graph` uses no extra read —
+  fans for expanded addresses, graph shapes for rows between drawn nodes; tree block,
+  findings (`type` `pattern`, risk 0), graph `patterns` and node `patterns`;
+  `casefile.graph_patterns` for stored step graphs (`case patterns`, `case export`).
+  Exports add `patterns` (GraphML/GEXF) and `from_patterns`/`to_patterns` (CSV, last).
+  The web page keeps them out of saved investigation files.
 - **CoinJoin on Bitcoin.** `coinjoin.detect(tx)` applies the published Dumplings
   rules (Whirlpool, Wasabi 1.x, Wasabi 2.x: confidence `high`; generic
   equal-output / JoinMarket-like: `medium`) to every Bitcoin transaction
