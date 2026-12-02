@@ -2411,6 +2411,32 @@ def case_export(name: str = CASE_ARG,
     console.print(f"[dim]SHA-256 of the JSON: {r['digest']} · nothing was fetched[/dim]")
 
 
+@case_app.command("patterns")
+def case_patterns(name: str = CASE_ARG,
+                  graph: List[int] = typer.Option([], "--graph", "-g", help="Graph number (repeat; default: all)")):
+    """Flow patterns (fan-out, fan-in, gather-scatter, scatter-gather, cycle) in the case's
+    step graphs — leads, not labels. Nothing is fetched."""
+    from chainrecon import case as case_mod, casefile
+    case = _case_call(case_mod.load, name)
+    chosen = _case_call(casefile._choose, case, graph or None)
+    if not chosen:
+        console.print("[dim]The case has no step graphs.[/dim]")
+        return
+    for g in chosen:
+        d = _case_call(casefile.graph_data, g)
+        console.print(Text(untrusted.plain(f"Graph {d['n']}" + (f" — {d['title']}" if d["title"] else "")
+                                           + f" ({d['chain']}, {d['transfers']} transfers)"), style="bold"))
+        pj = d["patterns"]
+        if not pj["items"]:
+            console.print("  [dim]No flow pattern found.[/dim]")
+        for x in pj["items"]:
+            console.print(Text(untrusted.plain(f"  ↳ {x['line']}"), style="magenta"))
+        for n in pj["notes"]:
+            console.print(Text(f"  {n}", style="dim"))
+    console.print("[dim]Leads, not labels: no address gets a label or risk points from a pattern. "
+                  "Nothing was fetched.[/dim]")
+
+
 @case_app.command("drop-graph")
 def case_drop_graph(name: str = CASE_ARG, n: int = typer.Argument(..., help="Graph number, as `case show` lists it")):
     """Remove a step graph from the case (the other numbers stay)."""

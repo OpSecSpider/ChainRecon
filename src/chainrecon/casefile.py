@@ -76,6 +76,16 @@ def _transfers(f: dict) -> List[dict]:
     return rows
 
 
+def graph_patterns(chain: str, rows: List[dict], drawn: List[str]) -> dict:
+    """The five flow patterns over a stored graph's transfers (spec flow-patterns): every
+    drawn address may be a centre. Local only — labels for services, no request."""
+    from chainrecon import patterns
+    norm = lambda a: chains.norm_addr(a or "", chain)
+    own = [dict(r, **{"from": norm(r.get("from")), "to": norm(r.get("to"))}) for r in rows]
+    return patterns.detect(own, centres={norm(a) for a in drawn}, graph=True,
+                           is_service=lambda a: patterns.is_service(a, chain))
+
+
 def graph_data(entry: dict, group: str = "none") -> dict:
     """One stored graph checked again, drawn, with facts for its drawn and summarised addresses."""
     try:
@@ -105,7 +115,14 @@ def graph_data(entry: dict, group: str = "none") -> dict:
             "chain": f["chain"], "asset": f["asset"], "seed": f["seed"], "saved": f.get("saved") or "",
             "addresses": r["addresses"], "transfers": r["transfers"], "steps": r["steps"],
             "fanout": f.get("fanout"), "group": group, "notes": dict(f.get("notes") or {}),
-            "facts": facts, "drawn": drawn, "summaries": summaries, "rows": _transfers(f)}
+            "facts": facts, "drawn": drawn, "summaries": summaries, "rows": _transfers(f),
+            "patterns": _patterns_json(graph_patterns(f["chain"], _transfers(f), addrs))}
+
+
+def _patterns_json(res: dict) -> dict:
+    from chainrecon import patterns, render
+    return dict(patterns.as_json(res, render.shorten), rules={m: patterns.describe({"method": m, "rule": r})
+                                                               for m, r in patterns.RULES.items()})
 
 
 def places(case: dict, numbers: Optional[List[int]] = None) -> List[dict]:
@@ -295,6 +312,7 @@ def _graph_html(g: dict, json_name: str) -> List[str]:
         P.append("<h3>Notes on addresses</h3><table><tr><th>address</th><th>note</th></tr>")
         P += [f"<tr><td>{_addr_link(a, c)}</td><td class='note'>{_e(t)}</td></tr>" for a, t in g["notes"].items()]
         P.append("</table>")
+    P += _patterns_html(g.get("patterns") or {})
     drawn_ids = [n["id"] for n in g["drawn"]["nodes"] if not n.get("sum") and not n.get("group")]
     grouped = [m for n in g["drawn"]["nodes"] if n.get("group") for m in n["group"]["members"]]
     P.append("<h3>Addresses on the graph</h3><table><tr><th>address</th><th>label</th><th>entity</th>"
@@ -331,6 +349,24 @@ def _graph_html(g: dict, json_name: str) -> List[str]:
     P.append("</table>")
     if len(rows) > MAX_ROWS:
         P.append(f"<p class='muted'>{len(rows) - MAX_ROWS} more transfers in {_e(json_name)}</p>")
+    return P
+
+
+PATTERNS_INTRO = ("Shapes of the flows on this graph (spec flow-patterns). Each is a lead, not an "
+                  "attribution: no address gets a label or risk points from it.")
+
+
+def _patterns_html(pj: dict) -> List[str]:
+    items, notes = pj.get("items") or [], pj.get("notes") or []
+    if not items and not notes:
+        return []
+    from chainrecon import heuristics
+    P = [f"<h3>Flow patterns</h3><p class='muted'>{_e(PATTERNS_INTRO)}</p>"]
+    for m in dict.fromkeys(p["method"] for p in items):
+        P.append(f"<p><span class='pill'>{_e(heuristics.tag(m))}</span> {_e(pj['rules'][m])}.</p>")
+    if items:
+        P.append("<ul>" + "".join(f"<li>{_e(p['line'])}</li>" for p in items) + "</ul>")
+    P += [f"<p class='muted'>{_e(n)}</p>" for n in notes]
     return P
 
 
@@ -655,6 +691,16 @@ def render_pdf(d: dict) -> bytes:
             for a, t in g["notes"].items():
                 mono(a, 7)
                 text("   " + t, 8)
+        pj = g.get("patterns") or {}
+        if pj.get("items") or pj.get("notes"):
+            text("Flow patterns", 10, True, 6)
+            text(PATTERNS_INTRO, 8)
+            for m in dict.fromkeys(x["method"] for x in pj.get("items") or []):
+                text(pj["rules"][m], 7.5, h=3.8)
+            for x in pj.get("items") or []:
+                text("   " + x["line"], 8, h=3.8)
+            for n in pj.get("notes") or []:
+                text(n, 7.5, h=3.8)
         for s in g["summaries"]:
             text(f"+{s['count']} addresses ({s['direction']} of {s['address'][:12]}..., {_amount(s['value'])} {s['symbol']})",
                  8.5, True)

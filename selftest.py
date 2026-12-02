@@ -17970,6 +17970,73 @@ try:
 finally:
     chains.transfers, prices.native_price, pat280.of_graph = saved280
 
+section("281. case patterns, case export and report case files list flow patterns; no label or risk (add-flow-patterns 2.3)")
+import json as json281, tempfile as tempfile281
+from pathlib import Path as Path281
+from chainrecon import case as case281, casefile as cf281, report as rep281
+S281, A281, B281 = "0x" + "d1" * 20, "0x" + "d2" * 20, "0x" + "d3" * 20
+
+
+def row281(i, frm, to, value, t):
+    return {"key": f"0x{i:064x}:{frm}:{to}::0", "hash": f"0x{i:064x}", "from": frm, "to": to, "value": value,
+            "symbol": "ETH", "timestamp": t, "counterparty": to, "cp_type": "unknown", "cp_label": None}
+
+
+F281 = {"chainrecon_steps": 2, "chain": "eth", "asset": "native", "seed": S281, "fanout": 20,
+        "saved": "2026-12-02T10:00:00Z", "notes": {},
+        "steps": [{"address": S281, "keys": [f"0x{1:064x}:{S281}:{A281}::0"], "edges": [row281(1, S281, A281, 10.0, 1_795_200_000)]},
+                  {"address": A281, "keys": [f"0x{2:064x}:{A281}:{B281}::0"], "edges": [row281(2, A281, B281, 9.0, 1_795_203_600)]},
+                  {"address": B281, "keys": [f"0x{3:064x}:{B281}:{S281}::0"], "edges": [row281(3, B281, S281, 8.0, 1_795_207_200)]}]}
+tmp281 = Path281(tempfile281.mkdtemp(prefix="cr281-"))
+saved281 = (case281.CASES_DIR, chains.transfers, chains.balance, prices.native_price)
+try:
+    case281.CASES_DIR = tmp281 / "cases"
+    case281.new("loop281")
+    (tmp281 / "g.json").write_text(json281.dumps(F281), encoding="utf-8")
+    case281.add_graph("loop281", str(tmp281 / "g.json"))
+    chains.transfers = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network read in case patterns"))
+    o281 = run279(["case", "patterns", "loop281"])
+    check("case patterns: the cycle of the stored graph, as a lead, nothing fetched",
+          "Graph 1" in o281 and "cycle: 0xd1d1d1d1…d1d1d1 → 0xd2d2d2d2…d2d2d2 → 0xd3d3d3d3…d3d3d3 → 0xd1d1d1d1…d1d1d1" in o281
+          and "[heuristic: cycle]" in o281 and "Nothing was fetched" in o281, o281[-500:])
+    w281 = cf281.write("loop281", tmp281 / "out")
+    paths281 = {Path281(p).suffix: Path281(p) for p in w281["paths"]}
+    js281 = json281.loads(paths281[".json"].read_text(encoding="utf-8"))
+    html281 = paths281[".html"].read_text(encoding="utf-8")
+    check("case export JSON: graph patterns with the cycle and the rule text",
+          [x["method"] for x in js281["graphs"][0]["patterns"]["items"]] == ["cycle"]
+          and "7 days" in js281["graphs"][0]["patterns"]["rules"]["cycle"], str(js281["graphs"][0].get("patterns"))[:300])
+    check("case export HTML: a Flow patterns part with the heuristic tag and the cycle line",
+          "<h3>Flow patterns</h3>" in html281 and "heuristic: cycle" in html281 and "cycle: 0xd1d1d1d1" in html281)
+    esc281 = "".join(cf281._patterns_html({"items": [{"method": "cycle", "line": "<b>x</b>"}], "notes": [],
+                                            "rules": {"cycle": "r"}}))
+    check("case export HTML escapes pattern lines", "<b>x</b>" not in esc281 and "&lt;b&gt;x&lt;/b&gt;" in esc281)
+    chains.transfers, chains.balance = hist280, (lambda a, c="eth": 0.0)
+    prices.native_price = lambda c="eth": None
+    d281, raw281, dig281 = rep281.build(R280, "eth", 3, 10)
+    pk281 = [f for f in d281["key_findings"] if f.get("type") == "pattern"]
+    md281 = rep281._render_md(d281, "x.json")
+    h281 = rep281.render_html(d281, raw281, dig281, "x.json")
+    check("report: pattern findings kept beside others, with method and risk 0",
+          sorted(f["method"] for f in pk281) == ["cycle", "fan-out"] and all(f["risk"] == 0 for f in pk281), str(pk281)[:300])
+    check("report Markdown: Flow patterns part with the rule and the cycle line",
+          "**Flow patterns.**" in md281 and "Rule: payments in time order return" in md281 and "cycle:" in md281)
+    check("report HTML: Flow patterns section with description and rule",
+          "<h2>Flow patterns</h2>" in h281 and "Rule: at least 5 distinct recipients within 24 h" in h281
+          and "heuristic: fan-out" in h281)
+    real_of281 = pat280.of_graph
+    pat280.of_graph = lambda *a, **k: {"patterns": [], "skipped_services": 0, "services": [], "no_time": 0, "cut": False}
+    try:
+        d281b, _r, _d = rep281.build(R280, "eth", 3, 10)
+    finally:
+        pat280.of_graph = real_of281
+    check("report risk score and labels equal a run without patterns",
+          d281["summary"]["risk_score"] == d281b["summary"]["risk_score"] and labels.lookup(R280) is None
+          and [f for f in d281["key_findings"] if f.get("type") != "pattern"] == d281b["key_findings"],
+          f"{d281['summary']['risk_score']} {d281b['summary']['risk_score']}")
+finally:
+    case281.CASES_DIR, chains.transfers, chains.balance, prices.native_price = saved281
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

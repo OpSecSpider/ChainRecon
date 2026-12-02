@@ -9,7 +9,7 @@
 
 - [x] 2.1 `profile`, `investigate`, `/api/profile`: pattern lines and JSON from the history already read (decision 4). Verify: selftest with stubbed history — lines and JSON present, request count unchanged, `--offline` same output.
 - [x] 2.2 `trace` / `/api/trace` both directions: keep expanded rows, run `detect(graph=True)` once, "Flow patterns" block, findings with `risk = 0`, `patterns` in graph JSON; drawing unchanged (decision 4). Verify: selftest — nodes/edges equal to a run with detection off, findings and JSON present, backward trace, offline.
-- [ ] 2.3 `case patterns NAME [--graph N]`, `case export` section per graph (JSON/HTML/PDF), `report` case files list pattern findings with description and thresholds; no label, no risk. Verify: selftest — case export of a stored step graph with a cycle, report risk and labels equal to a run without patterns, HTML escapes addresses, no network.
+- [x] 2.3 `case patterns NAME [--graph N]`, `case export` section per graph (JSON/HTML/PDF), `report` case files list pattern findings with description and thresholds; no label, no risk. Verify: selftest — case export of a stored step graph with a cycle, report risk and labels equal to a run without patterns, HTML escapes addresses, no network.
 - [ ] 2.4 Exports and web: `patterns` node attribute in GraphML/GEXF/CSV (trace and step graph); auto-trace tooltips and info-panel list in `web/index.html` (decision 5). Verify: selftest export attribute and CSV neutralising; page checked in the browser on a stored fixture.
 
 ## 3. IBM AML-Data benchmark

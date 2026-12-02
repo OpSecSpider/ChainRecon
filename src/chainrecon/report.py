@@ -374,6 +374,7 @@ def _render_md(d: dict, json_name: str) -> str:
             L.append(f"\n_{_md(d['price_note'])}_\n")
         L += _md_coinjoin(d)
         L += _md_deadends(d)
+        L += _md_patterns(d)
     else:
         L.append("_None within the traced depth._\n")
     L += _md_links(d)
@@ -493,6 +494,30 @@ def _md_deadends(d: dict) -> List[str]:
                         for role, ids in _deadend_txs(f))
         L.append(f"- {_code(f['address'])}: {_deadend_text(f)}; {f['value_reached']} {_md(f.get('symbol', ''))}"
                  + (f" — {txs}" if txs else "") + "\n")
+    return L
+
+
+def _patterns(d: dict) -> List[dict]:
+    return [f for f in d.get("key_findings") or [] if f.get("type") == "pattern"]
+
+
+_PATTERNS_INTRO = ("Shapes of the flows around the traced addresses (spec flow-patterns). Each is a lead, "
+                   "not an attribution: no address gets a label or risk points from it, and the trace "
+                   "is not changed by it.")
+
+
+def _md_patterns(d: dict) -> List[str]:
+    pts = _patterns(d)
+    if not pts:
+        return []
+    from chainrecon import patterns
+    L = [f"\n**Flow patterns.** {_PATTERNS_INTRO}\n\n"]
+    for m in dict.fromkeys(f["method"] for f in pts):
+        L.append(f"- {heuristics.describe(m)} Rule: {patterns.RULES[m]}.\n")
+    L.append("\n")
+    for f in pts:
+        txs = ", ".join(f"[{h[:16]}…]({chains.tx_url(h, d['chain'])})" for h in f["txids"][:10])
+        L.append(f"- {_md(f['label'])}" + (f" — {txs}" if txs else "") + "\n")
     return L
 
 
@@ -771,6 +796,19 @@ def render_html(d: dict, raw_json: str, digest: str, json_name: str) -> str:
             P.append(f"<li>{_link(chains.explorer_url(f['address'], chain), f['address'])}: "
                      f"{_e(_deadend_text(f))}; {_e(_amount(f['value_reached'], sym))}"
                      + (f" — {txs}" if txs else "") + "</li>")
+        P.append("</ul>")
+
+    pts = _patterns(d)
+    if pts:
+        from chainrecon import patterns
+        P.append(f"<h2>Flow patterns</h2><p>{_e(_PATTERNS_INTRO)}</p>")
+        for m in dict.fromkeys(f["method"] for f in pts):
+            P.append(f"<p><span class='pill'>{_e(heuristics.tag(m))}</span> {_e(heuristics.METHODS[m])}. "
+                     f"Rule: {_e(patterns.RULES[m])}.</p>")
+        P.append("<ul>")
+        for f in pts:
+            txs = " ".join(_link(chains.tx_url(h, chain), h[:10] + "…") for h in f["txids"][:10])
+            P.append(f"<li>{_e(f['label'])}" + (f" — {txs}" if txs else "") + "</li>")
         P.append("</ul>")
 
     guidance = d.get("guidance")
