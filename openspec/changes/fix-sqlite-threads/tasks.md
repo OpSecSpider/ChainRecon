@@ -2,7 +2,7 @@
 
 ## 1. Code
 
-- [ ] 1.1 `bulk._db()`: one connection per thread (`threading.local`), generation bumped by `_reset()`, `_upgrade` once per generation under a lock. Verify: offline repro (8 threads on `bulk` lookups) gives 0 errors; selftest 0 failed.
+- [x] 1.1 `bulk._db()`: one connection per thread (`threading.local`), generation bumped by `_reset()`, `_upgrade` once per generation under a lock. Verify: offline repro (8 threads on `bulk` lookups) gives 0 errors; selftest 0 failed.
 - [ ] 1.2 `domains`: blocklist lookups on a connection of the calling thread; `_reset()` drops them by generation. Verify: selftest phishing-domain sections unchanged.
 
 ## 2. Checks and docs
