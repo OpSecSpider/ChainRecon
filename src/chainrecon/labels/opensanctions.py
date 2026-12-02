@@ -75,6 +75,7 @@ CURRENCY_CHAINS: Dict[str, Tuple[str, ...]] = {
     "UNICHAIN": ("unichain",), "CELO": ("celo",),
     "BERA": ("berachain",), "BERACHAIN": ("berachain",), "SEI": ("sei",), "HYPE": ("hyperevm",),
     "MON": ("monad",), "MONAD": ("monad",), "XPL": ("plasma",), "PLASMA": ("plasma",),
+    "AVAX": ("avalanche",), "AVAXC": ("avalanche",), "AVALANCHE": ("avalanche",),
     "USDT": ("tron", "eth"), "USDC": ("eth", "tron"),
 }
 # every chain tried when the currency is missing or names no traced chain

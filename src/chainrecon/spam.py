@@ -28,6 +28,8 @@ DUST = {"btc": 0.0005, "ltc": 0.001, "doge": 5.0, "eth": 0.002, "bsc": 0.005, "p
         # about USD 3 at 2026-11-30 prices (add-more-free-evm-chains decision 3)
         "abstract": 0.002, "worldchain": 0.002, "berachain": 40.0, "sei": 80.0, "hyperevm": 0.05,
         "monad": 300.0, "plasma": 70.0, "stable": 1.0,
+        # about USD 3.3 at 6.56 USD on 2026-12-01 (add-avalanche-chain decision 5)
+        "avalanche": 0.5,
         "tron": 5.0, "sol": 0.01, "ton": 0.01, "xrp": 1.0}
 
 
@@ -55,7 +57,10 @@ _HANDLE = re.compile(r"(^|\s)@[a-z0-9_]{4,}", re.I)
 _BAIT = re.compile(r"\b(claim|unlock|airdrop|reward|voucher|visit|bonus|giveaway)\b", re.I)
 
 # a token named after the chain's own coin is never that coin
-_NATIVE = {"eth": "ETH", "tron": "TRX", "ton": "TON", "xrp": "XRP"}
+_NATIVE = {"eth": "ETH", "tron": "TRX", "ton": "TON", "xrp": "XRP",
+           # AVAX has no token contract (WAVAX is the wrapped one); seen live 2026-12-01:
+           # "AṾAX" with symbol AVAX airdropped to a Binance reserve wallet (add-avalanche-chain 3.1)
+           "avalanche": "AVAX"}
 
 
 def plain(text: str) -> str:

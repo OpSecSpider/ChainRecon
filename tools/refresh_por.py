@@ -41,7 +41,7 @@ EVM_NAMES = {"eth": "Ethereum", "bsc": "BNB Chain", "arbitrum": "Arbitrum", "bas
              "optimism": "Optimism", "polygon": "Polygon", "linea": "Linea", "mantle": "Mantle",
              "sonic": "Sonic", "unichain": "Unichain", "celo": "Celo", "abstract": "Abstract",
              "berachain": "Berachain", "worldchain": "World Chain", "sei": "Sei", "hyperevm": "HyperEVM",
-             "monad": "Monad", "plasma": "Plasma", "stable": "Stable"}
+             "monad": "Monad", "plasma": "Plasma", "stable": "Stable", "avalanche": "Avalanche"}
 RETIRED = "possibly retired"
 
 # how each exchange's labels are recognised in known.json, by their source
@@ -74,7 +74,9 @@ BINANCE_NET = {"BTC": "btc", "LTC": "ltc", "DOGE": "doge", "TRX": "tron", "SOL":
                "LINEA": "linea", "MANTLE": "mantle", "SONIC": "sonic", "UNICHAIN": "unichain", "CELO": "celo",
                # checked 2026-11-30: every listed address has EVM history on that chain
                "SEIEVM": "sei", "BERA": "berachain", "WLD": "worldchain", "PLASMA": "plasma",
-               "STABLE": "stable", "HYPE": "hyperevm"}
+               "STABLE": "stable", "HYPE": "hyperevm",
+               # checked 2026-12-01: all 35 listed addresses have C-Chain history (Routescan)
+               "AVAXC": "avalanche"}
 
 
 def binance(items: List[dict], today: str) -> List[dict]:
@@ -235,7 +237,8 @@ def pdf_lines(data: bytes) -> List[str]:
 MEXC_NET = {"bitcoin": "btc", "litecoin": "ltc", "dogecoin": "doge", "ethereum": "eth", "bsc": "bsc", "arbitrum": "arbitrum", "base": "base",
             "optimism": "optimism", "polygon": "polygon", "solana": "sol", "tron": "tron", "ton": "ton", "xrp": "xrp", "ripple": "xrp",
             "linea": "linea", "mantle": "mantle", "sonic": "sonic", "unichain": "unichain", "celo": "celo",
-            "berachain": "berachain", "sei": "sei", "monad": "monad", "plasma": "plasma"}
+            "berachain": "berachain", "sei": "sei", "monad": "monad", "plasma": "plasma",
+            "avalanche": "avalanche"}
 LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl"}
 
 

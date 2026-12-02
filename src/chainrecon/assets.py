@@ -57,7 +57,7 @@ def resolve_asset(asset: Optional[str], chain: str = "eth") -> Optional[dict]:
     Accepts 'eth'/'native'/None, a known symbol on that chain, or a raw contract
     address (0x… on EVM, base58 on Tron/Solana).
     """
-    if asset is None or asset.lower() in ("eth", "native", "btc", "trx", "sol", "bnb", "matic", "ton", "xrp"):
+    if asset is None or asset.lower() in ("eth", "native", "btc", "trx", "sol", "bnb", "matic", "ton", "xrp", "avax"):
         return None
 
     a = asset.lower()

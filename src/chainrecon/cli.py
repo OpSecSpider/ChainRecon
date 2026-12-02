@@ -2050,9 +2050,15 @@ def chains():
     """List supported chains."""
     console.print("[bold]EVM[/bold] (Etherscan v2, needs ETHERSCAN_API_KEY):")
     for name, cid in config.CHAINS.items():
+        if name in config.ROUTESCAN_CHAINS:
+            continue
         paid = ("  (paid Etherscan plan only)" if name in config.PAID_PLAN_CHAINS
                 else "  (free, shared daily quota)" if name in config.SHARED_QUOTA_CHAINS else "")
         console.print(f"  {name:<10} chainid {cid}{paid}")
+    if config.ROUTESCAN_CHAINS:
+        console.print("\n[bold]EVM[/bold] (Routescan, no API key needed; 10,000 calls a day per IP):")
+        for name in config.ROUTESCAN_CHAINS:
+            console.print(f"  {name:<10} chainid {config.CHAINS[name]}")
     console.print("\n[bold]Non-EVM[/bold] (no API key needed):")
     console.print("  btc        Bitcoin — mempool.space (UTXO)")
     console.print("  ltc        Litecoin — litecoinspace.org (UTXO)")

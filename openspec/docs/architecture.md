@@ -261,6 +261,19 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   Unbounded Etherscan lists ask up to block 9,999,999,999 (`etherscan.OPEN_END`):
   the old 99,999,999 hid every Mantle row past block 100M.
 
+- **Avalanche C-Chain** (`add-avalanche-chain`, 4.9). Etherscan V2 serves 43114
+  on paid plans only, so `config.ROUTESCAN_CHAINS` sends `avalanche` to Routescan's
+  keyless Etherscan-compatible API: `etherscan._call` hands it to `_routescan`
+  (same params, no `chainid`, no key, own 0.5 s clock, same `{chain}:` cache
+  key). Everything above `_call` (paging, 10,000-row window, stores, logs) is
+  shared. 429 is retried honouring `Retry-After`; an answer naming a daily limit
+  is raised at once and never cached. Dust 0.5 AVAX; `spam._NATIVE` calls a
+  token named AVAX a counterfeit. Binance PoR code AVAXC maps here (35 of 35
+  listed addresses have C-Chain history, 2026-12-01); eth-labels 43114, OKX
+  AVAXC, wallet-attribution `avalanche`. Gnosis (100) has no keyless source
+  (gnosis.blockscout.com now redirects to gnosisscan.io) and waits for
+  `add-blockscout-fallback`.
+
 - **More free-tier EVM chains** (`add-more-free-evm-chains`, 4.9). Abstract 2741,
   Berachain 80094, World Chain 480 (`worldchain`), Sei 1329, HyperEVM 999,
   Monad 143, Plasma 9745, Stable 988 (`stable`, gas coin USDT0). Only the EVM
@@ -438,6 +451,7 @@ and filters still read the type).
 
 | Chain | Fetcher | Host | Key |
 |---|---|---|---|
+| avalanche | `etherscan.py` (`config.ROUTESCAN_CHAINS`) | api.routescan.io (`/v2/network/mainnet/evm/43114/etherscan/api`, Etherscan params without `chainid`) | none; 0.5 s apart, 10,000 calls/day per IP; no key is sent |
 | eth, bsc, polygon, arbitrum, optimism, base, linea, mantle, sonic, unichain, celo, abstract, berachain, worldchain, sei, hyperevm, monad, plasma, stable | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan; linea/celo share a daily free quota |
 | btc, ltc | `bitcoin.py` (Esplora) | mempool.space, litecoinspace.org | none |
 | doge | `bitcoin.py` (BlockCypher) | api.blockcypher.com | none, ~100 calls/hour |

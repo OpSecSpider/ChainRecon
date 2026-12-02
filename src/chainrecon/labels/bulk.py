@@ -52,7 +52,7 @@ OKX_NETWORKS = {"BTC": "btc", "TRON": "tron", "SOL": "sol", "ETH": "eth", "BSC":
                 "SONIC": "sonic", "UNICHAIN": "unichain", "CELO": "celo", "ABSTRACT": "abstract",
                 "BERACHAIN": "berachain", "BERA": "berachain", "WORLDCHAIN": "worldchain", "SEI": "sei",
                 "SEIEVM": "sei", "HYPEREVM": "hyperevm", "MONAD": "monad", "PLASMA": "plasma",
-                "STABLE": "stable"}
+                "STABLE": "stable", "AVAXC": "avalanche"}
 
 _conn: Optional[sqlite3.Connection] = None
 
