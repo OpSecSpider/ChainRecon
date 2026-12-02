@@ -244,9 +244,15 @@ def _tx_key(tx: dict, internal: bool):
 # (add-free-evm-chains decision 6, checked on chain 2026-11-30). Stable's gas coin
 # USDT0 is the same kind of double, except that a plain send there does emit the
 # token's Transfer too, so the dedup below does most of the work
-# (add-more-free-evm-chains decision 4).
+# (add-more-free-evm-chains decision 4). Polygon's POL system contract emits a token
+# event only for a transfer() call on it with the POL as transaction value; txlist and
+# txlistinternal show that move as two halves through the contract (sender → 0x…1010,
+# 0x…1010 → receiver), which the token row replaces (fix-native-token-double-row
+# decisions 1, 2, checked on chain 2026-12-01).
 NATIVE_TOKEN = {"celo": "0x471ece3750da237f93b8e339c536989b8978a438",
-                "stable": "0x779ded0c9e1022225f8e0630b35a9b54be713736"}
+                "stable": "0x779ded0c9e1022225f8e0630b35a9b54be713736",
+                "polygon": "0x0000000000000000000000000000000000001010"}
+
 
 
 def _native_token_row(tx: dict, chain: str) -> Optional[Dict]:
@@ -261,7 +267,7 @@ def _native_token_row(tx: dict, chain: str) -> Optional[Dict]:
 # decimals of each NATIVE_TOKEN contract: Stable's USDT0 event carries 6 while the
 # native value carries 18 (56.141036979 native is a 56.141036 event, seen live
 # 2026-11-30), so a move is compared at the token's precision, cut down, not rounded
-NATIVE_TOKEN_DECIMALS = {"celo": 18, "stable": 6}
+NATIVE_TOKEN_DECIMALS = {"celo": 18, "stable": 6, "polygon": 18}
 
 
 def _same_move(row: Dict, decimals: int = 18):
@@ -270,8 +276,20 @@ def _same_move(row: Dict, decimals: int = 18):
 
 
 def _add_native_token(rows: List[Dict], extra: List[Dict], chain: str = "") -> List[Dict]:
-    """`extra` rows (native-coin contract events) not already a native or internal row."""
+    """`extra` rows (native-coin contract events) not already a native or internal row.
+    A normal or internal row that is half of an extra row's move through the coin
+    contract (sender → contract or contract → receiver, same hash and amount) is
+    replaced by it, so the address sees its real counterpart (Polygon's transfer() on
+    0x…1010)."""
     dec = NATIVE_TOKEN_DECIMALS.get(chain, 18)
+    con = NATIVE_TOKEN.get(chain, "")
+    halves = set()
+    for r in extra:
+        h, f, t, units = _same_move(r, dec)
+        halves.add((h, f, con, units))
+        halves.add((h, con, t, units))
+    if con:
+        rows = [r for r in rows if _same_move(r, dec) not in halves]
     have = {_same_move(r, dec) for r in rows}
     return rows + [r for r in extra if _same_move(r, dec) not in have]
 
@@ -882,6 +900,7 @@ def limit_note(rec: Dict, token: bool = True) -> str:
             "(the read stops at --limit)")
 
 _ALL_TOKENS = {"contract": None, "symbol": "*"}   # every token: rows filed under "*"
+
 
 USE_STORE = True      # keep a local copy of what we fetch
 FORCE_FRESH = False   # ignore what's stored, but still store the new pull
