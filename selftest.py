@@ -12543,8 +12543,8 @@ dom187.store(dom173.parse(cfg173(["claim-x.app", "x.app", "deep.a.b.example", "s
 dom187.store(dom187.parse_hosts(ss187(["claim-x.app", "b.example", "airdrop-y.pages.dev"], pad=100_000)), "2026-11-27",
              source=dom187.SS_SOURCE)
 l188 = dom187._load()
-check("the cache holds no blocklist set, only the small lists and a connection",
-      "block" not in l188 and len(l188["allow"]) == 2 and l188["conn"] is not None
+check("the cache holds no blocklist set, only the small lists (blocklists through a connection of the thread)",
+      "block" not in l188 and len(l188["allow"]) == 2 and dom187._conn(l188) is not None
       and l188["paths"][dom187.SOURCE] == {"sites.google.com/view/abc"}, str(sorted(l188)))
 ref188 = {s: rows187(s) for s in dom187.ORDER}
 
@@ -17375,6 +17375,117 @@ check("poisoning compares the CashAddr body after the q/p type letter",
 html271 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
 check("the web shorteners drop the bitcoincash: prefix too",
       html271.count("if(a.startsWith('bitcoincash:')) a=a.slice(12);") == 2)
+
+section("272. Concurrent web requests read the local stores through a connection of their own thread: no SQLITE_MISUSE (fix-sqlite-threads 2.1)")
+import pathlib as pathlib272, sqlite3 as sqlite272, threading as threading272, json as json272
+from chainrecon.labels import bulk as bulk272, domains as dom272
+from chainrecon import webapp as web272
+dir272 = pathlib272.Path(tempfile.mkdtemp())
+real272 = (bulk272.DB_PATH, bulk272.HIDDEN_PATH)
+bulk272.DB_PATH, bulk272.HIDDEN_PATH = dir272 / "bulk_labels.sqlite", dir272 / "hidden_labels.json"
+bulk272._reset()
+dom272._reset()
+A272 = [f"0x{0x7200 + i:040x}" for i in range(12)]
+row272 = lambda k, n, actor: {"key": k, "chain": "eth", "name": n, "type": "exchange", "category": "exchange",
+                              "upstream": "", "licence": "MIT", "imported_at": "2026-12-01", "lastmod": "",
+                              "confidence": "high", "strength": 2, "kind": "attribution", "actor": actor}
+meta272 = {"dataset": "graphsense-tagpacks", "title": "gs", "source": "gs", "source_kind": "research",
+           "url": "", "licence": "MIT", "imported_at": "2026-12-01"}
+try:
+    bulk272.replace_dataset(meta272, [row272(a, f"Thread X {i}", "thrx" if i % 2 else "thry") for i, a in enumerate(A272)]
+                            + [row272(f"0x{0x9900 + i:040x}", f"pad {i}", "thrx") for i in range(3000)],
+                            entities=[{"id": "thrx", "name": "Thread X"}, {"id": "thry", "name": "Thread Y"}])
+    dom272.store(dom272.parse(cfg173(["claim-thread.app"], allow=["safe.thread.app"], fuzzy=[])), "2026-12-01")
+    labels._KNOWN.clear()
+    urls272 = [f"/api/graph-facts?chain=eth&addresses={','.join(A272)}", f"/api/label?address={A272[1]}",
+               "/api/entity?q=thrx&limit=5", f"/api/graph-facts?chain=eth&addresses={','.join(A272[:6])}"]
+    one272 = web272.create_app().test_client()
+    base272 = {u: (one272.get(u).status_code, one272.get(u).get_json()) for u in urls272}
+    hosts272 = ["claim-thread.app", "a.claim-thread.app", "safe.thread.app", "clean-thread.example"]
+    dbase272 = {h: dom272.check(h)["verdict"] for h in hosts272}
+    check("a lone request of each kind answers 200 with facts for every address",
+          all(st == 200 for st, _ in base272.values()) and len(base272[urls272[0]][1]["facts"]) == 12
+          and base272[urls272[1]][1]["entity"]["id"] == "thrx", str({u: st for u, (st, _) in base272.items()}))
+    bad272, odd272 = [], []
+
+    def hit272(n):
+        c = web272.create_app().test_client()
+        for r in range(25):
+            u = urls272[(n + r) % len(urls272)]
+            try:
+                resp = c.get(u)
+                got = (resp.status_code, resp.get_json())
+                if got != base272[u]:
+                    odd272.append((u, got[0], str(got[1])[:160]))
+                h = hosts272[(n + r) % len(hosts272)]
+                if dom272.check(h)["verdict"] != dbase272[h]:
+                    odd272.append((h, "verdict", dom272.check(h)["verdict"]))
+            except Exception as e:      # the old shared connection raised InterfaceError here
+                bad272.append(repr(e))
+    th272 = [threading272.Thread(target=hit272, args=(n,)) for n in range(8)]
+    [t.start() for t in th272]
+    [t.join() for t in th272]
+    check("8 threads × 25 requests of /api/graph-facts beside /api/label and /api/entity: no 500, no exception, "
+          "every answer equals the lone request's", not bad272 and not odd272,
+          f"{len(bad272)} errors {sorted(set(bad272))[:3]}; {len(odd272)} differ {odd272[:3]}")
+    check("phishing-domain verdicts from those threads equal the lone ones (blocked, allowed, clean)",
+          dbase272["claim-thread.app"] == dbase272["a.claim-thread.app"] != dbase272["clean-thread.example"]
+          and not odd272, str(dbase272))
+    errs272 = []
+    form272 = bulk272.normalise("Thread X")
+    want272 = (bulk272.entity_count(), bulk272.entity_ids_for(form272), bulk272.datasets())
+
+    def look272():
+        for _ in range(200):
+            try:
+                if (bulk272.entity_count(), bulk272.entity_ids_for(form272), bulk272.datasets()) != want272:
+                    errs272.append("wrong answer")
+            except Exception as e:
+                errs272.append(repr(e))
+    th272 = [threading272.Thread(target=look272) for _ in range(8)]
+    [t.start() for t in th272]
+    [t.join() for t in th272]
+    check("8 threads × 200 labels-store lookups at once: no SQLite error, right answers",
+          not errs272 and want272[0] == 2 and want272[1] == ["thrx"],
+          f"{len(errs272)} {sorted(set(errs272))[:3]} want {want272[:2]}")
+    conns272 = {}
+
+    def mine272(n):
+        conns272[n] = bulk272._db()
+        conns272[n].execute("SELECT 1").fetchone()
+    th272 = [threading272.Thread(target=mine272, args=(n,)) for n in range(4)]
+    [t.start() for t in th272]
+    [t.join() for t in th272]
+    try:
+        conns272[0].execute("SELECT 1")
+        cross272 = "used from another thread"
+    except sqlite272.ProgrammingError:
+        cross272 = "refused"
+    check("each thread reads through a connection of its own, made with the default same-thread check",
+          len({id(c) for c in conns272.values()}) == 4 and bulk272._db() not in conns272.values()
+          and cross272 == "refused", f"{len({id(c) for c in conns272.values()})} {cross272}")
+    seen272 = []
+    go272, wrote272 = threading272.Event(), threading272.Event()
+
+    def later272():
+        seen272.append(bulk272.entity_count())
+        go272.set()
+        wrote272.wait(10)
+        seen272.append(bulk272.entity_count())
+    t272 = threading272.Thread(target=later272)
+    t272.start()
+    go272.wait(10)
+    bulk272.replace_dataset(meta272, [row272(A272[0], "Thread X 0", "thrx")],
+                            entities=[{"id": "thrx", "name": "Thread X"}, {"id": "thry", "name": "Thread Y"},
+                                      {"id": "thrz", "name": "Thread Z"}])
+    wrote272.set()
+    t272.join()
+    check("a thread that read before a write sees the written data on its next lookup", seen272 == [2, 3], str(seen272))
+finally:
+    bulk272.DB_PATH, bulk272.HIDDEN_PATH = real272
+    bulk272._reset()
+    dom272._reset()
+    labels._KNOWN.clear()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

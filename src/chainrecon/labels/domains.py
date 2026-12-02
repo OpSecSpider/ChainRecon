@@ -27,6 +27,7 @@ import datetime as dt
 import json
 import re
 import sqlite3
+import threading
 from typing import Dict, List, Optional
 
 import requests
@@ -324,15 +325,33 @@ def update_all(timeout: int = 30) -> List[tuple]:
 # ---------------------------------------------------------------- lookup
 
 _cache: Optional[dict] = None
+# fix-sqlite-threads: blocklist lookups go through a connection of the calling
+# thread (web requests run in threads of their own), tied to the _cache it was
+# opened for; the in-memory lists stay shared and are only read.
+_local = threading.local()
+
+
+def _drop_conn() -> None:
+    held = getattr(_local, "conn", None)
+    if held is not None:
+        try:
+            held.close()
+        except sqlite3.Error:
+            pass
+    _local.conn = _local.lists = None
+
+
+def _conn(lists: dict) -> sqlite3.Connection:
+    """This thread's connection for the blocklist lookups of `lists`."""
+    if getattr(_local, "conn", None) is None or _local.lists is not lists:
+        _drop_conn()
+        _local.conn, _local.lists = sqlite3.connect(bulk.DB_PATH), lists
+    return _local.conn
 
 
 def _reset() -> None:
     global _cache
-    if _cache and _cache.get("conn") is not None:
-        try:
-            _cache["conn"].close()
-        except sqlite3.Error:
-            pass
+    _drop_conn()        # other threads reopen on their next lookup (a new _cache)
     _cache = None
 
 
@@ -351,9 +370,11 @@ def _load() -> Optional[dict]:
             return None
         small = {k: set() for k in ("allow", "fuzzy")}
         paths: Dict[str, set] = {s: set() for s in metas}
-        conn = sqlite3.connect(bulk.DB_PATH, check_same_thread=False)
-        for src, lst, d in conn.execute("SELECT source, list, domain FROM phishing_domains "
-                                        "WHERE list IN ('allow', 'fuzzy', 'path')"):
+        conn = sqlite3.connect(bulk.DB_PATH)
+        rows = conn.execute("SELECT source, list, domain FROM phishing_domains "
+                            "WHERE list IN ('allow', 'fuzzy', 'path')").fetchall()
+        conn.close()
+        for src, lst, d in rows:
             if src not in metas:
                 continue
             if lst == "path":
@@ -365,7 +386,7 @@ def _load() -> Optional[dict]:
         if m:
             tol = int(m.group(1))
         _cache = {"metas": metas, "meta": metas.get(SOURCE) or next(iter(metas.values())),
-                  "tolerance": tol, "allow": small["allow"], "paths": paths, "conn": conn,
+                  "tolerance": tol, "allow": small["allow"], "paths": paths,
                   "fuzzy": [(t, _fuzzy_form(t)) for t in sorted(small["fuzzy"])]}
     return _cache or None
 
@@ -402,7 +423,7 @@ def levenshtein(a: str, b: str) -> int:
 def _blocked_in(lists: dict, source: str, chain: List[str]) -> str:
     """The most specific of `chain` on `source`'s blocklist, or ''."""
     q = ",".join("?" * len(chain))
-    found = {d for (d,) in lists["conn"].execute(
+    found = {d for (d,) in _conn(lists).execute(
         f"SELECT domain FROM phishing_domains WHERE source = ? AND list = 'block' AND domain IN ({q})",
         (source, *chain))}
     return next((h for h in chain if h in found), "")

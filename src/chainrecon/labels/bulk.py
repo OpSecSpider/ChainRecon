@@ -28,6 +28,7 @@ import io
 import json
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 import zipfile
@@ -60,18 +61,36 @@ OKX_NETWORKS = {"BTC": "btc", "TRON": "tron", "SOL": "sol", "ETH": "eth", "BSC":
                 # add-bch-chain 2.1 (file por_csv_2026110100): 21 signed BCH rows, legacy 3…
                 "BCH": "bch"}
 
-_conn: Optional[sqlite3.Connection] = None
+# fix-sqlite-threads: one connection per thread. The web server answers each
+# request in its own thread; one connection shared across them gave SQLITE_MISUSE
+# ("bad parameter or other API misuse") when graph facts ran beside a profile.
+# _reset() bumps the generation, so every thread reopens on its next lookup.
+_local = threading.local()
+_lock = threading.Lock()
+_gen = 0
+_upgraded = -1          # the generation whose store _upgrade last ran on
 
 
 def _db() -> Optional[sqlite3.Connection]:
-    """Open the store lazily; None when no set has been downloaded."""
-    global _conn
-    if _conn is None:
-        if not DB_PATH.exists():
-            return None
-        _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-        _upgrade(_conn)
-    return _conn
+    """This thread's connection to the store, opened lazily; None when no set
+    has been downloaded."""
+    global _upgraded
+    held = getattr(_local, "conn", None)
+    if held is not None and _local.gen == _gen:
+        return held
+    if held is not None:
+        held.close()
+        _local.conn = None
+    if not DB_PATH.exists():
+        return None
+    gen = _gen
+    c = sqlite3.connect(DB_PATH)
+    with _lock:
+        if _upgraded != gen:
+            _upgrade(c)
+            _upgraded = gen
+    _local.conn, _local.gen = c, gen
+    return c
 
 
 def _create(c: sqlite3.Connection) -> None:
@@ -177,11 +196,15 @@ DATASET_COLS = ("dataset", "title", "source", "source_kind", "url", "licence", "
 
 
 def _reset() -> None:
-    """Drop the cached connection so the next lookup sees what was just written."""
-    global _conn
-    if _conn is not None:
-        _conn.close()
-    _conn = None
+    """Drop the cached connections (this thread's now, other threads' on their
+    next lookup) so the next lookup sees what was just written."""
+    global _gen
+    with _lock:
+        _gen += 1
+    held = getattr(_local, "conn", None)
+    if held is not None:
+        held.close()
+        _local.conn = None
 
 
 def _has_table(c: sqlite3.Connection, name: str) -> bool:
