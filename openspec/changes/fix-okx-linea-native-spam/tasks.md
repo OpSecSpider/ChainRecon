@@ -7,7 +7,7 @@
 
 ## 2. Counterfeit coin on every chain
 
-- [ ] 2.1 Check each chain's coin ticker and whether it has a token contract on its own chain (docs or live read); record in HANDOFF.md (decisions 3, 4, 5).
+- [x] 2.1 Check each chain's coin ticker and whether it has a token contract on its own chain (docs or live read); record in HANDOFF.md (decisions 3, 4, 5).
 - [ ] 2.2 `spam._NATIVE` for every chain, `_NATIVE_CONTRACTS` exceptions, MATIC on Polygon. Verify: selftest — every `config.CHAINS` key has an entry; "BNB" on bsc, "ETH" on base, "POL"/"MATIC" on polygon from an unknown contract are counterfeits; CELO from its own contract on celo is not; existing sections unchanged.
 
 ## 3. Checks and docs
