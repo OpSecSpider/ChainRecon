@@ -18,7 +18,7 @@ New Etherscan chains are mostly data since add-free-evm-chains: `config.CHAINS` 
 
 6. **Labels.** eth-labels chainid 43114 moves from `ETHLABELS_UNTRACED` to the traced map with snowtrace.io (already in the label-page pattern). wallet-attribution/OKX/OpenSanctions get their Avalanche network names (checked against each file in 2.1). Binance PoR: AVAXC maps to `avalanche` only if its listed addresses have `txlist` history there (same check as refresh-binance-por); the new wallets go into `known.json`.
 
-7. **Bridges.** Only contracts Avalanche's own docs or Core name (Avalanche Bridge on Ethereum and its C-Chain side, BTC.b if documented), read in 2.2; nothing from third-party lists.
+7. **Bridges.** Only contracts Avalanche's own docs or Core name (Avalanche Bridge on Ethereum and its C-Chain side, BTC.b if documented), read in 2.2; nothing from third-party lists. Found 2026-12-01: none — Avalanche's docs and Ava Labs' bridge-resources repo list only the bridged `.e` token contracts, so no bridge is labelled, as for Berachain, Sei, Monad, Plasma and Stable.
 
 ## Risks
 

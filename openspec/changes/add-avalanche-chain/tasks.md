@@ -8,7 +8,7 @@
 ## 2. Labels and bridges
 
 - [x] 2.1 Labels (decision 6): eth-labels 43114 traced, wallet-attribution, OKX, OpenSanctions, PoR AVAXC map after the history check; Binance reserve wallets into `known.json`. Verify: selftest — rows kept as `avalanche`; shipped count.
-- [ ] 2.2 Bridges (decision 7) from Avalanche's own docs. Verify: selftest — bridge labels.
+- [x] 2.2 Bridges (decision 7) from Avalanche's own docs. Verify: selftest — bridge labels. Done 2026-12-01 with no labels: build.avax.network/docs and github.com/ava-labs/avalanche-bridge-resources name only the bridged `.e` tokens (avalanche_contract_address.json), no bridge or deposit address; support.avax.network and support.core.app article indexes 404. The Ethereum-side address third-party lists give (0x8eb8…ab28) is not labelled, as decision 7 asks.
 
 ## 3. Checks and docs
 

@@ -18,7 +18,7 @@ Checked live on 2026-12-01:
 - **Read through Routescan, keyless.** A new `config.ROUTESCAN_CHAINS` maps `avalanche` to its Routescan base URL; `etherscan._call` sends that chain's requests there with the same parameters, no `chainid` and no key, so Avalanche works without `ETHERSCAN_API_KEY`. Paging, caching, the dust rule, open `endblock` and error handling stay the same code. Requests 0.5 s apart (2/s). A daily-limit or 429 answer is reported as Routescan's limit, never as an empty wallet.
 - **Dust level** 0.5 AVAX (about USD 3.3).
 - **Labels.** eth-labels' Avalanche rows are kept (43114 leaves `ETHLABELS_UNTRACED`); wallet-attribution, OKX, OpenSanctions network names; Binance PoR code AVAXC mapped after checking that its addresses have C-Chain history, and those reserve wallets added to `known.json`.
-- **Bridges.** Avalanche Bridge contracts named in Avalanche's own documentation, as `bridge` labels; none from third-party lists.
+- **Bridges.** Avalanche Bridge contracts named in Avalanche's own documentation, as `bridge` labels; none from third-party lists. (2.2: the docs name none, so none are added.)
 
 Not in scope: Gnosis (above), the X- and P-Chains and subnets/L1s (only the C-Chain is EVM history here), an optional Routescan key (later change if 10,000 calls a day proves short).
 
