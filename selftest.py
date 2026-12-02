@@ -9637,8 +9637,8 @@ finally:
 
 html142 = (pathlib137.Path(webapp142.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
 html100 = html142
-check("the Overview asks /api/cluster only for Bitcoin, Litecoin and Dogecoin, and drops a late answer",
-      "UTXO.includes(c)" in html142 and "const UTXO=['btc','ltc','doge'];" in html142
+check("the Overview asks /api/cluster only for Bitcoin, Litecoin, Dogecoin and Bitcoin Cash, and drops a late answer",
+      "UTXO.includes(c)" in html142 and "const UTXO=['btc','ltc','doge','bch'];" in html142
       and "if(seq!==inspectSeq) return;\n    $('#clusterCard').innerHTML=clusterHtml(r)" in html142)
 defs142 = "\n".join(js_decl100(n) for n in ("esc", "short", "fmtTs", "card", "kv", "clusterHtml"))
 EVIL142 = "<img src=x onerror=alert(1)>"
@@ -17201,6 +17201,76 @@ try:
 finally:
     os.environ.pop("CHAINRECON_HASKOIN_URL", None)
     http267.requests.get, http267.cache_get, http267.cache_put, http267.time.sleep = saved267[:4]
+
+section("268. Bitcoin Cash in every per-chain map: symbol, links, dust, price, cluster reason, tokens line, one spelling in CLI and web (add-bch-chain 1.3)")
+from chainrecon import chains as ch268, spam as sp268, prices as pr268, cluster as cl268, render as rd268
+from chainrecon import assets as as268, graphfacts as gf268, mixers as mx268, hacks as hk268, webapp as wa268
+from chainrecon import cli as cli268
+import importlib.util as ilu268, pathlib as pl268
+from chainrecon.fetchers import bitcoin as _bt268
+sp268_ = ilu268.spec_from_file_location("bitcoin_fresh268", _bt268.__file__)
+bt268 = ilu268.module_from_spec(sp268_); sp268_.loader.exec_module(bt268)
+C268 = "bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lr"
+check("bch is a known UTXO chain with symbol BCH",
+      "bch" in ch268.ALL_CHAINS and ch268.is_utxo("bch") and ch268.symbol("bch") == "BCH")
+check("explorer links go to blockchair's Bitcoin Cash pages",
+      ch268.explorer_url(C268, "bch") == "https://blockchair.com/bitcoin-cash/address/" + C268
+      and ch268.tx_url("ab", "bch") == "https://blockchair.com/bitcoin-cash/transaction/ab")
+check("dust 0.01 BCH, CoinGecko id bitcoin-cash",
+      sp268.DUST["bch"] == 0.01 and '"bch": "bitcoin-cash"' in pl268.Path(pr268.__file__).read_text())
+check("norm_addr turns legacy and bare spellings into the prefixed CashAddr",
+      ch268.norm_addr("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "bch") == C268
+      and ch268.norm_addr(C268.split(":")[1].upper(), "bch") == C268)
+check("cluster: 25 reads by default and a medium confidence naming CashFusion",
+      cl268.DEFAULT_MAX_READS["bch"] == 25 and cl268._confidence("bch", 0)[0] == "medium"
+      and "CashFusion" in cl268._confidence("bch", 0)[1] and "CashFusion" in rd268.coinjoin_cluster_note("bch", 0))
+check("Bitcoin Cash in the cluster, mixer-lead and hacks chain lists",
+      "bch" in gf268.CLUSTER_CHAINS and "bch" in mx268.LEAD_CHAINS and "bch" in hk268.ADDRESS_CHAINS)
+try:
+    as268.resolve_asset("USDT", "bch")
+    tok268 = ""
+except Exception as e:
+    tok268 = str(e)
+check("asking for a token on Bitcoin Cash says tokens are not read", "not read" in tok268, tok268)
+from typer.testing import CliRunner as CR268
+import io as io268
+def run268(args):
+    buf = io268.StringIO()
+    old = cli268.console.file
+    cli268.console.file = buf
+    try:
+        CR268().invoke(cli268.app, args)
+    finally:
+        cli268.console.file = old
+    return " ".join(buf.getvalue().split())
+out268 = run268(["tokens", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "--chain", "bch"])
+check("`tokens --chain bch` says CashTokens are not read and sends no request", "CashTokens" in out268
+      and "not read" in out268, out268)
+check("`chains` lists Bitcoin Cash with Haskoin",
+      "Bitcoin Cash — Haskoin" in run268(["chains"]))
+seen268 = []
+saved268 = cli268.chains_mod.transfers, cli268.chains_mod.balance
+cli268.chains_mod.balance = lambda a, c: seen268.append(("balance", a)) or 0.0
+cli268.chains_mod.transfers = lambda a, c, limit=1000, **k: seen268.append(("transfers", a)) or []
+try:
+    CR268().invoke(cli268.app, ["profile", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "--chain", "bch"])
+    CR268().invoke(cli268.app, ["profile", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "--chain", "btc"])
+finally:
+    cli268.chains_mod.transfers, cli268.chains_mod.balance = saved268
+check("a CLI command sees the CashAddr for --chain bch and the address as typed for btc",
+      seen268[:2] == [("balance", C268), ("transfers", C268)]
+      and seen268[2:] == [("balance", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"), ("transfers", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT")],
+      str(seen268))
+check("web: canon gives the CashAddr on bch and leaves other chains alone",
+      wa268.canon(" 1BoatSLRHtKNngkdXEeobR76b53LETtpyT ", "bch") == C268
+      and wa268.canon("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc") == "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+      and wa268.validate("bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lz", "bch") is not None)
+html268 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("web picker, links and placeholder know bch",
+      '<option value="bch">bch</option>' in html268 and "bch:a=>`https://blockchair.com/bitcoin-cash/address/${a}`" in html268
+      and "Bitcoin Cash address" in html268)
+check("pre-fork note: said for a transfer before 1 August 2017, not after",
+      "split" in bt268.prefork_note([{"timestamp": 1_400_000_000}]) and bt268.prefork_note([{"timestamp": 1_700_000_000}]) == "")
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

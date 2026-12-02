@@ -212,6 +212,11 @@ def profile(
         console.print(f"[dim]{prices.price_note(chain)}[/dim]")
     if chain == "xrp":
         _profile_xrp(address)
+    if chain == "bch":
+        from chainrecon.fetchers import bitcoin as bitcoin_mod
+        note = bitcoin_mod.prefork_note(rows)
+        if note:
+            console.print(f"[dim]{note}[/dim]")
     from chainrecon import mixers as mixers_mod
     lead = mixers_mod.lead(address, chain)
     if lead:
@@ -389,8 +394,12 @@ def tokens(
     are hidden and never priced; --all lists them with the reason."""
     if chains_mod.is_utxo(chain):
         from chainrecon.fetchers import bitcoin as bitcoin_mod
-        console.print(f"[dim]{bitcoin_mod.NETWORKS[chain]['name']} has no tokens; `profile` and `trace` "
-                      "read its coin.[/dim]")
+        if chain == "bch":
+            console.print("[dim]Bitcoin Cash tokens (CashTokens) are not read; `profile` and `trace` "
+                          "read BCH only.[/dim]")
+        else:
+            console.print(f"[dim]{bitcoin_mod.NETWORKS[chain]['name']} has no tokens; `profile` and `trace` "
+                          "read its coin.[/dim]")
         return
     try:
         summary = chains_mod.token_summary(address, chain, limit)
@@ -1505,7 +1514,7 @@ def verify(
 
 @app.command()
 def cluster(
-    address: str = typer.Argument(..., help="Bitcoin (bc1…/1…/3…), Litecoin, Dogecoin or EVM (0x…) address"),
+    address: str = typer.Argument(..., help="Bitcoin (bc1…/1…/3…), Litecoin, Dogecoin, Bitcoin Cash or EVM (0x…) address"),
     chain: Optional[str] = typer.Option(None, "--chain", "-c",
                                         help="btc, ltc, doge, or an EVM chain (eth, bsc, …); guessed from the address"),
     checks: int = typer.Option(60, "--checks", help="EVM: how many of the funder's wallets to check"),
@@ -1520,7 +1529,7 @@ def cluster(
 ):
     """Addresses likely owned by the same party.
 
-    Bitcoin, Litecoin, Dogecoin: common-input ownership, followed transitively and
+    Bitcoin, Litecoin, Dogecoin, Bitcoin Cash: common-input ownership, followed transitively and
     stored, so the next run grows the cluster from where it stopped. EVM: gas funding —
     wallets whose first funding came from the same wallet, and wallets this one funded first."""
     chain = chain or ("btc" if not address.lower().startswith("0x") else "eth")
@@ -1538,7 +1547,7 @@ def cluster(
                       "funding from an exchange, mixer, bridge or any contract links nothing. A lead, not proof.[/dim]")
         return
     if not chains_mod.is_utxo(chain):
-        console.print("[red]Error:[/red] cluster works on Bitcoin, Litecoin, Dogecoin and EVM chains")
+        console.print("[red]Error:[/red] cluster works on Bitcoin, Litecoin, Dogecoin, Bitcoin Cash and EVM chains")
         raise typer.Exit(1)
     from chainrecon import cluster as cluster_mod
     try:
@@ -2063,6 +2072,7 @@ def chains():
     console.print("  btc        Bitcoin — mempool.space (UTXO)")
     console.print("  ltc        Litecoin — litecoinspace.org (UTXO)")
     console.print("  doge       Dogecoin — BlockCypher (UTXO; free tier ~100 requests an hour)")
+    console.print("  bch        Bitcoin Cash — Haskoin, api.haskoin.com (UTXO; CashAddr)")
     console.print("  tron       Tron — TronGrid (TRX + USDT-TRC20)")
     console.print("  sol        Solana — public JSON-RPC")
     console.print("  ton        TON — toncenter (TON + jettons such as USDT)")
@@ -2412,6 +2422,42 @@ def case_refresh(name: str = CASE_ARG):
     console.print(f"\n[bold]{len(moved)}[/bold] of {len(rep)} address(es) changed since the last refresh."
                   if any(r["previous"] for r in rep) else "\nFirst snapshot taken; the next refresh "
                   "will say what changed.")
+
+
+def _bch_canonical_args(typer_app) -> None:
+    """Every command taking an address and a chain sees a Bitcoin Cash address in its one
+    spelling, the prefixed CashAddr, whatever the user typed (legacy 1…/3…, bare q…/p…).
+    Other chains pass through unchanged. Applied once, after all commands are defined."""
+    import functools
+    import inspect
+    for info in typer_app.registered_commands:
+        fn = info.callback
+        if fn is None or getattr(fn, "_bch_canon", False):
+            continue
+        params = inspect.signature(fn).parameters
+        names = [n for n in ("address", "addresses", "counterparty") if n in params]
+        if "chain" not in params or not names:
+            continue
+
+        def wrap(fn=fn, names=names):
+            @functools.wraps(fn)
+            def inner(*args, **kwargs):
+                if kwargs.get("chain") == "bch":
+                    for n in names:
+                        v = kwargs.get(n)
+                        if isinstance(v, str):
+                            kwargs[n] = chains_mod.norm_addr(v, "bch")
+                        elif isinstance(v, list):
+                            kwargs[n] = [chains_mod.norm_addr(x, "bch") if isinstance(x, str) else x for x in v]
+                return fn(*args, **kwargs)
+            inner._bch_canon = True
+            return inner
+        info.callback = wrap()
+    for group in typer_app.registered_groups:
+        _bch_canonical_args(group.typer_instance)
+
+
+_bch_canonical_args(app)
 
 
 if __name__ == "__main__":

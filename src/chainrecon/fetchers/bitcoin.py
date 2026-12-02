@@ -387,6 +387,22 @@ def change(address: str, limit: int = 1000, chain: str = "btc") -> Dict[str, flo
     return {"received": received, "sent": sent}
 
 
+BCH_FORK_HEIGHT = 478_558
+BCH_FORK_TIME = 1_501_611_136   # 1 August 2017: Bitcoin Cash's first own block
+
+
+def prefork_note(rows: List[Dict]) -> str:
+    """On Bitcoin Cash, history before the 2017 split is Bitcoin's too: say so when
+    the rows read reach back that far; '' otherwise."""
+    times = [r.get("timestamp") or 0 for r in rows or []]
+    old = sum(1 for t in times if 0 < t < BCH_FORK_TIME)
+    if not old:
+        return ""
+    return (f"{old} transfer{'s' if old != 1 else ''} read predate{'' if old != 1 else 's'} the Bitcoin Cash "
+            f"split (block {BCH_FORK_HEIGHT:,}, 1 August 2017): that history is shared with Bitcoin, "
+            "where the same address may hold the same coins' Bitcoin side.")
+
+
 def _warn(text: str) -> None:
     WARNINGS.append(text)
     print(f"warning: {text}", file=sys.stderr)

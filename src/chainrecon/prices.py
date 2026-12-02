@@ -43,7 +43,7 @@ _LLAMA_CHAIN = {"eth": "ethereum", "bsc": "bsc", "polygon": "polygon", "arbitrum
                 "avalanche": "avax"}
 _COINGECKO_NATIVE = {"eth": "ethereum", "bsc": "binancecoin", "polygon": "matic-network",
                      "arbitrum": "ethereum", "optimism": "ethereum", "base": "ethereum",
-                     "btc": "bitcoin", "ltc": "litecoin", "doge": "dogecoin",
+                     "btc": "bitcoin", "ltc": "litecoin", "doge": "dogecoin", "bch": "bitcoin-cash",
                      "tron": "tron", "sol": "solana", "ton": "the-open-network", "xrp": "ripple",
                      "linea": "ethereum", "unichain": "ethereum", "mantle": "mantle",
                      "sonic": "sonic-3", "celo": "celo",
