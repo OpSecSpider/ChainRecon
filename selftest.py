@@ -16885,6 +16885,74 @@ check("a token called AVAX on another chain is not judged by Avalanche's coin",
       spam261.verdict("arbitrum", "0x" + "61" * 20, "AVAX", "Avalanche") is None)
 check("--asset avax means the native coin", assets261.resolve_asset("avax", "avalanche") is None)
 
+section("262. OKX network spellings: ETH_LINEA, DOGE, LTC; rows on unread networks counted (fix-okx-linea-native-spam 1.2)")
+import zipfile as zip262
+from chainrecon.labels import bulk as bulk262
+LINEA262 = "0x0ba37936c50bbcdc7130c67d931e5fe14285b8eb"   # real OKX rows, por_csv_2026110100
+DOGE262, LTC262 = "9rSKieAM9gMDvu1Yc4BiZuJcuSYfjBPogD", "MAnN6293cHa1k8EixZ4asd5Apk2kgD7J8n"
+okx262 = "\n".join([
+    "coin,amount", "ETH,1", "",
+    "coin,Type,Network,Snapshot Height,address,amount,message,signature1,signature2,"
+    "redeem script/ public key,EOA1,EOA2",
+    f"ETH,Non Staking,ETH_LINEA,1,{LINEA262},1,I am an OKX address,SIG,,,,",
+    f"DOGE,Non Staking,DOGE,1,{DOGE262},1,I am an OKX address,SIG,,,,",
+    f"LTC,Non Staking,LTC,1,{LTC262},1,I am an OKX address,SIG,,,,",
+    "APT,Non Staking,APTOS,1,0x" + "77" * 32 + ",1,I am an OKX address,SIG,,,,",
+    "ETH,Non Staking,ETH-ROBINHOOD,1,0x" + "78" * 20 + ",1,I am an OKX address,SIG,,,,",
+]) + "\n"
+zip262p = os.path.join(os.environ["CHAINRECON_HOME"], "okx_por_262.zip")
+with zip262.ZipFile(zip262p, "w") as z:
+    z.writestr("okx_por_2026110100_V1.csv", okx262)
+msg262 = []
+n262, _ = bulk262.import_okx(zip262p, progress=msg262.append)
+check("ETH_LINEA, DOGE and LTC rows are stored on linea, doge and ltc",
+      n262 == 3 and bulk262.OKX_NETWORKS["ETH_LINEA"] == "linea"
+      and bulk262.OKX_NETWORKS["DOGE"] == "doge" and bulk262.OKX_NETWORKS["LTC"] == "ltc", f"{n262} {msg262}")
+hit262 = [labels.lookup(a) for a in (LINEA262, DOGE262, LTC262)]
+check("an OKX Linea, Dogecoin and Litecoin address is labelled OKX",
+      all(h and h["name"] == "OKX deposit address" for h in hit262), str(hit262)[:200])
+check("rows on networks ChainRecon does not read are counted, not stored",
+      any("skipped 2 on networks ChainRecon does not read" in m for m in msg262)
+      and labels.lookup("0x" + "78" * 20) is None, str(msg262))
+check("the summary names no network from the file",
+      not any(w in m for m in msg262 for w in ("APTOS", "ROBINHOOD")), str(msg262))
+check("an ETH_-prefixed network is not mapped by its suffix", "ETH-ROBINHOOD" not in bulk262.OKX_NETWORKS
+      and "ETH_ROBINHOOD" not in bulk262.OKX_NETWORKS)
+bulk262.import_okx(okx_zip)          # back to section 10's set for anything that follows
+
+section("263. A token named after its chain's own coin is a counterfeit on every chain (fix-okx-linea-native-spam 2.2)")
+from chainrecon import spam as spam263, config as cfg263, chains as chains263
+UNKNOWN263 = "0x" + "63" * 20
+check("every EVM chain ChainRecon reads has its coin's ticker",
+      not [c for c in cfg263.CHAINS if c not in spam263._NATIVE],
+      str([c for c in cfg263.CHAINS if c not in spam263._NATIVE]))
+check("the ticker is the chain's own symbol (Polygon: POL and the old MATIC)",
+      all(chains263.symbol(c) in spam263._NATIVE[c] for c in cfg263.CHAINS)
+      and spam263._NATIVE["polygon"] == ("POL", "MATIC"))
+check("a 'BNB' on BSC from an unknown contract is a counterfeit",
+      spam263.verdict("bsc", UNKNOWN263, "BNB", "BNB") == "counterfeit BNB (the coin itself is not a token)")
+check("an 'ETH' on Base is a counterfeit",
+      spam263.verdict("base", UNKNOWN263, "ETH", "Ether") == "counterfeit ETH (the coin itself is not a token)")
+check("'POL' and 'MATIC' on Polygon from an unknown contract are counterfeits",
+      (spam263.verdict("polygon", UNKNOWN263, "POL") or "").startswith("counterfeit POL")
+      and (spam263.verdict("polygon", UNKNOWN263, "MATIC") or "").startswith("counterfeit MATIC"))
+check("look-alike letters do not hide a counterfeit (Cyrillic 'В' in 'BNB')",
+      (spam263.verdict("bsc", UNKNOWN263, "\u0412NB") or "").startswith("counterfeit BNB"))
+check("CELO from its own token contract on Celo is not a counterfeit",
+      spam263.verdict("celo", "0x471EcE3750Da237f93B8E339c536989b8978a438", "CELO", "Celo native asset") is None)
+check("the coin's own contracts keep its ticker (Polygon 0x…1010, Optimism and Mantle 0xdead…0000, Abstract 0x…800a, Stable)",
+      all(spam263.verdict(c, k, spam263._NATIVE[c][0]) is None
+          for c, ks in spam263._NATIVE_CONTRACTS.items() for k in ks))
+check("chains.NATIVE_TOKEN contracts are all listed as the coin's own",
+      all(k in spam263._NATIVE_CONTRACTS.get(c, ()) for c, k in chains263.NATIVE_TOKEN.items()))
+check("a contract allowed on one chain is not allowed on another (0xdead…0000 'ETH' on Base)",
+      (spam263.verdict("base", "0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000", "ETH") or "").startswith("counterfeit ETH"))
+check("another chain's coin is not judged here ('BNB' on Ethereum may be a bridged token)",
+      spam263.verdict("eth", UNKNOWN263, "BNB", "BNB") is None)
+check("wrapped coins are not counterfeits (WBNB, wS, WETH on Mantle)",
+      spam263.verdict("bsc", UNKNOWN263, "WBNB") is None and spam263.verdict("sonic", UNKNOWN263, "wS") is None
+      and spam263.verdict("mantle", "0xdeaddeaddeaddeaddeaddeaddeaddeaddead1111", "WETH") is None)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

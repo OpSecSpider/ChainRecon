@@ -57,10 +57,31 @@ _HANDLE = re.compile(r"(^|\s)@[a-z0-9_]{4,}", re.I)
 _BAIT = re.compile(r"\b(claim|unlock|airdrop|reward|voucher|visit|bonus|giveaway)\b", re.I)
 
 # a token named after the chain's own coin is never that coin
-_NATIVE = {"eth": "ETH", "tron": "TRX", "ton": "TON", "xrp": "XRP",
-           # AVAX has no token contract (WAVAX is the wrapped one); seen live 2026-12-01:
-           # "AṾAX" with symbol AVAX airdropped to a Binance reserve wallet (add-avalanche-chain 3.1)
-           "avalanche": "AVAX"}
+# The chain's own coin, by ticker: a token with this symbol is a counterfeit of the coin
+# (fix-okx-linea-native-spam decision 3; tickers checked 2026-12-01, HANDOFF 2.1). Every
+# chain in config.CHAINS has an entry (the selftest fails otherwise). Polygon's coin was
+# renamed MATIC -> POL; both count. AVAX: seen live 2026-12-01, "AṾAX" with symbol AVAX
+# airdropped to a Binance reserve wallet (add-avalanche-chain 3.1). Solana is left out:
+# Wrapped SOL's mint is itself named SOL.
+_NATIVE = {"eth": ("ETH",), "arbitrum": ("ETH",), "optimism": ("ETH",), "base": ("ETH",),
+           "linea": ("ETH",), "unichain": ("ETH",), "abstract": ("ETH",), "worldchain": ("ETH",),
+           "bsc": ("BNB",), "polygon": ("POL", "MATIC"), "mantle": ("MNT",), "sonic": ("S",),
+           "celo": ("CELO",), "berachain": ("BERA",), "sei": ("SEI",), "hyperevm": ("HYPE",),
+           "monad": ("MON",), "plasma": ("XPL",), "stable": ("USDT0",), "avalanche": ("AVAX",),
+           "tron": ("TRX",), "ton": ("TON",), "xrp": ("XRP",)}
+
+# Contracts that are the coin itself on their own chain, so they carry its ticker by
+# right (decision 4, checked on chain 2026-12-01). Celo's and Stable's are also
+# chains.NATIVE_TOKEN (chains imports this module, so they are listed here too; the
+# selftest keeps the two in step).
+_NATIVE_CONTRACTS = {
+    "celo": {"0x471ece3750da237f93b8e339c536989b8978a438"},
+    "stable": {"0x779ded0c9e1022225f8e0630b35a9b54be713736"},
+    "polygon": {"0x0000000000000000000000000000000000001010"},    # system contract, symbol POL
+    "optimism": {"0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000"},   # LegacyERC20ETH
+    "mantle": {"0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000"},     # legacy MNT
+    "abstract": {"0x000000000000000000000000000000000000800a"},   # ZK-stack L2BaseToken
+}
 
 
 def plain(text: str) -> str:
@@ -103,8 +124,8 @@ def verdict(chain: str, contract: str, symbol: str, name: str = "",
     for t in known.values():
         if tick and tick == _ticker(t["symbol"]):
             return f"counterfeit {t['symbol']} (not the real contract)"
-    if tick and tick == _NATIVE.get(chain):
-        return f"counterfeit {_NATIVE[chain]} (the coin itself is not a token)"
+    if tick and tick in _NATIVE.get(chain, ()) and contract not in _NATIVE_CONTRACTS.get(chain, ()):
+        return f"counterfeit {tick} (the coin itself is not a token)"
     return None
 
 
