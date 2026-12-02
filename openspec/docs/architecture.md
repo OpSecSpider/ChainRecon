@@ -126,7 +126,9 @@ picks an exact-match label (design.md decision 2):
 2. Imported official lists (`source_kind` `official-list`, e.g. OFAC via 0xB10C),
    and the built-in `hacks-le` rows (law-enforcement address blocks of
    `hacks.json`, after the FBI Lazarus list in `LIST_ORDER`).
-3. Self-published addresses: imported, then OKX proof-of-reserves.
+3. Self-published addresses: imported, then OKX proof-of-reserves (`bulk.OKX_NETWORKS`
+   maps each OKX network name one by one, e.g. `ETH_LINEA`, `DOGE`, `LTC`; rows on other
+   networks are counted in the import summary, never named).
 4. Other imported attribution by strength (3 strong … 1 weak), ties by dataset name.
 
 `labels.lookup()` then falls back to partial matches (`partial.json`) and explorer
@@ -617,7 +619,12 @@ USDT and fake "USDT" tokens fill the newest `tokentx` page. One-token reads
 counts when its value is positive, `spam.verdict` does not mark it junk, and either
 the address sent it or it is at least `spam.dust_threshold` for that asset (0 for an
 unknown token; 1 unit for stablecoins); zero-value and fake-token rows never count,
-even with `from` = address. All rows are still returned and stored, so poisoning
+even with `from` = address. A fake token is one whose folded ticker matches a known
+token's symbol but not its contract, or matches the chain's own coin in
+`spam._NATIVE` (every `config.CHAINS` chain plus tron, ton, xrp; Polygon POL and
+MATIC) from a contract not in `spam._NATIVE_CONTRACTS` (the coin's own contracts:
+`chains.NATIVE_TOKEN` for Celo and Stable, Polygon 0x…1010, Optimism and Mantle
+0xdead…0000, Abstract 0x…800a; fix-okx-linea-native-spam). All rows are still returned and stored, so poisoning
 checks see them. The cap is the same `--history-pages`: per address and asset at
 most pages requests and pages × limit rows. A cut token history is reported where a
 native one is, in token words and numbers only — "history cut: read 5 pages (5000

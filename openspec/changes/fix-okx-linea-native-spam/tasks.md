@@ -13,7 +13,7 @@
 ## 3. Checks and docs
 
 - [x] 3.1 Live check: `update-labels --okx` before/after counts (Linea rows now stored, skipped count printed); `label` on an OKX Linea address; `tokens` on a busy wallet on Celo and on any chain with a coin contract shows the real coin. Verify: output in HANDOFF.md.
-- [ ] 3.2 Docs: `README.md`, `docs/architecture.md` if it covers the counterfeit rule, `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: wording matches.
+- [x] 3.2 Docs: `README.md`, `openspec/docs/architecture.md` if it covers the counterfeit rule, `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: wording matches.
 - [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate fix-okx-linea-native-spam --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up

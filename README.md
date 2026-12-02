@@ -639,7 +639,11 @@ deposit address are identified the moment they arrive, before OKX sweeps them
 onward — which is when a freeze request still has something to freeze. Without
 it, `offramp` only recognises a deposit address after it has forwarded the
 money. Rows without OKX's signature are ignored, and every address is checked
-before it is stored.
+before it is stored. Only networks ChainRecon reads are kept (in the November
+2026 file: Tron, Dogecoin, Ethereum, Solana, Avalanche, Bitcoin, Base, TON,
+Arbitrum, Optimism, Polygon, Litecoin, XRP, Linea — about 567,000 addresses);
+the import says how many rows it skipped on other networks (Aptos, Filecoin,
+Sui… about 112,000), so a network OKX renames shows up as a jump in that number.
 
 ### First-funder (deanonymization)
 
@@ -1035,7 +1039,11 @@ Only the real stablecoin contract gets the $1 — a token anyone minted and call
 "USDT" is worth nothing.
 
 `tokens` hides spam and counterfeit tokens and leaves them out of the total: a
-"USDT" or "TON" that is not the real contract, a name that is a phishing link
+"USDT" that is not the real contract; a token named after the chain's own coin
+("BNB" on BSC, "POL" or "MATIC" on Polygon, "ETH" on an Ethereum L2, "TON" on
+TON…), except the few contracts that are the coin itself (CELO on Celo, USDT0 on
+Stable, POL's system contract on Polygon, the base-token contract on Abstract,
+legacy ETH on Optimism and MNT on Mantle); a name that is a phishing link
 ("GRAM AT GRAMEVENT.ORG", "USDT - usdtunloсk.соm" with Cyrillic letters in the
 domain), and on TON anything the indexer flags as a scam. `--all` lists them
 with the reason.
