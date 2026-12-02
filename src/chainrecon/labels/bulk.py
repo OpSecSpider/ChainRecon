@@ -52,7 +52,11 @@ OKX_NETWORKS = {"BTC": "btc", "TRON": "tron", "SOL": "sol", "ETH": "eth", "BSC":
                 "SONIC": "sonic", "UNICHAIN": "unichain", "CELO": "celo", "ABSTRACT": "abstract",
                 "BERACHAIN": "berachain", "BERA": "berachain", "WORLDCHAIN": "worldchain", "SEI": "sei",
                 "SEIEVM": "sei", "HYPEREVM": "hyperevm", "MONAD": "monad", "PLASMA": "plasma",
-                "STABLE": "stable", "AVAXC": "avalanche"}
+                "STABLE": "stable", "AVAXC": "avalanche",
+                # fix-okx-linea-native-spam 1.1 (file por_csv_2026110100): Linea is spelled
+                # ETH_LINEA; Dogecoin and Litecoin were read chains never mapped. Names are
+                # mapped one by one: no ETH_ prefix stripping (ETH-ROBINHOOD is another chain)
+                "ETH_LINEA": "linea", "DOGE": "doge", "LTC": "ltc"}
 
 _conn: Optional[sqlite3.Connection] = None
 
@@ -886,10 +890,13 @@ def import_okx(source: Optional[str] = None,
         snapshot = (f"{stamp[1][:4]}-{stamp[1][4:6]}-{stamp[1][6:8]}" if stamp
                     else "unknown date")
         say("reading addresses")
-        rows, validators, bad = {}, 0, 0
+        rows, validators, bad, unread = {}, 0, 0, 0
         for network, addr in _okx_rows(zip_path):
             chain = OKX_NETWORKS.get(network)
             if not chain:
+                # counted, so a renamed network shows up as a jump in this number;
+                # the name itself comes from the file and is not printed
+                unread += 1
                 continue
             addr = addresses.canonical(addr, chain)   # one spelling per account (TON, XRP)
             key = addr.lower()
@@ -924,5 +931,6 @@ def import_okx(source: Optional[str] = None,
     _reset()
     say(f"stored {len(rows)} addresses"
         + (f", skipped {validators} ETH staking validator keys" if validators else "")
-        + (f", skipped {bad} malformed" if bad else ""))
+        + (f", skipped {bad} malformed" if bad else "")
+        + (f", skipped {unread} on networks ChainRecon does not read" if unread else ""))
     return len(rows), snapshot

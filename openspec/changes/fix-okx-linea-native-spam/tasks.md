@@ -3,7 +3,7 @@
 ## 1. OKX network names
 
 - [x] 1.1 Download the current OKX file, list every network name with its row count; decide the mapping (decision 1). Verify: list and counts in HANDOFF.md.
-- [ ] 1.2 `OKX_NETWORKS` gains the found spellings (`ETH_LINEA` → linea, `DOGE` → doge, `LTC` → ltc); `import_okx` counts rows on unread networks and prints the count (decision 2). Verify: selftest — a zip with `ETH_LINEA` rows imports them as linea; a row on an unknown network is counted and not stored; the summary names no network.
+- [x] 1.2 `OKX_NETWORKS` gains the found spellings (`ETH_LINEA` → linea, `DOGE` → doge, `LTC` → ltc); `import_okx` counts rows on unread networks and prints the count (decision 2). Verify: selftest — a zip with `ETH_LINEA` rows imports them as linea; a row on an unknown network is counted and not stored; the summary names no network.
 
 ## 2. Counterfeit coin on every chain
 
