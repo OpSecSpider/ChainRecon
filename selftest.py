@@ -12543,8 +12543,8 @@ dom187.store(dom173.parse(cfg173(["claim-x.app", "x.app", "deep.a.b.example", "s
 dom187.store(dom187.parse_hosts(ss187(["claim-x.app", "b.example", "airdrop-y.pages.dev"], pad=100_000)), "2026-11-27",
              source=dom187.SS_SOURCE)
 l188 = dom187._load()
-check("the cache holds no blocklist set, only the small lists and a connection",
-      "block" not in l188 and len(l188["allow"]) == 2 and l188["conn"] is not None
+check("the cache holds no blocklist set, only the small lists (blocklists through a connection of the thread)",
+      "block" not in l188 and len(l188["allow"]) == 2 and dom187._conn(l188) is not None
       and l188["paths"][dom187.SOURCE] == {"sites.google.com/view/abc"}, str(sorted(l188)))
 ref188 = {s: rows187(s) for s in dom187.ORDER}
 
