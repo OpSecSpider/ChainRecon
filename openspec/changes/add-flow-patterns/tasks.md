@@ -14,8 +14,10 @@
 
 ## 3. IBM AML-Data benchmark
 
-- [ ] 3.1 Owner downloads `HI-Small` transactions and patterns files from Kaggle (login needed) into a local folder outside the repo; pin the column layout and patterns-file format from the file, record them in design.md decision 8.
-- [ ] 3.2 `tools/aml_patterns_benchmark.py` (decision 8): streamed per day, per-type recall and results outside laundering transactions; numbers recorded in HANDOFF.md; thresholds changed only on the owner's word. Verify: tool runs on HI-Small; a 50-row synthetic file in the IBM format under `tools/fixtures/aml/` (written by us, not IBM data) is parsed by a selftest section.
+Moved out by the owner on 2026-12-02 ("злити зараз"): the change is archived without it; the benchmark becomes its own change once HI-Small is downloaded. Decision 8 stays as the plan for it.
+
+- [-] 3.1 (moved to a follow-up change) Owner downloads `HI-Small` transactions and patterns files from Kaggle (login needed) into a local folder outside the repo; pin the column layout and patterns-file format from the file, record them in design.md decision 8.
+- [-] 3.2 (moved to a follow-up change) `tools/aml_patterns_benchmark.py` (decision 8): streamed per day, per-type recall and results outside laundering transactions; numbers recorded in HANDOFF.md; thresholds changed only on the owner's word. Verify: tool runs on HI-Small; a 50-row synthetic file in the IBM format under `tools/fixtures/aml/` (written by us, not IBM data) is parsed by a selftest section.
 
 ## 4. Docs and checks
 

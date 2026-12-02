@@ -9,4 +9,4 @@ Done: 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 4.1, 4.2. selftest 2365/0 (sections 277–28
 - Reference cases re-accepted: bybit-2025, dmm-2024, ronin-2022 gained pattern lines and findings.
 - Browser check 2026-12-02 on DMM 1B6rJRfj… (btc, depth 2): banner, status count, tooltips; saved file has no patterns; no console errors.
 
-Open: 3.1 and 3.2 (IBM AML-Data benchmark) wait for the owner to download HI-Small from Kaggle (login). Format not pinned; no parser written against a guess.
+3.1 and 3.2 (IBM AML-Data benchmark) moved out by the owner on 2026-12-02: archived and merged without them. Follow-up change: owner downloads HI-Small from Kaggle (login), then pin the format from the file (design decision 8) and write `tools/aml_patterns_benchmark.py`; no parser against a guess.

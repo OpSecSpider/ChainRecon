@@ -2,7 +2,7 @@
 
 ## Why
 
-ChainRecon follows funds hop by hop and stops at exchanges, mixers, bridges, CoinJoins and dead ends, but it does not say when the *shape* of the flows looks like layering: one wallet splitting funds over many fresh wallets in a day (fan-out), many wallets sweeping into one (fan-in), a split that is merged back a few hours later into another wallet (scatter-gather), a sweep that is split again (gather-scatter), or funds that come back to where they started (cycle). An analyst sees these only by staring at the graph. The README roadmap and the archived add-bitcoinheist-and-mining-pools proposal deferred IBM AML-Data until ChainRecon has "a fan-in / fan-out / cycle detector"; this change adds that detector, and the benchmark tool that tests it against IBM's synthetic data.
+ChainRecon follows funds hop by hop and stops at exchanges, mixers, bridges, CoinJoins and dead ends, but it does not say when the *shape* of the flows looks like layering: one wallet splitting funds over many fresh wallets in a day (fan-out), many wallets sweeping into one (fan-in), a split that is merged back a few hours later into another wallet (scatter-gather), a sweep that is split again (gather-scatter), or funds that come back to where they started (cycle). An analyst sees these only by staring at the graph. The README roadmap and the archived add-bitcoinheist-and-mining-pools proposal deferred IBM AML-Data until ChainRecon has "a fan-in / fan-out / cycle detector"; this change adds that detector. The benchmark tool that tests it against IBM's synthetic data was planned here and moved to a follow-up change on 2026-12-02, because the data needs a manual Kaggle download.
 
 ## What Changes
 
@@ -13,7 +13,7 @@ ChainRecon follows funds hop by hop and stops at exchanges, mixers, bridges, Coi
 - Step graphs kept with a case: `chainrecon case patterns NAME [--graph N]` and `case export` list the five shapes over the graph's transfers.
 - Case files (Markdown, HTML, JSON, PDF) list pattern findings in the place of other heuristic findings.
 - No pattern result becomes a label, a label type, risk points or a trace stop; it changes no other output.
-- Benchmark tool `tools/aml_patterns_benchmark.py`: reads an IBM AML-Data transactions file and its patterns file that the owner downloaded by hand, runs the detector and prints, per pattern type, how many of IBM's laundering attempts it finds and how many results fall outside them. Run by hand; the data is not committed and not read by selftest.
+- (Moved to a follow-up change.) Benchmark tool `tools/aml_patterns_benchmark.py`: reads an IBM AML-Data transactions file and its patterns file that the owner downloaded by hand, runs the detector and prints, per pattern type, how many of IBM's laundering attempts it finds and how many results fall outside them. Run by hand; the data is not committed and not read by selftest.
 
 Affected: CLI `profile`, `investigate`, `trace`, `report`, `case export`, new `case patterns`; web routes `/api/profile`, `/api/trace`, `/api/report`; output files: case files, graph exports. No new network request or host, no API key, no new dependency, no store change.
 
@@ -28,5 +28,5 @@ None. The address-labels requirement "Attributions and heuristics stay apart" al
 ## Impact
 
 - Code: new `src/chainrecon/patterns.py`; `heuristics.py` (five methods), `trace.py`, `render.py`, `cli.py` (`profile`, `case patterns`), `investigate.py`, `report.py`, `casefile.py`, `export.py`, `webapp.py`, `web/index.html`; `selftest.py`.
-- Tools: `tools/aml_patterns_benchmark.py` (local files only, no network).
+- Tools: none in this change (`tools/aml_patterns_benchmark.py` moved to a follow-up change).
 - Docs: README (what the patterns mean, the roadmap line), `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md`, `licenses-third-party` only if anything from IBM is ever committed (it is not planned).
