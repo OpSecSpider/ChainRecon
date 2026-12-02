@@ -9,7 +9,7 @@
 ## 2. Labels and swaps
 
 - [x] 2.1 Labels (decision 8): OFAC BCH, OKX, Binance PoR, OpenSanctions, TagPack, wallet-attribution — each name checked in its file first. Verify: selftest — rows kept as `bch` in CashAddr; counts in HANDOFF.md.
-- [ ] 2.2 THORChain BCH (decision 9); MAYAChain and Chainflip checked for BCH. Verify: selftest — a BCH THORChain memo is recognised and the swap looked up.
+- [x] 2.2 THORChain BCH (decision 9); MAYAChain and Chainflip checked for BCH. Verify: selftest — a BCH THORChain memo is recognised and the swap looked up. Done 2026-12-01: THORChain lists pool BCH.BCH; Midgard writes BCH addresses without the `bitcoincash:` prefix, so swap legs are turned into CashAddr. MAYAChain's live pool list has no BCH; Chainflip's asset table (chainflip.py) has no Bitcoin Cash.
 
 ## 3. Checks and docs
 

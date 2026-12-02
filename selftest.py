@@ -17332,6 +17332,38 @@ check("a Binance BCH wallet is found by its CashAddr, entity Binance; Binance la
       ((labels269.lookup(one269) or {}).get("entity") or {}).get("id") == "binance"
       and sum("market/por/address" in (v.get("source") or "") for v in known269.values()) == 645)
 
+section("270. THORChain on Bitcoin Cash: a BCH memo is a deposit, Midgard's unprefixed BCH legs become CashAddr (add-bch-chain 2.2)")
+from chainrecon import thorchain as tc270
+import importlib.util as ilu270
+from chainrecon.fetchers import bitcoin as _bt270
+sp270 = ilu270.spec_from_file_location("bitcoin_fresh270", _bt270.__file__)
+bt270 = ilu270.module_from_spec(sp270); sp270.loader.exec_module(bt270)
+check("BCH is a THORChain chain read by memo", tc270.CHAIN_MAP["BCH"] == "bch" and "bch" in tc270.MEMO_CHAINS
+      and "bch" in tc270.UTXO_MEMO_CHAINS)
+ME270 = "bitcoincash:qzrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv"   # a real BCH → ETH swap sender (Midgard, 2026-12-01)
+VAULT270 = "bitcoincash:qpad33d7amdzw58kgv8e963dtmfvunp2py5t0eehzf"
+MEMO270 = "=:e:0x04254a7FC6514DEb86a4f89d8F4431799d498Bb7:21655499/0/0:"
+tx270 = {"txid": "5fdad4f44989e068" + "0" * 48, "block": {"height": 900000}, "time": 1764500000,
+         "inputs": [{"coinbase": False, "address": ME270, "value": 30_000_000}],
+         "outputs": [{"address": VAULT270, "value": 29_990_000, "pkscript": "76a9"},
+                     {"address": None, "value": 0, "pkscript": "6a" + format(len(MEMO270), "02x") + MEMO270.encode().hex()}]}
+bt270.raw_txs = lambda address, max_txs=500, chain="btc": [bt270._from_haskoin(tx270)]
+rows270 = bt270.transfers(ME270, chain="bch")
+check("a BCH payment carrying a THORChain swap memo is marked as a deposit",
+      len(rows270) == 1 and rows270[0]["to"] == VAULT270 and rows270[0].get("thorchain") == tc270.DEPOSIT, str(rows270))
+act270 = {"type": "swap", "status": "success", "date": "1764500000000000000",
+          "in": [{"address": "qzrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv", "txID": "5FDAD4F44989E068",
+                  "coins": [{"asset": "BCH.BCH", "amount": "30000000"}]}],
+          "out": [{"address": "0x04254a7fc6514deb86a4f89d8f4431799d498bb7", "txID": "ABC",
+                   "coins": [{"asset": "ETH.ETH", "amount": "2165549"}]}],
+          "metadata": {"swap": {"memo": MEMO270}}}
+lg270 = tc270.legs(act270)
+check("Midgard's unprefixed BCH address is shown as the prefixed CashAddr on bch",
+      lg270["in"][0]["address"] == ME270 and lg270["in"][0]["chain"] == "bch", str(lg270["in"]))
+back270 = dict(act270, **{"in": act270["out"], "out": act270["in"]})
+check("a payout to Bitcoin Cash can be followed with --chain bch",
+      tc270.follow_command(tc270.legs(back270)["out"][0]) == f"chainrecon trace {ME270} --chain bch")
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
