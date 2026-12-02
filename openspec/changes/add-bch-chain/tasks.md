@@ -3,7 +3,7 @@
 ## 1. Chain in
 
 - [x] 1.1 `addresses.py`: CashAddr codec, legacy → CashAddr, `bch` validation and detection (decision 3). Verify: selftest — spec test vectors round-trip, bad checksum refused, prefix optional, legacy `1…` without `--chain` stays btc, with `--chain bch` becomes CashAddr.
-- [ ] 1.2 `fetchers/bitcoin.py`: `bch` network, `_from_haskoin`, `stats`, `raw_txs` paging with offset limit, pacing, errors, optional `CHAINRECON_HASKOIN_URL` (decisions 2, 4). Verify: selftest on recorded Haskoin answers — totals, Esplora shape, OP_RETURN kept, paging stops, offset cut marked, 429 retried, 5xx not empty and not cached.
+- [x] 1.2 `fetchers/bitcoin.py`: `bch` network, `_from_haskoin`, `stats`, `raw_txs` paging with offset limit, pacing, errors, optional `CHAINRECON_HASKOIN_URL` (decisions 2, 4). Verify: selftest on recorded Haskoin answers — totals, Esplora shape, OP_RETURN kept, paging stops, offset cut marked, 429 retried, 5xx not empty and not cached.
 - [ ] 1.3 `chains.py`, `spam.py`, `prices.py`, `cluster.py`, `web/index.html`, `cli.py`: symbol, explorer links, 0.01 BCH dust, CoinGecko `bitcoin-cash`, cluster reads and confidence, picker, `chains` text, pre-fork note, CashTokens line (decisions 5–7, 10). Verify: selftest — per-chain maps complete, cluster confidence reason, `tokens --chain bch` line.
 
 ## 2. Labels and swaps

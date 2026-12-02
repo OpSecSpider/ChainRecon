@@ -17107,6 +17107,101 @@ check("a CashAddr is not a Bitcoin address, and legacy BTC is unchanged",
 check("a TON raw address still goes to TON in label_key",
       ad266.label_key("0:" + "ab" * 32) == ad266.ton_friendly("0:" + "ab" * 32))
 
+section("267. Bitcoin Cash read from Haskoin: totals, Esplora shape, OP_RETURN kept, paging, errors not empty (add-bch-chain 1.2)")
+import requests as rq267
+import importlib.util as ilu267
+from chainrecon.fetchers import http as http267, bitcoin as _bt267
+# earlier sections replace bitcoin.stats & co. for good; read a fresh copy of the module
+spec267 = ilu267.spec_from_file_location("bitcoin_fresh267", _bt267.__file__)
+bt267 = ilu267.module_from_spec(spec267); spec267.loader.exec_module(bt267)
+ME267 = "bitcoincash:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy"
+LEG267 = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+A267 = "bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lr"
+B267 = "bitcoincash:qpad33d7amdzw58kgv8e963dtmfvunp2py5t0eehzf"
+MEMO267 = "=:ETH.ETH:0x1111111111111111111111111111111111111111"
+def htx267(i, ins, outs, height=800000, t=1700000000):
+    return {"txid": f"{i:064x}", "block": {"height": height, "position": 1} if height else {"mempool": t},
+            "time": t, "inputs": [{"coinbase": False, "address": a, "value": v} for a, v in ins],
+            "outputs": [{"address": a, "value": v, "pkscript": "76a9"} for a, v in outs]}
+PAGE267 = [htx267(i, [(A267, 2 * 10 ** 8)], [(ME267, 10 ** 8), (A267, 99_990_000)]) for i in range(100)]
+LAST267 = [htx267(500, [(ME267, 10 ** 8)], [(B267, 60_000_000), (ME267, 39_990_000)]),
+           htx267(501, [(ME267, 10 ** 7)], [(B267, 9_990_000)], height=0)]
+LAST267[0]["outputs"].append({"address": None, "value": 0, "pkscript": "6a" + format(len(MEMO267), "02x") + MEMO267.encode().hex()})
+seen267 = []
+class R267:
+    def __init__(self, code, data): self.status_code, self.headers, self._d = code, {}, data
+    def json(self): return self._d
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise rq267.HTTPError(f"{self.status_code} Server Error", response=self)
+answers267 = {}
+def get267(url, params=None, timeout=30, headers=None):
+    seen267.append((url, dict(params or {})))
+    r = answers267.get("all")
+    if r:
+        return r.pop(0) if isinstance(r, list) else r
+    if url.endswith("/balance"):
+        return R267(200, {"address": ME267, "confirmed": 39_990_000, "unconfirmed": -10_000_000, "utxo": 1,
+                          "txs": 102, "received": 10_100_000_000})
+    off = (params or {}).get("offset", 0)
+    return R267(200, PAGE267 if off == 0 else LAST267)
+saved267 = (http267.requests.get, http267.cache_get, http267.cache_put, http267.time.sleep)
+http267.requests.get, http267.cache_get, http267.time.sleep = get267, (lambda k, m: None), (lambda s: None)
+put267 = []
+http267.cache_put = lambda k, v: put267.append(k)
+try:
+    st267 = bt267.stats("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", "bch")
+    check("balance read from Haskoin: received, sent and balance (confirmed + unconfirmed)",
+          abs(st267["received"] - 101.0) < 1e-9 and abs(st267["balance"] - 0.2999) < 1e-9
+          and abs(st267["sent"] - 100.7001) < 1e-9 and st267["tx_count"] == 102, str(st267))
+    check("the request uses the prefixed CashAddr and api.haskoin.com/bch, no key",
+          seen267[-1][0] == f"https://api.haskoin.com/bch/address/{ME267}/balance" and seen267[-1][1] == {})
+    seen267.clear()
+    txs267 = bt267.raw_txs("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", max_txs=1000, chain="bch")
+    check("history paged with limit/offset and stopped at the short page",
+          [p.get("offset") for _, p in seen267] == [0, 100] and len(txs267) == 102
+          and all(p.get("limit") == 100 for _, p in seen267), str(seen267))
+    check("Haskoin transaction in Esplora's shape",
+          txs267[0]["vin"][0]["prevout"] == {"scriptpubkey_address": A267, "value": 2 * 10 ** 8}
+          and txs267[0]["status"]["block_time"] == 1700000000 and txs267[0]["vout"][0]["value"] == 10 ** 8)
+    check("an unconfirmed transaction keeps time 0", txs267[-1]["status"]["block_time"] == 0)
+    from chainrecon import thorchain as tc267
+    check("the OP_RETURN output keeps its data (THORChain memo readable)",
+          tc267.tx_memo(txs267[100]) == MEMO267, str(txs267[100]["vout"]))
+    rows267 = bt267.transfers("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", chain="bch")
+    out267 = [r for r in rows267 if r["from"] == ME267]
+    check("transfers: inflows from the funder, outflow to B without change, symbol BCH",
+          sum(1 for r in rows267 if r["to"] == ME267) == 100 and {r["to"] for r in out267} == {B267}
+          and abs(sum(r["value"] for r in out267) - 0.6999) < 1e-9 and rows267[0]["symbol"] == "BCH", str(out267))
+    check("legacy spelling of the same address reads the same CashAddr",
+          bt267.norm(LEG267, "bch") == A267 and bt267.norm(LEG267, "btc") == LEG267)
+    save267 = bt267.HASKOIN_MAX_OFFSET
+    bt267.HASKOIN_MAX_OFFSET = 100
+    seen267.clear(); bt267.WARNINGS.clear()
+    cut267 = bt267.raw_txs(ME267, max_txs=1000, chain="bch")
+    bt267.HASKOIN_MAX_OFFSET = save267
+    check("paging stops at Haskoin's offset limit and says the history was cut",
+          len(cut267) == 100 and len(seen267) == 1 and any("cut at 100" in w for w in bt267.WARNINGS), str(bt267.WARNINGS))
+    answers267["all"] = [R267(429, {}), R267(200, {"address": ME267, "received": 5, "confirmed": 5, "txs": 1})]
+    check("429 is retried", bt267.stats(ME267, "bch")["tx_count"] == 1)
+    answers267["all"] = R267(503, {})
+    put267.clear()
+    try:
+        bt267.raw_txs(ME267, chain="bch"); err267 = ""
+    except bt267.BitcoinError as e:
+        err267 = str(e)
+    check("a 5xx answer is an error naming Haskoin, not an empty history, and nothing is cached",
+          "Haskoin" in err267 and "not empty" in err267 and put267 == [], err267)
+    answers267.clear()
+    os.environ["CHAINRECON_HASKOIN_URL"] = "http://127.0.0.1:3000/bch/"
+    seen267.clear()
+    bt267.stats(ME267, "bch")
+    check("CHAINRECON_HASKOIN_URL replaces the default base",
+          seen267[-1][0] == f"http://127.0.0.1:3000/bch/address/{ME267}/balance", str(seen267))
+finally:
+    os.environ.pop("CHAINRECON_HASKOIN_URL", None)
+    http267.requests.get, http267.cache_get, http267.cache_put, http267.time.sleep = saved267[:4]
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
