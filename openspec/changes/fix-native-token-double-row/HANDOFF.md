@@ -30,3 +30,11 @@ Example tx 0xf20f2296…e3e7: transaction 0x9360…3282 → 0x…1010, value 79.
 Busier addresses (0xac54d831fd7f32737191515eec0a16f35013f8e5, 0x959390bd18ced6fbddeba36248243b91db6f820d): `tokentx` and `txlistinternal` both answer "Query Timeout occured" even with offset 20; `txlist` works. Stored rows on this machine: 438 rows of 0x…800a (423 to/from 0x…8001), all from the one all-token read of 0xcdda…05f2.
 
 **Optimism and Mantle 0xdead…0000**: Optimism `tokentx` → "Free API access is not supported for this chain" (Optimism is not read); Mantle `tokentx` by contract and `getLogs` over 50,000 blocks both time out. No stored row of either. Left out (proposal).
+
+## 3.1 Live check (owner's machine, 2026-12-01; "before" = main be0d071 run from a scratch worktree on the same store)
+
+- **`trace 0x9360…3282 -c polygon --depth 1 --fresh`** (sends POL with `transfer()` on 0x…1010). Before: one edge, 112.9944 MATIC (2 tx) → 0x0000…1010. After: 79.0961 → 0x3bbf…3944 and 33.8983 → 0x8db2…742e — the real receivers, same total.
+- **`profile 0x006a…6bd4 -c polygon --fresh`** (receives both ways). Before: top counterparty 0x0000…1010, in 0.46 (6 tx). After: 0x…1010 gone; 0x0897…781f 0.60 (8 tx), 0x272e…9516 0.10, 0xa01e…d549 0.10 added; in total 1.05 both times.
+- **`profile 0xf977…acec -c polygon --fresh`** (Binance; one more Etherscan list per native read): 1,305 transfers, 30 s wall time, no error.
+- **`--offline tokens 0xcdda…05f2 -c abstract --all`**: before, "ETH 0.0000, 438 txs" listed as a token; after, only PTS, USDT, absETH — from the rows stored before the change, no `--refresh`.
+- **`--offline tokens 0xf977…acec -c polygon --all`**: no 0x…1010 row; the only "POL" row is the counterfeit 0xe174…c02b, hidden as before.
