@@ -17723,6 +17723,73 @@ finally:
     for n, f in saved276.items():
         setattr(bitcoin, n, f)
 
+
+section("277. Fan-out, fan-in and gather-scatter over payment rows (add-flow-patterns 1.1)")
+from chainrecon import patterns as pat277, heuristics as heur277
+H277 = 3600
+T277 = 1_700_000_000
+
+
+def r277(frm, to, v, dt, sym="ETH", h=None, **kw):
+    return dict({"from": frm, "to": to, "value": v, "symbol": sym, "timestamp": T277 + dt,
+                 "hash": h or f"{frm}-{to}-{dt}-{v}"}, **kw)
+
+
+fo5 = [r277("c", f"m{i}", 1.0, i * H277) for i in range(5)]
+d277 = pat277.detect(fo5)
+p277 = d277["patterns"]
+check("fan-out: 5 recipients within 5 h → one fan-out, degree 5, heuristic",
+      len(p277) == 1 and p277[0]["method"] == "fan-out" and p277[0]["centre"] == "c" and p277[0]["degree"] == 5
+      and heur277.is_heuristic(p277[0]) and p277[0]["tx_count"] == 5 and p277[0]["value"] == 5.0, str(p277))
+check("fan-out: equal amounts → confidence medium; rule printed",
+      p277[0]["confidence"] == "medium" and "24 h" in p277[0]["rule"]
+      and "layering" in pat277.describe(p277[0]), str(p277[0]))
+check("fan-out: 4 recipients → nothing", pat277.detect(fo5[:4])["patterns"] == [])
+spread277 = [r277("c", f"m{i}", 1.0, i * 7 * H277) for i in range(6)]
+check("fan-out: 6 recipients spread so no 24 h holds 5 → nothing", pat277.detect(spread277)["patterns"] == [])
+edge277 = [r277("c", f"m{i}", 1.0, i * 6 * H277) for i in range(5)]
+check("fan-out: 5th payment exactly 24 h after the 1st counts",
+      [p["degree"] for p in pat277.detect(edge277)["patterns"]] == [5])
+uneven277 = [r277("c", f"m{i}", v, i) for i, v in enumerate((0.01, 5, 0.3, 40, 2))]
+check("fan-out: very different amounts, under 10 recipients → confidence low",
+      pat277.detect(uneven277)["patterns"][0]["confidence"] == "low")
+wide277 = [r277("c", f"m{i}", v, i) for i, v in enumerate((0.01, 5, 0.3, 40, 2, 7, 1, 9, 3, 11))]
+check("fan-out: 10 recipients → medium whatever the amounts",
+      pat277.detect(wide277)["patterns"][0]["confidence"] == "medium")
+dup277 = [r277("c", "m0", 1.0, i) for i in range(8)] + [r277("c", f"m{i}", 1.0, 10 + i) for i in range(1, 4)]
+check("fan-out: repeated payments to one address count once (4 distinct → nothing)",
+      pat277.detect(dup277)["patterns"] == [])
+fi277 = [r277(f"s{i}", "c", 2.0, i * H277) for i in range(6)]
+pi277 = pat277.detect(fi277)["patterns"]
+check("fan-in: 6 senders within a day → one fan-in, degree 6",
+      [(p["method"], p["centre"], p["degree"]) for p in pi277] == [("fan-in", "c", 6)], str(pi277))
+gs277 = fi277 + [r277("c", f"m{i}", 2.0, 8 * H277 + i * H277) for i in range(6)]
+pg277 = pat277.detect(gs277)["patterns"]
+check("gather-scatter: fan-in then fan-out within 24 h → one gather-scatter instead of two fans",
+      [p["method"] for p in pg277] == ["gather-scatter"] and pg277[0]["senders"] == [f"s{i}" for i in range(6)]
+      and len(pg277[0]["recipients"]) == 6 and pg277[0]["degree"] == 12 and pg277[0]["value_out"] == 12.0,
+      str(pg277))
+late277 = fi277 + [r277("c", f"m{i}", 2.0, 60 * H277 + i) for i in range(6)]
+check("fan-out two days after the fan-in → separate fan-in and fan-out",
+      sorted(p["method"] for p in pat277.detect(late277)["patterns"]) == ["fan-in", "fan-out"])
+small277 = fi277 + [r277("c", f"m{i}", 0.1, 8 * H277 + i) for i in range(6)]
+check("fan-out under half the fan-in's value → separate fans, no gather-scatter",
+      sorted(p["method"] for p in pat277.detect(small277)["patterns"]) == ["fan-in", "fan-out"])
+mixed277 = [r277("c", f"m{i}", 1.0, i, sym="ETH" if i < 3 else "USDT") for i in range(6)]
+check("symbols never mixed: 3 ETH + 3 USDT recipients → nothing", pat277.detect(mixed277)["patterns"] == [])
+noisy277 = ([r277("c", f"m{i}", 1.0, i, kind="coinjoin") for i in range(3)]
+            + [r277("c", f"n{i}", 1.0, 10 + i, noise="dust") for i in range(3)]
+            + [r277("c", f"k{i}", 1.0, 20 + i) for i in range(2)])
+check("coinjoin rows and noise rows do not count", pat277.detect(noisy277)["patterns"] == [])
+notime277 = fo5[:4] + [dict(r277("c", "m9", 1.0, 0), timestamp=None)]
+dn277 = pat277.detect(notime277)
+check("rows without a time are dropped and counted", dn277["patterns"] == [] and dn277["no_time"] == 1, str(dn277))
+ds277 = pat277.detect(fo5 + [r277("hot", f"u{i}", 1.0, i) for i in range(50)], is_service=lambda a: a == "hot")
+check("a service centre is skipped and counted; others still found",
+      [p["centre"] for p in ds277["patterns"]] == ["c"] and ds277["skipped_services"] == 1, str(ds277))
+check("centres limit fan centres", pat277.detect(fo5 + fi277, centres={"x"})["patterns"] == [])
+check("every pattern method has a description", all(m in heur277.METHODS for m in pat277.RULES))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
