@@ -17601,6 +17601,72 @@ finally:
     for n, f in saved274.items():
         setattr(bitcoin, n, f)
 
+section("275. Script rows are not payments: profile line, no counterparty, node or funder; funder stops at a P2PK origin (fix-addressless-scripts 2.1)")
+from chainrecon import render as rd275, steptrace as st275, funder as fu275, trace as tr275, heuristics as he275
+import io as io275
+from rich.console import Console as Console275
+saved275 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs", "stats")}
+store275 = chains.USE_STORE
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H274 if address == ME274 else []
+
+
+def txt275(r):
+    c = Console275(file=io275.StringIO(), width=200)
+    c.print(r)
+    return c.file.getvalue()
+
+
+try:
+    chains.USE_STORE = False
+    chains._READS.clear() if hasattr(chains, "_READS") else None
+    rows275 = bitcoin.transfers(ME274, 100)
+    check("script is a non-payment kind", not he275.is_payment({"kind": "script"}) and not chains.heuristics_ok({"kind": "script"}))
+    prof275 = txt275(rd275.profile_rows_table(ME274, "btc", 4.999, rows275, symbol="BTC"))
+    check("profile: 'Without an address' lists From P2PK, Paid to P2PK and bare multisig with totals",
+          "Without an address" in prof275 and "From P2PK outputs: 2, total 10.75000000 BTC" in prof275
+          and "Paid to P2PK outputs: 1, total 4.00000000 BTC" in prof275
+          and "Paid to bare multisig outputs: 1, total 0.50000000 BTC" in prof275, prof275)
+    cp275 = txt275(rd275.counterparties_rows_table(ME274, "btc", rows275))
+    check("counterparties: no script: party", "script:" not in cp275 and "1AAAA" in cp275, cp275)
+    out275 = chains.flows(ME274, "btc", 50, "out")
+    in275 = chains.flows(ME274, "btc", 50, "in")
+    check("flows: only addresses", all(not a.startswith("script:") for a, _, _ in out275 + in275)
+          and [a for a, _, _ in in275] == ["1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"], f"{out275} {in275}")
+    k275 = [r for r in st275.annotate(rows275, ME274, "btc") if r.get("kind") == "script"]
+    check("side panel rows: no counterparty, named From/Paid to <type> outputs",
+          len(k275) == 4 and all(r["counterparty"] == "" for r in k275)
+          and sorted({r["script_output"] for r in k275}) == ["From P2PK outputs", "Paid to P2PK outputs",
+                                                            "Paid to bare multisig outputs"],
+          str([(r.get("counterparty"), r.get("script_output")) for r in k275]))
+    tr275.prices.native_price, np275 = (lambda chain: None), tr275.prices.native_price
+    try:
+        ids275 = [str(n.get("id")) for d in ("out", "in")
+                  for n in tr275.build_graph(ME274, "btc", 1, 10, direction=d)["nodes"]]
+    finally:
+        tr275.prices.native_price = np275
+    check("trace graph out and in: the address funder and payee are nodes, no script: node",
+          not any(n.startswith("script:") for n in ids275) and "1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" in ids275
+          and "1BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" in ids275, str(ids275))
+    ff275 = fu275.first_funder(ME274, "btc", mined=True)
+    check("funder (mined): the earliest incoming row came from a P2PK output",
+          ff275 and ff275["funder"] == "" and ff275["script"] == "p2pk" and round(ff275["value"], 8) == 10.0, str(ff275))
+    check("funder (plain): skips the script row and names the address funder",
+          (fu275.first_funder(ME274, "btc") or {}).get("funder") == "1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    hops275 = fu275.funding_chain(ME274, "btc", 3)
+    tree275 = txt275(rd275.funding_tree(ME274, hops275, "BTC"))
+    check("funding chain stops at the P2PK origin and says why",
+          len(hops275) == 1 and hops275[0]["script"] == "p2pk" and hops275[0]["terminal"]
+          and "funded from an output without an address (P2PK)" in tree275 and "this script has none" in tree275,
+          tree275)
+    html275 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+    check("web: script rows and a script origin have their own wording",
+          "x.kind==='script'" in html275 and "SCRIPT_NAME[x.script]" in html275)
+finally:
+    chains.USE_STORE = store275
+    for n, f in saved275.items():
+        setattr(bitcoin, n, f)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

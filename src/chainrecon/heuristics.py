@@ -58,8 +58,9 @@ def mark(result: dict, method: str) -> dict:
 
 # transfer rows that are not payments between two owners: a CoinJoin round (many
 # owners mixing) and a coinbase (newly mined coins, no sender) — they count in
-# balances but never as a counterparty (specs coinjoin-detection, mining-pools)
-NOT_PAYMENTS = frozenset({"coinjoin", "coinbase", "dex"})
+# balances but never as a counterparty (specs coinjoin-detection, mining-pools); so does
+# a UTXO input or output without an address, `script:<type>` (spec script-outputs)
+NOT_PAYMENTS = frozenset({"coinjoin", "coinbase", "dex", "script"})
 
 
 def is_payment(row: dict) -> bool:

@@ -116,6 +116,17 @@ def profile_rows_table(address: str, chain: str, balance: float, rows: list,
         t.add_row("Block rewards", Text("\n".join(
             f"{block_reward_text(p)}: {n}, total {v:.8f} {symbol}".rstrip()
             for p, (n, v) in sorted(rewards.items(), key=lambda kv: -kv[1][1]))))
+    scripts: dict = {}
+    for r in rows:
+        if r.get("kind") == "script":
+            g = scripts.setdefault(script_text(r.get("script_type") or "", r.get("to") == address), [0, 0.0])
+            g[0] += 1
+            g[1] += r.get("value") or 0.0
+    if scripts:
+        # money from or to a script with no address: counted, never a counterparty (spec script-outputs)
+        t.add_row("Without an address", Text("\n".join(
+            f"{k}: {n}, total {v:.8f} {symbol}".rstrip()
+            for k, (n, v) in sorted(scripts.items(), key=lambda kv: -kv[1][1]))))
     if rows:
         t.add_row("First seen", _ts(str(rows[-1].get("timestamp", 0))))
         t.add_row("Last seen", _ts(str(rows[0].get("timestamp", 0))))
@@ -378,6 +389,21 @@ def block_reward_text(pool: str) -> str:
     return f"Block reward ({untrusted.plain(pool) if pool else 'unknown miner'})"
 
 
+SCRIPT_NAMES = {"p2pk": "P2PK", "multisig": "bare multisig", "op_return": "OP_RETURN",
+                "nonstandard": "nonstandard"}
+
+
+def script_text(script_type: str, incoming: bool) -> str:
+    """How a row to or from `script:<type>` is named instead of a counterparty (spec script-outputs)."""
+    name = SCRIPT_NAMES.get(script_type, "nonstandard")
+    return f"From {name} outputs" if incoming else f"Paid to {name} outputs"
+
+
+def script_funded_text(script_type: str) -> str:
+    """What funder search says when the first incoming coins came from a script without an address."""
+    return f"an output without an address ({SCRIPT_NAMES.get(script_type, 'nonstandard')})"
+
+
 def mined_text(pool: str) -> str:
     """What funder search says when the first incoming coins were a block reward."""
     return f"newly mined coins (block reward, {untrusted.plain(pool) if pool else 'unknown miner'})"
@@ -396,6 +422,12 @@ def funding_tree(address: str, hops: list, symbol: str = "ETH") -> Tree:
         if h.get("coinbase"):
             node = node.add(Text(f"◀── {mined_text(h.get('pool'))}: {h['value']:.4f} {symbol}  ({when})"))
             node.add(Text("↳ the trail starts here: no address funded newly mined coins", style="dim"))
+            break
+        if h.get("script"):
+            node = node.add(Text(f"◀── funded from {script_funded_text(h['script'])}: "
+                                 f"{h['value']:.4f} {symbol}  ({when})"))
+            node.add(Text("↳ the trail stops here: ChainRecon follows addresses, and this script has none",
+                          style="dim"))
             break
         how = "activated by" if h.get("activated") else "funded by"
         edge = Text(f"◀── {how} {h['value']:.4f} {symbol}  ({when})  "

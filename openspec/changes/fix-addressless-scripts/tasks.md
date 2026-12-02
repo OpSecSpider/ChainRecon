@@ -7,7 +7,7 @@
 
 ## 2. Views and store
 
-- [ ] 2.1 `script` among the non-payment kinds (`heuristics.NOT_PAYMENTS`, `chains.py`); profile and web side panel show "Paid to / From <TYPE> outputs" lines; trace, graph, clusters and funder skip them; funder names a P2PK origin when it is the earliest row. Verify: selftest on profile, trace, graph JSON, funder.
+- [x] 2.1 `script` among the non-payment kinds (`heuristics.NOT_PAYMENTS`, `chains.py`); profile and web side panel show "Paid to / From <TYPE> outputs" lines; trace, graph, clusters and funder skip them; funder names a P2PK origin when it is the earliest row. Verify: selftest on profile, trace, graph JSON, funder.
 - [ ] 2.2 Store v21: re-read btc, ltc, bch, doge rows; `--offline` shows stored script rows. CSV and `/api/transfers` carry `kind` and `script_type`. Verify: selftest on upgrade from v20 and on an offline round-trip.
 
 ## 3. Checks and docs
