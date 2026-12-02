@@ -59,3 +59,13 @@ Ticker = `chains.symbol(chain)`, except Polygon, whose coin is POL now (`symbol`
 Not in scope: Solana (Wrapped SOL's mint is named SOL; `verdict` for sol stays as now), btc/ltc/doge (no tokens). `assets.tokens_for` has no entry on any of the chains above, so only these contracts keep the coin's ticker.
 
 Seen, not fixed: Polygon's `0x…1010` POL events show up in the all-token history (like Celo's CELO before add-free-evm-chains), so `tokens` may list POL as a token next to the native balance — not changed here.
+
+## 3.1 Live check (2026-12-01, owner's free Etherscan key)
+
+- **OKX import** (`bulk.import_okx` on the same por_csv_2026110100_V1.zip, the step `update-labels --okx-file` runs): "stored 567316 addresses, skipped 6561 ETH staking validator keys, skipped 111844 on networks ChainRecon does not read". Per chain: tron 474,530, doge 40,854, eth 17,383, sol 16,053, avalanche 10,575, btc 6,724, base 563, ton 184, arbitrum 115, optimism 102, polygon 93, ltc 78, xrp 56, linea 6. Before: this machine had no OKX set at all (`sets` and `labels` empty); with the old mapping the same file gives 526,378 (−40,938: doge, ltc, linea).
+- `chainrecon label 0x0ba37936c50bbcdc7130c67d931e5fe14285b8eb` (Linea) and `label 9rSKieAM9gMDvu1Yc4BiZuJcuSYfjBPogD` (Dogecoin) → "OKX deposit address — type: exchange, risk 20/100".
+- **`tokens 0xf977…acec -c polygon --all`** (Binance): a "POL" token from 0xe174c72d8f772838269a4dc5a88ce0cdfcbbc02b (name "PỌL", unverified) is now hidden as "counterfeit POL (the coin itself is not a token)"; before it was shown as a holding. The stored history also has a fake 12,061,519 "POL" outflow event from unverified 0x552960717b86389a3b5fe2a16d21259ec1ec870e, emitted in tx 0x1fa0…e6a9 sent by 0x43b2…04bd (not Binance) — also a counterfeit now. Real WPOL (17,764) shown.
+- **`tokens 0xcdda…05f2 -c abstract --all`**: ETH from the L2BaseToken 0x…800a (438 rows) shown as a holding with no note — the exception works.
+- Celo: not run, Etherscan's shared Celo/Linea quota was spent until 2026-12-02 00:00 UTC; the CELO contract case is in selftest 263 and was checked on chain in add-free-evm-chains.
+
+Seen, not fixed: on Polygon and Abstract the coin's own token contract shows in `tokens` as a token next to the native balance (as on Celo before add-free-evm-chains decision 6) — a separate change if wanted.
