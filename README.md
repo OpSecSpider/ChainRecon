@@ -8,7 +8,7 @@
 address: ChainRecon reads the public on-chain history, labels known entities
 (exchanges, mixers, bridges, sanctioned and phishing wallets), scores risk with
 the reason for every point, and maps where the money went — on Ethereum and the
-EVM chains, Bitcoin, Litecoin, Dogecoin, Tron, Solana, TON and the XRP Ledger.
+EVM chains, Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Tron, Solana, TON and the XRP Ledger.
 
 It is built for the case that actually happens: *someone's crypto was stolen,
 here is the wallet — where did the money go, and where can it still be stopped?*
@@ -30,7 +30,7 @@ interactive fund-flow graph. Nothing you investigate is uploaded anywhere.
   freeze it.
 - **Address poisoning** — look-alike addresses planted in a wallet's history,
   from the victim's side and the attacker's.
-- **Clustering** — common-input ownership on Bitcoin, Litecoin and Dogecoin
+- **Clustering** — common-input ownership on Bitcoin, Litecoin, Dogecoin and Bitcoin Cash
   (stored and grown across runs), gas-funding siblings on EVM chains.
 - **Labels with provenance** — curated seed, exchange proof-of-reserves lists,
   OFAC and other sanctions lists, ScamSniffer, GraphSense, Ransomwhere; every
@@ -92,7 +92,7 @@ chainrecon serve                               # web UI at http://127.0.0.1:8000
 |---|---|---|
 | **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base, Linea, Mantle, Sonic, Unichain, Celo, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma, Stable) | **Required** | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon, Arbitrum, Mantle, Sonic, Unichain, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma and Stable. Linea and Celo are free too, but every free key shares one daily allowance per chain there, and it is often spent within hours of Etherscan's 00:00 UTC reset. BSC, Optimism and Base need a paid Etherscan plan. In both cases ChainRecon says so instead of showing an empty wallet. |
 | **Avalanche C-Chain** | **Not required** | Read from Routescan's keyless Etherscan-compatible API (Etherscan serves Avalanche on paid plans only). Routescan allows 2 requests a second and 10,000 a day per IP without a key; when the day's allowance is spent ChainRecon says so instead of showing an empty wallet. |
-| **Bitcoin, Litecoin, Dogecoin, Tron, Solana, TON, XRP** | **Not required** | Work out of the box via public endpoints. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. XRP reads xrplcluster.com, whose quota allows about 1,400 transactions a minute: ChainRecon reads 200 a page, 9 seconds apart. |
+| **Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Tron, Solana, TON, XRP** | **Not required** | Work out of the box via public endpoints. Bitcoin Cash reads Haskoin's public server, which publishes no rate (too fast gets 429, which ChainRecon waits out) and is also Haskoin's test bench, so it may be restarting now and then. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. XRP reads xrplcluster.com, whose quota allows about 1,400 transactions a minute: ChainRecon reads 200 a page, 9 seconds apart. |
 
 ```bash
 export ETHERSCAN_API_KEY=xxxx           # required for EVM chains only
@@ -118,6 +118,7 @@ export TONCENTER_API_KEY=xxxx          # optional: toncenter allows ~1 request/s
 export TONAPI_KEY=xxxx                 # optional: faster tonapi name lookups on TON
 export TRONSCAN_API_KEY=xxxx           # optional: Tron exchange and scam tags from Tronscan
 export CHAINRECON_XRPL_URL=https://…   # optional: your own rippled/Clio server — 1,000 txs a page, no spacing
+export CHAINRECON_HASKOIN_URL=https://… # optional: your own haskoin-store for Bitcoin Cash, e.g. http://host:3000/bch
 ```
 
 (In PowerShell: `$env:TRONGRID_API_KEY = "xxxx"` and so on.)
@@ -140,6 +141,7 @@ the number either way.
 | Bitcoin | `btc` | mempool.space | UTXO |
 | Litecoin | `ltc` | litecoinspace.org | UTXO |
 | Dogecoin | `doge` | BlockCypher | UTXO |
+| Bitcoin Cash | `bch` | Haskoin (api.haskoin.com, open source, MIT; no key) | UTXO |
 | Tron (TRX + USDT-TRC20) | `tron` | TronGrid | account |
 | Solana (SOL + SPL) | `sol` | public JSON-RPC | account |
 | TON (TON + jettons, e.g. USDT) | `ton` | toncenter v3 | account |
@@ -285,7 +287,7 @@ chainrecon serve --graph-nodes 600 --graph-transfers 8000 --graph-fanout 30
 (ranges 50–1000 addresses, 100–10000 transfers, 5–100 per summary).
 
 **Entities and clusters on the graph.** Hover a node to see the entity its label names
-and, on Bitcoin, Litecoin and Dogecoin, the common-input cluster stored for it (`cluster`).
+and, on Bitcoin, Litecoin, Dogecoin and Bitcoin Cash, the common-input cluster stored for it (`cluster`).
 **Group by entity** draws seven Binance deposit addresses as one node, "Binance · 7
 addresses", with their arrows joined; **Group by cluster** does the same for addresses of
 one stored cluster, drawn dashed and marked *heuristic*. Click a group for its addresses
@@ -582,6 +584,30 @@ In the fragment-api case this found the attacker's KuCoin account directly, and
 the account of the exchange service he cashed out through (its relay deposits
 under one memo every time).
 
+#### Bitcoin Cash
+
+`--chain bch` reads Bitcoin Cash from Haskoin (api.haskoin.com) with no key.
+
+- **One spelling.** Bitcoin Cash addresses are written in CashAddr
+  (`bitcoincash:q…`/`p…`), and the same coins can be shown as a legacy `1…`/`3…`
+  address. ChainRecon accepts both, and the bare `q…` without the prefix, checks
+  the checksum, and uses the prefixed CashAddr everywhere: output, stored history,
+  labels. A legacy address without `--chain bch` is a Bitcoin address, since the
+  two look identical. Shortened addresses leave out the `bitcoincash:` prefix.
+- **History** is read newest first, 100 full transactions a call, up to the
+  50,000th transaction (Haskoin will not page further; the output says so).
+- **Before the split.** Bitcoin Cash shares Bitcoin's history up to block
+  478,558 (1 August 2017); `profile` says when transfers read are that old.
+  Spends to old pay-to-pubkey outputs have no address, so such a wallet does not
+  reconcile in `verify`, as on Bitcoin.
+- **Not detected:** CashFusion and other CoinJoins, so clusters are `medium`.
+  **Not read:** CashTokens; an output carrying tokens counts with its BCH value.
+- **THORChain** pools BCH: a BCH deposit with a swap memo and a payout to BCH
+  are THORChain's record, with `chainrecon trace bitcoincash:… --chain bch`.
+- **Labels:** Binance's 42 BCH reserve wallets ship with ChainRecon; OFAC's BCH
+  list, GraphSense, OpenSanctions and OKX's signed BCH addresses are kept after
+  `update-labels`.
+
 #### XRP Ledger
 
 Exchanges on the XRP Ledger take every customer's deposits on one shared
@@ -699,7 +725,7 @@ with an `nfts` column in the CSV. Failed (aborted) NFT transfers are not counted
 
 ### UTXO clustering (common-input ownership)
 
-The UTXO model of Bitcoin, Litecoin and Dogecoin enables the strongest
+The UTXO model of Bitcoin, Litecoin, Dogecoin and Bitcoin Cash enables the strongest
 clustering heuristic in blockchain forensics: if several addresses sign the
 inputs of one transaction, one party almost certainly controls all of them. The
 relation is transitive, so `cluster` follows it: it reads the address's
@@ -730,14 +756,15 @@ chainrecon store clusters                            # stored clusters
   or a member's history longer than what was read.
 - **Confidence.** `high` on Bitcoin when every link came from a transaction with
   fewer than 20 input addresses; `medium` when a link came from a wider transaction
-  that is not a recognised CoinJoin, and always on Litecoin and Dogecoin (CoinJoins
-  are not detected there). Recognised CoinJoin rounds link nothing.
+  that is not a recognised CoinJoin, and always on Litecoin, Dogecoin and Bitcoin
+  Cash (CoinJoins, CashFusion included, are not detected there). Recognised
+  CoinJoin rounds link nothing.
 - **A lead, not proof.** One wrong link — a PayJoin (indistinguishable on chain),
   an unrecognised CoinJoin, a shared custodial wallet — joins two owners, and the
   closure spreads it; every member shows the transaction that linked it so a
   surprising one can be checked. A cluster never gives any address a label or risk
   points. Members' own labels and risk categories are listed as leads.
-- **Web.** The side panel of a Bitcoin, Litecoin or Dogecoin address shows the
+- **Web.** The side panel of a Bitcoin, Litecoin, Dogecoin or Bitcoin Cash address shows the
   stored cluster (size, confidence, complete or why not) or *Find cluster*; each
   click reads at most 5 member histories (`GET /api/cluster`).
 
@@ -902,7 +929,7 @@ stored rows at once.
 
 THORChain swaps coins between chains through its own vaults: a deposit on one
 chain (on Ethereum, BNB Chain and Base through the THORChain router; on
-Bitcoin, Litecoin and Dogecoin straight to a vault with the memo in an
+Bitcoin, Litecoin, Dogecoin and Bitcoin Cash straight to a vault with the memo in an
 OP_RETURN output) and a payout by THORChain's vault on another. THORChain
 records both legs, and its indexer Midgard serves that record. ChainRecon reads
 it, so the other side of a swap is a **link, not a guess**:
@@ -917,7 +944,7 @@ it, so the other side of a swap is a **link, not a guess**:
 - **What is recognised, and from what.** A transfer to or from a THORChain
   router (the shipped list `labels/thorchain_routers.json`: three Ethereum
   routers since 2021, one on BNB Chain, two on Base; they also show as the
-  label "THORChain: Router"), or a Bitcoin, Litecoin or Dogecoin transaction
+  label "THORChain: Router"), or a Bitcoin, Litecoin, Dogecoin or Bitcoin Cash transaction
   whose OP_RETURN starts with a THORChain memo (`=:`, `SWAP:`, `s:` … for
   deposits; `OUT:`, `REFUND:` for payouts). Tron and Solana deposits are not
   recognised yet. MAYAChain (below) uses the same memos.
@@ -1064,7 +1091,7 @@ left to show, `tokens` says why: no token transfer was found; or N transfers of 
 tokens were read but none leaves a positive balance in that part (what came in
 was sent on, or came in before it — typical of busy exchange wallets); or the
 chain has no tokens (Bitcoin, Litecoin, Dogecoin — `profile` and `trace` read
-the coin).
+the coin). On Bitcoin Cash it says CashTokens are not read.
 
 `tokens` reads the latest 1,000 token transfers that count (`--limit` changes
 it). When the history is longer, a warning above the holdings says how many
@@ -1537,6 +1564,9 @@ victim.
   day per IP; a deep trace or a wide `crosschain` search can spend it, and
   Avalanche cannot be read again until it refills. Gnosis is not supported yet:
   it has no free history API.
+- **Bitcoin Cash depends on one public server.** Haskoin's api.haskoin.com is
+  also its developers' test bench: when it is down ChainRecon says so (the
+  address is not shown as empty); `CHAINRECON_HASKOIN_URL` points at your own.
 - **Block rewards are named on Bitcoin only.** Litecoin and Dogecoin coinbase
   transactions are not shown, and a pool missing from mempool's list is an
   "unknown miner".
@@ -1552,7 +1582,7 @@ src/chainrecon/
   config.py        # chains, keys, paths
   fetchers/
     etherscan.py   # EVM (Etherscan v2) + SQLite cache
-    bitcoin.py     # Bitcoin-family UTXO (mempool.space, litecoinspace, BlockCypher)
+    bitcoin.py     # Bitcoin-family UTXO (mempool.space, litecoinspace, BlockCypher, Haskoin)
     tron.py        # Tron / TRC20 (TronGrid) + base58 conversion
     solana.py      # Solana JSON-RPC
     ton.py         # TON + jettons (toncenter v3)
@@ -1614,7 +1644,8 @@ openspec/          # specs and change history
 - IBM AML-Data (synthetic laundering patterns, CDLA-Sharing) as test data, once
   ChainRecon has a fan-in / fan-out / cycle detector.
 - Block rewards on Litecoin and Dogecoin.
-- More chains: Bitcoin Cash; Gnosis (Etherscan wants a paid plan, and its
+- CashFusion detection on Bitcoin Cash, if cases need it.
+- More chains: Gnosis (Etherscan wants a paid plan, and its
   Blockscout instance now redirects there — waits for an optional Blockscout
   key). On XRP: the XRPL EVM sidechain and Axelar bridges.
 - An optional Routescan key for Avalanche (100,000 calls a day instead of

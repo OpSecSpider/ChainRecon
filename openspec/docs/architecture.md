@@ -296,6 +296,28 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   these chains (every listed address has EVM history there, checked
   2026-11-30).
 
+- **Bitcoin Cash** (`add-bch-chain`, 4.9). `bitcoin.NETWORKS["bch"]` is a third
+  `api` kind, `haskoin`: `stats` reads `/address/{a}/balance` (sent = received −
+  confirmed − unconfirmed), `raw_txs` reads `/address/{a}/transactions/full` with
+  `limit` 100 and growing `offset`, stopping at a short page, the depth asked, or
+  Haskoin's offset limit 50,000 (a warning says the history was cut).
+  `_from_haskoin` turns a transaction into Esplora's shape (coinbase input marked,
+  OP_RETURN data kept as `scriptpubkey_asm` for THORChain memos, unconfirmed time 0),
+  so `transfers`, `change`, `co_inputs`, dead ends and the trace are shared code.
+  A 5xx answer says Haskoin's public server (its test bench) may be restarting and
+  the address is not empty. Addresses: `addresses.bch_cashaddr` (CashAddr codec,
+  legacy base58 → CashAddr) gives one lowercase prefixed spelling; `chains.norm_addr`,
+  `bitcoin.norm`, the CLI (a wrapper on every command taking `address` and `chain`)
+  and the web (`webapp.canon` before each `validate`) apply it, as do `canonical` and
+  `label_key` for labels. `render.shorten` drops the prefix in shortened forms.
+  Clusters: 25 reads, confidence `medium` (CashFusion not detected); CoinJoin rules
+  stay Bitcoin-only. THORChain: `BCH` in its chain map and `UTXO_MEMO_CHAINS`;
+  Midgard's unprefixed BCH addresses become CashAddr in `_leg`. Labels: OFAC ticker
+  BCH, TagPack/OpenSanctions currency BCH, OKX network BCH, wallet-attribution
+  `bitcoin-cash`, Binance PoR BCH (42 of 42 with history, 2026-12-01); `bch` is last
+  in the any-chain fallbacks, so a legacy 1… without a currency stays Bitcoin.
+  Dust 0.01 BCH; CoinGecko `bitcoin-cash`. CashTokens are not read.
+
 - **XRP Ledger** (`add-xrp-chain`, phase-4 item 4.9). `fetchers/xrpl.py` reads
   `account_info`, `account_lines`, `account_tx` (marker paging), `server_info`
   (reserve) over JSON-RPC from xrplcluster.com, or `CHAINRECON_XRPL_URL` (an
@@ -467,6 +489,7 @@ and filters still read the type).
 | eth, bsc, polygon, arbitrum, optimism, base, linea, mantle, sonic, unichain, celo, abstract, berachain, worldchain, sei, hyperevm, monad, plasma, stable | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan; linea/celo share a daily free quota |
 | btc, ltc | `bitcoin.py` (Esplora) | mempool.space, litecoinspace.org | none |
 | doge | `bitcoin.py` (BlockCypher) | api.blockcypher.com | none, ~100 calls/hour |
+| bch | `bitcoin.py` (Haskoin) | api.haskoin.com (`/bch`) or `CHAINRECON_HASKOIN_URL` | none; 0.25 s apart, no published rate (429 retried); 100 full transactions a call, offset ≤ 50,000 |
 | tron | `tron.py` | api.trongrid.io | `TRONGRID_API_KEY`, optional |
 | sol | `solana.py` | api.mainnet-beta.solana.com or `CHAINRECON_SOLANA_RPC` | none |
 | ton | `ton.py` | toncenter.com | `TONCENTER_API_KEY`, optional |
