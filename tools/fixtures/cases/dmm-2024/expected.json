@@ -10,15 +10,28 @@
   "│       ├── ──299.9992 BTC (1 tx)──▶ ⚪ bc1quls8t6…2jpj4a",
   "│       ├── ──100.0000 BTC (1 tx)──▶ ⚪ bc1qtzg3h7…pg7lfr",
   "│       └── ──100.0000 BTC (1 tx)──▶ ⚪ bc1quhz5d0…zzeq93",
-  "└── ──500.0000 BTC (1 tx)──▶ ⚪ bc1q3ur23g…zksfje",
-  "    ├── ──299.9996 BTC (1 tx)──▶ ⚪ bc1qc6t0n8…ttthgw",
-  "    │   ├── ──200.0000 BTC (1 tx)──▶ ⚪ bc1q8uz7y3…zf00pa",
-  "    │   └── ──99.9992 BTC (1 tx)──▶ ⚪ bc1qz80ppk…00gf8n",
-  "    └── ──200.0000 BTC (1 tx)──▶ ⚪ bc1qln35v6…l2qk3u",
-  "        ├── ──100.0000 BTC (1 tx)──▶ ⚪ bc1qfmgdg7…pnynmp",
-  "        └── ──99.9996 BTC (1 tx)──▶ ⚪ bc1qtp2j65…52t3aj"
+  "├── ──500.0000 BTC (1 tx)──▶ ⚪ bc1q3ur23g…zksfje",
+  "│   ├── ──299.9996 BTC (1 tx)──▶ ⚪ bc1qc6t0n8…ttthgw",
+  "│   │   ├── ──200.0000 BTC (1 tx)──▶ ⚪ bc1q8uz7y3…zf00pa",
+  "│   │   └── ──99.9992 BTC (1 tx)──▶ ⚪ bc1qz80ppk…00gf8n",
+  "│   └── ──200.0000 BTC (1 tx)──▶ ⚪ bc1qln35v6…l2qk3u",
+  "│       ├── ──100.0000 BTC (1 tx)──▶ ⚪ bc1qfmgdg7…pnynmp",
+  "│       └── ──99.9996 BTC (1 tx)──▶ ⚪ bc1qtp2j65…52t3aj",
+  "└── Flow patterns (heuristic — leads, not labels)",
+  "    └── 1B6rJRfjTX…kdZw7P fan-out: 10 recipients in 1 min, 4,502.89 BTC — confidence medium [heuristic: fan-out]"
  ],
- "findings": [],
+ "findings": [
+  {
+   "address": "1B6rJRfjTXwEy36SCs5zofGMmdv2kdZw7P",
+   "type": "pattern",
+   "kind": "heuristic",
+   "method": "fan-out",
+   "confidence": "medium",
+   "label": "1B6rJRfjTX…kdZw7P fan-out: 10 recipients in 1 min, 4,502.89 BTC — confidence medium [heuristic: fan-out]",
+   "value_reached": 4502.892452,
+   "tx_count": 10
+  }
+ ],
  "graph": {
   "nodes": [
    [

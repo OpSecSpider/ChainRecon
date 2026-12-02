@@ -159,7 +159,8 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         found = [f for f in found if f.get("kind") != "link"]
         for f in found:
             # a CoinJoin step is its own finding beside whatever else the address is
-            k = (f["address"], f.get("protocol") if f.get("method") == "coinjoin" else None)
+            k = (f["address"], f.get("protocol") if f.get("method") == "coinjoin" else
+             (f["pattern"], f["first"]) if f.get("type") == "pattern" else None)
             if k not in best or f["value_reached"] > best[k]["value_reached"]:
                 best[k] = f
         findings = sorted(best.values(), key=lambda f: f["risk"], reverse=True)

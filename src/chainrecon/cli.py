@@ -153,6 +153,8 @@ def investigate(
     if r["findings"]:
         console.print("\n[bold]Key destinations[/bold]")
         for f in r["findings"]:
+            if f.get("type") == "pattern":
+                continue                       # listed under the tree, not a destination
             colour = {"exchange": "green", "offramp": "green", "mixer": "magenta",
                       "sanctioned": "red", "bridge": "cyan"}.get(f["type"], "white")
             amount = f"{f['value_reached']} {f.get('symbol','')}"
@@ -165,8 +167,8 @@ def investigate(
             for line in report_mod._link_lines(f):
                 console.print(f"  [magenta]{_t(line)}[/magenta]")
     _swaps_unasked_note()
-    if r.get("patterns"):
-        _print_patterns(r["patterns"])
+    if r.get("patterns") and r["tree"] is None:
+        _print_patterns(r["patterns"])       # otherwise the tree's own block shows them
 
     # --- guidance ---
     g = r["guidance"]

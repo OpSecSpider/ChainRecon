@@ -17909,6 +17909,67 @@ try:
 finally:
     chains.transfers, chains.balance, prices.native_price, chains.OFFLINE = saved279
 
+section("280. Trace and /api/trace show fans of expanded addresses and cycles among drawn ones (add-flow-patterns 2.2)")
+from chainrecon import trace as tr280, patterns as pat280
+R280, A280, B280 = "0x" + "b1" * 20, "0x" + "b2" * 20, "0x" + "b3" * 20
+T280 = 1_795_100_000
+ROWS280 = ([{"from": R280, "to": "0x" + f"{0xc0 + i:02x}" * 20, "value": 2.0, "symbol": "ETH",
+             "timestamp": T280 + i * 300, "hash": "0x" + f"{0xc0 + i:02x}" * 32} for i in range(6)]
+           + [{"from": R280, "to": A280, "value": 50.0, "symbol": "ETH", "timestamp": T280 + 4000, "hash": "0x" + "e1" * 32},
+              {"from": A280, "to": B280, "value": 49.0, "symbol": "ETH", "timestamp": T280 + 5000, "hash": "0x" + "e2" * 32},
+              {"from": B280, "to": R280, "value": 48.0, "symbol": "ETH", "timestamp": T280 + 6000, "hash": "0x" + "e3" * 32}])
+READS280 = []
+
+
+def hist280(addr, chain="eth", limit=1000, asset=None, **kw):
+    READS280.append(addr.lower())
+    return [] if asset else [dict(r) for r in ROWS280 if addr.lower() in (r["from"], r["to"])]
+
+
+saved280 = (chains.transfers, prices.native_price, pat280.of_graph)
+try:
+    chains.transfers, prices.native_price = hist280, (lambda c="eth": None)
+    tree280, f280 = tr280.build(R280, "eth", 3, 10)
+    from rich.console import Console as Console280
+    import io as io280
+    con280 = Console280(record=True, width=400, file=io280.StringIO())
+    con280.print(tree280)
+    t280 = " ".join(con280.export_text().split())
+    check("tree: Flow patterns block with the root's fan-out and the cycle among drawn addresses",
+          "Flow patterns (heuristic" in t280 and "fan-out: 7 recipients" in t280
+          and "cycle: 0xb1b1b1b1…b1b1b1 → 0xb2b2b2b2…b2b2b2 → 0xb3b3b3b3…b3b3b3 → 0xb1b1b1b1…b1b1b1" in t280, t280[-900:])
+    pf280 = [f for f in f280 if f.get("type") == "pattern"]
+    check("findings: one per pattern, heuristic, risk 0",
+          sorted(f["method"] for f in pf280) == ["cycle", "fan-out"] and all(f["risk"] == 0 and f["kind"] == "heuristic" for f in pf280),
+          str(pf280)[:400])
+    n_reads280 = len(READS280)
+    READS280.clear()
+    g280 = tr280.build_graph(R280, "eth", 3, 10)
+    reads_on280 = len(READS280)
+    gp280 = [x["method"] for x in g280["patterns"]["items"]]
+    nodes280 = {n["id"]: n for n in g280["nodes"]}
+    check("graph JSON: patterns list and node methods",
+          sorted(gp280) == ["cycle", "fan-out"] and nodes280[R280]["patterns"] == ["fan-out", "cycle"]
+          and nodes280[B280]["patterns"] == ["cycle"], f"{g280['patterns']} {nodes280.get(R280)}")
+    pat280.of_graph = lambda *a, **k: {"patterns": [], "skipped_services": 0, "services": [], "no_time": 0, "cut": False}
+    READS280.clear()
+    g280off = tr280.build_graph(R280, "eth", 3, 10)
+    strip280 = lambda g: (sorted((n["id"], n["type"], n["level"], n["terminal"]) for n in g["nodes"]),
+                          sorted((e["from"], e["to"], e["value"], e["tx"]) for e in g["edges"]))
+    check("drawing unchanged: the same nodes and edges with detection off; no extra read",
+          strip280(g280) == strip280(g280off) and len(READS280) == reads_on280, f"{len(READS280)} {reads_on280}")
+    pat280.of_graph = saved280[2]
+    gin280 = tr280.build_graph(B280, "eth", 3, 10, direction="in")
+    check("backward trace: the cycle among drawn addresses is found too",
+          "cycle" in [x["method"] for x in gin280["patterns"]["items"]], str(gin280["patterns"])[:300])
+    j280 = wa279.create_app().test_client().get(f"/api/trace?address={R280}&chain=eth&depth=3&branching=10").get_json()
+    check("/api/trace carries patterns.items with lines",
+          sorted(x["method"] for x in j280["patterns"]["items"]) == ["cycle", "fan-out"]
+          and all("[heuristic:" in x["line"] for x in j280["patterns"]["items"]), str(j280.get("patterns"))[:300])
+    check("pattern findings never change labels or risk", labels.risk_score(R280) == 0 and labels.lookup(R280) is None)
+finally:
+    chains.transfers, prices.native_price, pat280.of_graph = saved280
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

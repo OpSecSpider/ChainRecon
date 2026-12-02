@@ -195,7 +195,7 @@ def detect(rows: Iterable[Row], *, centres: Optional[Iterable[str]] = None, grap
         found += sg + cy
         skipped |= s1 | s2
     found.sort(key=lambda p: (p["first"], p["method"], p.get("centre") or ""))
-    return {"patterns": found, "skipped_services": len(skipped),
+    return {"patterns": found, "skipped_services": len(skipped), "services": sorted(skipped),
             "no_time": no_time, "cut": budget[0] < 0}
 
 
@@ -359,9 +359,72 @@ def of_address(address: str, chain: str, rows: Iterable[Row], asset: Optional[di
     from chainrecon import chains
     me = chains.norm_addr(address, chain)
     if is_service(me, chain):
-        return {"patterns": [], "skipped_services": 1, "no_time": 0, "cut": False}
+        return {"patterns": [], "skipped_services": 1, "services": [me], "no_time": 0, "cut": False}
     return detect(prepare(rows, address, chain, asset), centres={me},
                   is_service=lambda a: is_service(a, chain))
+
+
+def of_graph(histories: Dict[str, List[Row]], chain: str, asset: Optional[dict],
+             centres: Iterable[str], drawn: Iterable[str]) -> Dict:
+    """Patterns of a trace (decision 4): fans and gather-scatter of the expanded
+    addresses (`centres`) over every row read for them; scatter-gather and cycle over
+    the rows whose both ends are drawn. `histories` maps each expanded address to the
+    rows the walk read for it — nothing is read here."""
+    from chainrecon import chains
+    norm = lambda a: chains.norm_addr(a, chain)
+    merged: Dict[str, Row] = {}
+    noisy: Set[str] = set()
+    for address, rows in histories.items():
+        for r in prepare(rows, address, chain, asset):
+            k = r.get("key") or id(r)
+            if r.get("noise"):
+                noisy.add(k)
+            merged.setdefault(k, r)
+    rows = [r for k, r in merged.items() if k not in noisy]
+    svc = {}
+
+    def service(a):
+        if a not in svc:
+            svc[a] = is_service(a, chain)
+        return svc[a]
+
+    fans = detect(rows, centres={norm(c) for c in centres}, is_service=service)
+    shown = {norm(a) for a in drawn}
+    shapes = detect([r for r in rows if r.get("from") in shown and r.get("to") in shown],
+                    centres=set(), graph=True, is_service=service)
+    services = sorted(set(fans["services"]) | set(shapes["services"]))
+    found = sorted(fans["patterns"] + shapes["patterns"], key=lambda p: (p["first"], p["method"], p.get("centre") or ""))
+    return {"patterns": found, "skipped_services": len(services), "services": services,
+            "no_time": fans["no_time"], "cut": fans["cut"] or shapes["cut"]}
+
+
+def as_json(res: Optional[Dict], short: Callable[[str], str] = lambda a: a) -> Dict:
+    """Results with their line and description, for /api/* (the page escapes them)."""
+    if not res:
+        return {"items": [], "notes": [], "cut": False}
+    return {"items": [dict(p, line=line(p, short), description=describe(p)) for p in res["patterns"]],
+            "notes": notes(res), "cut": res["cut"]}
+
+
+def by_address(res: Optional[Dict]) -> Dict[str, List[str]]:
+    """{address: [methods]} of the results it is centre or member of."""
+    out: Dict[str, List[str]] = {}
+    for p in (res or {}).get("patterns", []):
+        for a in dict.fromkeys(([p["centre"]] if p.get("centre") else []) + list(p.get("members") or [])):
+            if p["method"] not in out.setdefault(a, []):
+                out[a].append(p["method"])
+    return out
+
+
+def finding(p: dict, price: Optional[float]) -> dict:
+    """The trace finding for one result: risk 0, no label (spec flow-patterns)."""
+    from chainrecon import prices, render
+    return heuristics.mark({
+        "address": p.get("centre") or p["members"][0], "type": "pattern", "label": line(p, render.shorten),
+        "pattern": p["method"], "confidence": p["confidence"], "members": list(p["members"]),
+        "first": p["first"], "last": p["last"], "rule": p["rule"], "txids": list(p["txids"]),
+        "risk": 0, "value_reached": p["value"], "symbol": p["symbol"],
+        "usd_reached": prices.usd(p["value"], price), "tx_count": p["tx_count"]}, p["method"])
 
 
 def span(seconds: int) -> str:

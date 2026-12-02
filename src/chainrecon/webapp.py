@@ -217,14 +217,6 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         return jsonify({"chain": chain, "assets": opts,
                         "tokens_supported": not chains.is_utxo(chain)})
 
-    def _patterns_json(res):
-        """Pattern results with their line and description (spec flow-patterns); the page escapes them."""
-        if not res:
-            return {"items": [], "notes": []}
-        return {"items": [dict(p, line=patterns_mod.line(p), description=patterns_mod.describe(p))
-                          for p in res["patterns"]],
-                "notes": patterns_mod.notes(res), "cut": res["cut"]}
-
     def _mixer_leads(addr, chain=None):
         """Leads beside the label (add-custodial-mixers decision 7): never in label, type or risk."""
         from chainrecon import mixers
@@ -317,7 +309,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "risk_categories": labels.risk_categories(addr),
             "screening": risk_mod.screening(),
             "heuristics": _mixer_leads(addr, chain),
-            "patterns": _patterns_json(patterns_mod.of_address(addr, chain, rows)),
+            "patterns": patterns_mod.as_json(patterns_mod.of_address(addr, chain, rows)),
             "explorer": chains.explorer_url(addr, chain),
             "deposits": chains.exchange_deposits(addr, chain)[:5],
         })

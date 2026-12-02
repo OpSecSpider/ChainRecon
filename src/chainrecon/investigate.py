@@ -24,7 +24,8 @@ def _dedupe(findings: List[dict]) -> List[dict]:
     best: Dict[tuple, dict] = {}
     for f in findings:
         # a CoinJoin step is its own finding beside whatever else the address is
-        k = (f["address"], f.get("protocol") if f.get("method") == "coinjoin" else None)
+        k = (f["address"], f.get("protocol") if f.get("method") == "coinjoin" else
+             (f["pattern"], f["first"]) if f.get("type") == "pattern" else None)
         cur = best.get(k)
         if cur is None or f["value_reached"] > cur["value_reached"]:
             best[k] = f

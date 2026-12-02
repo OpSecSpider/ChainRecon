@@ -1064,19 +1064,41 @@ def _oldest(address: str, chain: str, limit: int, fresh: bool) -> List[Dict]:
     return rows
 
 
+_FLOW_ROWS: "contextvars.ContextVar[Optional[Dict]]" = contextvars.ContextVar("flow_rows", default=None)
+
+
+@contextlib.contextmanager
+def recording():
+    """While open, `flows` keeps the rows it read per address ({norm address: (address,
+    rows)}), so a trace can look for flow patterns without reading again (add-flow-patterns)."""
+    rec: Dict = {}
+    token = _FLOW_ROWS.set(rec)
+    try:
+        yield rec
+    finally:
+        _FLOW_ROWS.reset(token)
+
+
 def flows(address: str, chain: str, top: int, direction: str = "out",
-          limit: int = 1000, asset: Optional[dict] = None, rest: bool = False):
+          limit: int = 1000, asset: Optional[dict] = None, rest: bool = False,
+          rows: Optional[List[Dict]] = None):
     """Aggregated value per counterparty: [(other, total, tx_count)].
 
     direction='out' — where this address SENT funds (follow the money forward).
     direction='in'  — where its funds CAME FROM (trace the source backward).
     rest=True returns (top list, others): others = {count, value, tx} over the ranked
     counterparties after the first `top` — what --branching leaves out (spec step-trace).
+    `rows` are the address's transfers when the caller has read them already.
     """
     me = norm_addr(address, chain)
     near, far = ("from", "to") if direction == "out" else ("to", "from")
     agg: Dict[str, list] = {}
-    for r in transfers(address, chain, limit, asset=asset):
+    if rows is None:
+        rows = transfers(address, chain, limit, asset=asset)
+    rec = _FLOW_ROWS.get()
+    if rec is not None:
+        rec.setdefault(me, (address, rows))
+    for r in rows:
         if r.get(near) != me:
             continue
         other = r.get(far)
