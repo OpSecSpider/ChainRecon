@@ -13,7 +13,7 @@
 ## 3. Checks and docs
 
 - [x] 3.1 Live check (keyless): `profile`, `trace`, `tokens`, `verify` on one active C-Chain address; record Routescan's wording for limits if seen. Verify: numbers in HANDOFF.md. Found live: a counterfeit "AVAX" token (name "AṾAX") was listed as a holding — `spam._NATIVE` gains AVAX for avalanche, `--asset avax` means the coin (selftest section 261).
-- [ ] 3.2 Docs: `README.md` (source and Routescan credit), `openspec/docs/architecture.md` (hosts table), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: chain, host, limits named.
+- [x] 3.2 Docs: `README.md` (source and Routescan credit), `openspec/docs/architecture.md` (hosts table), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: chain, host, limits named.
 - [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-avalanche-chain --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up

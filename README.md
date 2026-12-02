@@ -91,6 +91,7 @@ chainrecon serve                               # web UI at http://127.0.0.1:8000
 | | Needed? | How to get it |
 |---|---|---|
 | **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base, Linea, Mantle, Sonic, Unichain, Celo, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma, Stable) | **Required** | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon, Arbitrum, Mantle, Sonic, Unichain, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma and Stable. Linea and Celo are free too, but every free key shares one daily allowance per chain there, and it is often spent within hours of Etherscan's 00:00 UTC reset. BSC, Optimism and Base need a paid Etherscan plan. In both cases ChainRecon says so instead of showing an empty wallet. |
+| **Avalanche C-Chain** | **Not required** | Read from Routescan's keyless Etherscan-compatible API (Etherscan serves Avalanche on paid plans only). Routescan allows 2 requests a second and 10,000 a day per IP without a key; when the day's allowance is spent ChainRecon says so instead of showing an empty wallet. |
 | **Bitcoin, Litecoin, Dogecoin, Tron, Solana, TON, XRP** | **Not required** | Work out of the box via public endpoints. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. XRP reads xrplcluster.com, whose quota allows about 1,400 transactions a minute: ChainRecon reads 200 a page, 9 seconds apart. |
 
 ```bash
@@ -135,6 +136,7 @@ the number either way.
 | Ethereum, BSC, Polygon, Arbitrum, Optimism, Base | `eth` `bsc` `polygon` `arbitrum` `optimism` `base` | Etherscan v2 (BSC, Optimism, Base: paid plan) | account |
 | Linea (ETH), Mantle (MNT), Sonic (S), Unichain (ETH), Celo (CELO) | `linea` `mantle` `sonic` `unichain` `celo` | Etherscan v2 (Linea, Celo: shared daily free quota) | account |
 | Abstract (ETH), Berachain (BERA), World Chain (ETH), Sei (SEI), HyperEVM (HYPE), Monad (MON), Plasma (XPL), Stable (USDT0) | `abstract` `berachain` `worldchain` `sei` `hyperevm` `monad` `plasma` `stable` | Etherscan v2 (EVM side only: no Sei `sei1…` or HyperCore balances) | account |
+| Avalanche C-Chain (AVAX) | `avalanche` | Routescan, Etherscan-compatible API, no key (powered by [Routescan.io](https://routescan.io) APIs; C-Chain only, not the X- or P-Chain) | account |
 | Bitcoin | `btc` | mempool.space | UTXO |
 | Litecoin | `ltc` | litecoinspace.org | UTXO |
 | Dogecoin | `doge` | BlockCypher | UTXO |
@@ -870,7 +872,9 @@ Sonic and World Chain, the ZK Stack shared bridge (Abstract, zkSync Era and
 other ZK Stack chains), HyperEVM's HYPE system address (from each project's
 own documentation), Across, Synapse and Celer cBridge (extend the `"bridge"`
 entries in `labels/known.json`). Berachain, Sei, Monad, Plasma and Stable
-document only third-party bridges (LayerZero, CCIP, Wormhole…).
+document only third-party bridges (LayerZero, CCIP, Wormhole…); Avalanche's
+docs name only the bridged `.e` tokens, not the Avalanche Bridge's addresses,
+so no Avalanche bridge is labelled.
 
 On Celo and Stable the native coin is also an ERC-20 token (CELO at
 0x471E…a438, USDT0 at 0x779D…3736). A move made by a contract through that
@@ -1510,6 +1514,10 @@ victim.
   Chainflip payout cannot be traced back to its swap, and Bitcoin vaults older
   than the shipped list are not recognised.
 - **Labels are only as good as the database.** Unlabelled ≠ innocent.
+- **Avalanche has a daily allowance.** Routescan serves 10,000 keyless requests a
+  day per IP; a deep trace or a wide `crosschain` search can spend it, and
+  Avalanche cannot be read again until it refills. Gnosis is not supported yet:
+  it has no free history API.
 - **Block rewards are named on Bitcoin only.** Litecoin and Dogecoin coinbase
   transactions are not shown, and a pool missing from mempool's list is an
   "unknown miner".
@@ -1587,9 +1595,11 @@ openspec/          # specs and change history
 - IBM AML-Data (synthetic laundering patterns, CDLA-Sharing) as test data, once
   ChainRecon has a fan-in / fan-out / cycle detector.
 - Block rewards on Litecoin and Dogecoin.
-- More chains: Linea, Mantle, Sonic, Unichain and Celo (free on the same
-  Etherscan key), Bitcoin Cash, Avalanche and Gnosis (Etherscan wants a paid
-  plan there). On XRP: the XRPL EVM sidechain and Axelar bridges.
+- More chains: Bitcoin Cash; Gnosis (Etherscan wants a paid plan, and its
+  Blockscout instance now redirects there — waits for an optional Blockscout
+  key). On XRP: the XRPL EVM sidechain and Axelar bridges.
+- An optional Routescan key for Avalanche (100,000 calls a day instead of
+  10,000).
 
 ## Usage policy and wrong labels
 
