@@ -260,6 +260,16 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   (`chains.NATIVE_TOKEN`) native history is txlist + txlistinternal + tokentx of
   the CELO contract, a token row kept only when no native row has the same hash,
   sender, receiver and amount; the all-token history leaves the contract out.
+  Polygon joins `NATIVE_TOKEN` with the POL system contract 0x…1010
+  (`fix-native-token-double-row`): its token rows are `transfer()` calls on the
+  contract, which txlist and txlistinternal show as two halves through it;
+  `_add_native_token` drops a normal or internal row of the same hash and amount
+  that goes sender → contract or contract → receiver and keeps the token row.
+  `chains.COIN_CONTRACT` (every `NATIVE_TOKEN` entry plus Abstract's L2BaseToken
+  0x…800a) is what the all-token history leaves out, read or stored
+  (`_without_coin`); Abstract is not read as native through the token list (its
+  events only repeat native moves plus bootloader fee refunds, and the list times
+  out on busy addresses).
   Unbounded Etherscan lists ask up to block 9,999,999,999 (`etherscan.OPEN_END`):
   the old 99,999,999 hid every Mantle row past block 100M.
 

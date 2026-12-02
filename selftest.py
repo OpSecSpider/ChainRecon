@@ -16953,6 +16953,129 @@ check("wrapped coins are not counterfeits (WBNB, wS, WETH on Mantle)",
       spam263.verdict("bsc", UNKNOWN263, "WBNB") is None and spam263.verdict("sonic", UNKNOWN263, "wS") is None
       and spam263.verdict("mantle", "0xdeaddeaddeaddeaddeaddeaddeaddeaddead1111", "WETH") is None)
 
+
+# ---------------------------------------------------------------- Polygon POL system contract
+section("264. Polygon's POL system contract: a transfer() through 0x…1010 is one native move with the real counterpart (fix-native-token-double-row 2.1)")
+from chainrecon import chains as ch264
+from chainrecon.fetchers import etherscan as es264
+P264 = "0x0000000000000000000000000000000000001010"
+A264, B264, C264, D264 = "0x" + "a6" * 20, "0x" + "b6" * 20, "0x" + "c6" * 20, "0x" + "d6" * 20
+POL264 = 10 ** 18
+S264 = ch264.symbol("polygon")          # native rows carry the chain's symbol
+def tok264(h, f, t, v, blk):
+    return tok250(h, f, t, v, blk, c=P264, sym="POL", dec="18")
+def int264(h, f, t, v, blk):
+    return tx250(h, f, t, v, blk, traceId="0", type="call")
+TOKENS264 = [tok264("0x11", A264, B264, 79 * POL264, 20),      # A calls transfer(B, 79) on 0x…1010
+             tok264("0x13", C264, B264, 3 * POL264, 22),       # contract C does it inside a call
+             tok264("0x14", A264, D264, 2 * POL264, 23)]       # a half of another amount stays
+def mine264(rows):          # Etherscan lists only the asked address's rows
+    full = list250(rows)
+    def get(address, *a, **kw):
+        return [r for r in full(address, *a, **kw) if address.lower() in (r["from"], r["to"])]
+    return get
+def native264(normal, internal):
+    es264.get_txs, es264.get_internal_txs, es264.get_token_txs = list250(normal), list250(internal), mine264(TOKENS264)
+def moves264(addr):
+    rows, _ = ch264._evm_native(addr, "polygon", 1000)
+    return sorted((r["hash"], r["from"], r["to"], r["value"], r["symbol"]) for r in rows if r["value"] > 0)
+saved264 = (es264.get_txs, es264.get_internal_txs, es264.get_token_txs, ch264.USE_STORE, ch264.HISTORY_PAGES)
+try:
+    ch264.USE_STORE, ch264.HISTORY_PAGES = False, 5
+    check("Polygon is a NATIVE_TOKEN chain with POL's 18 decimals",
+          ch264.NATIVE_TOKEN.get("polygon") == P264 and ch264.NATIVE_TOKEN_DECIMALS.get("polygon") == 18)
+    native264([tx250("0x11", A264, P264, 79 * POL264, 20), tx250("0x12", A264, B264, 5 * POL264, 21)], [])
+    got264 = moves264(A264)
+    check("sender's view: A → 0x…1010 becomes A → B, a plain send unchanged",
+          [m for m in got264 if m[0] in ("0x11", "0x12")] == [("0x11", A264, B264, 79.0, S264),
+                                                               ("0x12", A264, B264, 5.0, S264)]
+          and P264 not in {m[2] for m in got264}, str(got264))
+    native264([tx250("0x12", A264, B264, 5 * POL264, 21)], [int264("0x11", P264, B264, 79 * POL264, 20),
+                                                           int264("0x13", P264, B264, 3 * POL264, 22)])
+    got264 = moves264(B264)
+    check("receiver's view: internal 0x…1010 → B becomes A → B once (and C → B for the contract-made send)",
+          got264 == [("0x11", A264, B264, 79.0, S264), ("0x12", A264, B264, 5.0, S264),
+                     ("0x13", C264, B264, 3.0, S264)], str(got264))
+    check("no native row goes to or from 0x…1010 any more", P264 not in {x for m in got264 for x in m[1:3]})
+    native264([], [int264("0x13", C264, P264, 3 * POL264, 22), int264("0x13", P264, B264, 3 * POL264, 22)])
+    got264 = moves264(C264)
+    check("contract-made send: both internal halves give one C → B row",
+          [m for m in got264 if m[0] == "0x13"] == [("0x13", C264, B264, 3.0, S264)], str(got264))
+    native264([], [int264("0x14", P264, D264, 1 * POL264, 23)])
+    got264 = moves264(D264)
+    check("a half of another amount is not dropped",
+          ("0x14", P264, D264, 1.0, S264) in got264 and ("0x14", A264, D264, 2.0, S264) in got264, str(got264))
+    es264.get_token_txs = mine264(TOKENS264 + [tok250("0x15", A264, B264, 9 * 10 ** 6, 24, c="0x" + "e6" * 20,
+                                                      sym="USDC", dec="6")])
+    toks264, _ = ch264._evm_token(B264, "polygon", None, 1000)
+    check("Polygon all-token history leaves 0x…1010 out and keeps other tokens",
+          [(r["hash"], r["symbol"]) for r in toks264] == [("0x15", "USDC")], str(toks264))
+    one264, _ = ch264._evm_token(B264, "polygon", P264, 1000)
+    check("asking for 0x…1010 by contract still gives its rows", len(one264) == 2, str(one264))
+    es264.get_txs, es264.get_internal_txs = list250([tx250("0x01", ME250, B250, 25 * 10 ** 18, 10)]), list250([])
+    es264.get_token_txs = list250(TOKEN250)
+    check("Stable unchanged: a native send seen in both lists is one row",
+          [r["hash"] for r in ch264._evm_native(ME250, "stable", 1000)[0] if r["value"] > 0].count("0x01") == 1)
+finally:
+    es264.get_txs, es264.get_internal_txs, es264.get_token_txs, ch264.USE_STORE, ch264.HISTORY_PAGES = saved264
+
+
+# ---------------------------------------------------------------- Abstract L2BaseToken
+section("265. Abstract's L2BaseToken 0x…800a is the coin, not a token: left out of the token history, not read as native (fix-native-token-double-row 2.2)")
+import tempfile as tmp265
+from pathlib import Path as Path265
+from chainrecon import chains as ch265, store as store265, spam as spam265
+from chainrecon.fetchers import etherscan as es265
+L265 = "0x000000000000000000000000000000000000800a"
+BOOT265, ME265, X265 = "0x0000000000000000000000000000000000008001", "0x" + "a7" * 20, "0x" + "b7" * 20
+def eth265(h, f, t, v, blk):
+    return tok250(h, f, t, v, blk, c=L265, sym="ETH", dec="18")
+TOKENS265 = [eth265("0x21", ME265, BOOT265, 16 * 10 ** 12, 30), eth265("0x21", BOOT265, ME265, 6 * 10 ** 12, 30),
+             eth265("0x21", ME265, X265, 10 ** 15, 30),
+             tok250("0x22", X265, ME265, 7 * 10 ** 6, 31, c="0x" + "c7" * 20, sym="USDC", dec="6")]
+check("COIN_CONTRACT: every NATIVE_TOKEN entry plus Abstract's L2BaseToken",
+      ch265.COIN_CONTRACT == {**ch265.NATIVE_TOKEN, "abstract": L265})
+check("every COIN_CONTRACT is the coin's own in spam (never a counterfeit)",
+      all(k in spam265._NATIVE_CONTRACTS.get(c, ()) for c, k in ch265.COIN_CONTRACT.items()))
+check("every NATIVE_TOKEN chain has its decimals",
+      all(c in ch265.NATIVE_TOKEN_DECIMALS for c in ch265.NATIVE_TOKEN))
+check("Abstract is not read as native through the token list", "abstract" not in ch265.NATIVE_TOKEN)
+calls265 = []
+def tokens265(address, *a, **kw):
+    calls265.append(kw.get("contract"))
+    return list250(TOKENS265)(address, *a, **kw)
+saved265 = (es265.get_txs, es265.get_internal_txs, es265.get_token_txs, ch265.USE_STORE, ch265.HISTORY_PAGES,
+            ch265.OFFLINE, store265.DB_PATH)
+try:
+    ch265.USE_STORE, ch265.HISTORY_PAGES = False, 5
+    es265.get_txs = list250([tx250("0x21", ME265, X265, 10 ** 15, 30)])
+    es265.get_internal_txs = list250([tx250("0x21", ME265, BOOT265, 16 * 10 ** 12, 30, traceId="0")])
+    es265.get_token_txs = tokens265
+    rows265, _ = ch265._evm_native(ME265, "abstract", 1000)
+    check("Abstract native history: the normal and internal rows only, no token-list request",
+          sorted((r["to"], r["value"]) for r in rows265) == sorted([(X265, 0.001), (BOOT265, 1.6e-05)])
+          and calls265 == [], str((rows265, calls265)))
+    toks265, _ = ch265._evm_token(ME265, "abstract", None, 1000)
+    check("Abstract all-token history leaves 0x…800a out and keeps other tokens",
+          [(r["hash"], r["symbol"]) for r in toks265] == [("0x22", "USDC")], str(toks265))
+    one265, _ = ch265._evm_token(ME265, "abstract", L265, 1000)
+    check("asking for 0x…800a by contract still gives its rows", len(one265) == 3, str(one265))
+    # rows stored before this change (all-token history with 0x…800a) are filtered when shown
+    store265.DB_PATH = Path265(tmp265.mkdtemp(prefix="cr265-")) / "transfers.sqlite"
+    ch265.USE_STORE, ch265.OFFLINE = True, True
+    old265 = [ch265._token_row(t, "abstract") for t in TOKENS265]
+    store265.save("abstract", ME265, old265, "*", complete=True)
+    shown265 = ch265.transfers(ME265, "abstract", asset=ch265._ALL_TOKENS)
+    check("stored all-token rows of 0x…800a are left out when shown (no --refresh needed)",
+          [(r["hash"], r["symbol"]) for r in shown265] == [("0x22", "USDC")], str(shown265))
+    store265.save("polygon", ME265, [dict(old265[3])] + [dict(old265[2], contract="0x0000000000000000000000000000000000001010", symbol="POL")], "*", complete=True)
+    shown265 = ch265.transfers(ME265, "polygon", asset=ch265._ALL_TOKENS)
+    check("stored all-token rows of Polygon's 0x…1010 are left out too",
+          [r["symbol"] for r in shown265] == ["USDC"], str(shown265))
+finally:
+    (es265.get_txs, es265.get_internal_txs, es265.get_token_txs, ch265.USE_STORE, ch265.HISTORY_PAGES,
+     ch265.OFFLINE, store265.DB_PATH) = saved265
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

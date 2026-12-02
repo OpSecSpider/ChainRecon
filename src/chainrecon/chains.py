@@ -244,9 +244,20 @@ def _tx_key(tx: dict, internal: bool):
 # (add-free-evm-chains decision 6, checked on chain 2026-11-30). Stable's gas coin
 # USDT0 is the same kind of double, except that a plain send there does emit the
 # token's Transfer too, so the dedup below does most of the work
-# (add-more-free-evm-chains decision 4).
+# (add-more-free-evm-chains decision 4). Polygon's POL system contract emits a token
+# event only for a transfer() call on it with the POL as transaction value; txlist and
+# txlistinternal show that move as two halves through the contract (sender → 0x…1010,
+# 0x…1010 → receiver), which the token row replaces (fix-native-token-double-row
+# decisions 1, 2, checked on chain 2026-12-01).
 NATIVE_TOKEN = {"celo": "0x471ece3750da237f93b8e339c536989b8978a438",
-                "stable": "0x779ded0c9e1022225f8e0630b35a9b54be713736"}
+                "stable": "0x779ded0c9e1022225f8e0630b35a9b54be713736",
+                "polygon": "0x0000000000000000000000000000000000001010"}
+
+# Contracts the all-token history leaves out because they are the chain's coin: every
+# NATIVE_TOKEN entry, plus Abstract's ETH L2BaseToken, whose events only mirror moves
+# the native lists already hold (and fee refunds from the bootloader), so it is not
+# read as native either (fix-native-token-double-row decision 3).
+COIN_CONTRACT = {**NATIVE_TOKEN, "abstract": "0x000000000000000000000000000000000000800a"}
 
 
 def _native_token_row(tx: dict, chain: str) -> Optional[Dict]:
@@ -261,7 +272,7 @@ def _native_token_row(tx: dict, chain: str) -> Optional[Dict]:
 # decimals of each NATIVE_TOKEN contract: Stable's USDT0 event carries 6 while the
 # native value carries 18 (56.141036979 native is a 56.141036 event, seen live
 # 2026-11-30), so a move is compared at the token's precision, cut down, not rounded
-NATIVE_TOKEN_DECIMALS = {"celo": 18, "stable": 6}
+NATIVE_TOKEN_DECIMALS = {"celo": 18, "stable": 6, "polygon": 18}
 
 
 def _same_move(row: Dict, decimals: int = 18):
@@ -270,8 +281,20 @@ def _same_move(row: Dict, decimals: int = 18):
 
 
 def _add_native_token(rows: List[Dict], extra: List[Dict], chain: str = "") -> List[Dict]:
-    """`extra` rows (native-coin contract events) not already a native or internal row."""
+    """`extra` rows (native-coin contract events) not already a native or internal row.
+    A normal or internal row that is half of an extra row's move through the coin
+    contract (sender → contract or contract → receiver, same hash and amount) is
+    replaced by it, so the address sees its real counterpart (Polygon's transfer() on
+    0x…1010)."""
     dec = NATIVE_TOKEN_DECIMALS.get(chain, 18)
+    con = NATIVE_TOKEN.get(chain, "")
+    halves = set()
+    for r in extra:
+        h, f, t, units = _same_move(r, dec)
+        halves.add((h, f, con, units))
+        halves.add((h, con, t, units))
+    if con:
+        rows = [r for r in rows if _same_move(r, dec) not in halves]
     have = {_same_move(r, dec) for r in rows}
     return rows + [r for r in extra if _same_move(r, dec) not in have]
 
@@ -526,7 +549,7 @@ def _evm_token(address: str, chain: str, contract: Optional[str], limit: int,
     fake-token rows like the native lists (see `_evm_list`), up to HISTORY_PAGES;
     every row is returned, the History says how far the read got."""
     want = (contract or "").lower()
-    native = "" if want else NATIVE_TOKEN.get(chain, "")    # read with the native coin instead
+    native = "" if want else COIN_CONTRACT.get(chain, "")   # the coin itself, not a token
 
     def build(tx):
         row = _token_row(tx, chain, want)
@@ -883,6 +906,13 @@ def limit_note(rec: Dict, token: bool = True) -> str:
 
 _ALL_TOKENS = {"contract": None, "symbol": "*"}   # every token: rows filed under "*"
 
+
+def _without_coin(rows: List[Dict], chain: str, asset_key: str) -> List[Dict]:
+    """The all-token history ("*") without the chain's coin contract: rows stored before
+    fix-native-token-double-row may still hold it (decision 4)."""
+    con = COIN_CONTRACT.get(chain) if asset_key == "*" else None
+    return [r for r in rows if (r.get("contract") or "").lower() != con] if con else rows
+
 USE_STORE = True      # keep a local copy of what we fetch
 FORCE_FRESH = False   # ignore what's stored, but still store the new pull
 OFFLINE = False       # answer only from what is already stored
@@ -924,6 +954,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
             rows = store.load(address=address, chain=chain, contract=asset_key,
                               native_symbol=symbol(chain))
             if rows or OFFLINE:
+                rows = _without_coin(rows, chain, asset_key)
                 rows.sort(key=lambda r: r.get("timestamp", 0), reverse=not oldest_first)
                 return rows
 
@@ -990,6 +1021,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     finally:
         _http.FRESH = was_fresh
 
+    rows = _without_coin(rows, chain, asset_key)      # stored rows joined by _extend
     if hist is not None:
         _remember_read(chain, address, hist, asset_key)
     if USE_STORE:
