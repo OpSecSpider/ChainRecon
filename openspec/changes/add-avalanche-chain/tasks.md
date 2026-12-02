@@ -7,7 +7,7 @@
 
 ## 2. Labels and bridges
 
-- [ ] 2.1 Labels (decision 6): eth-labels 43114 traced, wallet-attribution, OKX, OpenSanctions, PoR AVAXC map after the history check; Binance reserve wallets into `known.json`. Verify: selftest — rows kept as `avalanche`; shipped count.
+- [x] 2.1 Labels (decision 6): eth-labels 43114 traced, wallet-attribution, OKX, OpenSanctions, PoR AVAXC map after the history check; Binance reserve wallets into `known.json`. Verify: selftest — rows kept as `avalanche`; shipped count.
 - [ ] 2.2 Bridges (decision 7) from Avalanche's own docs. Verify: selftest — bridge labels.
 
 ## 3. Checks and docs

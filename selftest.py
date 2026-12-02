@@ -1976,7 +1976,7 @@ CSV41 = f"""address,chainId,label,nameTag
 "{MULTI41}",56,"phish-hack","Fake_Phishing9"
 "{CB41}",8453,"exchange","null"
 "{CB41}",8453,"coinbase","Coinbase 1"
-"{AVAX41}",43114,"exchange","Avalanche Exchange"
+"{AVAX41}",100,"exchange","Gnosis Exchange"
 "0x1985EA6E...2Fdb25c87",1,"phish-hack","Truncated"
 "{TC41}",1,"ofac-sanctions-lists","Tornado.Cash: 100 ETH"
 "{TC41}",1,"tornado-cash","Tornado.Cash: 100 ETH"
@@ -1996,7 +1996,7 @@ try:
     res41 = {n: (c, e, note) for n, c, e, note in labels.update(etherscan_derived=True)}[EL41["name"]]
     labels._KNOWN.clear()
     check("eth-labels is stored as its own dataset; untraced chains and invalid rows are counted",
-          res41[1] is None and res41[0] == 6 and "(avalanche 1)" in res41[2]
+          res41[1] is None and res41[0] == 6 and "(gnosis 1)" in res41[2]
           and "skipped 1 that are not valid addresses" in res41[2], str(res41))
     ph41 = labels.lookup(PH41) or {}
     check("a row keeps chainId → chain, strength 1, upstream naming the explorer's label cloud",
@@ -2026,7 +2026,7 @@ try:
           ev41["known"] and ev41["strength"] == 1 and "eth-labels" in ev41["source"], str(ev41))
     run41 = " ".join(CliRunner().invoke(cli39.app, ["update-labels", "--etherscan-derived"]).output.split())
     check("update-labels prints the eth-labels count and what was skipped",
-          "eth-labels" in run41 and "6 addresses" in run41 and "avalanche 1" in run41, run41)
+          "eth-labels" in run41 and "6 addresses" in run41 and "gnosis 1" in run41, run41)
     # a broken file or a failed download keeps the previous copy
     answers41[EL41["url"]] = "addr,chain\n0x00,1\n"
     bad41 = {n: e for n, _, e, _ in labels.update(etherscan_derived=True)}[EL41["name"]]
@@ -2062,7 +2062,7 @@ CSV42 = f"""address,network,entity,label,category,source,source_url,confidence,l
 {CEX42},bitcoin,FixtureCEX,FixtureCEX (proof-of-reserves),exchange,defillama-cex,{DL42},high,2026-10-01
 {HACK42},ethereum,Fixture Exploiter,Fixture Exploiter 1,hack,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {FROZEN42},tron,,Blacklisted by Tether,frozen,tether-blacklist,https://tronscan.org/,high,2026-10-01
-{AVAX42},avalanche,Fixture,Fixture Avalanche,exchange,defillama-cex,{DL42},high,2026-10-01
+{AVAX42},gnosis,Fixture,Fixture Gnosis,exchange,defillama-cex,{DL42},high,2026-10-01
 0x1985EA6E...2Fdb25c87,ethereum,Fixture,Truncated,scam,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {SANC42},ethereum,OFAC SDN,OFAC Blocked: Fixture,sanctioned,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {MULTI42},ethereum,Fixture,Fixture Exchange 3,exchange,defillama-cex,{DL42},high,2026-10-01
@@ -2087,7 +2087,7 @@ try:
           in res42[2]
           and "kept 0 Tether and 0 Circle blacklist entries as facts (not labels)" in res42[2]
           and "skipped 1 blacklist entries: 1 not valid addresses" in res42[2]
-          and "(avalanche 1)" in res42[2]
+          and "(gnosis 1)" in res42[2]
           and "skipped 1 that are not valid addresses" in res42[2], str(res42))
     check("a graphsense row and a row merged with graphsense are skipped (one piece of evidence)",
           not bulk31.imported_rows(GS42) and not bulk31.imported_rows(MERGED42))
@@ -16234,11 +16234,11 @@ A246 = "0x" + "46" * 20
 src246 = next(s for s in lab246.SOURCES if s["dataset"] == "eth-labels")
 csv246 = "address,chainId,label,nameTag\n" + "".join(
     f"{'0x' + f'{i:02x}' * 20},{cid},exchange,Ex {cid}\n"
-    for i, cid in enumerate((59144, 5000, 146, 130, 42220, 43114), start=1))
+    for i, cid in enumerate((59144, 5000, 146, 130, 42220, 100), start=1))
 rows246, note246 = lab246._ethlabels_rows(csv246, src246, "2026-11-30")
-check("eth-labels rows on Linea, Mantle, Sonic, Unichain, Celo are kept with their chain and explorer; Avalanche is still skipped",
+check("eth-labels rows on Linea, Mantle, Sonic, Unichain, Celo are kept with their chain and explorer; Gnosis is still skipped",
       sorted(r["chain"] for r in rows246) == ["celo", "linea", "mantle", "sonic", "unichain"]
-      and any("lineascan.build" in r["upstream"] for r in rows246) and "avalanche 1" in note246, note246)
+      and any("lineascan.build" in r["upstream"] for r in rows246) and "gnosis 1" in note246, note246)
 check("a GraphSense tag citing a new chain's Etherscan label page counts as Etherscan-derived",
       lab246._etherscan_tag("x", "https://lineascan.build/accounts/label/binance")
       and lab246._etherscan_tag("x", "https://celoscan.io/labelcloud")
@@ -16251,7 +16251,7 @@ sys246.path.insert(0, str(pl246.Path("tools").resolve()))
 import refresh_por as por246
 feed246 = [{"network": "SONIC", "address": A246, "createTime": 1760486400000},
            {"network": "CELO", "address": A246, "createTime": 1762819200000},
-           {"network": "AVAXC", "address": "0x" + "47" * 20, "createTime": 1762819200000}]
+           {"network": "ZKSYNCERA", "address": "0x" + "47" * 20, "createTime": 1762819200000}]
 ent246 = por246.binance(feed246, "2026-11-30")
 check("Binance PoR: a wallet on Sonic and Celo is one EVM label listing both networks; an untraced network is skipped",
       len(ent246) == 1 and ent246[0]["chain"] is None and "listed for Sonic, Celo since" in ent246[0]["source"],
@@ -16695,7 +16695,9 @@ section("257. Binance reserve wallets refreshed from the PoR feed on 2026-12-01 
 from chainrecon.labels import labels as lab257
 import json as json257, pathlib as pl257
 known257 = json257.loads((pl257.Path(lab257.__file__).parent / "known.json").read_text(encoding="utf-8"))
-fam257 = [v for v in known257.values() if "market/por/address" in (v.get("source") or "")]
+# the 19 Avalanche-only wallets of add-avalanche-chain (same day) are counted in section 260
+fam257 = [v for v in known257.values() if "market/por/address" in (v.get("source") or "")
+          and "listed for Avalanche since" not in v["source"]]
 check("the shipped list holds 584 Binance reserve wallets from the feed (415 before, 169 added 2026-12-01)",
       len(fam257) == 584 and sum(v.get("added") == "2026-12-01" for v in fam257) == 169, str(len(fam257)))
 check("every wallet added 2026-12-01 is a Binance reserve wallet: exchange, entity binance, self-published",
@@ -16841,6 +16843,35 @@ check("`chainrecon chains` lists avalanche under Routescan, not under the Ethers
       "Routescan, no API key needed" in txt259 and "avalanche  chainid 43114" in txt259
       and txt259.index("avalanche") > txt259.index("Routescan"), txt259)
 check("reports name Routescan as Avalanche's data source", rep259.SOURCES["avalanche"].startswith("Routescan"))
+
+
+section("260. Avalanche in label sources; Binance reserve wallets on the C-Chain (add-avalanche-chain 2.1)")
+from chainrecon.labels import labels as lab260, opensanctions as os260, bulk as bulk260
+import json as json260, pathlib as pl260
+src260 = next(s for s in lab260.SOURCES if s["dataset"] == "eth-labels")
+rows260, note260 = lab260._ethlabels_rows(
+    "address,chainId,label,nameTag\n" + f"{'0x' + '60' * 20},43114,exchange,Ex avax\n"
+    + f"{'0x' + '61' * 20},100,exchange,Ex gnosis\n", src260, "2026-12-01")
+check("eth-labels rows on chainId 43114 are kept as avalanche; Gnosis is still skipped by name",
+      [r["chain"] for r in rows260] == ["avalanche"] and "gnosis" in note260 and "avalanche" not in note260, note260)
+check("snowtrace.io label pages count as Etherscan-derived",
+      lab260._etherscan_tag("x", "https://snowtrace.io/accounts/label/binance"))
+A260 = "0x" + "60" * 20
+check("wallet-attribution `avalanche`, OKX `AVAXC` and OpenSanctions AVAX name the chain",
+      lab260.WA_NETWORKS["avalanche"] == "avalanche" and bulk260.OKX_NETWORKS["AVAXC"] == "avalanche"
+      and os260.chain_for(A260, ["AVAX"]) == ("avalanche", ""))
+sys.path.insert(0, str(pl260.Path("tools").resolve()))
+import refresh_por as por260
+check("Binance PoR code AVAXC is Avalanche (all 35 listed addresses have C-Chain history, 2026-12-01)",
+      por260.BINANCE_NET["AVAXC"] == "avalanche" and por260.EVM_NAMES["avalanche"] == "Avalanche")
+known260 = json260.loads((pl260.Path(lab260.__file__).parent / "known.json").read_text(encoding="utf-8"))
+av260 = [v for v in known260.values() if "listed for Avalanche since" in (v.get("source") or "")]
+check("19 Binance reserve wallets listed only for Avalanche were added (Binance labels 584 → 603)",
+      len(av260) == 19 and all(v.get("entity") == "binance" and v["type"] == "exchange" for v in av260)
+      and sum("market/por/address" in (v.get("source") or "") for v in known260.values()) == 603, str(len(av260)))
+hit260 = lab260.lookup("0x9f8c163cba728e99993abe7495f06c0a3c8ac8b9")
+check("Binance's busy C-Chain hot wallet 0x9f8c…c8b9 is found as a Binance reserve wallet",
+      bool(hit260) and hit260["type"] == "exchange" and "Avalanche" in hit260.get("source", ""), str(hit260))
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

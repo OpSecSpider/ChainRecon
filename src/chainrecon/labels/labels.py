@@ -268,8 +268,9 @@ ETHLABELS_CHAINS: Dict[int, tuple] = {
     480: ("worldchain", "worldscan.org"), 1329: ("sei", "seiscan.io"),
     999: ("hyperevm", "hyperevmscan.io"), 143: ("monad", "monadscan.com"),
     9745: ("plasma", "plasmascan.to"), 988: ("stable", "stablescan.xyz"),
+    43114: ("avalanche", "snowtrace.io"),
 }
-ETHLABELS_UNTRACED = {43114: "avalanche", 100: "gnosis"}
+ETHLABELS_UNTRACED = {100: "gnosis"}
 # Etherscan label slug → ChainRecon type. Only slugs that name a category map;
 # the hundreds of service names (bitget, deribit, 0x-protocol…) stay `unknown`
 # with their name: most of their rows are deposit addresses without the
@@ -322,7 +323,8 @@ WA_NETWORKS = {"ethereum": "eth", "bsc": "bsc", "polygon": "polygon", "arbitrum"
                "xrp": "xrp", "linea": "linea", "mantle": "mantle", "sonic": "sonic",
                "unichain": "unichain", "celo": "celo", "abstract": "abstract",
                "berachain": "berachain", "worldchain": "worldchain", "world chain": "worldchain",
-               "sei": "sei", "hyperevm": "hyperevm", "monad": "monad", "plasma": "plasma", "stable": "stable"}
+               "sei": "sei", "hyperevm": "hyperevm", "monad": "monad", "plasma": "plasma", "stable": "stable",
+               "avalanche": "avalanche"}
 # wallet-attribution category → ChainRecon type. `sanctioned` never makes an
 # address sanctioned (decision 12); darknet, terrorism, extremism, mev and
 # entity keep their name with type unknown until the risk engine adds types.
