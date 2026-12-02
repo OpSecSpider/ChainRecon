@@ -1141,6 +1141,8 @@ async function inspect(addr){
       h+=card('First-funder chain (heuristic: first-funder)',
         f.hops.map(x=>x.coinbase
           ?kv('◀ newly mined',`${esc('block reward, '+(x.pool||'unknown miner'))} · ${x.value.toFixed(3)} — the trail starts here`)
+          :x.script
+          ?kv('◀ funded from',`${esc('an output without an address ('+(SCRIPT_NAME[x.script]||'nonstandard')+')')} · ${x.value.toFixed(3)} — the trail stops here`)
           :kv('◀ funded by',
           `<span class="mono">${esc(short(x.funder))}</span> · ${x.value.toFixed(3)} ${x.terminal?pill(x.funder_type,x.funder_label||x.funder_type):''}`)).join(''));
     }
@@ -1482,6 +1484,8 @@ function txControls(s){
 const fmtVal=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:8});
 const shortCp=a=>{ a=String(a??''); if(a.startsWith('bitcoincash:')) a=a.slice(12); return a.length>14?a.slice(0,7)+'…'+a.slice(-5):a; };
 // noise rows by reason: hidden by default, listed and marked when noise is shown
+// scripts without an address (spec script-outputs), as render.SCRIPT_NAMES
+const SCRIPT_NAME={p2pk:'P2PK',multisig:'bare multisig',op_return:'OP_RETURN',nonstandard:'nonstandard'};
 function hiddenText(h,shown){
   const parts=Object.entries(h||{}).filter(([,n])=>Number(n)>0).map(([k,n])=>`${Number(n)} ${NOISE_NAME[k]||k}`);
   return parts.length?(shown?'noise shown: ':'hidden: ')+parts.join(', '):'';
@@ -1490,6 +1494,7 @@ function hiddenText(h,shown){
 function cpCell(x){
   if(!x.counterparty) return x.kind==='coinbase'?`<span class="muted">${esc(x.block_reward||'Block reward')}</span>`
     :x.kind==='dex'?`<span class="muted">${esc(x.dex_trade||'DEX trade')}</span>`
+    :x.kind==='script'?`<span class="muted">${esc(x.script_output||'Output without an address')}</span>`
     :'<span class="muted">CoinJoin round</span>';
   const tag=x.cp_label?pill(x.cp_type,x.cp_label):(x.cp_type&&x.cp_type!=='unknown'?pill(x.cp_type):'');
   // XRP Ledger: the destination tag names one customer at a shared deposit account

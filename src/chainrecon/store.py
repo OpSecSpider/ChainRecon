@@ -356,6 +356,13 @@ def _conn() -> sqlite3.Connection:
                 c.execute(f"ALTER TABLE transfers ADD COLUMN {col} {typ}")
         c.execute("PRAGMA user_version=20")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 21:
+        # Inputs and outputs without an address (fix-addressless-scripts): rows stored
+        # before left them out, so UTXO histories are read again (spec script-outputs)
+        c.execute("DELETE FROM transfers WHERE chain IN ('btc','ltc','bch','doge')")
+        c.execute("DELETE FROM fetched WHERE chain IN ('btc','ltc','bch','doge')")
+        c.execute("PRAGMA user_version=21")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
 
@@ -637,6 +644,10 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
             r.update(coinjoin=cj, confidence=conf, denomination=denom)
         if kind == "coinbase":
             r["pool"] = pool or ""
+        if kind == "script":
+            # the type is the sentinel's suffix, script:<type> (spec script-outputs)
+            party = f if (f or "").startswith("script:") else (t or "")
+            r["script_type"] = party.split(":", 1)[-1]
         if dtag is not None:
             r["dest_tag"] = int(dtag)
         if stag is not None:

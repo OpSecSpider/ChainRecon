@@ -96,6 +96,13 @@ def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
                      block_reward=render.block_reward_text(r.get("pool") or ""))
             r.setdefault("noise", None)
             continue
+        if r.get("kind") == "script":
+            # an input or output with no address: counted, no node to add (spec script-outputs)
+            inc = to == me
+            r.update(direction="in" if inc else "out", counterparty="", cp_label=None, cp_type="unknown",
+                     cp_entity=None, script_output=render.script_text(r.get("script_type") or "", inc))
+            r.setdefault("noise", None)
+            continue
         if frm == me:
             r["direction"], r["counterparty"] = "out", to
         else:

@@ -15681,7 +15681,7 @@ try:
     tags238 = c238.execute("SELECT dest_tag, source_tag FROM transfers WHERE chain='xrp' AND tx_hash='S1'").fetchone()
     ver238 = c238.execute("PRAGMA user_version").fetchone()[0]
     c238.close()
-    check("tags are stored in their own columns (store v20)", tags238 == (568854578, 9) and ver238 == 20,
+    check("tags are stored in their own columns (store v20)", tags238 == (568854578, 9) and ver238 >= 20,
           str((tags238, ver238)))
     chains.OFFLINE = True
     off238 = chains.transfers(ME237, "xrp")
@@ -15717,16 +15717,16 @@ try:
     store238._conn().close()
     c238 = sqlite238.connect(old238)
     c238.execute("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) "
-                 "VALUES ('k','btc','h','a','b',1.0,'BTC',5)")
+                 "VALUES ('k','eth','h','a','b',1.0,'ETH',5)")
     c238.execute("PRAGMA user_version=19")
     c238.commit()
     c238.close()
     store238._conn().close()
     c238 = sqlite238.connect(old238)
-    kept238 = c238.execute("SELECT count(*) FROM transfers WHERE chain='btc'").fetchone()[0]
+    kept238 = c238.execute("SELECT count(*) FROM transfers WHERE chain='eth'").fetchone()[0]
     ver238 = c238.execute("PRAGMA user_version").fetchone()[0]
     c238.close()
-    check("the v20 upgrade touches no other chain's rows", kept238 == 1 and ver238 == 20, str((kept238, ver238)))
+    check("the v20 upgrade touches no other chain's rows", kept238 == 1 and ver238 >= 20, str((kept238, ver238)))
     check("XRP is priced by CoinGecko id 'ripple'", prices238._COINGECKO_NATIVE.get("xrp") == "ripple")
     rl238 = assets238.resolve_asset("rlusd", "xrp")["contract"]
     p238 = prices238.token_prices([{"contract": rl238, "symbol": "RLUSD"},
@@ -17486,6 +17486,242 @@ finally:
     bulk272._reset()
     dom272._reset()
     labels._KNOWN.clear()
+
+section("273. Inputs and outputs without an address carry their script type on every backend (fix-addressless-scripts 1.1)")
+from chainrecon.fetchers import bitcoin as bt273
+PK273 = "41" + "04" + "ae" * 64 + "ac"                       # 65-byte key push, OP_CHECKSIG
+PKC273 = "21" + "02" + "11" * 32 + "ac"                      # compressed key
+MS273 = "51" + "21" + "02" + "22" * 32 + "21" + "03" + "33" * 32 + "52ae"   # 1-of-2 bare multisig
+check("pkscript types: P2PK (both key sizes), multisig, OP_RETURN, nonstandard, P2PKH is not P2PK",
+      [bt273._script_type(x) for x in (PK273, PKC273, MS273, "6a0548656c6c6f", "ac", "zz",
+                                       "76a914" + "00" * 20 + "88ac")]
+      == ["p2pk", "p2pk", "multisig", "op_return", "nonstandard", "nonstandard", "nonstandard"])
+# Esplora's shape of tx ea44e972… (block 92,240): Hal Finney's 10 BTC P2PK output into 15kDh…
+ESP273 = {"txid": "ea44e972", "status": {"block_time": 1290000000},
+          "vin": [{"prevout": {"scriptpubkey_type": "p2pk", "value": 1000000000}}],
+          "vout": [{"scriptpubkey_type": "p2pkh", "scriptpubkey_address": "15kDhRAcpgsugmh6mQsTcCHdvbsuYncEEV",
+                    "value": 1000000000}]}
+ESP2_273 = {"txid": "mixed", "status": {"block_time": 1},
+            "vin": [{"prevout": {"scriptpubkey_type": "p2pkh", "scriptpubkey_address": "1A", "value": 100}}],
+            "vout": [{"scriptpubkey_type": "p2pk", "value": 10}, {"scriptpubkey_type": "multisig", "value": 20},
+                     {"scriptpubkey_type": "op_return", "value": 5}, {"scriptpubkey_type": "op_return", "value": 0},
+                     {"scriptpubkey_type": "unknown", "value": 7},
+                     {"scriptpubkey_type": "p2pkh", "scriptpubkey_address": "1B", "value": 50}]}
+check("Esplora: a P2PK input is script:p2pk with its value",
+      list(bt273._in_pairs(ESP273)) == [("script:p2pk", 10.0)])
+check("Esplora outputs: p2pk, multisig, valued OP_RETURN, unknown → nonstandard; a 0-value memo makes no pair",
+      list(bt273._out_pairs(ESP2_273)) == [("script:p2pk", 1e-07), ("script:multisig", 2e-07),
+                                           ("script:op_return", 5e-08), ("script:nonstandard", 7e-08),
+                                           ("1B", 5e-07)])
+check("scripts=False keeps the address-only view (clusters, pool payout match)",
+      list(bt273._in_pairs(ESP273, scripts=False)) == [] and
+      list(bt273._out_pairs(ESP2_273, scripts=False)) == [("1B", 5e-07)])
+check("a coinbase input is never a script party",
+      list(bt273._in_pairs({"vin": [{"is_coinbase": True, "prevout": None}]})) == [])
+HK273 = {"txid": "ea44e972", "time": 1290000000, "block": {"height": 92240},
+         "inputs": [{"coinbase": False, "address": None, "pkscript": PK273, "value": 1000000000}],
+         "outputs": [{"address": "bitcoincash:qq6qel8luq57dy6lfe89swdzla0jn3a9wycks5zchg", "value": 1000000000,
+                      "pkscript": "76a914340cfcffe029e6935f4e4e5839a2ff5f29c7a57188ac"},
+                     {"address": None, "pkscript": MS273, "value": 3},
+                     {"address": None, "pkscript": "6a0548656c6c6f", "value": 0}]}
+hk273 = bt273._from_haskoin(HK273)
+check("Haskoin: the P2PK input and the multisig output get their type from pkscript; the memo stays op_return",
+      list(bt273._in_pairs(hk273)) == [("script:p2pk", 10.0)]
+      and [o.get("scriptpubkey_type") for o in hk273["vout"]] == [None, "multisig", "op_return"]
+      and list(bt273._out_pairs(hk273))[1:] == [("script:multisig", 3e-08)])
+BC273 = {"hash": "x", "confirmed": "2010-11-01T00:00:00Z",
+         "inputs": [{"addresses": ["12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S"], "script_type": "pay-to-pubkey",
+                     "output_value": 5000000000}, {"addresses": None, "script_type": "pay-to-multi-pubkey-hash",
+                                                    "output_value": 4}],
+         "outputs": [{"addresses": ["1Q2TWHE3GMdB6BZKafqwxXtWAWgFt5Jvm3"], "script_type": "pay-to-pubkey",
+                      "value": 1000000000}, {"addresses": None, "script_type": "nonstandard", "value": 6},
+                     {"addresses": None, "script_type": "null-data", "value": 0, "data_hex": "00"}]}
+bc273 = bt273._from_blockcypher(BC273)
+check("BlockCypher: a P2PK entry keeps the derived address BlockCypher indexes it under; one with no address gets its type",
+      list(bt273._in_pairs(bc273)) == [("12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S", 50.0), ("script:multisig", 4e-08)]
+      and list(bt273._out_pairs(bc273)) == [("1Q2TWHE3GMdB6BZKafqwxXtWAWgFt5Jvm3", 10.0), ("script:nonstandard", 6e-08)]
+      and bc273["vout"][2]["scriptpubkey_type"] == "null-data")
+check("is_script tells the sentinel from an address",
+      bt273.is_script("script:p2pk") and not bt273.is_script("1B") and not bt273.is_script(None))
+
+section("274. Transfers take shares and fees over every input and output; verify reconciles P2PK-funded history (fix-addressless-scripts 1.2)")
+from chainrecon import verify as vf274
+ME274 = "15kDhRAcpgsugmh6mQsTcCHdvbsuYncEEV"
+S274 = 100_000_000
+
+
+def tx274(n, vin, vout):
+    def ent(a, v):
+        return ({"scriptpubkey_address": a, "scriptpubkey_type": "p2pkh", "value": int(round(v * S274))}
+                if not a.startswith("@") else {"scriptpubkey_type": a[1:], "value": int(round(v * S274))})
+    return {"txid": f"{n:064x}", "status": {"confirmed": True, "block_time": 1_290_000_000 + n},
+            "vin": [{"prevout": ent(a, v)} for a, v in vin], "vout": [ent(a, v) for a, v in vout]}
+
+
+H274 = [tx274(1, [("@p2pk", 10)], [(ME274, 10)]),                                   # P2PK only, like ea44e972
+        tx274(2, [("@p2pk", 3), ("1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 1)],
+              [(ME274, 1), ("1ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ", 2.99)]),
+        tx274(3, [(ME274, 5)], [("@p2pk", 4), (ME274, 0.999)]),                      # pays only a key + change
+        tx274(4, [(ME274, 2), ("1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 2)],
+              [("@multisig", 1), ("1BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 2.9)])]
+saved274 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs", "stats")}
+store274 = chains.USE_STORE
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H274
+bitcoin.stats = lambda address, chain="btc": {"received": 11.999, "sent": 7.0, "balance": 4.999, "tx_count": 4}
+try:
+    chains.USE_STORE = False
+    rows274 = bitcoin.transfers(ME274, 100)
+    by274 = {}
+    for r in rows274:
+        by274.setdefault(r["hash"][-1], []).append(
+            (r["from"], r["to"], round(r["value"], 8), r.get("kind"), r.get("script_type"),
+             round(r["fee_share"], 8) if "fee_share" in r else None))
+    check("received from a P2PK input only: one 10 BTC row from script:p2pk, kind script",
+          by274.get("1") == [("script:p2pk", ME274, 10.0, "script", "p2pk", None)], str(by274.get("1")))
+    check("mixed inputs: 0.75 from script:p2pk, 0.25 from the address (shares over all inputs)",
+          sorted(by274.get("2", [])) == sorted([("script:p2pk", ME274, 0.75, "script", "p2pk", None),
+                                                ("1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ME274, 0.25, None, None, None)]),
+          str(by274.get("2")))
+    check("a spend paying only a P2PK key and change still makes a row, with the real fee",
+          by274.get("3") == [(ME274, "script:p2pk", 4.0, "script", "p2pk", 0.001)], str(by274.get("3")))
+    check("half the inputs: half of the multisig and of the address output, half the 0.1 fee",
+          sorted(by274.get("4", [])) == sorted([(ME274, "script:multisig", 0.5, "script", "multisig", 0.05),
+                                                (ME274, "1BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 1.45, None, None, 0.05)]),
+          str(by274.get("4")))
+    ch274 = bitcoin.change(ME274, 100)
+    check("change: 0.999 back in full to received, the address's whole share to sent",
+          round(ch274["received"], 8) == 0.999 and round(ch274["sent"], 8) == 0.999, str(ch274))
+    v274 = vf274.reconcile(ME274, "btc", None, 100)
+    check("verify: received and sent reconcile with the chain's totals → verified",
+          v274["status"] == "verified" and all(c["ok"] for c in v274["checks"]),
+          f"{v274['status']} {[(c['name'], round(c['computed'], 8), c['chain']) for c in v274['checks']]}")
+finally:
+    chains.USE_STORE = store274
+    for n, f in saved274.items():
+        setattr(bitcoin, n, f)
+
+section("275. Script rows are not payments: profile line, no counterparty, node or funder; funder stops at a P2PK origin (fix-addressless-scripts 2.1)")
+from chainrecon import render as rd275, steptrace as st275, funder as fu275, trace as tr275, heuristics as he275
+import io as io275
+from rich.console import Console as Console275
+saved275 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs", "stats")}
+store275 = chains.USE_STORE
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H274 if address == ME274 else []
+
+
+def txt275(r):
+    c = Console275(file=io275.StringIO(), width=200)
+    c.print(r)
+    return c.file.getvalue()
+
+
+try:
+    chains.USE_STORE = False
+    chains._READS.clear() if hasattr(chains, "_READS") else None
+    rows275 = bitcoin.transfers(ME274, 100)
+    check("script is a non-payment kind", not he275.is_payment({"kind": "script"}) and not chains.heuristics_ok({"kind": "script"}))
+    prof275 = txt275(rd275.profile_rows_table(ME274, "btc", 4.999, rows275, symbol="BTC"))
+    check("profile: 'Without an address' lists From P2PK, Paid to P2PK and bare multisig with totals",
+          "Without an address" in prof275 and "From P2PK outputs: 2, total 10.75000000 BTC" in prof275
+          and "Paid to P2PK outputs: 1, total 4.00000000 BTC" in prof275
+          and "Paid to bare multisig outputs: 1, total 0.50000000 BTC" in prof275, prof275)
+    cp275 = txt275(rd275.counterparties_rows_table(ME274, "btc", rows275))
+    check("counterparties: no script: party", "script:" not in cp275 and "1AAAA" in cp275, cp275)
+    out275 = chains.flows(ME274, "btc", 50, "out")
+    in275 = chains.flows(ME274, "btc", 50, "in")
+    check("flows: only addresses", all(not a.startswith("script:") for a, _, _ in out275 + in275)
+          and [a for a, _, _ in in275] == ["1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"], f"{out275} {in275}")
+    k275 = [r for r in st275.annotate(rows275, ME274, "btc") if r.get("kind") == "script"]
+    check("side panel rows: no counterparty, named From/Paid to <type> outputs",
+          len(k275) == 4 and all(r["counterparty"] == "" for r in k275)
+          and sorted({r["script_output"] for r in k275}) == ["From P2PK outputs", "Paid to P2PK outputs",
+                                                            "Paid to bare multisig outputs"],
+          str([(r.get("counterparty"), r.get("script_output")) for r in k275]))
+    tr275.prices.native_price, np275 = (lambda chain: None), tr275.prices.native_price
+    try:
+        ids275 = [str(n.get("id")) for d in ("out", "in")
+                  for n in tr275.build_graph(ME274, "btc", 1, 10, direction=d)["nodes"]]
+    finally:
+        tr275.prices.native_price = np275
+    check("trace graph out and in: the address funder and payee are nodes, no script: node",
+          not any(n.startswith("script:") for n in ids275) and "1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" in ids275
+          and "1BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" in ids275, str(ids275))
+    ff275 = fu275.first_funder(ME274, "btc", mined=True)
+    check("funder (mined): the earliest incoming row came from a P2PK output",
+          ff275 and ff275["funder"] == "" and ff275["script"] == "p2pk" and round(ff275["value"], 8) == 10.0, str(ff275))
+    check("funder (plain): skips the script row and names the address funder",
+          (fu275.first_funder(ME274, "btc") or {}).get("funder") == "1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    hops275 = fu275.funding_chain(ME274, "btc", 3)
+    tree275 = txt275(rd275.funding_tree(ME274, hops275, "BTC"))
+    check("funding chain stops at the P2PK origin and says why",
+          len(hops275) == 1 and hops275[0]["script"] == "p2pk" and hops275[0]["terminal"]
+          and "funded from an output without an address (P2PK)" in tree275 and "this script has none" in tree275,
+          tree275)
+    html275 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+    check("web: script rows and a script origin have their own wording",
+          "x.kind==='script'" in html275 and "SCRIPT_NAME[x.script]" in html275)
+finally:
+    chains.USE_STORE = store275
+    for n, f in saved275.items():
+        setattr(bitcoin, n, f)
+
+section("276. Store v21 re-reads UTXO histories; script rows keep kind and type offline and in /api/transfers (fix-addressless-scripts 2.2)")
+import tempfile as tempfile276, sqlite3 as sqlite276
+from pathlib import Path as Path276
+from chainrecon import store as store276, webapp as webapp276
+real276 = store276.DB_PATH
+dir276 = Path276(tempfile276.mkdtemp())
+saved276 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs", "stats")}
+store276u, off276 = chains.USE_STORE, chains.OFFLINE
+try:
+    store276.DB_PATH = dir276 / "v20.sqlite"
+    store276._conn().close()
+    c276 = sqlite276.connect(store276.DB_PATH)
+    c276.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) VALUES (?,?,?,?,?,?,?,?)",
+                     [(f"k{c}", c, "h", "a", "b", 1.0, "X", 5) for c in ("btc", "ltc", "bch", "doge", "eth", "tron")])
+    c276.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES (?,?,?,?,?,?)",
+                     [(c, "a", "", 1_800_000_000, 1, 1) for c in ("btc", "ltc", "bch", "doge", "eth")])
+    c276.execute("PRAGMA user_version=20")
+    c276.commit(); c276.close()
+    store276._conn().close()
+    c276 = sqlite276.connect(store276.DB_PATH)
+    left276 = sorted(r[0] for r in c276.execute("SELECT chain FROM transfers"))
+    fet276 = sorted(r[0] for r in c276.execute("SELECT chain FROM fetched"))
+    ver276 = c276.execute("PRAGMA user_version").fetchone()[0]
+    c276.close()
+    check("v20 → v21: btc, ltc, bch, doge rows and fetch records dropped, others kept",
+          left276 == ["eth", "tron"] and fet276 == ["eth"] and ver276 == 21, str((left276, fet276, ver276)))
+    store276.DB_PATH = dir276 / "new.sqlite"
+    bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H274 if address == ME274 else []
+    rows276 = bitcoin.transfers(ME274, 100)
+    store276.save("btc", ME274, rows276)
+    back276 = store276.load("btc", ME274)
+    sc276 = sorted((r["from"], r["to"], r.get("kind"), r.get("script_type")) for r in back276 if r.get("kind"))
+    check("stored script rows come back with kind script and their type",
+          sc276 == sorted([("script:p2pk", ME274, "script", "p2pk"), ("script:p2pk", ME274, "script", "p2pk"),
+                           (ME274, "script:p2pk", "script", "p2pk"), (ME274, "script:multisig", "script", "multisig")])
+          and len(back276) == len(rows276), str(sc276))
+    chains.USE_STORE, chains.OFFLINE = True, True
+    if hasattr(chains, "_READS"):
+        chains._READS.clear()
+    bitcoin.raw_txs = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network read offline"))
+    j276 = webapp276.create_app().test_client().get(f"/api/transfers?address={ME274}&chain=btc&per_page=50").get_json()
+    items276 = j276.get("rows") or j276.get("items") or []
+    sc276b = sorted((x.get("kind"), x.get("script_type"), x.get("counterparty"), x.get("script_output"))
+                    for x in items276 if x.get("kind") == "script")
+    check("/api/transfers offline: script rows with kind, script_type, no counterparty, their wording",
+          sc276b == sorted([("script", "p2pk", "", "From P2PK outputs"), ("script", "p2pk", "", "From P2PK outputs"),
+                            ("script", "p2pk", "", "Paid to P2PK outputs"),
+                            ("script", "multisig", "", "Paid to bare multisig outputs")]),
+          f"{list(j276)[:6]} {sc276b}")
+finally:
+    store276.DB_PATH = real276
+    chains.USE_STORE, chains.OFFLINE = store276u, off276
+    for n, f in saved276.items():
+        setattr(bitcoin, n, f)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

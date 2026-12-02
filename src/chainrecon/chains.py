@@ -1116,8 +1116,9 @@ def shared_deposit(address: str, chain: str) -> Optional[bool]:
 
 
 def heuristics_ok(r: Dict) -> bool:
-    """A payment row (not a CoinJoin round, block reward or DEX trade)."""
-    return r.get("kind") not in ("coinjoin", "coinbase", "dex")
+    """A payment row (not a CoinJoin round, block reward, DEX trade or script output)."""
+    from chainrecon import heuristics
+    return heuristics.is_payment(r)
 
 
 def tag_text(tag) -> str:

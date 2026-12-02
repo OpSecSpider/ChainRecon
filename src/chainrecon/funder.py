@@ -52,6 +52,11 @@ def first_funder(address: str, chain: str = "eth", mined: bool = False) -> Optio
             return {"funder": "", "coinbase": True, "pool": r.get("pool") or "",
                     "value": r.get("value", 0.0), "timestamp": str(r.get("timestamp", 0)),
                     "hash": r.get("hash", ""), "internal": False}
+        if mined and r.get("kind") == "script":
+            # first coins from a P2PK key or other script with no address (spec script-outputs)
+            return {"funder": "", "script": r.get("script_type") or "nonstandard",
+                    "value": r.get("value", 0.0), "timestamp": str(r.get("timestamp", 0)),
+                    "hash": r.get("hash", ""), "internal": False}
         if r.get("kind"):
             continue
         return {
@@ -92,6 +97,12 @@ def funding_chain(address: str, chain: str = "eth", max_hops: int = 6) -> List[D
             chain_hops.append({"address": current, "funder": "", "coinbase": True,
                                "pool": info["pool"], "value": info["value"],
                                "timestamp": info["timestamp"], "hash": info["hash"],
+                               "funder_type": "", "funder_label": "", "terminal": True})
+            break
+        if info.get("script"):
+            # funded from a script with no address: nothing to follow (spec script-outputs)
+            chain_hops.append({"address": current, "funder": "", "script": info["script"],
+                               "value": info["value"], "timestamp": info["timestamp"], "hash": info["hash"],
                                "funder_type": "", "funder_label": "", "terminal": True})
             break
         funder = info["funder"]

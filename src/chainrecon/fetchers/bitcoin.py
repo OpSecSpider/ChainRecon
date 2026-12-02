@@ -161,14 +161,30 @@ def _from_blockcypher(tx: dict) -> dict:
         "txid": tx.get("hash", ""),
         "status": {"block_time": _bc_time(tx)},
         "vin": [{"prevout": {"scriptpubkey_address": first(i.get("addresses")),
-                             "value": i.get("output_value") or 0}} for i in tx.get("inputs") or []],
+                             "value": i.get("output_value") or 0,
+                             **({} if first(i.get("addresses")) else
+                                {"scriptpubkey_type": _bc_type(i.get("script_type"))})}}
+                for i in tx.get("inputs") or []],
         "vout": [_bc_out(o, first) for o in tx.get("outputs") or []],
     }
+
+
+# BlockCypher's script types of entries it gives no address for (spec script-outputs).
+# BlockCypher names a P2PK key by its derived P2PKH address and indexes it there, so
+# such outputs keep that address: its own totals count them (add-fix-addressless-scripts
+# design, "BlockCypher").
+_BC_TYPES = {"pay-to-pubkey": "p2pk", "pay-to-multi-pubkey-hash": "multisig", "null-data": "op_return"}
+
+
+def _bc_type(script_type: Optional[str]) -> str:
+    return _BC_TYPES.get(script_type or "", "nonstandard")
 
 
 def _bc_out(o: dict, first) -> dict:
     """One BlockCypher output; a null-data output keeps its text (THORChain memos)."""
     out = {"scriptpubkey_address": first(o.get("addresses")), "value": o.get("value") or 0}
+    if not out["scriptpubkey_address"]:
+        out["scriptpubkey_type"] = _bc_type(o.get("script_type"))
     if o.get("script_type") == "null-data":
         out["scriptpubkey_type"] = "null-data"
         if o.get("data_string"):
@@ -203,6 +219,24 @@ def _op_return_hex(script_hex: str) -> Optional[str]:
     return data.hex()
 
 
+def _script_type(script_hex: str) -> str:
+    """The type of an output script that has no address, in Esplora's words:
+    a 33- or 65-byte key push and OP_CHECKSIG is `p2pk`, a script ending in
+    OP_CHECKMULTISIG is `multisig`, one starting with OP_RETURN is `op_return`,
+    anything else `nonstandard` (spec script-outputs)."""
+    try:
+        b = bytes.fromhex(script_hex or "")
+    except ValueError:
+        return "nonstandard"
+    if (len(b) == 35 and b[0] == 0x21 or len(b) == 67 and b[0] == 0x41) and b[-1] == 0xac:
+        return "p2pk"
+    if b and b[0] == 0x6a:
+        return "op_return"
+    if len(b) > 1 and b[-1] == 0xae and 0x51 <= b[0] <= 0x60:
+        return "multisig"
+    return "nonstandard"
+
+
 def _from_haskoin(tx: dict) -> dict:
     """A Haskoin transaction in Esplora's shape, so one parser serves every chain.
 
@@ -215,7 +249,10 @@ def _from_haskoin(tx: dict) -> dict:
         if i.get("coinbase"):
             vin.append({"is_coinbase": True, "scriptsig": i.get("sigscript") or "", "prevout": None})
         else:
-            vin.append({"prevout": {"scriptpubkey_address": i.get("address"), "value": i.get("value") or 0}})
+            prev = {"scriptpubkey_address": i.get("address"), "value": i.get("value") or 0}
+            if not prev["scriptpubkey_address"]:
+                prev["scriptpubkey_type"] = _script_type(i.get("pkscript") or "")
+            vin.append({"prevout": prev})
     vout = []
     for o in tx.get("outputs") or []:
         out = {"scriptpubkey_address": o.get("address"), "value": o.get("value") or 0}
@@ -223,6 +260,8 @@ def _from_haskoin(tx: dict) -> dict:
         if data is not None:
             out["scriptpubkey_type"] = "op_return"
             out["scriptpubkey_asm"] = "OP_RETURN " + data
+        elif not o.get("address"):
+            out["scriptpubkey_type"] = _script_type(o.get("pkscript") or "")
         vout.append(out)
     confirmed = "height" in block
     return {"txid": tx.get("txid", ""),
@@ -303,20 +342,46 @@ def _in_addrs(tx: dict) -> List[str]:
     return out
 
 
-def _in_pairs(tx: dict):
-    """(address, value) for every input — a UTXO tx can be funded by many parties."""
+# Inputs and outputs whose script has no address (P2PK, bare multisig, nonstandard,
+# OP_RETURN carrying value) stand for this sentinel counterparty (spec script-outputs):
+# they count in totals and `verify`, never as a counterparty, node or funder.
+SCRIPT_PREFIX = "script:"
+SCRIPT_TYPES = ("p2pk", "multisig", "op_return", "nonstandard")
+
+
+def script_party(o: dict) -> str:
+    """`script:<type>` for an input's prevout or an output without an address."""
+    t = (o.get("scriptpubkey_type") or "").lower()
+    return SCRIPT_PREFIX + (t if t in SCRIPT_TYPES else "nonstandard")
+
+
+def is_script(party) -> bool:
+    return isinstance(party, str) and party.startswith(SCRIPT_PREFIX)
+
+
+def _in_pairs(tx: dict, scripts: bool = True):
+    """(address, value) for every input — a UTXO tx can be funded by many parties.
+    An input without an address with value is `script:<type>`, unless `scripts` is off."""
     for v in tx.get("vin", []) or []:
         p = v.get("prevout") or {}
         a = p.get("scriptpubkey_address")
+        val = (p.get("value", 0) or 0) / SATS
         if a:
-            yield a, (p.get("value", 0) or 0) / SATS
+            yield a, val
+        elif scripts and val > 0 and not v.get("is_coinbase"):
+            yield script_party(p), val
 
 
-def _out_pairs(tx: dict):
+def _out_pairs(tx: dict, scripts: bool = True):
+    """(address, value) for every output; one without an address and with value is
+    `script:<type>`, unless `scripts` is off. A zero-value memo makes no pair."""
     for o in tx.get("vout", []) or []:
         a = o.get("scriptpubkey_address")
+        val = (o.get("value", 0) or 0) / SATS
         if a:
-            yield a, o.get("value", 0) / SATS
+            yield a, val
+        elif scripts and val > 0:
+            yield script_party(o), val
 
 
 def is_coinbase(tx: dict) -> bool:
@@ -352,7 +417,7 @@ def coinbase_pool(tx: dict, pools: Optional[List[dict]] = None) -> str:
     for p in pools:
         if any(tag and str(tag).lower() in script for tag in p.get("tags") or []):
             return p["name"]
-    paid = {a.lower() for a, _ in _out_pairs(tx)}
+    paid = {a.lower() for a, _ in _out_pairs(tx, scripts=False)}
     for p in pools:
         if any(str(a).lower() in paid for a in p.get("addresses") or []):
             return p["name"]
@@ -468,6 +533,13 @@ def dead_end(address: str, txs: List[dict]) -> Optional[Dict]:
             "funding_txids": list(dict.fromkeys(hits)), "closing_txids": []}
 
 
+def _script_mark(party: str) -> dict:
+    """The kind and script type of a row whose counterparty is `script:<type>`."""
+    if is_script(party):
+        return {"kind": "script", "script_type": party[len(SCRIPT_PREFIX):]}
+    return {}
+
+
 def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]:
     """Normalized {from,to,value,timestamp,hash,symbol} rows.
 
@@ -496,6 +568,8 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
         mark = {"kind": "coinjoin", "coinjoin": cj["protocol"], "confidence": cj["confidence"],
                 "denomination": cj["denomination"]} if cj else {}
         start = len(rows)
+        # inputs and outputs without an address are script:<type> parties, so shares
+        # and the fee are taken over the whole transaction (spec script-outputs)
         ins = list(_in_pairs(tx))
         outs = list(_out_pairs(tx))
         if chain == "btc" and is_coinbase(tx):
@@ -532,7 +606,7 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
             for a, v in paid.items():
                 rows.append({"from": me, "to": a, "value": v * share,
                              "timestamp": ts, "hash": h, "symbol": sym,
-                             "fee_share": fee_share})
+                             "fee_share": fee_share, **_script_mark(a)})
         else:
             # incoming: credit every funder in proportion to what it put in
             mine_out = sum(v for a, v in outs if a == me)
@@ -543,7 +617,7 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
                 merged[a] = merged.get(a, 0.0) + v
             for a, v in merged.items():
                 rows.append({"from": a, "to": me, "value": mine_out * (v / total_in),
-                             "timestamp": ts, "hash": h, "symbol": sym})
+                             "timestamp": ts, "hash": h, "symbol": sym, **_script_mark(a)})
         if mark:
             for r in rows[start:]:
                 r.update(mark)
