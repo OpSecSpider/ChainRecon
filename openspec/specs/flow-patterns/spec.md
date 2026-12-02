@@ -1,7 +1,7 @@
 # flow-patterns Specification
 
 ## Purpose
-TBD - created by archiving change add-flow-patterns. Update Purpose after archive.
+Flag flow shapes that often mean layering — fan-out, fan-in, gather-scatter, scatter-gather and cycles — in the transfers ChainRecon has already read, as heuristic leads that never become labels, risk or trace stops.
 
 ## Requirements
 
