@@ -2,8 +2,8 @@
 
 ## 1. Labels
 
-- [ ] 1.1 Run `tools/refresh_por.py binance` again, then `--write`. Verify: the diff of `known.json` is only additions after the last Binance label, and the counts match the dry run (or the changed feed, recorded in HANDOFF.md). `chainrecon labels audit` reports no invalid addresses and no labels without a source.
-- [ ] 1.2 Selftest section: one new wallet per chain (EVM, BTC, LTC, DOGE, Tron, Solana, TON) looks up as a Binance reserve wallet with entity `binance` and source kind `self-published`. The Binance family count is 583, or whatever 1.1 recorded. Update any existing count that changed. Verify: selftest passes.
+- [x] 1.1 Run `tools/refresh_por.py binance` again, then `--write`. Verify: the diff of `known.json` is only additions after the last Binance label, and the counts match the dry run (or the changed feed, recorded in HANDOFF.md). `chainrecon labels audit` reports no invalid addresses and no labels without a source.
+- [x] 1.2 Selftest section: one new wallet per chain (EVM, BTC, LTC, DOGE, Tron, Solana, TON) looks up as a Binance reserve wallet with entity `binance` and source kind `self-published`. The Binance family count is 583, or whatever 1.1 recorded. Update any existing count that changed. Verify: selftest passes.
 
 ## 2. Checks and docs
 

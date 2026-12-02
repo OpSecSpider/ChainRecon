@@ -16690,6 +16690,31 @@ try:
 finally:
     chains.transfers, chains.history_cut, chains.history_stopped, prices73.token_prices, prices73.token_reason = saved256
 
+
+section("257. Binance reserve wallets refreshed from the PoR feed on 2026-12-01 (refresh-binance-por 1.2)")
+from chainrecon.labels import labels as lab257
+import json as json257, pathlib as pl257
+known257 = json257.loads((pl257.Path(lab257.__file__).parent / "known.json").read_text(encoding="utf-8"))
+fam257 = [v for v in known257.values() if "market/por/address" in (v.get("source") or "")]
+check("the shipped list holds 584 Binance reserve wallets from the feed (415 before, 169 added 2026-12-01)",
+      len(fam257) == 584 and sum(v.get("added") == "2026-12-01" for v in fam257) == 169, str(len(fam257)))
+check("every wallet added 2026-12-01 is a Binance reserve wallet: exchange, entity binance, self-published",
+      all(v["type"] == "exchange" and v.get("entity") == "binance" and v.get("source_kind") == "self-published"
+          and v["name"].startswith("Binance reserve wallet") for v in fam257 if v.get("added") == "2026-12-01"))
+NEW257 = {"evm": "0x1b68ddd04a475bb879cc05a6850e9c964aeeebea", "btc": "16ftSEQ4ctQFDtVZiUBusQUjRrGhM3JYwe",
+          "ltc": "LKhn3w6U56MpjfstUT5BWEeSUQB1YePP1A", "doge": "DCUrdaVWg71kBqNSrYWHV4AnXgd7XDmHK1",
+          "tron": "TAUN6FwrnwwmaEqYcckffC7wYmbaS6cBiX", "sol": "2Ws5TuuhKriiJbp7e5AH9MSGZSgqcbimYA46moCHDR1L",
+          "ton": "UQAYTKopJhRXyLLTaqWsRG1SRdTn-q0uAKP6OZaVH1nUsCdn"}
+for chain257, addr257 in NEW257.items():
+    hit257 = lab257.lookup(addr257) or {}
+    check(f"a wallet newly listed on {chain257} looks up as a Binance reserve wallet with the feed and fetch date",
+          hit257.get("name", "").startswith("Binance reserve wallet") and hit257.get("type") == "exchange"
+          and (hit257.get("entity") or {}).get("id") == "binance" and hit257.get("source_kind") == "self-published"
+          and "fetched 2026-12-01" in hit257.get("source", "") and "since 2026-" in hit257.get("source", ""),
+          str(hit257))
+check("the EVM one is custodied by Ceffu, as the feed says",
+      lab257.lookup(NEW257["evm"])["name"] == "Binance reserve wallet (custodied by Ceffu)")
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
