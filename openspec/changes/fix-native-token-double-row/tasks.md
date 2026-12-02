@@ -7,7 +7,7 @@
 ## 2. Code
 
 - [x] 2.1 `NATIVE_TOKEN` gains Polygon (decimals 18); `_add_native_token` drops the halves through the coin contract (decisions 1, 2). Verify: selftest — a Polygon `transfer()` send seen from the sender and from the receiver gives one sender → receiver row; a contract-made send likewise; a plain send unchanged; Celo and Stable sections unchanged.
-- [ ] 2.2 `COIN_CONTRACT` with Abstract; the all-token history (read and stored) leaves those contracts out; native read of Abstract unchanged (decisions 3, 4, 5). Verify: selftest — Abstract token history without 0x…800a, `--token 0x…800a` still gives its rows, no extra request on an Abstract native read; tables in step.
+- [x] 2.2 `COIN_CONTRACT` with Abstract; the all-token history (read and stored) leaves those contracts out; native read of Abstract unchanged (decisions 3, 4, 5). Verify: selftest — Abstract token history without 0x…800a, `--token 0x…800a` still gives its rows, no extra request on an Abstract native read; tables in step.
 
 ## 3. Checks and docs
 

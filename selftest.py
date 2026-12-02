@@ -17019,6 +17019,63 @@ try:
 finally:
     es264.get_txs, es264.get_internal_txs, es264.get_token_txs, ch264.USE_STORE, ch264.HISTORY_PAGES = saved264
 
+
+# ---------------------------------------------------------------- Abstract L2BaseToken
+section("265. Abstract's L2BaseToken 0x…800a is the coin, not a token: left out of the token history, not read as native (fix-native-token-double-row 2.2)")
+import tempfile as tmp265
+from pathlib import Path as Path265
+from chainrecon import chains as ch265, store as store265, spam as spam265
+from chainrecon.fetchers import etherscan as es265
+L265 = "0x000000000000000000000000000000000000800a"
+BOOT265, ME265, X265 = "0x0000000000000000000000000000000000008001", "0x" + "a7" * 20, "0x" + "b7" * 20
+def eth265(h, f, t, v, blk):
+    return tok250(h, f, t, v, blk, c=L265, sym="ETH", dec="18")
+TOKENS265 = [eth265("0x21", ME265, BOOT265, 16 * 10 ** 12, 30), eth265("0x21", BOOT265, ME265, 6 * 10 ** 12, 30),
+             eth265("0x21", ME265, X265, 10 ** 15, 30),
+             tok250("0x22", X265, ME265, 7 * 10 ** 6, 31, c="0x" + "c7" * 20, sym="USDC", dec="6")]
+check("COIN_CONTRACT: every NATIVE_TOKEN entry plus Abstract's L2BaseToken",
+      ch265.COIN_CONTRACT == {**ch265.NATIVE_TOKEN, "abstract": L265})
+check("every COIN_CONTRACT is the coin's own in spam (never a counterfeit)",
+      all(k in spam265._NATIVE_CONTRACTS.get(c, ()) for c, k in ch265.COIN_CONTRACT.items()))
+check("every NATIVE_TOKEN chain has its decimals",
+      all(c in ch265.NATIVE_TOKEN_DECIMALS for c in ch265.NATIVE_TOKEN))
+check("Abstract is not read as native through the token list", "abstract" not in ch265.NATIVE_TOKEN)
+calls265 = []
+def tokens265(address, *a, **kw):
+    calls265.append(kw.get("contract"))
+    return list250(TOKENS265)(address, *a, **kw)
+saved265 = (es265.get_txs, es265.get_internal_txs, es265.get_token_txs, ch265.USE_STORE, ch265.HISTORY_PAGES,
+            ch265.OFFLINE, store265.DB_PATH)
+try:
+    ch265.USE_STORE, ch265.HISTORY_PAGES = False, 5
+    es265.get_txs = list250([tx250("0x21", ME265, X265, 10 ** 15, 30)])
+    es265.get_internal_txs = list250([tx250("0x21", ME265, BOOT265, 16 * 10 ** 12, 30, traceId="0")])
+    es265.get_token_txs = tokens265
+    rows265, _ = ch265._evm_native(ME265, "abstract", 1000)
+    check("Abstract native history: the normal and internal rows only, no token-list request",
+          sorted((r["to"], r["value"]) for r in rows265) == sorted([(X265, 0.001), (BOOT265, 1.6e-05)])
+          and calls265 == [], str((rows265, calls265)))
+    toks265, _ = ch265._evm_token(ME265, "abstract", None, 1000)
+    check("Abstract all-token history leaves 0x…800a out and keeps other tokens",
+          [(r["hash"], r["symbol"]) for r in toks265] == [("0x22", "USDC")], str(toks265))
+    one265, _ = ch265._evm_token(ME265, "abstract", L265, 1000)
+    check("asking for 0x…800a by contract still gives its rows", len(one265) == 3, str(one265))
+    # rows stored before this change (all-token history with 0x…800a) are filtered when shown
+    store265.DB_PATH = Path265(tmp265.mkdtemp(prefix="cr265-")) / "transfers.sqlite"
+    ch265.USE_STORE, ch265.OFFLINE = True, True
+    old265 = [ch265._token_row(t, "abstract") for t in TOKENS265]
+    store265.save("abstract", ME265, old265, "*", complete=True)
+    shown265 = ch265.transfers(ME265, "abstract", asset=ch265._ALL_TOKENS)
+    check("stored all-token rows of 0x…800a are left out when shown (no --refresh needed)",
+          [(r["hash"], r["symbol"]) for r in shown265] == [("0x22", "USDC")], str(shown265))
+    store265.save("polygon", ME265, [dict(old265[3])] + [dict(old265[2], contract="0x0000000000000000000000000000000000001010", symbol="POL")], "*", complete=True)
+    shown265 = ch265.transfers(ME265, "polygon", asset=ch265._ALL_TOKENS)
+    check("stored all-token rows of Polygon's 0x…1010 are left out too",
+          [r["symbol"] for r in shown265] == ["USDC"], str(shown265))
+finally:
+    (es265.get_txs, es265.get_internal_txs, es265.get_token_txs, ch265.USE_STORE, ch265.HISTORY_PAGES,
+     ch265.OFFLINE, store265.DB_PATH) = saved265
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
