@@ -71,8 +71,12 @@ Each API key SHALL be sent only to the service that issued it: `ETHERSCAN_API_KE
 - **THEN** its cache key holds the chain and query parameters without the API key
 
 #### Scenario: Missing Etherscan key
-- **WHEN** an EVM chain is queried without `ETHERSCAN_API_KEY`
+- **WHEN** a chain read through Etherscan is queried without `ETHERSCAN_API_KEY`
 - **THEN** the command stops with a message explaining where to get a free key, and no request is sent
+
+#### Scenario: Etherscan key and Avalanche
+- **WHEN** `ETHERSCAN_API_KEY` is set and an Avalanche address is read
+- **THEN** the request to api.routescan.io carries no `apikey`
 
 ### Requirement: Secrets never appear in error output
 When a request fails, the error ChainRecon shows or saves SHALL NOT contain an API key or the secret parts of a user-supplied endpoint URL (`CHAINRECON_SOLANA_RPC`, `CHAINRECON_ETH_RPC`): its path and query. Each secret SHALL be replaced with `***`. The error SHALL still name the service and keep the status code or cause. This SHALL hold in the terminal, `/api/*` JSON, case files and evidence packs.
@@ -246,3 +250,18 @@ archive.ics.uci.edu SHALL be contacted only by `update-labels --bitcoinheist` wi
 #### Scenario: Coinbase rows need no new host
 - **WHEN** the user runs `chainrecon profile ADDRESS --chain btc` on an address paid block rewards
 - **THEN** history comes from mempool.space only and pools are read from the local labels database
+
+### Requirement: Avalanche through Routescan, keyless
+ChainRecon SHALL read Avalanche C-Chain history from Routescan's Etherscan-compatible API (api.routescan.io) with the same parameters as Etherscan, without `chainid` and without any API key, at most 2 requests a second. A Routescan limit or error SHALL be reported naming Routescan and SHALL NOT be shown as an empty wallet or cached.
+
+#### Scenario: Tracing an Avalanche address
+- **WHEN** the user runs `chainrecon trace 0x… --chain avalanche` on an address with no THORChain, MAYAChain or Chainflip transaction
+- **THEN** history comes from api.routescan.io and prices from api.coingecko.com and coins.llama.fi, and api.etherscan.io is not contacted
+
+#### Scenario: No Etherscan key
+- **WHEN** `ETHERSCAN_API_KEY` is not set and the user runs `chainrecon profile 0x… --chain avalanche`
+- **THEN** the profile is read from Routescan and no key is sent to it
+
+#### Scenario: Daily limit spent
+- **WHEN** Routescan answers that the keyless daily limit is reached
+- **THEN** the command says Routescan's daily limit for keyless use is spent and the wallet is not empty, without retrying, and the answer is not cached

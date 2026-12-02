@@ -21,3 +21,5 @@ Checks: selftest 2180/0 offline with no keys (sections 258–261), `openspec val
 - `spam._NATIVE` covers only eth, tron, ton, xrp (+ avalanche now): a token called BNB, POL, CELO… on its own chain is not called a counterfeit.
 
 Live facts (2026-12-01): Routescan keyless answers txlist, txlistinternal, tokentx, balance, eth_blockNumber, getLogs in Etherscan shape; window page×offset ≤ 10,000; 2 req/s, 10,000/day per IP keyless. AVAX 6.56 USD (dust 0.5 AVAX). DefiLlama `avax`.
+
+Archived 2026-12-01: evm-history (dust scenario adds 0.5 AVAX) and network-access ('Avalanche through Routescan, keyless' added; 'API keys go only to their own service' scenarios) synced; specs 29/29.
