@@ -1192,6 +1192,17 @@ balances but are never a counterparty, a graph node or a funder: `profile` lists
 them per pool, `funder` says "newly mined coins (block reward, <pool>)" and the
 trail starts there.
 
+**Inputs and outputs without an address.** Some scripts have no address: an old
+pay-to-pubkey (P2PK) output, a bare multisig, a nonstandard script, or an
+OP_RETURN that carries value. On Bitcoin, Litecoin and Bitcoin Cash ChainRecon
+keeps them as rows to or from `script:p2pk`, `script:multisig`,
+`script:op_return` or `script:nonstandard`. These rows count in balances and
+`verify`, and a transaction's shares and fee are worked out over all its inputs
+and outputs. They are never a counterparty, a graph node, a cluster member or a
+funder. `profile` lists them under "Without an address" (for example "From P2PK
+outputs"), the web side panel names them the same way, and when an address's
+first coins came from such an output, `funder` says so and stops there.
+
 Each download replaces that list's previous copy, so an address taken off a
 list loses its label too. A download that fails, comes back empty or cannot
 be read stores nothing: the previous copy stays, and `update-labels` says how
@@ -1567,6 +1578,11 @@ victim.
 - **Bitcoin Cash depends on one public server.** Haskoin's api.haskoin.com is
   also its developers' test bench: when it is down ChainRecon says so (the
   address is not shown as empty); `CHAINRECON_HASKOIN_URL` points at your own.
+- **A P2PK key is not an address.** Coins paid to a public key without an address
+  show as `script:p2pk` and are not followed to where they were spent. The P2PKH
+  address of the same key is not worked out. On Dogecoin, BlockCypher itself
+  shows such a key as that derived address, so it appears as an ordinary
+  counterparty there.
 - **Block rewards are named on Bitcoin only.** Litecoin and Dogecoin coinbase
   transactions are not shown, and a pool missing from mempool's list is an
   "unknown miner".

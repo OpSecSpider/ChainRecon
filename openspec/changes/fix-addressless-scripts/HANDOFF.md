@@ -9,7 +9,7 @@ Branch `fix/addressless-scripts` off main dec74ba. One commit per task, not push
 - 2.1 `script` is not a payment; profile, side panel, funder, web; selftest 275.
 - 2.2 store v21 re-reads btc/ltc/bch/doge; offline and `/api/transfers` keep kind and type; selftest 276.
 - 3.1 live check (below).
-- 3.2 docs and full checks: open.
+- 3.2 docs (README, architecture, ЛОКАЛЬНІ-ЗМІНИ with 4.4 and 4.1 closed); selftest 2301/0 without keys, validate --strict, specs 30/30. All tasks done; next: archive, merge, push on the owner's word.
 
 ## Live check, 2026-12-02 (no API keys)
 

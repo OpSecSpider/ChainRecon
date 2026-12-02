@@ -248,6 +248,16 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   `heuristics.is_payment` (not `coinjoin`, not `coinbase`) keeps block rewards out
   of every counterparty view; `funder.funding_chain` ends at a block reward
   ("newly mined coins"); `verify` counts them as received.
+- Inputs and outputs without an address (spec script-outputs): `_in_pairs` /
+  `_out_pairs` yield `script:<type>` (`p2pk`, `multisig`, `op_return`, `nonstandard`)
+  for a valued entry with no address. The type comes from Esplora's `scriptpubkey_type`,
+  from Haskoin's `pkscript` (`_script_type`) or from BlockCypher's `script_type`
+  (BlockCypher names a P2PK key by its derived address, which is kept). `transfers()`
+  takes shares and the fee over every input and output, and its rows to or from a
+  sentinel carry `kind` `script` and `script_type` (`heuristics.NOT_PAYMENTS`).
+  Clusters and pool matching pass `scripts=False`. The store keeps no extra column:
+  the type is read back from the party. Store v21 re-reads btc, ltc, bch and doge
+  histories.
 
 - **Free-tier EVM chains** (`add-free-evm-chains`, phase-4 item 4.9). Linea
   59144, Mantle 5000, Sonic 146, Unichain 130, Celo 42220 in `config.CHAINS`;
