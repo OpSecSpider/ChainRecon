@@ -234,26 +234,27 @@ TAGPACK_CURRENCIES: Dict[str, tuple] = {
     "BTC": ("btc",), "ETH": ("eth",), "TRX": ("tron",), "LTC": ("ltc",), "SOL": ("sol",),
     "DOGE": ("doge",), "BSC": ("bsc",), "BEP20": ("bsc",), "MATIC": ("polygon",),
     "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"), "XRP": ("xrp",),
+    "BCH": ("bch",),
 }
 
 # 0xB10C publishes one list per ticker (lists/sanctioned_addresses_<TICKER>.txt).
 # Each ticker maps to the chains ChainRecon traces whose address format it may
 # use, tried in order; a token list (USDT, USDC) mixes chains, so each address
 # takes the first chain it validates for. Tickers with no chain here (XMR, ZEC,
-# DASH, XVG, BTG, BSV, ETC, BCH) are downloaded only to be counted as
+# DASH, XVG, BTG, BSV, ETC) are downloaded only to be counted as
 # skipped. Order matters: an address on two lists keeps the first ticker's chain.
 OFAC_TICKERS: Dict[str, tuple] = {
     "XBT": ("btc",), "ETH": ("eth",), "TRX": ("tron",), "LTC": ("ltc",), "SOL": ("sol",),
     "ARB": ("arbitrum",), "BSC": ("bsc",),
     "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"),
     "XMR": (), "ZEC": (), "DASH": (), "XVG": (), "BTG": (), "BSV": (), "ETC": (),
-    "BCH": (), "XRP": ("xrp",),
+    "BCH": ("bch",), "XRP": ("xrp",),
 }
 # An SDN entry is sometimes filed under the wrong ticker (a Tron "T…" address
 # under XBT). For a traced ticker, an address that fits none of its chains is
 # tried against every traced chain before it is skipped: a sanctions list
 # should fail closed.
-OFAC_ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton", "xrp")
+OFAC_ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton", "xrp", "bch")   # bch last: a legacy 1… stays btc
 
 # eth-labels chainId → (ChainRecon chain, the explorer whose label cloud it is),
 # in the order an address on several chains picks its row. Other chainIds are
@@ -324,7 +325,7 @@ WA_NETWORKS = {"ethereum": "eth", "bsc": "bsc", "polygon": "polygon", "arbitrum"
                "unichain": "unichain", "celo": "celo", "abstract": "abstract",
                "berachain": "berachain", "worldchain": "worldchain", "world chain": "worldchain",
                "sei": "sei", "hyperevm": "hyperevm", "monad": "monad", "plasma": "plasma", "stable": "stable",
-               "avalanche": "avalanche"}
+               "avalanche": "avalanche", "bitcoin-cash": "bch"}
 # wallet-attribution category → ChainRecon type. `sanctioned` never makes an
 # address sanctioned (decision 12); darknet, terrorism, extremism, mev and
 # entity keep their name with type unknown until the risk engine adds types.

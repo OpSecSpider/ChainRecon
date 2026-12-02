@@ -1,9 +1,12 @@
-"""UTXO chains — Bitcoin, Litecoin, Dogecoin — with no API key required.
+"""UTXO chains — Bitcoin, Litecoin, Dogecoin, Bitcoin Cash — with no API key required.
 
 Bitcoin reads mempool.space and Litecoin its twin litecoinspace.org (both
 Esplora). Dogecoin has no public Esplora, so it reads BlockCypher, whose
 answers are turned into the same shape; its free tier allows about 100
 requests an hour, which is enough for a check and a few hops of tracing.
+Bitcoin Cash reads Haskoin's public server (api.haskoin.com, or
+CHAINRECON_HASKOIN_URL), also turned into Esplora's shape; every Bitcoin Cash
+address is handled as its prefixed CashAddr (addresses.bch_cashaddr).
 
 These chains use the UTXO model, not accounts: a transaction consumes previous
 outputs and creates new ones, so there is no single "from" or "to". To fit the
@@ -34,11 +37,16 @@ NETWORKS = {
             "host": "litecoinspace.org"},
     "doge": {"name": "Dogecoin", "symbol": "DOGE", "api": "blockcypher",
              "base": "https://api.blockcypher.com/v1/doge/main", "host": "BlockCypher"},
+    "bch": {"name": "Bitcoin Cash", "symbol": "BCH", "api": "haskoin",
+            "base": "https://api.haskoin.com/bch", "host": "Haskoin (api.haskoin.com)",
+            "env": "CHAINRECON_HASKOIN_URL"},
 }
 UTXO_CHAINS = set(NETWORKS)
 BASE = NETWORKS["btc"]["base"]
 SATS = 100_000_000          # satoshis, litoshis and koinus alike
 BLOCKCYPHER_MAX_TXS = 200   # history read per Dogecoin address: the free tier is ~100 calls an hour
+HASKOIN_PAGE = 100          # transactions per Haskoin call (full transactions: ~100 kB a page)
+HASKOIN_MAX_OFFSET = 50_000 # Haskoin refuses a larger offset ("offset exceeded")
 LIGHTNING_INDEX = "https://mempool.space/api/v1/lightning/channels/txids"
 LIGHTNING_BATCH = 150       # txids per call (mempool backend channels.routes.ts)
 WARNINGS: List[str] = []    # non-fatal problems of this run, newest last
@@ -54,15 +62,42 @@ def _net(chain: str) -> dict:
     return NETWORKS[chain]
 
 
+def _base(chain: str) -> str:
+    """The chain's API base: its own-endpoint variable when set, else the default."""
+    n = _net(chain)
+    if n.get("env"):
+        from chainrecon import config
+        own = (config.env(n["env"]) or "").strip().rstrip("/")
+        if own:
+            return own
+    return n["base"]
+
+
+def norm(address: str, chain: str) -> str:
+    """The spelling the chain's API answers in: the prefixed CashAddr on Bitcoin Cash."""
+    if chain == "bch":
+        from chainrecon import addresses
+        return addresses.bch_cashaddr(address) or address
+    return address
+
+
 def _get(path: str, timeout: int = 30, chain: str = "btc", params: Optional[dict] = None):
     """Cached, throttled GET against the chain's explorer API."""
     from chainrecon.fetchers import http
     n = _net(chain)
     try:
-        data = http.request_json(f"{n['base']}{path}", params or {}, timeout=timeout)
+        data = http.request_json(f"{_base(chain)}{path}", params or {}, timeout=timeout)
     except http.RateLimited as e:
         raise BitcoinError(str(e) + (" (BlockCypher's free tier allows about 100 requests an hour)"
                                      if n["api"] == "blockcypher" else ""))
+    except requests.HTTPError as e:
+        code = getattr(e.response, "status_code", 0) or 0
+        if n["api"] == "haskoin" and code >= 500:
+            raise BitcoinError(f"{n['host']} is unavailable (HTTP {code}); its public server is "
+                               "also Haskoin's test bench and may be restarting — try again later, "
+                               "or set CHAINRECON_HASKOIN_URL to your own haskoin-store. "
+                               "The address was not read; it is not empty.") from None
+        raise BitcoinError(redact(f"{n['host']} request failed: {e}")) from None
     except requests.RequestException as e:
         raise BitcoinError(redact(f"{n['host']} request failed: {e}")) from None
     except ValueError as e:
@@ -81,6 +116,13 @@ def stats(address: str, chain: str = "btc") -> Dict:
     These are the numbers our own parsing must agree with — the reference for
     checking that a trace didn't miscount or silently miss history.
     """
+    address = norm(address, chain)
+    if _net(chain)["api"] == "haskoin":
+        d = _get(f"/address/{address}/balance", chain=chain)
+        recv = (d.get("received") or 0) / SATS
+        bal = ((d.get("confirmed") or 0) + (d.get("unconfirmed") or 0)) / SATS
+        return {"received": recv, "sent": recv - bal, "balance": bal,
+                "tx_count": d.get("txs") or 0, "funded_outputs": None}
     if _net(chain)["api"] == "blockcypher":
         d = _get(f"/addrs/{address}/balance", chain=chain)
         recv, sent = (d.get("total_received") or 0) / SATS, (d.get("total_sent") or 0) / SATS
@@ -136,6 +178,58 @@ def _bc_out(o: dict, first) -> dict:
     return out
 
 
+def _op_return_hex(script_hex: str) -> Optional[str]:
+    """The data pushed by an OP_RETURN script (hex), or None if it is not one."""
+    try:
+        b = bytes.fromhex(script_hex or "")
+    except ValueError:
+        return None
+    if not b or b[0] != 0x6a:
+        return None
+    i, data = 1, b""
+    while i < len(b):
+        op = b[i]
+        i += 1
+        if 1 <= op <= 0x4b:
+            n = op
+        elif op in (0x4c, 0x4d, 0x4e):
+            w = {0x4c: 1, 0x4d: 2, 0x4e: 4}[op]
+            n = int.from_bytes(b[i:i + w], "little")
+            i += w
+        else:
+            continue                    # OP_0 and other opcodes push nothing we keep
+        data += b[i:i + n]
+        i += n
+    return data.hex()
+
+
+def _from_haskoin(tx: dict) -> dict:
+    """A Haskoin transaction in Esplora's shape, so one parser serves every chain.
+
+    Inputs carry their address and value already; a coinbase input is marked as
+    Esplora marks it; an OP_RETURN output keeps its data (THORChain memos). The
+    BCH value of an output carrying CashTokens counts; the tokens are not read."""
+    block = tx.get("block") or {}
+    vin = []
+    for i in tx.get("inputs") or []:
+        if i.get("coinbase"):
+            vin.append({"is_coinbase": True, "scriptsig": i.get("sigscript") or "", "prevout": None})
+        else:
+            vin.append({"prevout": {"scriptpubkey_address": i.get("address"), "value": i.get("value") or 0}})
+    vout = []
+    for o in tx.get("outputs") or []:
+        out = {"scriptpubkey_address": o.get("address"), "value": o.get("value") or 0}
+        data = None if o.get("address") else _op_return_hex(o.get("pkscript") or "")
+        if data is not None:
+            out["scriptpubkey_type"] = "op_return"
+            out["scriptpubkey_asm"] = "OP_RETURN " + data
+        vout.append(out)
+    confirmed = "height" in block
+    return {"txid": tx.get("txid", ""),
+            "status": {"confirmed": confirmed, "block_time": int(tx.get("time") or 0) if confirmed else 0},
+            "vin": vin, "vout": vout}
+
+
 def raw_txs(address: str, max_txs: int = 500, chain: str = "btc") -> List[dict]:
     """Transactions touching this address, paging back through history.
 
@@ -145,6 +239,26 @@ def raw_txs(address: str, max_txs: int = 500, chain: str = "btc") -> List[dict]:
     the cursor back until we have enough history.
     """
     out: List[dict] = []
+    address = norm(address, chain)
+    if _net(chain)["api"] == "haskoin":
+        seen, offset = set(), 0
+        while len(out) < max_txs:
+            if offset >= HASKOIN_MAX_OFFSET:
+                _warn(f"Bitcoin Cash history of {address} cut at {offset:,} transactions: "
+                      "Haskoin does not page further back.")
+                break
+            batch = _get(f"/address/{address}/transactions/full", chain=chain,
+                         params={"limit": HASKOIN_PAGE, "offset": offset})
+            if not isinstance(batch, list) or not batch:
+                break
+            for t in batch:
+                if t.get("txid") not in seen:
+                    seen.add(t.get("txid"))
+                    out.append(_from_haskoin(t))
+            if len(batch) < HASKOIN_PAGE:
+                break
+            offset += len(batch)
+        return out[:max_txs]
     if _net(chain)["api"] == "blockcypher":
         seen, before = set(), None
         while len(out) < max_txs:
@@ -261,6 +375,7 @@ def change(address: str, limit: int = 1000, chain: str = "btc") -> Dict[str, flo
     address's share of the inputs to "sent" (when others funded the transaction
     too, only that share of what came back was the address's own spending)."""
     received = sent = 0.0
+    address = norm(address, chain)
     for tx in raw_txs(address, max_txs=_depth(limit, chain), chain=chain):
         ins = list(_in_pairs(tx))
         mine_in = sum(v for a, v in ins if a == address)
@@ -270,6 +385,22 @@ def change(address: str, limit: int = 1000, chain: str = "btc") -> Dict[str, flo
         received += back
         sent += back * mine_in / sum(v for _, v in ins)
     return {"received": received, "sent": sent}
+
+
+BCH_FORK_HEIGHT = 478_558
+BCH_FORK_TIME = 1_501_611_136   # 1 August 2017: Bitcoin Cash's first own block
+
+
+def prefork_note(rows: List[Dict]) -> str:
+    """On Bitcoin Cash, history before the 2017 split is Bitcoin's too: say so when
+    the rows read reach back that far; '' otherwise."""
+    times = [r.get("timestamp") or 0 for r in rows or []]
+    old = sum(1 for t in times if 0 < t < BCH_FORK_TIME)
+    if not old:
+        return ""
+    return (f"{old} transfer{'s' if old != 1 else ''} read predate{'' if old != 1 else 's'} the Bitcoin Cash "
+            f"split (block {BCH_FORK_HEIGHT:,}, 1 August 2017): that history is shared with Bitcoin, "
+            "where the same address may hold the same coins' Bitcoin side.")
 
 
 def _warn(text: str) -> None:
@@ -347,6 +478,7 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
     supplied. So value is split in proportion to what each side actually
     contributed or received.
     """
+    address = norm(address, chain)
     me = address
     sym = _net(chain)["symbol"]
     rows: List[Dict] = []
@@ -435,7 +567,7 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
 
 
 WIDE_INPUTS = 20            # distinct input addresses from which a co-spend is a weaker link
-CLUSTER_DEPTH = {"esplora": 500, "blockcypher": BLOCKCYPHER_MAX_TXS}
+CLUSTER_DEPTH = {"esplora": 500, "blockcypher": BLOCKCYPHER_MAX_TXS, "haskoin": 500}
 
 
 def co_inputs(address: str, chain: str = "btc", max_txs: Optional[int] = None) -> Dict:
@@ -447,6 +579,7 @@ def co_inputs(address: str, chain: str = "btc", max_txs: Optional[int] = None) -
     "txs" (transactions read), "cut" (the history may be longer than what was read)}.
     """
     depth = max_txs or CLUSTER_DEPTH[_net(chain)["api"]]
+    address = norm(address, chain)
     txs = raw_txs(address, max_txs=depth, chain=chain)
     links = []
     for tx in txs:

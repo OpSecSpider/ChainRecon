@@ -59,6 +59,11 @@ def validate(address: str, chain: str):
     return None
 
 
+def canon(address: str, chain: str) -> str:
+    """One spelling per Bitcoin Cash address (prefixed CashAddr); others as given."""
+    return chains.norm_addr(address.strip(), chain) if chain == "bch" else address
+
+
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -243,7 +248,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         chain = request.args.get("chain", "")
         if chain not in chains.ALL_CHAINS:
             return jsonify({"error": "unknown chain"}), 400
-        addrs = graphfacts.split(request.args.get("addresses", ""))
+        addrs = [canon(a, chain) for a in graphfacts.split(request.args.get("addresses", ""))]
         if not addrs:
             return jsonify({"error": "no addresses"}), 400
         if len(addrs) > graphfacts.MAX_ADDRESSES:
@@ -273,6 +278,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
     def api_profile():
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -317,6 +323,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         direction = request.args.get("direction", "out")
         if direction not in ("out", "in"):
             direction = "out"
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         pages, bad_pages = history_pages_arg()
         if bad or bad_pages:
@@ -346,6 +353,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         args = request.args
         addr = args.get("address", "")
         chain = args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         pages, bad_pages = history_pages_arg()
         page, bad_page = _int_arg("page", 1, 1, None)
@@ -355,7 +363,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         picked = {k: args.get(k) or v[0] for k, v in choice.items()}
         bad_choice = next((f"{k} must be one of {', '.join(choice[k])}"
                            for k, v in picked.items() if v not in choice[k]), None)
-        only = (args.get("counterparty") or "").strip() or None
+        only = canon((args.get("counterparty") or "").strip(), chain) or None
         bad_cp = validate(only, chain) if only else None
         err = bad or bad_pages or bad_page or bad_per or bad_choice or bad_cp
         if err:
@@ -402,6 +410,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         chain = args.get("chain", "btc")
         if not chains.is_utxo(chain):
             return jsonify({"error": "clusters are built on Bitcoin, Litecoin and Dogecoin only"}), 400
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         offset, bad_off = _int_arg("offset", 0, 0, None)
         grow = args.get("grow", "0")
@@ -453,6 +462,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
         asset_arg = request.args.get("asset", "native")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -477,6 +487,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
         asset_arg = request.args.get("asset", "native")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -494,6 +505,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         from chainrecon import drain
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -510,6 +522,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
         lang = request.args.get("lang", "en")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad or lang not in ev.T:
             return jsonify({"error": bad or "lang must be en or ru"}), 400
@@ -540,6 +553,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         depth = int(request.args.get("depth", 1))
         asset_arg = request.args.get("asset", "native")
         include_dust = request.args.get("dust") == "1"
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -574,6 +588,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         asset_arg = request.args.get("asset", "native")
         buckets = int(request.args.get("buckets", 24))
         include_dust = request.args.get("dust") == "1"
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -599,6 +614,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
     def api_funder():
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         if validate(addr, chain):
             return jsonify({"hops": []})
         try:
@@ -611,6 +627,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
     def api_poisoning():
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -627,6 +644,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         """The HTML case file, built in memory and handed over as a download."""
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         pages, bad_pages = history_pages_arg()
         if bad or bad_pages:
@@ -647,6 +665,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
     def api_freeze():
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -658,6 +677,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
     def api_offramp():
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         if validate(addr, chain):
             return jsonify({"offramp": None})
         try:

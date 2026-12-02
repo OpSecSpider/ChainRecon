@@ -9637,8 +9637,8 @@ finally:
 
 html142 = (pathlib137.Path(webapp142.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
 html100 = html142
-check("the Overview asks /api/cluster only for Bitcoin, Litecoin and Dogecoin, and drops a late answer",
-      "UTXO.includes(c)" in html142 and "const UTXO=['btc','ltc','doge'];" in html142
+check("the Overview asks /api/cluster only for Bitcoin, Litecoin, Dogecoin and Bitcoin Cash, and drops a late answer",
+      "UTXO.includes(c)" in html142 and "const UTXO=['btc','ltc','doge','bch'];" in html142
       and "if(seq!==inspectSeq) return;\n    $('#clusterCard').innerHTML=clusterHtml(r)" in html142)
 defs142 = "\n".join(js_decl100(n) for n in ("esc", "short", "fmtTs", "card", "kv", "clusterHtml"))
 EVIL142 = "<img src=x onerror=alert(1)>"
@@ -16695,9 +16695,10 @@ section("257. Binance reserve wallets refreshed from the PoR feed on 2026-12-01 
 from chainrecon.labels import labels as lab257
 import json as json257, pathlib as pl257
 known257 = json257.loads((pl257.Path(lab257.__file__).parent / "known.json").read_text(encoding="utf-8"))
-# the 19 Avalanche-only wallets of add-avalanche-chain (same day) are counted in section 260
+# the 19 Avalanche-only wallets of add-avalanche-chain (same day) are counted in section 260,
+# the 42 Bitcoin Cash wallets of add-bch-chain in section 269
 fam257 = [v for v in known257.values() if "market/por/address" in (v.get("source") or "")
-          and "listed for Avalanche since" not in v["source"]]
+          and "listed for Avalanche since" not in v["source"] and v.get("chain") != "bch"]
 check("the shipped list holds 584 Binance reserve wallets from the feed (415 before, 169 added 2026-12-01)",
       len(fam257) == 584 and sum(v.get("added") == "2026-12-01" for v in fam257) == 169, str(len(fam257)))
 check("every wallet added 2026-12-01 is a Binance reserve wallet: exchange, entity binance, self-published",
@@ -16868,7 +16869,8 @@ known260 = json260.loads((pl260.Path(lab260.__file__).parent / "known.json").rea
 av260 = [v for v in known260.values() if "listed for Avalanche since" in (v.get("source") or "")]
 check("19 Binance reserve wallets listed only for Avalanche were added (Binance labels 584 → 603)",
       len(av260) == 19 and all(v.get("entity") == "binance" and v["type"] == "exchange" for v in av260)
-      and sum("market/por/address" in (v.get("source") or "") for v in known260.values()) == 603, str(len(av260)))
+      and sum("market/por/address" in (v.get("source") or "") and v.get("chain") != "bch"
+              for v in known260.values()) == 603, str(len(av260)))
 hit260 = lab260.lookup("0x9f8c163cba728e99993abe7495f06c0a3c8ac8b9")
 check("Binance's busy C-Chain hot wallet 0x9f8c…c8b9 is found as a Binance reserve wallet",
       bool(hit260) and hit260["type"] == "exchange" and "Avalanche" in hit260.get("source", ""), str(hit260))
@@ -17075,6 +17077,304 @@ try:
 finally:
     (es265.get_txs, es265.get_internal_txs, es265.get_token_txs, ch265.USE_STORE, ch265.HISTORY_PAGES,
      ch265.OFFLINE, store265.DB_PATH) = saved265
+
+section("266. Bitcoin Cash addresses: CashAddr checksum, legacy and bare spellings become one prefixed CashAddr (add-bch-chain 1.1)")
+from chainrecon import addresses as ad266
+H266 = bytes.fromhex("F5BF48B397DAE70BE82B3CCA4793F8EB2B6CDAC9")
+check("spec vector P2PKH encodes and decodes",
+      ad266.cashaddr_encode("p2pkh", H266) == "bitcoincash:qr6m7j9njldwwzlg9v7v53unlr4jkmx6eylep8ekg2"
+      and ad266.cashaddr_decode("bitcoincash:qr6m7j9njldwwzlg9v7v53unlr4jkmx6eylep8ekg2") == ("p2pkh", H266))
+check("spec vector P2SH encodes and decodes",
+      ad266.cashaddr_encode("p2sh", H266) == "bitcoincash:pr6m7j9njldwwzlg9v7v53unlr4jkmx6eyguug74nh"
+      and ad266.cashaddr_decode("bitcoincash:pr6m7j9njldwwzlg9v7v53unlr4jkmx6eyguug74nh") == ("p2sh", H266))
+check("legacy 1… becomes its CashAddr (as Haskoin answers it)",
+      ad266.bch_cashaddr("1BoatSLRHtKNngkdXEeobR76b53LETtpyT") == "bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lr")
+check("legacy 3… becomes a p… CashAddr",
+      ad266.bch_cashaddr("3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC") == "bitcoincash:ppm2qsznhks23z7629mms6s4cwef74vcwvn0h829pq")
+B266 = "bitcoincash:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy"
+check("bare and upper-case spellings give the same prefixed CashAddr",
+      ad266.canonical("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", "bch") == B266
+      and ad266.canonical(B266.upper(), "bch") == B266 and ad266.label_key(B266.upper()) == B266)
+check("one changed character is refused", not ad266.validate(B266[:-1] + "z", "bch")[0])
+check("mixed case is refused", not ad266.validate("bitcoincash:Qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", "bch")[0])
+check("another prefix is refused", ad266.cashaddr_decode("bchtest:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy") is None)
+check("valid CashAddr and legacy pass validate('bch')",
+      ad266.validate(B266, "bch")[0] and ad266.validate("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "bch")[0])
+check("a Litecoin L… or bc1 address is not Bitcoin Cash",
+      not ad266.validate("LVg2kJoFNg45Nbpy53h7Fe1wKyeXVRhMH9", "bch")[0]
+      and not ad266.validate("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "bch")[0])
+check("a CashAddr is not a Bitcoin address, and legacy BTC is unchanged",
+      not ad266.validate(B266, "btc")[0] and ad266.canonical("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc")
+      == "1BoatSLRHtKNngkdXEeobR76b53LETtpyT")
+check("a TON raw address still goes to TON in label_key",
+      ad266.label_key("0:" + "ab" * 32) == ad266.ton_friendly("0:" + "ab" * 32))
+
+section("267. Bitcoin Cash read from Haskoin: totals, Esplora shape, OP_RETURN kept, paging, errors not empty (add-bch-chain 1.2)")
+import requests as rq267
+import importlib.util as ilu267
+from chainrecon.fetchers import http as http267, bitcoin as _bt267
+# earlier sections replace bitcoin.stats & co. for good; read a fresh copy of the module
+spec267 = ilu267.spec_from_file_location("bitcoin_fresh267", _bt267.__file__)
+bt267 = ilu267.module_from_spec(spec267); spec267.loader.exec_module(bt267)
+ME267 = "bitcoincash:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy"
+LEG267 = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+A267 = "bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lr"
+B267 = "bitcoincash:qpad33d7amdzw58kgv8e963dtmfvunp2py5t0eehzf"
+MEMO267 = "=:ETH.ETH:0x1111111111111111111111111111111111111111"
+def htx267(i, ins, outs, height=800000, t=1700000000):
+    return {"txid": f"{i:064x}", "block": {"height": height, "position": 1} if height else {"mempool": t},
+            "time": t, "inputs": [{"coinbase": False, "address": a, "value": v} for a, v in ins],
+            "outputs": [{"address": a, "value": v, "pkscript": "76a9"} for a, v in outs]}
+PAGE267 = [htx267(i, [(A267, 2 * 10 ** 8)], [(ME267, 10 ** 8), (A267, 99_990_000)]) for i in range(100)]
+LAST267 = [htx267(500, [(ME267, 10 ** 8)], [(B267, 60_000_000), (ME267, 39_990_000)]),
+           htx267(501, [(ME267, 10 ** 7)], [(B267, 9_990_000)], height=0)]
+LAST267[0]["outputs"].append({"address": None, "value": 0, "pkscript": "6a" + format(len(MEMO267), "02x") + MEMO267.encode().hex()})
+seen267 = []
+class R267:
+    def __init__(self, code, data): self.status_code, self.headers, self._d = code, {}, data
+    def json(self): return self._d
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise rq267.HTTPError(f"{self.status_code} Server Error", response=self)
+answers267 = {}
+def get267(url, params=None, timeout=30, headers=None):
+    seen267.append((url, dict(params or {})))
+    r = answers267.get("all")
+    if r:
+        return r.pop(0) if isinstance(r, list) else r
+    if url.endswith("/balance"):
+        return R267(200, {"address": ME267, "confirmed": 39_990_000, "unconfirmed": -10_000_000, "utxo": 1,
+                          "txs": 102, "received": 10_100_000_000})
+    off = (params or {}).get("offset", 0)
+    return R267(200, PAGE267 if off == 0 else LAST267)
+saved267 = (http267.requests.get, http267.cache_get, http267.cache_put, http267.time.sleep)
+http267.requests.get, http267.cache_get, http267.time.sleep = get267, (lambda k, m: None), (lambda s: None)
+put267 = []
+http267.cache_put = lambda k, v: put267.append(k)
+try:
+    st267 = bt267.stats("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", "bch")
+    check("balance read from Haskoin: received, sent and balance (confirmed + unconfirmed)",
+          abs(st267["received"] - 101.0) < 1e-9 and abs(st267["balance"] - 0.2999) < 1e-9
+          and abs(st267["sent"] - 100.7001) < 1e-9 and st267["tx_count"] == 102, str(st267))
+    check("the request uses the prefixed CashAddr and api.haskoin.com/bch, no key",
+          seen267[-1][0] == f"https://api.haskoin.com/bch/address/{ME267}/balance" and seen267[-1][1] == {})
+    seen267.clear()
+    txs267 = bt267.raw_txs("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", max_txs=1000, chain="bch")
+    check("history paged with limit/offset and stopped at the short page",
+          [p.get("offset") for _, p in seen267] == [0, 100] and len(txs267) == 102
+          and all(p.get("limit") == 100 for _, p in seen267), str(seen267))
+    check("Haskoin transaction in Esplora's shape",
+          txs267[0]["vin"][0]["prevout"] == {"scriptpubkey_address": A267, "value": 2 * 10 ** 8}
+          and txs267[0]["status"]["block_time"] == 1700000000 and txs267[0]["vout"][0]["value"] == 10 ** 8)
+    check("an unconfirmed transaction keeps time 0", txs267[-1]["status"]["block_time"] == 0)
+    from chainrecon import thorchain as tc267
+    check("the OP_RETURN output keeps its data (THORChain memo readable)",
+          tc267.tx_memo(txs267[100]) == MEMO267, str(txs267[100]["vout"]))
+    rows267 = bt267.transfers("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", chain="bch")
+    out267 = [r for r in rows267 if r["from"] == ME267]
+    check("transfers: inflows from the funder, outflow to B without change, symbol BCH",
+          sum(1 for r in rows267 if r["to"] == ME267) == 100 and {r["to"] for r in out267} == {B267}
+          and abs(sum(r["value"] for r in out267) - 0.6999) < 1e-9 and rows267[0]["symbol"] == "BCH", str(out267))
+    check("legacy spelling of the same address reads the same CashAddr",
+          bt267.norm(LEG267, "bch") == A267 and bt267.norm(LEG267, "btc") == LEG267)
+    save267 = bt267.HASKOIN_MAX_OFFSET
+    bt267.HASKOIN_MAX_OFFSET = 100
+    seen267.clear(); bt267.WARNINGS.clear()
+    cut267 = bt267.raw_txs(ME267, max_txs=1000, chain="bch")
+    bt267.HASKOIN_MAX_OFFSET = save267
+    check("paging stops at Haskoin's offset limit and says the history was cut",
+          len(cut267) == 100 and len(seen267) == 1 and any("cut at 100" in w for w in bt267.WARNINGS), str(bt267.WARNINGS))
+    answers267["all"] = [R267(429, {}), R267(200, {"address": ME267, "received": 5, "confirmed": 5, "txs": 1})]
+    check("429 is retried", bt267.stats(ME267, "bch")["tx_count"] == 1)
+    answers267["all"] = R267(503, {})
+    put267.clear()
+    try:
+        bt267.raw_txs(ME267, chain="bch"); err267 = ""
+    except bt267.BitcoinError as e:
+        err267 = str(e)
+    check("a 5xx answer is an error naming Haskoin, not an empty history, and nothing is cached",
+          "Haskoin" in err267 and "not empty" in err267 and put267 == [], err267)
+    answers267.clear()
+    os.environ["CHAINRECON_HASKOIN_URL"] = "http://127.0.0.1:3000/bch/"
+    seen267.clear()
+    bt267.stats(ME267, "bch")
+    check("CHAINRECON_HASKOIN_URL replaces the default base",
+          seen267[-1][0] == f"http://127.0.0.1:3000/bch/address/{ME267}/balance", str(seen267))
+finally:
+    os.environ.pop("CHAINRECON_HASKOIN_URL", None)
+    http267.requests.get, http267.cache_get, http267.cache_put, http267.time.sleep = saved267[:4]
+
+section("268. Bitcoin Cash in every per-chain map: symbol, links, dust, price, cluster reason, tokens line, one spelling in CLI and web (add-bch-chain 1.3)")
+from chainrecon import chains as ch268, spam as sp268, prices as pr268, cluster as cl268, render as rd268
+from chainrecon import assets as as268, graphfacts as gf268, mixers as mx268, hacks as hk268, webapp as wa268
+from chainrecon import cli as cli268
+import importlib.util as ilu268, pathlib as pl268
+from chainrecon.fetchers import bitcoin as _bt268
+sp268_ = ilu268.spec_from_file_location("bitcoin_fresh268", _bt268.__file__)
+bt268 = ilu268.module_from_spec(sp268_); sp268_.loader.exec_module(bt268)
+C268 = "bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lr"
+check("bch is a known UTXO chain with symbol BCH",
+      "bch" in ch268.ALL_CHAINS and ch268.is_utxo("bch") and ch268.symbol("bch") == "BCH")
+check("explorer links go to blockchair's Bitcoin Cash pages",
+      ch268.explorer_url(C268, "bch") == "https://blockchair.com/bitcoin-cash/address/" + C268
+      and ch268.tx_url("ab", "bch") == "https://blockchair.com/bitcoin-cash/transaction/ab")
+check("dust 0.01 BCH, CoinGecko id bitcoin-cash",
+      sp268.DUST["bch"] == 0.01 and '"bch": "bitcoin-cash"' in pl268.Path(pr268.__file__).read_text())
+check("norm_addr turns legacy and bare spellings into the prefixed CashAddr",
+      ch268.norm_addr("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "bch") == C268
+      and ch268.norm_addr(C268.split(":")[1].upper(), "bch") == C268)
+check("cluster: 25 reads by default and a medium confidence naming CashFusion",
+      cl268.DEFAULT_MAX_READS["bch"] == 25 and cl268._confidence("bch", 0)[0] == "medium"
+      and "CashFusion" in cl268._confidence("bch", 0)[1] and "CashFusion" in rd268.coinjoin_cluster_note("bch", 0))
+check("Bitcoin Cash in the cluster, mixer-lead and hacks chain lists",
+      "bch" in gf268.CLUSTER_CHAINS and "bch" in mx268.LEAD_CHAINS and "bch" in hk268.ADDRESS_CHAINS)
+try:
+    as268.resolve_asset("USDT", "bch")
+    tok268 = ""
+except Exception as e:
+    tok268 = str(e)
+check("asking for a token on Bitcoin Cash says tokens are not read", "not read" in tok268, tok268)
+from typer.testing import CliRunner as CR268
+import io as io268
+def run268(args):
+    buf = io268.StringIO()
+    old = cli268.console.file
+    cli268.console.file = buf
+    try:
+        CR268().invoke(cli268.app, args)
+    finally:
+        cli268.console.file = old
+    return " ".join(buf.getvalue().split())
+out268 = run268(["tokens", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "--chain", "bch"])
+check("`tokens --chain bch` says CashTokens are not read and sends no request", "CashTokens" in out268
+      and "not read" in out268, out268)
+check("`chains` lists Bitcoin Cash with Haskoin",
+      "Bitcoin Cash — Haskoin" in run268(["chains"]))
+seen268 = []
+saved268 = cli268.chains_mod.transfers, cli268.chains_mod.balance
+cli268.chains_mod.balance = lambda a, c: seen268.append(("balance", a)) or 0.0
+cli268.chains_mod.transfers = lambda a, c, limit=1000, **k: seen268.append(("transfers", a)) or []
+try:
+    CR268().invoke(cli268.app, ["profile", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "--chain", "bch"])
+    CR268().invoke(cli268.app, ["profile", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "--chain", "btc"])
+finally:
+    cli268.chains_mod.transfers, cli268.chains_mod.balance = saved268
+check("a CLI command sees the CashAddr for --chain bch and the address as typed for btc",
+      seen268[:2] == [("balance", C268), ("transfers", C268)]
+      and seen268[2:] == [("balance", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"), ("transfers", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT")],
+      str(seen268))
+check("web: canon gives the CashAddr on bch and leaves other chains alone",
+      wa268.canon(" 1BoatSLRHtKNngkdXEeobR76b53LETtpyT ", "bch") == C268
+      and wa268.canon("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc") == "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+      and wa268.validate("bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lz", "bch") is not None)
+html268 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("web picker, links and placeholder know bch",
+      '<option value="bch">bch</option>' in html268 and "bch:a=>`https://blockchair.com/bitcoin-cash/address/${a}`" in html268
+      and "Bitcoin Cash address" in html268)
+check("pre-fork note: said for a transfer before 1 August 2017, not after",
+      "split" in bt268.prefork_note([{"timestamp": 1_400_000_000}]) and bt268.prefork_note([{"timestamp": 1_700_000_000}]) == "")
+
+section("269. Bitcoin Cash labels: OFAC BCH list, TagPack, OpenSanctions, OKX, wallet-attribution, Binance PoR — one CashAddr key (add-bch-chain 2.1)")
+import json as json269, zipfile as zip269, pathlib as pl269
+import requests as requests269
+from chainrecon.labels import labels as labels269, opensanctions as os269, bulk as bulk269
+from chainrecon import addresses as ad269
+LEG269, CASH269 = "18M8bJWMzWHDBMxoLqjHHAffdRy4SrzkfB", "qpf2cphc5dkuclkqur7lhj2yuqq9pk3hmukle77vhq"   # real OFAC BCH rows
+OFACSRC269 = next(s for s in labels269.SOURCES if s["format"] == "ofac-tickers")
+class Resp269:
+    def __init__(self, text): self.text = text
+    def raise_for_status(self): pass
+real269 = requests269.get
+try:
+    requests269.get = lambda url, timeout=None, **k: Resp269(f"{LEG269}\n{CASH269}\n" if url.endswith("_BCH.txt")
+                                                             else (f"{LEG269}\n" if url.endswith("_XBT.txt") else ""))
+    rows269, note269, err269 = labels269._fetch_ofac(OFACSRC269, "2026-12-01", 5)
+finally:
+    requests269.get = real269
+by269 = {r["key"]: r["chain"] for r in rows269}
+check("the OFAC BCH list is read: both rows on bch under their prefixed CashAddr",
+      err269 is None and by269.get(ad269.bch_cashaddr(LEG269)) == "bch"
+      and by269.get("bitcoincash:" + CASH269) == "bch", str(by269))
+check("the same legacy address on the XBT list stays a Bitcoin row; BCH is not counted as skipped",
+      by269.get(LEG269.lower()) == "btc" and "BCH" not in note269, str((by269, note269)))
+check("a CashAddr filed under another ticker falls back to bch, a legacy one to btc",
+      labels269.OFAC_ANY_CHAIN[-1] == "bch" and labels269.OFAC_ANY_CHAIN.index("btc") < labels269.OFAC_ANY_CHAIN.index("bch"))
+TP269 = next(s for s in labels269.SOURCES if s["format"] == "tagpacks")
+pack269 = ("title: t\ncreator: c\nconfidence: ownership\nlastmod: 2026-01-01\ncurrency: BCH\ntags:\n"
+           "  - address: '1Dice5ycHmxDHUFVkdKGgrwsDDK1mPES3U'\n    label: satoshidice\n    category: gambling\n")
+tp269, _ = labels269._tagpack_rows({"x.yaml": pack269}, TP269, "2026-12-01", labels269._yaml())
+check("a GraphSense tag with currency BCH is a bch label under its CashAddr",
+      [(r["key"], r["chain"]) for r in tp269] == [(ad269.bch_cashaddr("1Dice5ycHmxDHUFVkdKGgrwsDDK1mPES3U"), "bch")], str(tp269))
+check("OpenSanctions currency BCH picks bch; a legacy address with no currency stays btc",
+      os269.chain_for(LEG269, ["BCH"]) == ("bch", "") and os269.chain_for("bitcoincash:" + CASH269, ["Bitcoin Cash"]) == ("bch", "")
+      and os269.chain_for(LEG269, []) == ("btc", "") and os269.chain_for(CASH269, []) == ("bch", ""))
+check("wallet-attribution's bitcoin-cash network maps to bch", labels269.WA_NETWORKS["bitcoin-cash"] == "bch")
+OKXBCH269 = "33ngcLW8QQtYuR7HjoU4sgtEbeezNocfP8"     # real OKX row, por_csv_2026110100
+okx269 = "\n".join(["coin,amount", "BCH,1", "",
+    "coin,Type,Network,Snapshot Height,address,amount,message,signature1,signature2,redeem script/ public key,EOA1,EOA2",
+    f"BCH,Non Staking,BCH,1,{OKXBCH269},1,I am an OKX address,SIG,,,,"]) + "\n"
+zip269p = os.path.join(os.environ["CHAINRECON_HOME"], "okx_por_269.zip")
+with zip269.ZipFile(zip269p, "w") as z:
+    z.writestr("okx_por_2026110100_V1.csv", okx269)
+n269, _ = bulk269.import_okx(zip269p)
+hit269 = labels.lookup(ad269.bch_cashaddr(OKXBCH269))
+check("an OKX BCH row is stored on bch and found by its CashAddr",
+      n269 == 1 and hit269 and hit269["name"] == "OKX deposit address", str(hit269))
+bulk269.import_okx(okx_zip)          # back to section 10's set
+known269 = json269.loads((pl269.Path(labels269.__file__).parent / "known.json").read_text(encoding="utf-8"))
+bch269 = {k: v for k, v in known269.items() if v.get("chain") == "bch"}
+check("the shipped list holds Binance's 42 BCH reserve wallets, each a prefixed CashAddr",
+      len(bch269) == 42 and all(v["name"].startswith("Binance reserve wallet") and v.get("entity") == "binance"
+                                for v in bch269.values())
+      and all(k.startswith("bitcoincash:") and ad269.cashaddr_decode(k) for k in bch269), str(len(bch269)))
+one269 = next(iter(bch269))
+check("a Binance BCH wallet is found by its CashAddr, entity Binance; Binance labels 603 → 645",
+      ((labels269.lookup(one269) or {}).get("entity") or {}).get("id") == "binance"
+      and sum("market/por/address" in (v.get("source") or "") for v in known269.values()) == 645)
+
+section("270. THORChain on Bitcoin Cash: a BCH memo is a deposit, Midgard's unprefixed BCH legs become CashAddr (add-bch-chain 2.2)")
+from chainrecon import thorchain as tc270
+import importlib.util as ilu270
+from chainrecon.fetchers import bitcoin as _bt270
+sp270 = ilu270.spec_from_file_location("bitcoin_fresh270", _bt270.__file__)
+bt270 = ilu270.module_from_spec(sp270); sp270.loader.exec_module(bt270)
+check("BCH is a THORChain chain read by memo", tc270.CHAIN_MAP["BCH"] == "bch" and "bch" in tc270.MEMO_CHAINS
+      and "bch" in tc270.UTXO_MEMO_CHAINS)
+ME270 = "bitcoincash:qzrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv"   # a real BCH → ETH swap sender (Midgard, 2026-12-01)
+VAULT270 = "bitcoincash:qpad33d7amdzw58kgv8e963dtmfvunp2py5t0eehzf"
+MEMO270 = "=:e:0x04254a7FC6514DEb86a4f89d8F4431799d498Bb7:21655499/0/0:"
+tx270 = {"txid": "5fdad4f44989e068" + "0" * 48, "block": {"height": 900000}, "time": 1764500000,
+         "inputs": [{"coinbase": False, "address": ME270, "value": 30_000_000}],
+         "outputs": [{"address": VAULT270, "value": 29_990_000, "pkscript": "76a9"},
+                     {"address": None, "value": 0, "pkscript": "6a" + format(len(MEMO270), "02x") + MEMO270.encode().hex()}]}
+bt270.raw_txs = lambda address, max_txs=500, chain="btc": [bt270._from_haskoin(tx270)]
+rows270 = bt270.transfers(ME270, chain="bch")
+check("a BCH payment carrying a THORChain swap memo is marked as a deposit",
+      len(rows270) == 1 and rows270[0]["to"] == VAULT270 and rows270[0].get("thorchain") == tc270.DEPOSIT, str(rows270))
+act270 = {"type": "swap", "status": "success", "date": "1764500000000000000",
+          "in": [{"address": "qzrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv", "txID": "5FDAD4F44989E068",
+                  "coins": [{"asset": "BCH.BCH", "amount": "30000000"}]}],
+          "out": [{"address": "0x04254a7fc6514deb86a4f89d8f4431799d498bb7", "txID": "ABC",
+                   "coins": [{"asset": "ETH.ETH", "amount": "2165549"}]}],
+          "metadata": {"swap": {"memo": MEMO270}}}
+lg270 = tc270.legs(act270)
+check("Midgard's unprefixed BCH address is shown as the prefixed CashAddr on bch",
+      lg270["in"][0]["address"] == ME270 and lg270["in"][0]["chain"] == "bch", str(lg270["in"]))
+back270 = dict(act270, **{"in": act270["out"], "out": act270["in"]})
+check("a payout to Bitcoin Cash can be followed with --chain bch",
+      tc270.follow_command(tc270.legs(back270)["out"][0]) == f"chainrecon trace {ME270} --chain bch")
+
+section("271. Shortened Bitcoin Cash addresses show the payload, not the constant prefix (add-bch-chain 3.1)")
+from chainrecon import render as rd271, poisoning as po271
+A271 = "bitcoincash:qzrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv"
+check("terminal and graph nodes: qzrv45gag6…zlj7pv", rd271.shorten(A271) == "qzrv45gag6…zlj7pv"
+      and rd271.shorten("0x" + "ab" * 20) == "0xabababab…ababab")
+check("poisoning compares the CashAddr body after the q/p type letter",
+      po271._body(A271, "bch") == "zrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv"
+      and po271.short(A271, "bch") == "bitcoincash:qzrv45g…zlj7pv")
+html271 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("the web shorteners drop the bitcoincash: prefix too",
+      html271.count("if(a.startsWith('bitcoincash:')) a=a.slice(12);") == 2)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

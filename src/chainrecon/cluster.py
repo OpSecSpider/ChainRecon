@@ -40,11 +40,11 @@ from chainrecon.labels import labels
 METHOD = "common-input"
 DEFAULT_MAX_ADDRESSES = 500
 MAX_ADDRESSES = 10_000
-DEFAULT_MAX_READS = {"btc": 25, "ltc": 25, "doge": 5}   # BlockCypher: ~100 requests an hour
+DEFAULT_MAX_READS = {"btc": 25, "ltc": 25, "doge": 5, "bch": 25}   # BlockCypher: ~100 requests an hour
 MAX_READS = 500
 PROBABLE_SERVICE = 2_000
 SERVICE_TYPES = {"exchange", "service", "mixer", "dex", "bridge"}
-CHAIN_NAMES = {"btc": "Bitcoin", "ltc": "Litecoin", "doge": "Dogecoin"}
+CHAIN_NAMES = {"btc": "Bitcoin", "ltc": "Litecoin", "doge": "Dogecoin", "bch": "Bitcoin Cash"}
 
 
 class ClusterError(ValueError):
@@ -114,7 +114,7 @@ def grow(address: str, chain: str = "btc", max_addresses: Optional[int] = None,
     only) it grows that custodial mixer's one cluster on `chain` from all its seeds;
     `address` is then only the seed named first when the cluster is created."""
     caps = check_caps(chain, max_addresses, max_reads)
-    address = address.strip()
+    address = bitcoin.norm(address.strip(), chain)
     fresh = chains.FORCE_FRESH if fresh is None else fresh
     seeded = bool(seed_entity)
     cid = store.cluster_seeded(chain, METHOD, seed_entity) if seeded else store.cluster_id_of(chain, METHOD, address)
@@ -276,6 +276,8 @@ def grow(address: str, chain: str = "btc", max_addresses: Optional[int] = None,
 
 
 def _confidence(chain: str, wide_links: int):
+    if chain == "bch":
+        return "medium", "CashFusion and other CoinJoins are not detected on Bitcoin Cash"
     if chain != "btc":
         return "medium", f"CoinJoins are not detected on {CHAIN_NAMES[chain]}"
     if wide_links:

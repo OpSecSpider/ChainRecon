@@ -247,7 +247,7 @@
     <option value="linea">linea</option><option value="mantle">mantle</option><option value="sonic">sonic</option>
     <option value="unichain">unichain</option><option value="celo">celo</option>
     <option value="abstract">abstract</option><option value="berachain">berachain</option><option value="worldchain">worldchain</option><option value="sei">sei</option><option value="hyperevm">hyperevm</option><option value="monad">monad</option><option value="plasma">plasma</option><option value="stable">stable</option><option value="avalanche">avalanche</option>
-    <option value="btc">btc</option><option value="ltc">ltc</option><option value="doge">doge</option><option value="tron">tron</option><option value="sol">sol</option><option value="ton">ton</option><option value="xrp">xrp</option>
+    <option value="btc">btc</option><option value="ltc">ltc</option><option value="doge">doge</option><option value="bch">bch</option><option value="tron">tron</option><option value="sol">sol</option><option value="ton">ton</option><option value="xrp">xrp</option>
   </select>
   <select id="asset" title="Asset to trace">
     <option value="native">ETH (native)</option>
@@ -349,6 +349,7 @@ const EXPLORER={eth:'https://etherscan.io',bsc:'https://bscscan.com',polygon:'ht
 const NON_EVM={btc:a=>`https://mempool.space/address/${a}`,
                ltc:a=>`https://litecoinspace.org/address/${a}`,
                doge:a=>`https://blockchair.com/dogecoin/address/${a}`,
+               bch:a=>`https://blockchair.com/bitcoin-cash/address/${a}`,
                tron:a=>`https://tronscan.org/#/address/${a}`,
                sol:a=>`https://solscan.io/account/${a}`,
                ton:a=>`https://tonviewer.com/${a}`,
@@ -415,7 +416,7 @@ const edgeUrl=(f,t)=>NON_EVM[chain()]?NON_EVM[chain()](t):`${explorer()}/advance
 // one transaction on the chain's explorer (as chains.TX_EXPLORER)
 const TX_EXPLORER={eth:'https://etherscan.io/tx/',bsc:'https://bscscan.com/tx/',polygon:'https://polygonscan.com/tx/',
   arbitrum:'https://arbiscan.io/tx/',optimism:'https://optimistic.etherscan.io/tx/',base:'https://basescan.org/tx/',
-  btc:'https://mempool.space/tx/',ltc:'https://litecoinspace.org/tx/',doge:'https://blockchair.com/dogecoin/transaction/',
+  btc:'https://mempool.space/tx/',ltc:'https://litecoinspace.org/tx/',doge:'https://blockchair.com/dogecoin/transaction/',bch:'https://blockchair.com/bitcoin-cash/transaction/',
   tron:'https://tronscan.org/#/transaction/',sol:'https://solscan.io/tx/',ton:'https://tonviewer.com/transaction/',
   xrp:'https://xrpscan.com/tx/',linea:'https://lineascan.build/tx/',mantle:'https://mantlescan.xyz/tx/',
   sonic:'https://sonicscan.org/tx/',unichain:'https://uniscan.xyz/tx/',celo:'https://celoscan.io/tx/',
@@ -440,7 +441,7 @@ async function api(path){
 }
 const fmtUsd=v=>v==null?'—':(Math.abs(v)>=1e6?'$'+(v/1e6).toFixed(2)+'M':Math.abs(v)>=1e3?'$'+(v/1e3).toFixed(1)+'K':'$'+v.toFixed(2));
 const fmtTs=t=>t?new Date(t*1000).toISOString().slice(0,16).replace('T',' '):'—';
-const short=a=>a.slice(0,10)+'…'+a.slice(-6);
+const short=a=>{ a=String(a??''); if(a.startsWith('bitcoincash:')) a=a.slice(12); return a.slice(0,10)+'…'+a.slice(-6); };
 // Everything from the backend is data: token symbols and names come straight
 // from the chain, where anyone can deploy a token called whatever they like.
 const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1203,7 +1204,7 @@ function leadsHtml(hs){
   return (hs||[]).map(h=>kv('lead',`<span style="color:#c084fc;overflow-wrap:anywhere">${esc(h.text||'')}</span> <span class="muted">— a lead, not a label</span>`)).join('');
 }
 // ---------- clusters (spec address-clusters) ----------
-const UTXO=['btc','ltc','doge'];
+const UTXO=['btc','ltc','doge','bch'];
 // The Overview's cluster card as HTML. Pure: r the /api/cluster answer ({cluster}, or {error}).
 function clusterHtml(r){
   const k=r&&r.cluster, mx=k&&k.seeded_from,
@@ -1479,7 +1480,7 @@ function txControls(s){
     `</div>`;
 }
 const fmtVal=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:8});
-const shortCp=a=>{ a=String(a??''); return a.length>14?a.slice(0,7)+'…'+a.slice(-5):a; };
+const shortCp=a=>{ a=String(a??''); if(a.startsWith('bitcoincash:')) a=a.slice(12); return a.length>14?a.slice(0,7)+'…'+a.slice(-5):a; };
 // noise rows by reason: hidden by default, listed and marked when noise is shown
 function hiddenText(h,shown){
   const parts=Object.entries(h||{}).filter(([,n])=>Number(n)>0).map(([k,n])=>`${Number(n)} ${NOISE_NAME[k]||k}`);
@@ -1659,6 +1660,7 @@ async function syncAssets(){
   $('#addr').placeholder = c==='btc' ? 'bc1… / 1… / 3…  Bitcoin address'
     : c==='ltc'  ? 'L… / M… / ltc1…  Litecoin address'
     : c==='doge' ? 'D…  Dogecoin address'
+    : c==='bch'  ? 'bitcoincash:q… / 1…  Bitcoin Cash address'
     : c==='tron' ? 'T…  Tron address'
     : c==='sol'  ? 'Solana account address'
     : c==='ton'  ? 'UQ… / EQ…  TON address'

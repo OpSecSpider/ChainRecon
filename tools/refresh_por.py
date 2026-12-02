@@ -63,6 +63,8 @@ def entry(address: str, chain: str, name: str, source: str) -> dict:
     evm = chain in EVM_NAMES
     if chain == "ton":                # one spelling for TON: the canonical "UQ…" lookups use
         address = addresses.ton_friendly(address) or address
+    if chain == "bch":                # one spelling for Bitcoin Cash: the prefixed CashAddr
+        address = addresses.bch_cashaddr(address) or address
     return {"key": address.lower() if evm else address, "chain": None if evm else chain,
             "name": name, "source": source}
 
@@ -76,7 +78,9 @@ BINANCE_NET = {"BTC": "btc", "LTC": "ltc", "DOGE": "doge", "TRX": "tron", "SOL":
                "SEIEVM": "sei", "BERA": "berachain", "WLD": "worldchain", "PLASMA": "plasma",
                "STABLE": "stable", "HYPE": "hyperevm",
                # checked 2026-12-01: all 35 listed addresses have C-Chain history (Routescan)
-               "AVAXC": "avalanche"}
+               "AVAXC": "avalanche",
+               # checked 2026-12-01: all 42 listed addresses have Bitcoin Cash history (Haskoin)
+               "BCH": "bch"}
 
 
 def binance(items: List[dict], today: str) -> List[dict]:

@@ -44,7 +44,7 @@ THORCHAIN, MAYACHAIN = "thorchain", "mayachain"
 PROTOCOLS = {
     THORCHAIN: {"name": "THORChain", "method": METHOD, "native": "THOR",
                 "chains": {"ETH": "eth", "BSC": "bsc", "BASE": "base", "BTC": "btc", "LTC": "ltc",
-                           "DOGE": "doge", "TRON": "tron", "SOL": "sol", "XRP": "xrp"},
+                           "DOGE": "doge", "TRON": "tron", "SOL": "sol", "XRP": "xrp", "BCH": "bch"},
                 "units": {}},
     MAYACHAIN: {"name": "MAYAChain", "method": "mayachain-midgard", "native": "MAYA",
                 "chains": {"ETH": "eth", "ARB": "arbitrum", "BTC": "btc"},
@@ -88,7 +88,7 @@ _HERE = Path(__file__).resolve().parent / "labels"
 # THORChain chain names -> ChainRecon chains it reads
 CHAIN_MAP = PROTOCOLS[THORCHAIN]["chains"]
 EVM_ROUTER_CHAINS = ("eth", "bsc", "base", "arbitrum")
-UTXO_MEMO_CHAINS = ("btc", "ltc", "doge")
+UTXO_MEMO_CHAINS = ("btc", "ltc", "doge", "bch")
 # chains whose THORChain transactions are told by a memo read with the history: the
 # Bitcoin-like ones (OP_RETURN) and the XRP Ledger (the payment's Memos field)
 MEMO_CHAINS = UTXO_MEMO_CHAINS + ("xrp",)
@@ -263,11 +263,16 @@ def _leg(entry: dict, protocol: str = THORCHAIN) -> List[Dict]:
     for coin in entry.get("coins") or [{}]:
         info = parse_asset(str(coin.get("asset") or ""), protocol)
         tx = str(entry.get("txID") or "").strip()
+        chain = None if info["held"] else chain_map.get(info["tc_chain"])
+        addr = str(entry.get("address") or "")
+        if chain == "bch":                  # Midgard writes CashAddr without its prefix
+            from chainrecon import addresses
+            addr = addresses.bch_cashaddr(addr) or addr
         out.append({
-            "address": cut(entry.get("address"), 120), "txid": cut(tx, 100),
+            "address": cut(addr, 120), "txid": cut(tx, 100),
             "amount": _amount(coin, protocol), "asset": info["asset"], "symbol": info["symbol"],
             "contract": info["contract"], "tc_chain": info["tc_chain"],
-            "chain": None if info["held"] else chain_map.get(info["tc_chain"]),
+            "chain": chain,
             "held": info["held"],
         })
     return out

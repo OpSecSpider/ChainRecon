@@ -26,6 +26,7 @@ MIN_INTERVAL = {
     "mempool.space": 0.25,
     "litecoinspace.org": 0.25,
     "api.blockcypher.com": 0.4,       # free tier: 3 a second, ~100 an hour
+    "api.haskoin.com": 0.25,          # Bitcoin Cash: no published number, 429 when too fast
     "api.mainnet-beta.solana.com": 0.3,
     "api.coingecko.com": 2.5,         # keyless: a few calls a minute; native prices only
     "coins.llama.fi": 1.0,            # token prices, up to 100 a request (prices.py)

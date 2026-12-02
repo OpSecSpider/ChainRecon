@@ -25,11 +25,11 @@ from chainrecon.labels import labels as _labels
 from chainrecon.fetchers import etherscan, bitcoin, http as _http, tron, solana, ton, xrpl
 
 EVM_CHAINS = set(config.CHAINS)
-NON_EVM = {"btc", "ltc", "doge", "tron", "sol", "ton", "xrp"}
+NON_EVM = {"btc", "ltc", "doge", "bch", "tron", "sol", "ton", "xrp"}
 ALL_CHAINS = sorted(EVM_CHAINS | NON_EVM)
 
 SYMBOL = {"eth": "ETH", "bsc": "BNB", "polygon": "MATIC", "arbitrum": "ETH",
-          "optimism": "ETH", "base": "ETH", "btc": "BTC", "ltc": "LTC", "doge": "DOGE", "tron": "TRX", "sol": "SOL",
+          "optimism": "ETH", "base": "ETH", "btc": "BTC", "ltc": "LTC", "doge": "DOGE", "bch": "BCH", "tron": "TRX", "sol": "SOL",
           "ton": "TON", "xrp": "XRP",
           "linea": "ETH", "mantle": "MNT", "sonic": "S", "unichain": "ETH", "celo": "CELO",
           "abstract": "ETH", "berachain": "BERA", "worldchain": "ETH", "sei": "SEI", "hyperevm": "HYPE",
@@ -41,7 +41,8 @@ EXPLORER = {
     "polygon": "https://polygonscan.com/address/{}", "arbitrum": "https://arbiscan.io/address/{}",
     "optimism": "https://optimistic.etherscan.io/address/{}", "base": "https://basescan.org/address/{}",
     "btc": "https://mempool.space/address/{}", "ltc": "https://litecoinspace.org/address/{}",
-    "doge": "https://blockchair.com/dogecoin/address/{}", "tron": "https://tronscan.org/#/address/{}",
+    "doge": "https://blockchair.com/dogecoin/address/{}",
+    "bch": "https://blockchair.com/bitcoin-cash/address/{}", "tron": "https://tronscan.org/#/address/{}",
     "sol": "https://solscan.io/account/{}", "ton": "https://tonviewer.com/{}",
     "xrp": "https://xrpscan.com/account/{}",
     "linea": "https://lineascan.build/address/{}", "mantle": "https://mantlescan.xyz/address/{}",
@@ -63,7 +64,8 @@ TX_EXPLORER = {
     "polygon": "https://polygonscan.com/tx/{}", "arbitrum": "https://arbiscan.io/tx/{}",
     "optimism": "https://optimistic.etherscan.io/tx/{}", "base": "https://basescan.org/tx/{}",
     "btc": "https://mempool.space/tx/{}", "ltc": "https://litecoinspace.org/tx/{}",
-    "doge": "https://blockchair.com/dogecoin/transaction/{}", "tron": "https://tronscan.org/#/transaction/{}",
+    "doge": "https://blockchair.com/dogecoin/transaction/{}",
+    "bch": "https://blockchair.com/bitcoin-cash/transaction/{}", "tron": "https://tronscan.org/#/transaction/{}",
     "sol": "https://solscan.io/tx/{}", "ton": "https://tonviewer.com/transaction/{}",
     "xrp": "https://xrpscan.com/tx/{}",
     "linea": "https://lineascan.build/tx/{}", "mantle": "https://mantlescan.xyz/tx/{}",
@@ -93,7 +95,7 @@ def is_evm(chain: str) -> bool:
 
 
 def is_utxo(chain: str) -> bool:
-    """Bitcoin, Litecoin, Dogecoin: outputs and inputs, no tokens."""
+    """Bitcoin, Litecoin, Dogecoin, Bitcoin Cash: outputs and inputs, no tokens read."""
     return chain in bitcoin.UTXO_CHAINS
 
 
@@ -107,6 +109,8 @@ def norm_addr(address: str, chain: str) -> str:
         return _addresses.ton_friendly(address) or address
     if chain == "xrp":        # an X-address is the classic address plus a tag
         return _addresses.xrp_split(address)[0]
+    if chain == "bch":        # legacy, bare and prefixed spellings: the prefixed CashAddr
+        return _addresses.bch_cashaddr(address) or address
     return address if case_sensitive(chain) else address.lower()
 
 
@@ -933,7 +937,7 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     first only) it is the oldest of the latest `limit`.
     """
     check(chain)
-    if chain in ("ton", "xrp") or is_evm(chain):
+    if chain in ("ton", "xrp", "bch") or is_evm(chain):
         # one spelling for store keys and matching: stored EVM rows are lowercase, so a
         # checksummed address would find none of them (widen-bybit-case-window)
         address = norm_addr(address, chain)
@@ -989,7 +993,8 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
                 rows, hist = _evm_native(address, chain, limit)
         elif is_utxo(chain):
             if asset:
-                raise ChainError(f"{bitcoin.NETWORKS[chain]['name']} has no tokens.")
+                raise ChainError(f"{bitcoin.NETWORKS[chain]['name']} tokens are not read."
+                                 if chain == "bch" else f"{bitcoin.NETWORKS[chain]['name']} has no tokens.")
             rows = bitcoin.transfers(address, limit, chain=chain)
         elif chain == "tron":
             # keep TRX and TRC20 strictly separate
