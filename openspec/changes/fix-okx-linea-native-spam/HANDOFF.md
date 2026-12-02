@@ -2,7 +2,9 @@
 
 Branch `fix/okx-linea-native-spam` off main a02883b. Fixes the two "seen, not fixed" items from add-avalanche-chain: OKX `ETH_LINEA` dropped; `spam._NATIVE` only on eth, tron, ton, xrp, avalanche.
 
-State: proposed 2026-12-01, waiting for the owner's "так, починай". No code yet.
+State: proposal 76a4887; approved 2026-12-01 ("Так, починай"). All tasks done, one commit each: 1.1 ec5d90e, 1.2 35da5d3, 2.1 b5f5c0d, 2.2 a055d5a, 3.1 3eb5d75, 3.2 e3210b6, 3.3 the last commit. Nothing pushed.
+
+Checks: selftest 2197/0 offline with no keys (sections 262–263), `openspec validate fix-okx-linea-native-spam --strict`, specs 29/29. Next: archive (address-labels gains 'OKX network names are all mapped', evm-history gains 'A token named after its chain's coin is a counterfeit'), merge into main and push on the owner's word.
 
 ## 1.1 OKX network survey (por_csv_2026110100_V1.zip, newest on the page 2026-12-01, 111 MB)
 
