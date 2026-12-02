@@ -96,6 +96,93 @@ def _versioned(addr: str, versions: dict, name: str) -> Tuple[bool, str]:
     return True, "base58check checksum valid"
 
 
+# ---------------------------------------------------------------- Bitcoin Cash
+# CashAddr (BCH spec cashaddr.md): "bitcoincash:" + base32 (bech32 alphabet) of a
+# version byte and the hash, then a 40-bit BCH-code checksum over the prefix too.
+# Version 0x00 is P2PKH ("q…"), 0x08 P2SH ("p…"), both with a 20-byte hash. A
+# legacy "1…"/"3…" address is the same hash in base58check; every spelling is
+# turned into the lowercase prefixed CashAddr, the one form ChainRecon keeps.
+CASHADDR_PREFIX = "bitcoincash"
+_CASH_GEN = (0x98f2bc8e61, 0x79b76d99e2, 0xf33e5fb3c4, 0xae2eabe2a8, 0x1e4f43e470)
+
+
+def _cash_polymod(values) -> int:
+    c = 1
+    for d in values:
+        c0 = c >> 35
+        c = ((c & 0x07ffffffff) << 5) ^ d
+        for i in range(5):
+            if (c0 >> i) & 1:
+                c ^= _CASH_GEN[i]
+    return c ^ 1
+
+
+def _convertbits(data, frombits: int, tobits: int, pad: bool = True):
+    acc = bits = 0
+    out = []
+    maxv = (1 << tobits) - 1
+    for v in data:
+        acc = (acc << frombits) | v
+        bits += frombits
+        while bits >= tobits:
+            bits -= tobits
+            out.append((acc >> bits) & maxv)
+    if pad and bits:
+        out.append((acc << (tobits - bits)) & maxv)
+    elif not pad and (bits >= frombits or ((acc << (tobits - bits)) & maxv)):
+        return None
+    return out
+
+
+def cashaddr_encode(kind: str, h: bytes) -> str:
+    """CashAddr of a 20-byte hash; kind "p2pkh" or "p2sh"."""
+    payload = _convertbits(bytes([0x00 if kind == "p2pkh" else 0x08]) + h, 8, 5)
+    pre = [ord(c) & 31 for c in CASHADDR_PREFIX] + [0]
+    mod = _cash_polymod(pre + payload + [0] * 8)
+    checksum = [(mod >> 5 * (7 - i)) & 31 for i in range(8)]
+    return CASHADDR_PREFIX + ":" + "".join(BECH32_CHARSET[d] for d in payload + checksum)
+
+
+def cashaddr_decode(address: str) -> Optional[Tuple[str, bytes]]:
+    """(kind, 20-byte hash) of a main-net CashAddr with or without its prefix, or None."""
+    a = (address or "").strip()
+    if a.lower() != a and a.upper() != a:
+        return None
+    a = a.lower()
+    pre, _, body = a.rpartition(":")
+    if pre and pre != CASHADDR_PREFIX:
+        return None
+    if len(body) != 42 or any(c not in BECH32_CHARSET for c in body):
+        return None
+    data = [BECH32_CHARSET.find(c) for c in body]
+    if _cash_polymod([ord(c) & 31 for c in CASHADDR_PREFIX] + [0] + data) != 0:
+        return None
+    raw = _convertbits(data[:-8], 5, 8, pad=False)
+    if raw is None or len(raw) != 21 or raw[0] not in (0x00, 0x08):
+        return None
+    return ("p2pkh" if raw[0] == 0x00 else "p2sh"), bytes(raw[1:])
+
+
+def bch_cashaddr(address: str) -> Optional[str]:
+    """The prefixed lowercase CashAddr for any Bitcoin Cash spelling, or None."""
+    a = (address or "").strip()
+    d = cashaddr_decode(a)
+    if d:
+        return cashaddr_encode(*d)
+    if a.startswith(("1", "3")) and check_base58check(a)[0]:
+        raw = _b58_decode(a)[:-4]
+        if len(raw) == 21 and raw[0] in (0x00, 0x05):
+            return cashaddr_encode("p2pkh" if raw[0] == 0x00 else "p2sh", raw[1:])
+    return None
+
+
+def looks_like_cashaddr(address: str) -> bool:
+    """A "bitcoincash:" address, or a bare 42-character q…/p… payload."""
+    a = (address or "").strip().lower()
+    return a.startswith(CASHADDR_PREFIX + ":") or (len(a) == 42 and a[:1] in "qp"
+                                                  and all(c in BECH32_CHARSET for c in a))
+
+
 # ---------------------------------------------------------------- per chain
 
 # Keccak-256 (the pre-standard SHA-3 Ethereum uses; hashlib's sha3_256 pads
@@ -191,6 +278,15 @@ def validate(address: str, chain: str) -> Tuple[bool, str]:
         if a.startswith(("D", "A", "9")):
             return _versioned(a, {0x1E: "D", 0x16: "A/9"}, "Dogecoin")
         return False, "not a recognised Dogecoin address format (D…, A… or 9…)"
+
+    if chain == "bch":
+        if looks_like_cashaddr(a):
+            return (True, "CashAddr checksum valid") if cashaddr_decode(a) else \
+                (False, "not a valid CashAddr — bad checksum, prefix or length")
+        if a.startswith(("1", "3")):
+            ok, why = _versioned(a, {0x00: "1", 0x05: "3"}, "Bitcoin Cash")
+            return (True, f"legacy address, read as {bch_cashaddr(a)}") if ok else (ok, why)
+        return False, "not a recognised Bitcoin Cash address format (bitcoincash:q…/p…, 1… or 3…)"
 
     if chain == "tron":
         if not a.startswith("T") or len(a) != 34:
@@ -360,19 +456,24 @@ def xrp_split(address: str) -> Tuple[str, Optional[int]]:
 
 def canonical(address: str, chain: str) -> str:
     """The one spelling labels are kept and looked up under: TON's "UQ…" form, an XRP
-    X-address's classic address (its tag is not part of the account); else as given."""
+    X-address's classic address (its tag is not part of the account), Bitcoin Cash's
+    prefixed CashAddr; else as given."""
     a = (address or "").strip()
     if chain == "ton":
         return ton_friendly(a) or a
+    if chain == "bch":
+        return bch_cashaddr(a) or a
     if chain == "xrp":
         return xrp_split(a)[0]
     return a
 
 
 def label_key(address: str) -> str:
-    """`canonical` for a lookup that does not know the chain: TON spellings and XRP
-    X-addresses are told by their shape."""
+    """`canonical` for a lookup that does not know the chain: TON spellings, XRP
+    X-addresses and prefixed CashAddr are told by their shape."""
     a = (address or "").strip()
+    if a.lower().startswith(CASHADDR_PREFIX + ":"):   # Bitcoin Cash, before TON's "wc:hex"
+        return bch_cashaddr(a) or a
     if len(a) == 48 or ":" in a:                       # TON, in whatever spelling
         return ton_friendly(a) or a
     if len(a) == 47 and a.startswith("X"):            # an XRP X-address

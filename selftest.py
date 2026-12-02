@@ -17076,6 +17076,37 @@ finally:
     (es265.get_txs, es265.get_internal_txs, es265.get_token_txs, ch265.USE_STORE, ch265.HISTORY_PAGES,
      ch265.OFFLINE, store265.DB_PATH) = saved265
 
+section("266. Bitcoin Cash addresses: CashAddr checksum, legacy and bare spellings become one prefixed CashAddr (add-bch-chain 1.1)")
+from chainrecon import addresses as ad266
+H266 = bytes.fromhex("F5BF48B397DAE70BE82B3CCA4793F8EB2B6CDAC9")
+check("spec vector P2PKH encodes and decodes",
+      ad266.cashaddr_encode("p2pkh", H266) == "bitcoincash:qr6m7j9njldwwzlg9v7v53unlr4jkmx6eylep8ekg2"
+      and ad266.cashaddr_decode("bitcoincash:qr6m7j9njldwwzlg9v7v53unlr4jkmx6eylep8ekg2") == ("p2pkh", H266))
+check("spec vector P2SH encodes and decodes",
+      ad266.cashaddr_encode("p2sh", H266) == "bitcoincash:pr6m7j9njldwwzlg9v7v53unlr4jkmx6eyguug74nh"
+      and ad266.cashaddr_decode("bitcoincash:pr6m7j9njldwwzlg9v7v53unlr4jkmx6eyguug74nh") == ("p2sh", H266))
+check("legacy 1… becomes its CashAddr (as Haskoin answers it)",
+      ad266.bch_cashaddr("1BoatSLRHtKNngkdXEeobR76b53LETtpyT") == "bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lr")
+check("legacy 3… becomes a p… CashAddr",
+      ad266.bch_cashaddr("3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC") == "bitcoincash:ppm2qsznhks23z7629mms6s4cwef74vcwvn0h829pq")
+B266 = "bitcoincash:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy"
+check("bare and upper-case spellings give the same prefixed CashAddr",
+      ad266.canonical("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", "bch") == B266
+      and ad266.canonical(B266.upper(), "bch") == B266 and ad266.label_key(B266.upper()) == B266)
+check("one changed character is refused", not ad266.validate(B266[:-1] + "z", "bch")[0])
+check("mixed case is refused", not ad266.validate("bitcoincash:Qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", "bch")[0])
+check("another prefix is refused", ad266.cashaddr_decode("bchtest:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy") is None)
+check("valid CashAddr and legacy pass validate('bch')",
+      ad266.validate(B266, "bch")[0] and ad266.validate("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "bch")[0])
+check("a Litecoin L… or bc1 address is not Bitcoin Cash",
+      not ad266.validate("LVg2kJoFNg45Nbpy53h7Fe1wKyeXVRhMH9", "bch")[0]
+      and not ad266.validate("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "bch")[0])
+check("a CashAddr is not a Bitcoin address, and legacy BTC is unchanged",
+      not ad266.validate(B266, "btc")[0] and ad266.canonical("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc")
+      == "1BoatSLRHtKNngkdXEeobR76b53LETtpyT")
+check("a TON raw address still goes to TON in label_key",
+      ad266.label_key("0:" + "ab" * 32) == ad266.ton_friendly("0:" + "ab" * 32))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
