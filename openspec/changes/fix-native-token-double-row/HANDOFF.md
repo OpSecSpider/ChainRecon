@@ -1,0 +1,32 @@
+# Handoff — fix-native-token-double-row
+
+Branch `fix/native-token-double-row` off main be0d071. Fixes the "seen, not fixed" item of fix-okx-linea-native-spam: Polygon 0x…1010 and Abstract 0x…800a shown in `tokens` next to the native balance.
+
+State: approved 2026-12-01 ("супер тоді роби таску"). One commit per task. Nothing pushed.
+
+## 1.1 On-chain check (Etherscan V2, 2026-12-01, research script outside the repo)
+
+For each sampled address: the newest N rows of `txlist`, `txlistinternal` and `tokentx` filtered to the coin contract, compared inside the common block window by (hash, sender, receiver, amount).
+
+**Polygon, 0x0000000000000000000000000000000000001010 (POL, 18 decimals)**
+
+| Address | Coin-contract token rows | Same as a native row | Through 0x…1010 (same hash, amount) | Native >0 rows without a token twin |
+|---|---:|---:|---:|---:|
+| 0x3bbf139420a8ecc2d06c64049fe6e7ae09593944 (receiver) | 135 in | 0 | 135 | 160 (plain sends) |
+| 0x936005689728d6832131a927f9eb175636e03282 (sender) | 2 out | 0 | 2 | 0 |
+| 0x5213a231d80e37f6ae1e6c77a4a548021f254027 (sender) | 4 out | 0 | 4 | 21 (plain sends) |
+| 0x006a703a675f1662edb5d9fbc2307895c0566bd4 (receiver) | 6 in | 0 | 6 | 6 (plain sends) |
+| 0xf977814e90da44bfa03b6295a0616a897441acec (Binance) | 0 | — | — | 29 (plain sends) |
+
+Example tx 0xf20f2296…e3e7: transaction 0x9360…3282 → 0x…1010, value 79.09608 POL, input `transfer()` (0xa9059cbb); internal 0x…1010 → 0x3bbf…3944 79.09608; token row 0x9360…3282 → 0x3bbf…3944 79.09608. So today the sender's trail ends at 0x…1010 and the receiver's starts there.
+
+**Abstract, 0x000000000000000000000000000000000000800a (ETH L2BaseToken)**
+
+0xcdda1dfde63f81590e4fbaaf76a4edc68d7805f2 (newest 1,000; 438 token rows, 265 txlist, 232 internal):
+- 210 out to the bootloader 0x…8001 (fee) and 9 other out, 6 other in: all the same as a native or internal row.
+- 213 in from the bootloader 0x…8001: fee refunds, no native row.
+- native >0 rows without a token twin: 0.
+
+Busier addresses (0xac54d831fd7f32737191515eec0a16f35013f8e5, 0x959390bd18ced6fbddeba36248243b91db6f820d): `tokentx` and `txlistinternal` both answer "Query Timeout occured" even with offset 20; `txlist` works. Stored rows on this machine: 438 rows of 0x…800a (423 to/from 0x…8001), all from the one all-token read of 0xcdda…05f2.
+
+**Optimism and Mantle 0xdead…0000**: Optimism `tokentx` → "Free API access is not supported for this chain" (Optimism is not read); Mantle `tokentx` by contract and `getLogs` over 50,000 blocks both time out. No stored row of either. Left out (proposal).
