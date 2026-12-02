@@ -16920,6 +16920,39 @@ check("an ETH_-prefixed network is not mapped by its suffix", "ETH-ROBINHOOD" no
       and "ETH_ROBINHOOD" not in bulk262.OKX_NETWORKS)
 bulk262.import_okx(okx_zip)          # back to section 10's set for anything that follows
 
+section("263. A token named after its chain's own coin is a counterfeit on every chain (fix-okx-linea-native-spam 2.2)")
+from chainrecon import spam as spam263, config as cfg263, chains as chains263
+UNKNOWN263 = "0x" + "63" * 20
+check("every EVM chain ChainRecon reads has its coin's ticker",
+      not [c for c in cfg263.CHAINS if c not in spam263._NATIVE],
+      str([c for c in cfg263.CHAINS if c not in spam263._NATIVE]))
+check("the ticker is the chain's own symbol (Polygon: POL and the old MATIC)",
+      all(chains263.symbol(c) in spam263._NATIVE[c] for c in cfg263.CHAINS)
+      and spam263._NATIVE["polygon"] == ("POL", "MATIC"))
+check("a 'BNB' on BSC from an unknown contract is a counterfeit",
+      spam263.verdict("bsc", UNKNOWN263, "BNB", "BNB") == "counterfeit BNB (the coin itself is not a token)")
+check("an 'ETH' on Base is a counterfeit",
+      spam263.verdict("base", UNKNOWN263, "ETH", "Ether") == "counterfeit ETH (the coin itself is not a token)")
+check("'POL' and 'MATIC' on Polygon from an unknown contract are counterfeits",
+      (spam263.verdict("polygon", UNKNOWN263, "POL") or "").startswith("counterfeit POL")
+      and (spam263.verdict("polygon", UNKNOWN263, "MATIC") or "").startswith("counterfeit MATIC"))
+check("look-alike letters do not hide a counterfeit (Cyrillic 'В' in 'BNB')",
+      (spam263.verdict("bsc", UNKNOWN263, "\u0412NB") or "").startswith("counterfeit BNB"))
+check("CELO from its own token contract on Celo is not a counterfeit",
+      spam263.verdict("celo", "0x471EcE3750Da237f93B8E339c536989b8978a438", "CELO", "Celo native asset") is None)
+check("the coin's own contracts keep its ticker (Polygon 0x…1010, Optimism and Mantle 0xdead…0000, Abstract 0x…800a, Stable)",
+      all(spam263.verdict(c, k, spam263._NATIVE[c][0]) is None
+          for c, ks in spam263._NATIVE_CONTRACTS.items() for k in ks))
+check("chains.NATIVE_TOKEN contracts are all listed as the coin's own",
+      all(k in spam263._NATIVE_CONTRACTS.get(c, ()) for c, k in chains263.NATIVE_TOKEN.items()))
+check("a contract allowed on one chain is not allowed on another (0xdead…0000 'ETH' on Base)",
+      (spam263.verdict("base", "0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000", "ETH") or "").startswith("counterfeit ETH"))
+check("another chain's coin is not judged here ('BNB' on Ethereum may be a bridged token)",
+      spam263.verdict("eth", UNKNOWN263, "BNB", "BNB") is None)
+check("wrapped coins are not counterfeits (WBNB, wS, WETH on Mantle)",
+      spam263.verdict("bsc", UNKNOWN263, "WBNB") is None and spam263.verdict("sonic", UNKNOWN263, "wS") is None
+      and spam263.verdict("mantle", "0xdeaddeaddeaddeaddeaddeaddeaddeaddead1111", "WETH") is None)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
