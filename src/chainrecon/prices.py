@@ -38,7 +38,9 @@ _LLAMA_CHAIN = {"eth": "ethereum", "bsc": "bsc", "polygon": "polygon", "arbitrum
                 "celo": "celo",
                 # checked live 2026-11-30 (USDC/USDT on each); DefiLlama's own names
                 "abstract": "abstract", "berachain": "berachain", "worldchain": "wc", "sei": "sei",
-                "hyperevm": "hyperliquid", "monad": "monad", "plasma": "plasma", "stable": "stable"}
+                "hyperevm": "hyperliquid", "monad": "monad", "plasma": "plasma", "stable": "stable",
+                # add-avalanche-chain, checked live 2026-12-01 (USDC 0xB97E…a6E)
+                "avalanche": "avax"}
 _COINGECKO_NATIVE = {"eth": "ethereum", "bsc": "binancecoin", "polygon": "matic-network",
                      "arbitrum": "ethereum", "optimism": "ethereum", "base": "ethereum",
                      "btc": "bitcoin", "ltc": "litecoin", "doge": "dogecoin",
@@ -47,7 +49,8 @@ _COINGECKO_NATIVE = {"eth": "ethereum", "bsc": "binancecoin", "polygon": "matic-
                      "sonic": "sonic-3", "celo": "celo",
                      "abstract": "ethereum", "worldchain": "ethereum", "berachain": "berachain-bera",
                      "sei": "sei-network", "hyperevm": "hyperliquid", "monad": "monad",
-                     "plasma": "plasma", "stable": "usdt0"}
+                     "plasma": "plasma", "stable": "usdt0",
+                     "avalanche": "avalanche-2"}
 
 # reasons a price is unknown
 OFFLINE, NO_PRICE, FAILED, OVER_CAP = "offline", "no_price", "failed", "over_cap"

@@ -2,7 +2,7 @@
 
 ## 1. Chain in
 
-- [ ] 1.1 `config.py`, `chains.py`, `spam.py`, `prices.py`, `web/index.html`: `avalanche` with chainid, AVAX, snowtrace.io links, 0.5 AVAX dust, CoinGecko `avalanche-2`, DefiLlama `avax` (decisions 1, 5). Verify: selftest — id, symbol, links, dust, price ids; existing per-map completeness checks pass.
+- [x] 1.1 `config.py`, `chains.py`, `spam.py`, `prices.py`, `web/index.html`: `avalanche` with chainid, AVAX, snowtrace.io links, 0.5 AVAX dust, CoinGecko `avalanche-2`, DefiLlama `avax` (decisions 1, 5). Verify: selftest — id, symbol, links, dust, price ids; existing per-map completeness checks pass.
 - [ ] 1.2 `fetchers/etherscan.py`: `ROUTESCAN_CHAINS` routing, no key/`chainid` sent, 0.5 s pacing, Routescan-named errors and daily limit; `chainrecon chains` text (decisions 2–4). Verify: selftest — URL and params for avalanche vs eth, no `apikey` sent, works with no `ETHERSCAN_API_KEY`, eth still refuses without key, 429 retried, limit error not cached and not empty.
 
 ## 2. Labels and bridges

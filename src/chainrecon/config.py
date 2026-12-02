@@ -51,6 +51,8 @@ CHAINS = {
     "monad": 143,
     "plasma": 9745,
     "stable": 988,
+    # add-avalanche-chain: read through Routescan, not Etherscan (checked live 2026-12-01)
+    "avalanche": 43114,
 }
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
 PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}

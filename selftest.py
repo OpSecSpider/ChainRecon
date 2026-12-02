@@ -16715,6 +16715,27 @@ for chain257, addr257 in NEW257.items():
 check("the EVM one is custodied by Ceffu, as the feed says",
       lab257.lookup(NEW257["evm"])["name"] == "Binance reserve wallet (custodied by Ceffu)")
 
+
+section("258. Avalanche C-Chain: chainid, AVAX, snowtrace.io, dust, price ids (add-avalanche-chain 1.1)")
+from chainrecon import config as cfg258, chains as ch258, spam as spam258, prices as prices258, addresses as addr258
+A258 = "0x" + "58" * 20
+check("avalanche: chainid 43114, an EVM chain with 0x addresses, native symbol AVAX",
+      cfg258.CHAINS.get("avalanche") == 43114 and ch258.is_evm("avalanche")
+      and ch258.SYMBOL["avalanche"] == "AVAX" and addr258.validate(A258, "avalanche")[0])
+check("explorer links go to snowtrace.io (Routescan's explorer for the C-Chain)",
+      ch258.EXPLORER["avalanche"].format(A258) == f"https://snowtrace.io/address/{A258}"
+      and ch258.TX_EXPLORER["avalanche"].format("0x1") == "https://snowtrace.io/tx/0x1")
+check("dust level 0.5 AVAX (about USD 3.3 on 2026-12-01)", spam258.dust_threshold("avalanche") == 0.5)
+check("prices: CoinGecko avalanche-2 for AVAX, DefiLlama `avax` for tokens",
+      prices258._COINGECKO_NATIVE["avalanche"] == "avalanche-2" and prices258._LLAMA_CHAIN["avalanche"] == "avax")
+check("not under Etherscan's paid or shared-quota lists (it is not read through Etherscan)",
+      "avalanche" not in (cfg258.PAID_PLAN_CHAINS | cfg258.SHARED_QUOTA_CHAINS))
+from pathlib import Path as P258
+html258 = (P258(ch258.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("the web picker offers avalanche and links to snowtrace.io",
+      '<option value="avalanche">avalanche</option>' in html258
+      and "avalanche:'https://snowtrace.io'" in html258 and "avalanche:'https://snowtrace.io/tx/'" in html258)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

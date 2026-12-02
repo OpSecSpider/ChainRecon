@@ -246,7 +246,7 @@
     <option value="optimism">optimism</option><option value="base">base</option>
     <option value="linea">linea</option><option value="mantle">mantle</option><option value="sonic">sonic</option>
     <option value="unichain">unichain</option><option value="celo">celo</option>
-    <option value="abstract">abstract</option><option value="berachain">berachain</option><option value="worldchain">worldchain</option><option value="sei">sei</option><option value="hyperevm">hyperevm</option><option value="monad">monad</option><option value="plasma">plasma</option><option value="stable">stable</option>
+    <option value="abstract">abstract</option><option value="berachain">berachain</option><option value="worldchain">worldchain</option><option value="sei">sei</option><option value="hyperevm">hyperevm</option><option value="monad">monad</option><option value="plasma">plasma</option><option value="stable">stable</option><option value="avalanche">avalanche</option>
     <option value="btc">btc</option><option value="ltc">ltc</option><option value="doge">doge</option><option value="tron">tron</option><option value="sol">sol</option><option value="ton">ton</option><option value="xrp">xrp</option>
   </select>
   <select id="asset" title="Asset to trace">
@@ -345,7 +345,7 @@ const EXPLORER={eth:'https://etherscan.io',bsc:'https://bscscan.com',polygon:'ht
   arbitrum:'https://arbiscan.io',optimism:'https://optimistic.etherscan.io',base:'https://basescan.org',
   linea:'https://lineascan.build',mantle:'https://mantlescan.xyz',sonic:'https://sonicscan.org',
   unichain:'https://uniscan.xyz',celo:'https://celoscan.io',
-  abstract:'https://abscan.org',berachain:'https://berascan.com',worldchain:'https://worldscan.org',sei:'https://seiscan.io',hyperevm:'https://hyperevmscan.io',monad:'https://monadscan.com',plasma:'https://plasmascan.to',stable:'https://stablescan.xyz'};
+  abstract:'https://abscan.org',berachain:'https://berascan.com',worldchain:'https://worldscan.org',sei:'https://seiscan.io',hyperevm:'https://hyperevmscan.io',monad:'https://monadscan.com',plasma:'https://plasmascan.to',stable:'https://stablescan.xyz',avalanche:'https://snowtrace.io'};
 const NON_EVM={btc:a=>`https://mempool.space/address/${a}`,
                ltc:a=>`https://litecoinspace.org/address/${a}`,
                doge:a=>`https://blockchair.com/dogecoin/address/${a}`,
@@ -419,7 +419,7 @@ const TX_EXPLORER={eth:'https://etherscan.io/tx/',bsc:'https://bscscan.com/tx/',
   tron:'https://tronscan.org/#/transaction/',sol:'https://solscan.io/tx/',ton:'https://tonviewer.com/transaction/',
   xrp:'https://xrpscan.com/tx/',linea:'https://lineascan.build/tx/',mantle:'https://mantlescan.xyz/tx/',
   sonic:'https://sonicscan.org/tx/',unichain:'https://uniscan.xyz/tx/',celo:'https://celoscan.io/tx/',
-  abstract:'https://abscan.org/tx/',berachain:'https://berascan.com/tx/',worldchain:'https://worldscan.org/tx/',sei:'https://seiscan.io/tx/',hyperevm:'https://hyperevmscan.io/tx/',monad:'https://monadscan.com/tx/',plasma:'https://plasmascan.to/tx/',stable:'https://stablescan.xyz/tx/'};
+  abstract:'https://abscan.org/tx/',berachain:'https://berascan.com/tx/',worldchain:'https://worldscan.org/tx/',sei:'https://seiscan.io/tx/',hyperevm:'https://hyperevmscan.io/tx/',monad:'https://monadscan.com/tx/',plasma:'https://plasmascan.to/tx/',stable:'https://stablescan.xyz/tx/',avalanche:'https://snowtrace.io/tx/'};
 const txUrl=(h,c)=>(TX_EXPLORER[c]||TX_EXPLORER.eth)+encodeURIComponent(String(h??''));
 
 function setStatus(t,err,busy){

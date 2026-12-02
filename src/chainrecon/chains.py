@@ -33,7 +33,8 @@ SYMBOL = {"eth": "ETH", "bsc": "BNB", "polygon": "MATIC", "arbitrum": "ETH",
           "ton": "TON", "xrp": "XRP",
           "linea": "ETH", "mantle": "MNT", "sonic": "S", "unichain": "ETH", "celo": "CELO",
           "abstract": "ETH", "berachain": "BERA", "worldchain": "ETH", "sei": "SEI", "hyperevm": "HYPE",
-          "monad": "MON", "plasma": "XPL", "stable": "USDT0"}
+          "monad": "MON", "plasma": "XPL", "stable": "USDT0",
+          "avalanche": "AVAX"}
 
 EXPLORER = {
     "eth": "https://etherscan.io/address/{}", "bsc": "https://bscscan.com/address/{}",
@@ -54,6 +55,7 @@ EXPLORER = {
     "monad": "https://monadscan.com/address/{}",
     "plasma": "https://plasmascan.to/address/{}",
     "stable": "https://stablescan.xyz/address/{}",
+    "avalanche": "https://snowtrace.io/address/{}",
 }
 
 TX_EXPLORER = {
@@ -75,6 +77,7 @@ TX_EXPLORER = {
     "monad": "https://monadscan.com/tx/{}",
     "plasma": "https://plasmascan.to/tx/{}",
     "stable": "https://stablescan.xyz/tx/{}",
+    "avalanche": "https://snowtrace.io/tx/{}",
 }
 
 _UPSTREAM_ERRORS = (etherscan.EtherscanError, bitcoin.BitcoinError,
