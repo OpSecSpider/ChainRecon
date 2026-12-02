@@ -9,7 +9,7 @@
 
 - [x] 2.1 Live check: `labels why` and `profile` on a few new wallets (one EVM, one TON, one BTC) show the label and some history. Verify: output in HANDOFF.md.
 - [x] 2.2 Docs: `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: the counts match.
-- [ ] 2.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate refresh-binance-por --strict`, `openspec validate --specs --strict`, HANDOFF.md. Verify: all pass.
+- [x] 2.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate refresh-binance-por --strict`, `openspec validate --specs --strict`, HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
