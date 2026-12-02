@@ -3,7 +3,7 @@
 ## 1. Detector
 
 - [x] 1.1 `src/chainrecon/patterns.py`: `detect` with fan-out, fan-in, gather-scatter (decisions 1–2), constants at the top, row filtering (payments, timestamp, symbol, noise via `steptrace`'s classification, decision 6), `is_service` callable (decision 3); `heuristics.METHODS` for the five methods. Verify: selftest section with synthetic rows — fan at 5 and not at 4, 24-hour window edge, similar-size confidence, gather-scatter replacing the two fans, coinjoin/dust rows ignored, a service centre skipped and counted, rows without time counted.
-- [ ] 1.2 `scatter-gather` and `cycle` with `graph=True`, bounds and `cut` (decisions 2, 9). Verify: selftest — scatter-gather with 3 intermediaries (`high` when exclusive), A→B→C→A in time order found and in wrong order not, two-address dust loop dropped, loop through an exchange dropped, step limit sets `cut`.
+- [x] 1.2 `scatter-gather` and `cycle` with `graph=True`, bounds and `cut` (decisions 2, 9). Verify: selftest — scatter-gather with 3 intermediaries (`high` when exclusive), A→B→C→A in time order found and in wrong order not, two-address dust loop dropped, loop through an exchange dropped, step limit sets `cut`.
 
 ## 2. Commands
 

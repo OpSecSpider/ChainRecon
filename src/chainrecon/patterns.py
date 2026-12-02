@@ -199,12 +199,147 @@ def detect(rows: Iterable[Row], *, centres: Optional[Iterable[str]] = None, grap
             "no_time": no_time, "cut": budget[0] < 0}
 
 
-def _scatter_gather(rows, is_service):
-    return [], set()
+def _scatter_gather(rows: List[Row], is_service) -> Tuple[list, Set[str]]:
+    """v pays at least SG_MIN intermediaries within WINDOW, each of which pays the same u
+    within WINDOW of receiving (decision 2). One result per (v, u, symbol)."""
+    out_of: Dict[Tuple[str, str], List[Row]] = {}
+    deg_in: Dict[Tuple[str, str], int] = {}
+    deg_out: Dict[Tuple[str, str], int] = {}
+    for r in rows:
+        sym = r.get("symbol") or ""
+        out_of.setdefault((r["from"], sym), []).append(r)
+        deg_out[(r["from"], sym)] = deg_out.get((r["from"], sym), 0) + 1
+        deg_in[(r["to"], sym)] = deg_in.get((r["to"], sym), 0) + 1
+    for k in out_of:
+        out_of[k].sort(key=lambda r: r["timestamp"])
+    found, skipped = [], set()
+    for (v, sym), pays in sorted(out_of.items()):
+        if len({r["to"] for r in pays}) < SG_MIN:
+            continue
+        # u -> [(t_vm, m, row v->m, row m->u)]
+        legs: Dict[str, List[tuple]] = {}
+        seen_m: List[str] = []
+        for a in pays:
+            m = a["to"]
+            if m not in seen_m:
+                if len(seen_m) >= SG_MAX_RECIPIENTS:
+                    continue
+                seen_m.append(m)
+            for b in out_of.get((m, sym), ()):
+                u = b["to"]
+                if u == v or u == m or not (a["timestamp"] <= b["timestamp"] <= a["timestamp"] + WINDOW):
+                    continue
+                legs.setdefault(u, []).append((a["timestamp"], m, a, b))
+        for u, ls in sorted(legs.items()):
+            if len({m for _, m, _, _ in ls}) < SG_MIN:
+                continue
+            if is_service(v) or is_service(u):
+                skipped.add(v if is_service(v) else u)
+                continue
+            ls.sort(key=lambda x: x[0])
+            best, j, count = None, 0, {}
+            for i in range(len(ls)):        # densest WINDOW of v's legs
+                while j < len(ls) and ls[j][0] - ls[i][0] <= WINDOW:
+                    count[ls[j][1]] = count.get(ls[j][1], 0) + 1
+                    j += 1
+                if len(count) >= SG_MIN and (best is None or len(count) > best[0]):
+                    best = (len(count), i, j)
+                count[ls[i][1]] -= 1
+                if not count[ls[i][1]]:
+                    del count[ls[i][1]]
+            if not best:
+                continue
+            part = ls[best[1]:best[2]]
+            mids = list(dict.fromkeys(m for _, m, _, _ in part))
+            if any(is_service(m) for m in mids):
+                skipped.update(m for m in mids if is_service(m))
+                continue
+            exclusive = all(deg_in.get((m, sym)) == 1 and deg_out.get((m, sym)) == 1 for m in mids)
+            first_legs = list({id(a): a for _, _, a, _ in part}.values())
+            second = list({id(b): b for _, _, _, b in part}.values())
+            tx = _txids(first_legs + second)
+            found.append(heuristics.mark({
+                "centre": v, "gatherer": u, "members": [v] + mids + [u], "intermediaries": mids,
+                "degree": len(mids), "first": min(a["timestamp"] for a in first_legs),
+                "last": max(b["timestamp"] for b in second),
+                "value": round(sum(a["value"] for a in first_legs), 8),
+                "value_out": round(sum(b["value"] for b in second), 8), "symbol": sym,
+                "txids": tx[:MAX_TXIDS], "tx_count": len(tx),
+                "confidence": "high" if exclusive else "medium", "rule": RULES["scatter-gather"]},
+                "scatter-gather"))
+    return found, skipped
 
 
-def _cycles(rows, is_service, budget):
-    return [], set()
+def _cycles(rows: List[Row], is_service, budget) -> Tuple[list, Set[str]]:
+    """Time-respecting loops of 2..MAX_CYCLE addresses within CYCLE_WINDOW (decision 2).
+    One result per set of members and symbol: the earliest loop."""
+    adj: Dict[Tuple[str, str], List[Row]] = {}
+    for r in rows:
+        adj.setdefault((r["from"], r.get("symbol") or ""), []).append(r)
+    times: Dict[Tuple[str, str], List[int]] = {}
+    for k in adj:
+        adj[k].sort(key=lambda r: r["timestamp"])
+        times[k] = [r["timestamp"] for r in adj[k]]
+    best: Dict[tuple, List[Row]] = {}
+    skipped: Set[str] = set()
+    service = {}
+
+    def svc(a):
+        if a not in service:
+            service[a] = bool(is_service(a))
+        return service[a]
+
+    for (start, sym) in sorted(adj):
+        if svc(start):
+            continue
+        for first in adj[(start, sym)]:
+            t0 = first["timestamp"]
+            stack = [(first, [first], {start, first["to"]})]
+            while stack:
+                last, path, on = stack.pop()
+                budget[0] -= 1
+                if budget[0] < 0:
+                    return _cycle_results(best), skipped
+                node = last["to"]
+                if svc(node):
+                    skipped.add(node)
+                    continue
+                key = (node, sym)
+                if key not in adj:
+                    continue
+                lo = bisect_left(times[key], last["timestamp"])
+                hi = bisect_right(times[key], t0 + CYCLE_WINDOW)
+                for nxt in adj[key][lo:hi]:
+                    if nxt is last or nxt.get("hash") and nxt.get("hash") == last.get("hash"):
+                        continue
+                    to = nxt["to"]
+                    if to == start:
+                        loop = path + [nxt]
+                        members = tuple(sorted({r["from"] for r in loop}))
+                        k = (members, sym)
+                        if len(loop) == 2:
+                            a, b = loop[0]["value"], loop[1]["value"]
+                            if min(a, b) < CYCLE_DUST * max(a, b):
+                                continue
+                        if k not in best or best[k][0]["timestamp"] > t0:
+                            best[k] = loop
+                    elif to not in on and len(path) + 1 < MAX_CYCLE:
+                        stack.append((nxt, path + [nxt], on | {to}))
+    return _cycle_results(best), skipped
+
+
+def _cycle_results(best: Dict[tuple, List[Row]]) -> list:
+    out = []
+    for (members, sym), loop in sorted(best.items(), key=lambda kv: kv[1][0]["timestamp"]):
+        tx = _txids(loop)
+        order = [r["from"] for r in loop]
+        out.append(heuristics.mark({
+            "centre": order[0], "members": order, "degree": len(order),
+            "first": loop[0]["timestamp"], "last": loop[-1]["timestamp"],
+            "value": round(loop[0]["value"], 8), "returned": round(loop[-1]["value"], 8), "symbol": sym,
+            "txids": tx[:MAX_TXIDS], "tx_count": len(tx),
+            "confidence": "low" if len(order) == 2 else "medium", "rule": RULES["cycle"]}, "cycle"))
+    return out
 
 
 def describe(p: dict) -> str:

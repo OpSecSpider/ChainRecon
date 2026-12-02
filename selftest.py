@@ -17790,6 +17790,63 @@ check("a service centre is skipped and counted; others still found",
 check("centres limit fan centres", pat277.detect(fo5 + fi277, centres={"x"})["patterns"] == [])
 check("every pattern method has a description", all(m in heur277.METHODS for m in pat277.RULES))
 
+section("278. Scatter-gather and cycle among a graph's transfers; bounded search (add-flow-patterns 1.2)")
+sg278 = [r277("v", f"m{i}", 3.0, i * H277) for i in range(3)] + [r277(f"m{i}", "u", 2.9, 2 * H277 + i * H277) for i in range(3)]
+p278 = pat277.detect(sg278, graph=True)["patterns"]
+sgs278 = [p for p in p278 if p["method"] == "scatter-gather"]
+check("scatter-gather: v → 3 intermediaries → u within a day, exclusive → high",
+      len(sgs278) == 1 and sgs278[0]["centre"] == "v" and sgs278[0]["gatherer"] == "u"
+      and sgs278[0]["intermediaries"] == ["m0", "m1", "m2"] and sgs278[0]["confidence"] == "high"
+      and sgs278[0]["value"] == 9.0 and sgs278[0]["tx_count"] == 6, str(p278))
+check("scatter-gather is graph-only", not [p for p in pat277.detect(sg278)["patterns"] if p["method"] == "scatter-gather"])
+busy278 = sg278 + [r277("m0", "elsewhere", 1.0, 30 * H277)]
+check("scatter-gather: an intermediary with other payments → medium",
+      [p["confidence"] for p in pat277.detect(busy278, graph=True)["patterns"] if p["method"] == "scatter-gather"] == ["medium"])
+slow278 = [r277("v", f"m{i}", 3.0, i) for i in range(3)] + [r277(f"m{i}", "u", 2.9, 2 * 24 * H277 + i) for i in range(3)]
+check("scatter-gather: intermediaries pay u two days later → nothing",
+      not [p for p in pat277.detect(slow278, graph=True)["patterns"] if p["method"] == "scatter-gather"])
+two278 = sg278[:2] + sg278[3:5]
+check("scatter-gather: 2 intermediaries → nothing",
+      not [p for p in pat277.detect(two278, graph=True)["patterns"] if p["method"] == "scatter-gather"])
+dsg278 = pat277.detect(sg278, graph=True, is_service=lambda a: a == "u")
+check("scatter-gather into a service → nothing, counted",
+      not [p for p in dsg278["patterns"] if p["method"] == "scatter-gather"] and dsg278["skipped_services"] >= 1, str(dsg278))
+cy278 = [r277("A", "B", 1.0, 0), r277("B", "C", 0.9, H277), r277("C", "A", 0.8, 2 * H277)]
+pc278 = pat277.detect(cy278, graph=True)["patterns"]
+check("cycle: A → B → C → A in time order → one cycle, medium, starts at A",
+      [(p["method"], p["members"], p["confidence"], p["returned"]) for p in pc278]
+      == [("cycle", ["A", "B", "C"], "medium", 0.8)], str(pc278))
+wrong278 = [r277("A", "B", 1.0, 2 * H277), r277("B", "C", 0.9, H277), r277("C", "A", 0.8, 0)]
+check("cycle: the same payments out of time order → nothing",
+      not [p for p in pat277.detect(wrong278, graph=True)["patterns"] if p["method"] == "cycle"])
+week278 = [r277("A", "B", 1.0, 0), r277("B", "C", 0.9, H277), r277("C", "A", 0.8, 8 * 24 * H277)]
+check("cycle: loop longer than 7 days → nothing",
+      not [p for p in pat277.detect(week278, graph=True)["patterns"] if p["method"] == "cycle"])
+pair278 = [r277("A", "B", 5.0, 0), r277("B", "A", 4.0, H277)]
+check("cycle: two-address loop → confidence low",
+      [p["confidence"] for p in pat277.detect(pair278, graph=True)["patterns"]] == ["low"])
+dust278 = [r277("A", "B", 5.0, 0), r277("B", "A", 0.01, H277)]
+check("cycle: two-address loop with a dust return → dropped", pat277.detect(dust278, graph=True)["patterns"] == [])
+ex278 = [r277("A", "X", 1.0, 0), r277("X", "A", 1.0, H277)]
+dex278 = pat277.detect(ex278, graph=True, is_service=lambda a: a == "X")
+check("cycle through an exchange → dropped and counted",
+      dex278["patterns"] == [] and dex278["skipped_services"] == 1, str(dex278))
+long278 = [r277(f"n{i}", f"n{(i + 1) % 7}", 1.0, i * H277) for i in range(7)]
+check("cycle of 7 addresses (over the cap of 6) → nothing",
+      pat277.detect(long278, graph=True)["patterns"] == [])
+again278 = cy278 + [r277("A", "B", 1.0, 10 * H277), r277("B", "C", 1.0, 11 * H277), r277("C", "A", 1.0, 12 * H277)]
+pa278 = [p for p in pat277.detect(again278, graph=True)["patterns"] if p["method"] == "cycle"]
+check("cycle: one result per member set, the earliest loop",
+      len(pa278) == 1 and pa278[0]["first"] == T277, str(pa278))
+real_max278 = pat277.MAX_STEPS
+try:
+    pat277.MAX_STEPS = 5
+    dense278 = [r277(f"q{i}", f"q{j}", 1.0, i * 10 + j) for i in range(6) for j in range(6) if i != j]
+    check("search over its step limit → cut", pat277.detect(dense278, graph=True)["cut"] is True)
+finally:
+    pat277.MAX_STEPS = real_max278
+check("ordinary small graph → not cut", pat277.detect(cy278, graph=True)["cut"] is False)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
