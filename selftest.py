@@ -9874,7 +9874,7 @@ check("CSV: the first 16 columns keep their order and the new ones follow to_his
       rows147[0][:16] == ["from", "from_label", "from_kind", "to", "to_label", "to_kind", "amount", "symbol", "usd",
                           "transfers", "memo", "chain", "from_explorer", "to_explorer", "from_history_cut",
                           "to_history_cut"]
-      and rows147[0][16:] == ["from_entity", "from_cluster", "from_risk", "to_entity", "to_cluster", "to_risk"], str(rows147[0]))
+      and rows147[0][16:22] == ["from_entity", "from_cluster", "from_risk", "to_entity", "to_cluster", "to_risk"], str(rows147[0]))
 row147 = next(r for r in rows147[1:] if r[3] == BN143)
 check("CSV: the edge to Binance has to_entity and to_risk 20", row147[19] == "binance" and row147[21] == "20", str(row147))
 sum147 = next(r for r in rows147[1:] if r[5] == "summary")
@@ -18036,6 +18036,44 @@ try:
           f"{d281['summary']['risk_score']} {d281b['summary']['risk_score']}")
 finally:
     case281.CASES_DIR, chains.transfers, chains.balance, prices.native_price = saved281
+
+section("282. Exports carry a patterns node attribute; the page shows patterns as leads (add-flow-patterns 2.4)")
+from chainrecon import export as ex282
+import csv as csv282, io as io282
+saved282 = (chains.transfers, prices.native_price)
+try:
+    chains.transfers, prices.native_price = hist280, (lambda c="eth": None)
+    g282 = tr280.build_graph(R280, "eth", 3, 10)
+    gml282 = ex282.render(g282, "eth", "graphml")
+    check("GraphML: patterns key declared, root node has 'fan-out, cycle'",
+          'attr.name="patterns"' in gml282 and '<data key="n_patterns">fan-out, cycle</data>' in gml282, gml282[:400])
+    gexf282 = ex282.render(g282, "eth", "gexf")
+    check("GEXF: patterns attribute with the methods", 'title="patterns"' in gexf282 and 'value="fan-out, cycle"' in gexf282)
+    rows282 = list(csv282.reader(io282.StringIO(ex282.render(g282, "eth", "csv"))))
+    head282 = rows282[0]
+    check("CSV: from_patterns / to_patterns appended after the old columns",
+          head282[-2:] == ["from_patterns", "to_patterns"] and head282[:22] == ex282.CSV_HEAD[:22], str(head282))
+    fr282 = [r for r in rows282[1:] if r[0] == R280 and r[3] == A280]
+    check("CSV: the cycle edge's ends carry their methods (a fan-out recipient is a member of it)",
+          fr282 and fr282[0][-2] == "fan-out, cycle" and fr282[0][-1] == "fan-out, cycle", str(fr282))
+    evil282 = dict(g282, nodes=[dict(n, patterns=["=cmd()"]) if n["id"] == A280 else n for n in g282["nodes"]])
+    crow282 = [r for r in csv282.reader(io282.StringIO(ex282.render(evil282, "eth", "csv"))) if r and r[3] == A280]
+    check("CSV neutralises a pattern cell that would start a formula", crow282 and crow282[0][-1] == "'=cmd()", str(crow282))
+finally:
+    chains.transfers, prices.native_price = saved282
+saved282b = case281.CASES_DIR
+try:
+    case281.CASES_DIR = tmp281 / "cases"
+    p282 = cf281.write_graph("loop281", 1, "graphml", tmp281 / "out")
+    sg282 = Path281(p282).read_text(encoding="utf-8")
+    check("step graph GraphML: the cycle's members carry 'cycle'", sg282.count('<data key="n_patterns">cycle</data>') == 3, sg282[:300])
+finally:
+    case281.CASES_DIR = saved282b
+html282 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("web: pattern banner and tooltip lines, escaped; cleared on a new investigation and on Open",
+      'id="patBanner"' in html282 and "esc(p.line)" in html282 and "patternsOf(n.id)" in html282
+      and "PATTERNS=[]; renderPatterns();\n  if(mode()==='step')" in html282 and "journal=J; PATTERNS=[]; renderPatterns();" in html282)
+check("web: saved file leaves patterns out", "patterns:undefined" in html282)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

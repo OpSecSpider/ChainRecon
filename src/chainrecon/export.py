@@ -47,7 +47,8 @@ NODE_KEYS = [("label", "string"), ("kind", "string"), ("hop", "int"), ("root", "
              ("x", "float"), ("y", "float"), ("size", "float"), ("r", "int"), ("g", "int"), ("b", "int"),
              ("entity_id", "string"), ("entity_name", "string"), ("cluster_id", "string"),
              ("cluster_confidence", "string"), ("risk", "int"), ("risk_categories", "string"),
-             ("count", "int"), ("value", "double"), ("transfers", "int"), ("members", "string")]
+             ("count", "int"), ("value", "double"), ("transfers", "int"), ("members", "string"),
+             ("patterns", "string")]
 FACT_KEYS = ("entity_id", "entity_name", "cluster_id", "cluster_confidence", "risk", "risk_categories")
 EDGE_KEYS = [("amount", "double"), ("symbol", "string"), ("usd", "double"), ("transfers", "int"),
              ("memo", "string"), ("weight", "double")]
@@ -55,7 +56,9 @@ CSV_HEAD = ["from", "from_label", "from_kind", "to", "to_label", "to_kind", "amo
             "usd", "transfers", "memo", "chain", "from_explorer", "to_explorer",
             "from_history_cut", "to_history_cut",
             # added by add-graph-groups after the existing columns, so old imports keep their positions
-            "from_entity", "from_cluster", "from_risk", "to_entity", "to_cluster", "to_risk"]
+            "from_entity", "from_cluster", "from_risk", "to_entity", "to_cluster", "to_risk",
+            # added by add-flow-patterns, after the others
+            "from_patterns", "to_patterns"]
 
 # Memos, labels and explorer names come from the chain or from imported datasets,
 # where anyone can write "=HYPERLINK(...)" or "<script>": cells go through
@@ -176,7 +179,9 @@ def _node_attrs(n: dict, chain: str, pos: Tuple[float, float]) -> dict:
             "x": round(pos[0], 1), "y": round(pos[1], 1), "size": size, "r": r, "g": g, "b": b,
             **{k: f.get(k) for k in FACT_KEYS},
             "count": sm.get("count"), "value": sm.get("value"), "transfers": sm.get("transfers"),
-            "members": ", ".join(n.get("members") or (n.get("group") or {}).get("members") or []) or None}
+            "members": ", ".join(n.get("members") or (n.get("group") or {}).get("members") or []) or None,
+            # flow patterns the address is centre or member of (spec flow-patterns): leads
+            "patterns": ", ".join(n.get("patterns") or [])}
 
 
 def _edge_attrs(e: dict, symbol: str) -> dict:
@@ -235,7 +240,8 @@ def to_gexf(graph: dict, chain: str) -> str:
                  ("history_cut", "string"), ("chain", "string"), ("explorer", "string"),
                  ("entity_id", "string"), ("entity_name", "string"), ("cluster_id", "string"),
                  ("cluster_confidence", "string"), ("risk", "integer"), ("risk_categories", "string"),
-                 ("count", "integer"), ("value", "double"), ("transfers", "integer"), ("members", "string")]
+                 ("count", "integer"), ("value", "double"), ("transfers", "integer"), ("members", "string"),
+                 ("patterns", "string")]
     edge_cols = [("amount", "double"), ("symbol", "string"), ("usd", "double"), ("transfers", "integer"),
                  ("memo", "string")]
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
@@ -292,7 +298,7 @@ def to_csv(graph: dict, chain: str) -> str:
             ea["amount"], symbol, "" if ea["usd"] is None else ea["usd"], ea["transfers"],
             ea["memo"], chain, "" if _kind(a) == "summary" else _explorer(a, chain),
             "" if _kind(b) == "summary" else _explorer(b, chain), _cut_attr(a), _cut_attr(b),
-            *_csv_facts(a), *_csv_facts(b))])
+            *_csv_facts(a), *_csv_facts(b), ", ".join(a.get("patterns") or []), ", ".join(b.get("patterns") or []))])
     return buf.getvalue()
 
 

@@ -729,7 +729,11 @@ def write_graph(name: str, n: int, fmt: str, out_dir: Path, group: str = "none")
         raise case_mod.CaseError(f"--group must be one of: {', '.join(steptrace.GROUP_MODES)}")
     case = case_mod.load(name)
     g = graph_data(_choose(case, [n])[0], group)
-    text = export.render(export.prepare(g["drawn"], g["chain"], facts=g["facts"]), g["chain"], fmt)
+    from chainrecon import patterns
+    on = patterns.by_address({"patterns": g["patterns"]["items"]})
+    drawn = dict(g["drawn"], nodes=[dict(n, patterns=on[n["id"]]) if n["id"] in on else n
+                                    for n in g["drawn"]["nodes"]])
+    text = export.render(export.prepare(drawn, g["chain"], facts=g["facts"]), g["chain"], fmt)
     stem = re.sub(r"[^A-Za-z0-9._-]", "_", str(case.get("name") or "case")).lstrip(".") or "case"
     out_dir.mkdir(parents=True, exist_ok=True)
     p = out_dir / f"{stem}-graph{n}.{fmt}"
