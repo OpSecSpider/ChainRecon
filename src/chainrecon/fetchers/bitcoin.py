@@ -442,7 +442,7 @@ def change(address: str, limit: int = 1000, chain: str = "btc") -> Dict[str, flo
     received = sent = 0.0
     address = norm(address, chain)
     for tx in raw_txs(address, max_txs=_depth(limit, chain), chain=chain):
-        ins = list(_in_pairs(tx, scripts=False))
+        ins = list(_in_pairs(tx))
         mine_in = sum(v for a, v in ins if a == address)
         if mine_in <= 0:
             continue
@@ -533,6 +533,13 @@ def dead_end(address: str, txs: List[dict]) -> Optional[Dict]:
             "funding_txids": list(dict.fromkeys(hits)), "closing_txids": []}
 
 
+def _script_mark(party: str) -> dict:
+    """The kind and script type of a row whose counterparty is `script:<type>`."""
+    if is_script(party):
+        return {"kind": "script", "script_type": party[len(SCRIPT_PREFIX):]}
+    return {}
+
+
 def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]:
     """Normalized {from,to,value,timestamp,hash,symbol} rows.
 
@@ -561,8 +568,10 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
         mark = {"kind": "coinjoin", "coinjoin": cj["protocol"], "confidence": cj["confidence"],
                 "denomination": cj["denomination"]} if cj else {}
         start = len(rows)
-        ins = list(_in_pairs(tx, scripts=False))
-        outs = list(_out_pairs(tx, scripts=False))
+        # inputs and outputs without an address are script:<type> parties, so shares
+        # and the fee are taken over the whole transaction (spec script-outputs)
+        ins = list(_in_pairs(tx))
+        outs = list(_out_pairs(tx))
         if chain == "btc" and is_coinbase(tx):
             # newly mined coins: no sender, so one row from the sentinel `coinbase`
             # with the pool that mined it (spec mining-pools); never a counterparty
@@ -597,7 +606,7 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
             for a, v in paid.items():
                 rows.append({"from": me, "to": a, "value": v * share,
                              "timestamp": ts, "hash": h, "symbol": sym,
-                             "fee_share": fee_share})
+                             "fee_share": fee_share, **_script_mark(a)})
         else:
             # incoming: credit every funder in proportion to what it put in
             mine_out = sum(v for a, v in outs if a == me)
@@ -608,7 +617,7 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
                 merged[a] = merged.get(a, 0.0) + v
             for a, v in merged.items():
                 rows.append({"from": a, "to": me, "value": mine_out * (v / total_in),
-                             "timestamp": ts, "hash": h, "symbol": sym})
+                             "timestamp": ts, "hash": h, "symbol": sym, **_script_mark(a)})
         if mark:
             for r in rows[start:]:
                 r.update(mark)

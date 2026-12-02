@@ -17544,6 +17544,63 @@ check("BlockCypher: a P2PK entry keeps the derived address BlockCypher indexes i
 check("is_script tells the sentinel from an address",
       bt273.is_script("script:p2pk") and not bt273.is_script("1B") and not bt273.is_script(None))
 
+section("274. Transfers take shares and fees over every input and output; verify reconciles P2PK-funded history (fix-addressless-scripts 1.2)")
+from chainrecon import verify as vf274
+ME274 = "15kDhRAcpgsugmh6mQsTcCHdvbsuYncEEV"
+S274 = 100_000_000
+
+
+def tx274(n, vin, vout):
+    def ent(a, v):
+        return ({"scriptpubkey_address": a, "scriptpubkey_type": "p2pkh", "value": int(round(v * S274))}
+                if not a.startswith("@") else {"scriptpubkey_type": a[1:], "value": int(round(v * S274))})
+    return {"txid": f"{n:064x}", "status": {"confirmed": True, "block_time": 1_290_000_000 + n},
+            "vin": [{"prevout": ent(a, v)} for a, v in vin], "vout": [ent(a, v) for a, v in vout]}
+
+
+H274 = [tx274(1, [("@p2pk", 10)], [(ME274, 10)]),                                   # P2PK only, like ea44e972
+        tx274(2, [("@p2pk", 3), ("1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 1)],
+              [(ME274, 1), ("1ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ", 2.99)]),
+        tx274(3, [(ME274, 5)], [("@p2pk", 4), (ME274, 0.999)]),                      # pays only a key + change
+        tx274(4, [(ME274, 2), ("1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 2)],
+              [("@multisig", 1), ("1BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 2.9)])]
+saved274 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs", "stats")}
+store274 = chains.USE_STORE
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H274
+bitcoin.stats = lambda address, chain="btc": {"received": 11.999, "sent": 7.0, "balance": 4.999, "tx_count": 4}
+try:
+    chains.USE_STORE = False
+    rows274 = bitcoin.transfers(ME274, 100)
+    by274 = {}
+    for r in rows274:
+        by274.setdefault(r["hash"][-1], []).append(
+            (r["from"], r["to"], round(r["value"], 8), r.get("kind"), r.get("script_type"),
+             round(r["fee_share"], 8) if "fee_share" in r else None))
+    check("received from a P2PK input only: one 10 BTC row from script:p2pk, kind script",
+          by274.get("1") == [("script:p2pk", ME274, 10.0, "script", "p2pk", None)], str(by274.get("1")))
+    check("mixed inputs: 0.75 from script:p2pk, 0.25 from the address (shares over all inputs)",
+          sorted(by274.get("2", [])) == sorted([("script:p2pk", ME274, 0.75, "script", "p2pk", None),
+                                                ("1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ME274, 0.25, None, None, None)]),
+          str(by274.get("2")))
+    check("a spend paying only a P2PK key and change still makes a row, with the real fee",
+          by274.get("3") == [(ME274, "script:p2pk", 4.0, "script", "p2pk", 0.001)], str(by274.get("3")))
+    check("half the inputs: half of the multisig and of the address output, half the 0.1 fee",
+          sorted(by274.get("4", [])) == sorted([(ME274, "script:multisig", 0.5, "script", "multisig", 0.05),
+                                                (ME274, "1BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 1.45, None, None, 0.05)]),
+          str(by274.get("4")))
+    ch274 = bitcoin.change(ME274, 100)
+    check("change: 0.999 back in full to received, the address's whole share to sent",
+          round(ch274["received"], 8) == 0.999 and round(ch274["sent"], 8) == 0.999, str(ch274))
+    v274 = vf274.reconcile(ME274, "btc", None, 100)
+    check("verify: received and sent reconcile with the chain's totals → verified",
+          v274["status"] == "verified" and all(c["ok"] for c in v274["checks"]),
+          f"{v274['status']} {[(c['name'], round(c['computed'], 8), c['chain']) for c in v274['checks']]}")
+finally:
+    chains.USE_STORE = store274
+    for n, f in saved274.items():
+        setattr(bitcoin, n, f)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

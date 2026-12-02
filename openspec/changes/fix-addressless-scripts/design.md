@@ -8,8 +8,8 @@
 4. **Zero-value outputs stay skipped**, as now (`v <= 0`). A plain OP_RETURN memo with no value makes no row. THORChain and Chainflip memo parsing does not change.
 5. **CoinJoin rows**: an address-less output inside a CoinJoin round gets the CoinJoin mark like the other rows of that transaction.
 6. **`change()`** already sums only the address's own outputs, so its result is unchanged. Its "sent" share now uses all inputs (decision 3).
-8. **Clusters and pool matching stay address-only.** `_in_pairs` / `_out_pairs` take `scripts=False` there (`co_inputs` reads `_in_addrs`), so a sentinel never joins a cluster or matches a payout address.
 7. **Store v21** clears `transfers` and `fetched` for btc, ltc, bch, doge, as v19 did for btc. A few re-reads are cheaper than showing totals that are known to be wrong.
+8. **Clusters and pool matching stay address-only.** `_in_pairs` / `_out_pairs` take `scripts=False` there (`co_inputs` reads `_in_addrs`), so a sentinel never joins a cluster or matches a payout address.
 
 ## Risks
 
