@@ -48,6 +48,8 @@ RULES: Dict[str, str] = {
              f"addresses within 7 days",
     "bipartite": f"at least {BP_MIN} senders and {BP_MIN} recipients within 24 h, each paying or "
                  f"paid by at least {BP_LINKS} on the other side",
+    "stack": f"two such blocks through at least {BP_MIN} shared middle addresses, the second within "
+             f"24 h of the first and moving at least half the value",
 }
 
 Row = Dict
@@ -426,7 +428,7 @@ def _bipartite(rows: List[Row], is_service, budget) -> Tuple[list, Set[str]]:
     for sym, pays in sorted(by_sym.items()):
         pays.sort(key=lambda r: r["timestamp"])
         cands: Dict[frozenset, List[Row]] = {}
-        per_sym.append((sym, cands))
+        per_sym.append((sym, cands, pays))
         j, prev_j = 0, -1
         for i in range(len(pays)):
             while j < len(pays) and pays[j]["timestamp"] - pays[i]["timestamp"] <= WINDOW:
@@ -463,9 +465,10 @@ def _bipartite(rows: List[Row], is_service, budget) -> Tuple[list, Set[str]]:
 
 
 def _block_results(per_sym) -> list:
-    """Candidates that share no payment, most edges first (ties: earliest)."""
+    """Candidates that share no payment, most edges first (ties: earliest); then pairs of
+    them joined into stacks (decision 2)."""
     out = []
-    for sym, cands in per_sym:
+    for sym, cands, pays in per_sym:
         chosen: List[List[Row]] = []
         taken: Set[int] = set()
         for part in sorted(cands.values(), key=lambda p: (-len({(r["from"], r["to"]) for r in p}),
@@ -475,9 +478,48 @@ def _block_results(per_sym) -> list:
                 continue
             taken |= ids
             chosen.append(part)
-        for part in chosen:
-            out.append(_block(part, sym))
+        chosen.sort(key=lambda p: p[0]["timestamp"])
+        used: Set[int] = set()
+        for a, b1 in enumerate(chosen):
+            if a in used:
+                continue
+            for b in range(len(chosen)):
+                if b == a or b in used:
+                    continue
+                b2 = chosen[b]
+                if not b1[0]["timestamp"] <= b2[0]["timestamp"] <= b1[-1]["timestamp"] + GATHER_LAG:
+                    continue
+                middle = [m for m in dict.fromkeys(r["to"] for r in b1) if m in {r["from"] for r in b2}]
+                if len(middle) < BP_MIN:
+                    continue
+                v_in = sum(r["value"] for r in b1 if r["to"] in middle)
+                v_out = sum(r["value"] for r in b2 if r["from"] in middle)
+                if v_out < v_in / 2:
+                    continue
+                used |= {a, b}
+                out.append(_stack(b1, b2, middle, v_in, v_out, sym, pays))
+                break
+        out += [_block(part, sym) for i, part in enumerate(chosen) if i not in used]
     return out
+
+
+def _stack(b1: List[Row], b2: List[Row], middle: List[str], v_in: float, v_out: float,
+           sym: str, pays: List[Row]) -> dict:
+    inside = {id(r) for r in b1 + b2}
+    mid = set(middle)
+    exclusive = not any(id(r) not in inside and (r["from"] in mid or r["to"] in mid) for r in pays)
+    senders = list(dict.fromkeys(r["from"] for r in b1))
+    recipients = list(dict.fromkeys(r["to"] for r in b2))
+    part = sorted(b1 + b2, key=lambda r: r["timestamp"])
+    tx = _txids(part)
+    return heuristics.mark({
+        "centre": None, "members": list(dict.fromkeys(senders + middle + recipients)),
+        "senders": senders, "middle": middle, "recipients": recipients,
+        "degree": len({(r["from"], r["to"]) for r in part}), "payments": len(part),
+        "first": part[0]["timestamp"], "last": part[-1]["timestamp"],
+        "value": round(v_in, 8), "value_out": round(v_out, 8), "symbol": sym,
+        "txids": tx[:MAX_TXIDS], "tx_count": len(tx),
+        "confidence": "high" if exclusive else "medium", "rule": RULES["stack"]}, "stack")
 
 
 def _block(part: List[Row], sym: str) -> dict:
@@ -609,6 +651,10 @@ def line(p: dict, short: Callable[[str], str] = lambda a: a) -> str:
     elif m == "bipartite":
         what = (f"bipartite: {len(p['senders'])} senders → {len(p['recipients'])} recipients, "
                 f"{p['payments']} payments in {took}, {_amount(p['value'], p['symbol'])}")
+    elif m == "stack":
+        what = (f"stack: {len(p['senders'])} senders → {len(p['middle'])} addresses → "
+                f"{len(p['recipients'])} recipients in {took}, {_amount(p['value'], p['symbol'])} in, "
+                f"{_amount(p['value_out'], p['symbol'])} out")
     else:
         what = (f"cycle: {' → '.join(short(a) for a in p['members'] + [p['members'][0]])} in {took}, "
                 f"{_amount(p['value'], p['symbol'])} out, {_amount(p['returned'], p['symbol'])} back")

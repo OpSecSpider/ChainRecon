@@ -18126,6 +18126,41 @@ try:
 finally:
     pat277.MAX_STEPS = real_max283
 
+section("284. Stacks: two bipartite blocks through a shared middle (add-bipartite-stack-patterns 1.2)")
+
+
+def layer284(src, dst, start, v=2.0, tag=""):
+    return [r277(f"{src}{i}", f"{dst}{j}", v, start + (i * 3 + j) * H277, h=f"{tag}{src}{i}-{dst}{j}-{start}")
+            for i in range(3) for j in range(3)]
+
+
+def shapes284(rows, **kw):
+    return [p for p in pat277.detect(rows, graph=True, **kw)["patterns"] if p["method"] in ("bipartite", "stack")]
+
+
+st284 = layer284("s", "m", 0) + layer284("m", "r", 11 * H277, v=1.9)
+p284 = shapes284(st284)
+check("stack: 3 senders → 3 middle → 3 recipients within 20 h → one stack, no bipartite, exclusive → high",
+      [p["method"] for p in p284] == ["stack"] and p284[0]["senders"] == ["s0", "s1", "s2"]
+      and p284[0]["middle"] == ["m0", "m1", "m2"] and p284[0]["recipients"] == ["r0", "r1", "r2"]
+      and p284[0]["payments"] == 18 and p284[0]["value"] == 18.0 and p284[0]["value_out"] == 17.1
+      and p284[0]["confidence"] == "high" and heur277.is_heuristic(p284[0]), str(p284))
+check("stack: line and description",
+      pat277.line(p284[0]).startswith("stack: 3 senders → 3 addresses → 3 recipients in 19 h, 18 ETH in, 17.1 ETH out")
+      and "[heuristic: stack]" in pat277.line(p284[0]) and "layered" in pat277.describe(p284[0]), pat277.line(p284[0]))
+late284 = layer284("s", "m", 0) + layer284("m", "r", (8 + 30) * H277)
+check("stack: second layer 30 h after the first ends → two bipartites",
+      [p["method"] for p in shapes284(late284)] == ["bipartite", "bipartite"], str(shapes284(late284)))
+third284 = layer284("s", "m", 0) + layer284("m", "r", 11 * H277, v=0.6)
+check("stack: second layer moving a third of the value → two bipartites",
+      [p["method"] for p in shapes284(third284)] == ["bipartite", "bipartite"], str(shapes284(third284)))
+busy284 = st284 + [r277("m0", "z", 0.1, 30 * H277)]
+check("stack: a middle address with another payment → medium",
+      [p["confidence"] for p in shapes284(busy284)] == ["medium"], str(shapes284(busy284)))
+before284 = layer284("m", "r", 0) + layer284("s", "m", 11 * H277)
+check("stack: the 'second' layer before the first → two bipartites, no stack",
+      [p["method"] for p in shapes284(before284)] == ["bipartite", "bipartite"], str(shapes284(before284)))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
