@@ -12,7 +12,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 Live check without keys: `trace` and `cluster --chain bch` on an input address of tx `cbe2290b…3d917c42`; look for one CashShuffle round (2019–2020) and run `detect` on it. Write the results in HANDOFF.md.
+- [x] 3.1 Live check without keys: `trace` and `cluster --chain bch` on an input address of tx `cbe2290b…3d917c42`; look for one CashShuffle round (2019–2020) and run `detect` on it. Write the results in HANDOFF.md.
 - [ ] 3.2 Docs: README (CoinJoins on Bitcoin Cash, roadmap line removed, cluster confidence), architecture (store v24, the rule), `ЛОКАЛЬНІ-ЗМІНИ.md`, `licenses-third-party/electron-cash/` (LICENSE-MIT, NOTICE: marker format only). Full checks: selftest offline with no keys, 0 failed; `openspec validate add-cashfusion-detection --strict`; `openspec validate --specs --strict`.
 
 ## Workflow follow-up
