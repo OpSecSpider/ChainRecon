@@ -294,5 +294,15 @@
       ]
     },
     "added": "2026-11-25"
+  },
+  "cr:axelar": {
+    "name": "Axelar",
+    "categories": [
+      "organization",
+      "bridge"
+    ],
+    "website": "axelar.network",
+    "source": "Axelar's deployment list (github.com/axelarnetwork/axelar-contract-deployments, axelar-chains-config/info/mainnet.json, MIT) names its Gateway, Interchain Token Service and Gas Service contracts and its XRP Ledger multisig account; the cross-chain network that runs them is Axelar (axelar.network).",
+    "added": "2026-12-03"
   }
 }

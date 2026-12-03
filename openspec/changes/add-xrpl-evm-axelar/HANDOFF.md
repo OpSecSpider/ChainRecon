@@ -14,3 +14,7 @@ Live facts (2026-12-02/03) are in proposal.md: explorer.xrplevm.org keyless (300
 
 Live: a plain native send (0x08d7…→0xc03b… 60 XRP, tx 0x196e04…5241; 0x5289…→0x36e1… 15 XRP) makes no token row; bridging out (0x16A4…f316, tx 0x94f452bd…) shows the tx value (gas only) to ITS and a 0xEeee row of the bridged 0.001 XRP to 0x0. Blockscout has no `proxy` module; `transaction gettxinfo` gives from/to/input/value.
 Code: `chains.NATIVE_TOKEN["xrplevm"]`, `spam._NATIVE_CONTRACTS`, new `axelar.py` (ITS, selectors, cap 50 with `reset`/`unasked`, `evm_tx`, `mark_coin_rows`), `etherscan.get_tx`, `cli` resets the cap per command. Selftest 296, 2507/0.
+
+## 2.1 (2026-12-03)
+
+`tools/refresh_axelar.py` (pinned commit 5f831550…, 2026-11-10) → `labels/axelar.json`: 11 addresses on 16 mapped chains (14 EVM by chainId + xrpl + solana by type; Sui, Stellar and unread EVM chains left out). ITS 0xB5FB…9e3C and Gas Service 0x2d5d…a082712 the same on all 14 EVM chains; Gateway 0xe432…8E31 on the newer chains, own Gateways on eth, avalanche, polygon, bsc. `axelar.py` loads it (`entries`, `our_chain` by axelarId, `is_axelar`, `is_its`, `xrp_token_id`). `labels.py` adds bridge labels (entity `cr:axelar`, new curated record in entities.json; chain only when one). Licence in `licenses-third-party/axelar/`. Selftest 297, 2519/0.

@@ -16,13 +16,63 @@ transactions, decodes them, and counts the extra reads against a per-command cap
 Everything decoded is untrusted text: cut, and an address is followed only when it is
 valid on its chain.
 """
+import json
+from pathlib import Path
 from typing import Dict, List, Optional
 
 ZERO = "0x0000000000000000000000000000000000000000"
 # Axelar's ITS proxy has the same address on every EVM chain it is deployed on
-# (CREATE3); the per-chain list is labels/axelar.json (decision 6).
+# (CREATE3); the per-chain list is labels/axelar.json (decision 6, the selftest keeps
+# these two in step with it).
 ITS = "0xb5fb4be02232b1bba4dc8f81dc24c26980de9e3c"
 XRPL_ACCOUNT = "rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw"
+
+_doc: Dict = {}
+
+
+def _load() -> Dict:
+    """labels/axelar.json, built by tools/refresh_axelar.py from Axelar's own list."""
+    if not _doc:
+        path = Path(__file__).parent / "labels" / "axelar.json"
+        _doc.update(json.loads(path.read_text(encoding="utf-8")))
+    return _doc
+
+
+def entries() -> List[Dict]:
+    return list(_load().get("entries", []))
+
+
+def source() -> str:
+    return _load().get("source", "")
+
+
+def fetched() -> str:
+    return _load().get("fetched", "")
+
+
+def xrp_token_id() -> str:
+    return _load().get("xrp_token_id", "")
+
+
+def our_chain(axelar_chain: str) -> Optional[str]:
+    """The ChainRecon chain for an Axelar chain name (`xrpl-evm` → `xrplevm`), or None."""
+    return _load().get("chains", {}).get(str(axelar_chain or "").strip().lower())
+
+
+def _addresses(chain: str) -> Dict[str, Dict]:
+    return {(e["address"] if chain in ("xrp", "sol") else e["address"].lower()): e
+            for e in entries() if chain in e.get("chains", [])}
+
+
+def is_axelar(address: str, chain: str) -> bool:
+    """An address in the shipped list for that chain."""
+    a = address if chain in ("xrp", "sol") else (address or "").lower()
+    return a in _addresses(chain)
+
+
+def is_its(address: str, chain: str) -> bool:
+    e = _addresses(chain).get(address if chain in ("xrp", "sol") else (address or "").lower())
+    return bool(e) and "InterchainTokenService" in e.get("contracts", [])
 
 SEL_EXECUTE = "0x49160658"              # execute(bytes32,string,string,bytes)
 SEL_TRANSFER = "0xda081c73"             # interchainTransfer(bytes32,string,bytes,uint256,bytes,uint256)

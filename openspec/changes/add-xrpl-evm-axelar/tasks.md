@@ -7,7 +7,7 @@
 
 ## 2. Axelar
 
-- [ ] 2.1 `tools/refresh_axelar.py`, `labels/axelar.json`, licence note; bridge labels on every mapped chain (decision 6). Verify: selftest — chain-name map covers every mapped chain in the file, labels with source, XRPL account labelled.
+- [x] 2.1 `tools/refresh_axelar.py`, `labels/axelar.json`, licence note; bridge labels on every mapped chain (decision 6). Verify: selftest — chain-name map covers every mapped chain in the file, labels with source, XRPL account labelled.
 - [ ] 2.2 `axelar.py`: XRPL memo decoding, `interchainTransfer` and `execute` payload decoding (decisions 7–9), with recorded answers from the live transactions in proposal.md. Verify: selftest — 12 XRP to rfmS3… → xrplevm 0xd2f6…0e14, fee 0.2, arrival 11.8; 0x94f4…87e6 → xrp rhnu1DRT…gfk; execute 0x589c…2430 → source xrpl rfFc99…WBum; unknown type not followed; bad address not followed.
 - [ ] 2.3 Trace, step trace, store (decisions 10–12): lines, findings, follow commands, `axelar_links` table (store v25), cap, `--offline`. Verify: selftest — trace lines both directions, offline reuse, cap note, store upgrade from v24.
 

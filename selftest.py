@@ -19008,6 +19008,73 @@ finally:
      ch296.USE_STORE, ch296.HISTORY_PAGES, ch296.OFFLINE, prices296.native_price) = saved296
     ax296.reset()
 
+
+section("297. Axelar's own list as bridge labels on every mapped chain (add-xrpl-evm-axelar 2.1)")
+from chainrecon import axelar as ax297, config as cfg297, chains as ch297
+from chainrecon.labels import labels as lab297
+import importlib.util as ilu297
+doc297 = ax297._load()
+check("the shipped list names its source (Axelar's mainnet.json at a pinned commit, MIT) and fetch date",
+      "axelar-contract-deployments/blob/5f831550e98e13d95590a600445e4c65b3d6a055" in ax297.source()
+      and "(MIT)" in ax297.source() and ax297.fetched() == "2026-12-03")
+check("every Axelar chain in it maps to a ChainRecon chain, and each mapped chain is one ChainRecon reads",
+      all(v in ch297.ALL_CHAINS for v in doc297["chains"].values()) and len(doc297["chains"]) == 16
+      and ax297.our_chain("xrpl-evm") == "xrplevm" and ax297.our_chain("xrpl") == "xrp"
+      and ax297.our_chain("Ethereum") == "eth" and ax297.our_chain("binance") == "bsc"
+      and ax297.our_chain("sui") is None, str(doc297["chains"]))
+check("the EVM chains in it are exactly those ChainRecon reads that Axelar names (by chainId)",
+      sorted(v for v in doc297["chains"].values() if v not in ("xrp", "sol")) == sorted(
+          ["arbitrum", "avalanche", "base", "berachain", "bsc", "celo", "eth", "hyperevm", "linea", "mantle",
+           "monad", "optimism", "polygon", "xrplevm"]))
+check("ITS is one address on every mapped EVM chain, the one axelar.ITS holds",
+      [e["address"].lower() for e in ax297.entries() if "InterchainTokenService" in e["contracts"]
+       and e["chains"] != ["xrp"] and e["chains"] != ["sol"]] == [ax297.ITS]
+      and ax297.is_its(ax297.ITS.upper().replace("0X", "0x"), "xrplevm") and ax297.is_its(ax297.ITS, "eth"))
+check("the XRP Ledger account is Gateway and ITS, as axelar.XRPL_ACCOUNT holds",
+      ax297.is_its(ax297.XRPL_ACCOUNT, "xrp") and ax297.is_axelar(ax297.XRPL_ACCOUNT, "xrp")
+      and not ax297.is_axelar(ax297.XRPL_ACCOUNT.lower(), "xrp"))
+check("Gateways differ on the older chains (Ethereum 0x4F44…, BNB 0x304a…), and are only Axelar there",
+      ax297.is_axelar("0x4F4495243837681061C4743b74B3eEdf548D56A5", "eth")
+      and not ax297.is_axelar("0x4F4495243837681061C4743b74B3eEdf548D56A5", "bsc")
+      and ax297.is_axelar("0x304acf330bbe08d1e512eefaa92f6a57871fd895", "bsc"))
+check("XRP's ITS token id is kept", ax297.xrp_token_id() == "0xba5a21ca88ef6bba2bfff5088994f90e1077e2a1cc3dcc38bd261f00fce2824f")
+lab297._KNOWN.clear()
+its297 = lab297.lookup("0xB5FB4BE02232B1bBA4dC8f81dc24C26980dE9e3C") or {}
+check("labels why: ITS is a bridge \"Axelar ITS\", entity Axelar, self-published, source and chains named",
+      its297.get("name") == "Axelar ITS" and its297.get("type") == "bridge"
+      and (its297.get("entity") or {}).get("id") == "cr:axelar" and its297.get("source_kind") == "self-published"
+      and "mainnet.json" in its297.get("source", "") and "xrplevm" in its297.get("source", ""), str(its297))
+xr297 = lab297.lookup("rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw") or {}
+check("Axelar's XRP Ledger account is labelled as the Axelar bridge on xrp",
+      xr297.get("name") == "Axelar (XRP Ledger multisig)" and xr297.get("type") == "bridge" and xr297.get("chain") == "xrp",
+      str(xr297))
+gas297 = lab297.lookup("0x2d5d7d31F671F86C782533cc367F14109a082712") or {}
+check("the Gas Service is a bridge label too", gas297.get("name") == "Axelar Gas Service" and gas297.get("type") == "bridge")
+spec297 = ilu297.spec_from_file_location("refresh_axelar297", str(Path(__file__).parent / "tools" / "refresh_axelar.py"))
+tool297 = ilu297.module_from_spec(spec297); spec297.loader.exec_module(tool297)
+fake297 = {"chains": {
+    "ethereum": {"axelarId": "Ethereum", "chainId": 1, "chainType": "evm",
+                 "contracts": {"AxelarGateway": {"address": "0x" + "11" * 20},
+                               "InterchainTokenService": {"address": "0x" + "22" * 20}}},
+    "xrpl-evm": {"axelarId": "xrpl-evm", "chainId": 1440000, "chainType": "evm",
+                 "contracts": {"InterchainTokenService": {"address": "0x" + "22" * 20},
+                               "XRP": {"tokenId": "0xABC"}}},
+    "sui": {"axelarId": "sui", "chainType": "sui", "contracts": {"AxelarGateway": {"address": "0x" + "33" * 32}}},
+    "fantom": {"axelarId": "fantom", "chainId": 250, "chainType": "evm",
+               "contracts": {"AxelarGateway": {"address": "0x" + "44" * 20}}},
+    "xrpl": {"axelarId": "xrpl", "chainType": "xrpl",
+             "contracts": {"AxelarGateway": {"address": "rXXX"}, "InterchainTokenService": {"address": "rXXX"}}}}}
+built297 = tool297.build(fake297, "abc", "2026-12-03")
+check("refresh_axelar: chains mapped by chainId (EVM) or type (XRPL); unread chains (Sui, Fantom) left out; "
+      "one ITS entry across chains; the XRPL account named as multisig",
+      built297["chains"] == {"ethereum": "eth", "xrpl-evm": "xrplevm", "xrpl": "xrp"}
+      and [e["chains"] for e in built297["entries"] if e["address"] == "0x" + "22" * 20] == [["eth", "xrplevm"]]
+      and [e["name"] for e in built297["entries"] if e["address"] == "rXXX"] == ["Axelar (XRP Ledger multisig)"]
+      and built297["xrp_token_id"] == "0xabc" and "blob/abc/" in built297["source"], json.dumps(built297)[:400])
+check("the Axelar licence and notice are shipped",
+      (Path(__file__).parent / "licenses-third-party" / "axelar" / "LICENSE-MIT").exists()
+      and "No code is copied" in (Path(__file__).parent / "licenses-third-party" / "axelar" / "NOTICE").read_text())
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
