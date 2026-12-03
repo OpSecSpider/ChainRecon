@@ -576,7 +576,7 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
         # A CoinJoin round is many owners mixing, not payments between them: its
         # rows keep their values (balances still reconcile) but carry kind
         # "coinjoin", which every counterparty view skips (spec coinjoin-detection).
-        cj = coinjoin.detect(tx) if chain == "btc" else None
+        cj = coinjoin.detect(tx, chain)
         mark = {"kind": "coinjoin", "coinjoin": cj["protocol"], "confidence": cj["confidence"],
                 "denomination": cj["denomination"]} if cj else {}
         start = len(rows)
@@ -662,7 +662,8 @@ def co_inputs(address: str, chain: str = "btc", max_txs: Optional[int] = None) -
     together with other addresses.
 
     Returns {"links": [{"txid", "inputs" (other distinct input addresses),
-    "wide" (≥ WIDE_INPUTS distinct inputs), "coinjoin" (protocol or None; Bitcoin only)}],
+    "wide" (≥ WIDE_INPUTS distinct inputs), "coinjoin" (protocol or None; Bitcoin and
+    Bitcoin Cash only)}],
     "txs" (transactions read), "cut" (the history may be longer than what was read)}.
     """
     depth = max_txs or CLUSTER_DEPTH[_net(chain)["api"]]
@@ -673,7 +674,7 @@ def co_inputs(address: str, chain: str = "btc", max_txs: Optional[int] = None) -
         ins = list(dict.fromkeys(_in_addrs(tx)))
         if address not in ins or len(ins) < 2:
             continue
-        cj = coinjoin.detect(tx) if chain == "btc" else None
+        cj = coinjoin.detect(tx, chain)
         links.append({"txid": tx.get("txid") or "", "inputs": [a for a in ins if a != address],
                       "wide": len(ins) >= WIDE_INPUTS, "coinjoin": cj["protocol"] if cj else None})
     return {"links": links, "txs": len(txs), "cut": len(txs) >= depth}
@@ -684,8 +685,8 @@ def cluster(address: str, chain: str = "btc") -> Tuple[List[tuple], int]:
 
     Returns ([(address, times_seen_together)], coinjoins_skipped) — likely the
     same owner's wallets. A CoinJoin round's inputs belong to many owners by
-    design, so on Bitcoin recognised rounds link nothing and are counted
-    instead (spec coinjoin-detection). Litecoin and Dogecoin are not checked.
+    design, so on Bitcoin and Bitcoin Cash recognised rounds link nothing and are
+    counted instead (spec coinjoin-detection). Litecoin and Dogecoin are not checked.
     """
     peers: Dict[str, int] = {}
     skipped = 0

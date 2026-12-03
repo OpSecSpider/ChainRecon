@@ -18,10 +18,11 @@ def coinjoin_steps(address, chain, asset=None, direction="out"):
     """Where this address's funds entered (out) or came out of (in) CoinJoin rounds.
 
     One entry per protocol: {protocol, name, confidence, denominations (sats),
-    value, tx_count, txids}. Bitcoin's own coin only; read from the same
-    transfers `flows` reads, so no extra request (design.md decision 4).
+    value, tx_count, txids}. The chain's own coin on Bitcoin and Bitcoin Cash
+    only; read from the same transfers `flows` reads, so no extra request
+    (design.md decision 4; add-cashfusion-detection).
     """
-    if chain != "btc" or asset is not None:
+    if chain not in ("btc", "bch") or asset is not None:
         return []
     from chainrecon import chains
     me = chains.norm_addr(address, chain)

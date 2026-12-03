@@ -6,6 +6,7 @@ Branch `feat/cashfusion-detection` off main 35e646c. One commit per task, not pu
 
 - Owner said "Так, починай" 2026-12-02.
 - 1.1 `coinjoin.detect(tx, chain)`: `cashfusion` rule (script exactly 39 bytes `6a0446555a0020…`, value 0, ≥ 2 inputs), bch tries cashfusion then equal-output, Wasabi/Whirlpool btc only; `_from_haskoin` keeps `pkscript` as `scriptpubkey` on OP_RETURN outputs; fixture `tools/fixtures/cashfusion/cbe2290b….json` (raw Haskoin); selftest 291.
+- 1.2 `transfers`, `co_inputs`, `cluster` call `detect(tx, chain)` on every chain (None off btc/bch); `trace.coinjoin_steps` opened to bch; selftest 292 (rows, verify, trace, --offline, cluster).
 - Found in 1.1: a CashShuffle round where each player spends one coin is likely missed by `equal-output` (that input alone covers equal + change); design Risks updated, spec scenario fixed to the shape the rule does catch.
 
 ## Facts checked while proposing (2026-12-02)
