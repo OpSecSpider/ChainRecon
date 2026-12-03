@@ -326,8 +326,8 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   `bitcoin.norm`, the CLI (a wrapper on every command taking `address` and `chain`)
   and the web (`webapp.canon` before each `validate`) apply it, as do `canonical` and
   `label_key` for labels. `render.shorten` drops the prefix in shortened forms.
-  Clusters: 25 reads, confidence `medium` (CashFusion not detected); CoinJoin rules
-  stay Bitcoin-only. THORChain: `BCH` in its chain map and `UTXO_MEMO_CHAINS`;
+  Clusters: 25 reads, confidence by the Bitcoin rule; CoinJoins: `cashfusion` and
+  `equal-output` (see CoinJoin below). THORChain: `BCH` in its chain map and `UTXO_MEMO_CHAINS`;
   Midgard's unprefixed BCH addresses become CashAddr in `_leg`. Labels: OFAC ticker
   BCH, TagPack/OpenSanctions currency BCH, OKX network BCH, wallet-attribution
   `bitcoin-cash`, Binance PoR BCH (42 of 42 with history, 2026-12-01); `bch` is last
@@ -465,6 +465,17 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   rounds and `cli cluster` says how many. No label, no risk, coordinators included.
   Fixtures: `tools/fixtures/coinjoin/` (real rounds and listed false positives,
   Esplora shape), refreshed by hand with `tools/refresh_coinjoin_fixtures.py`.
+- **CoinJoin on Bitcoin Cash** (add-cashfusion-detection). `detect(tx, chain)`:
+  on `bch` first `cashfusion` — at least two inputs and an output of value 0 whose
+  script is exactly 39 bytes `6a 04 46555a00 20 <32 bytes>` (Electron Cash's
+  `FUSE_ID` and session hash; MIT, format only, `licenses-third-party/electron-cash/`),
+  confidence `high`, no denomination — then `equal-output`. Wasabi and Whirlpool are
+  `btc` only; `ltc`/`doge` return None. `_from_haskoin` keeps an OP_RETURN's
+  `pkscript` as `scriptpubkey`, since the data alone loses the push lengths.
+  `transfers`, `co_inputs`, `cluster` and `trace.coinjoin_steps` run on bch as on
+  btc; `cluster._confidence` and the cluster note treat bch like btc. Store v24
+  re-reads bch rows and drops bch common-input clusters (not seeded ones). Fixture:
+  `tools/fixtures/cashfusion/` (raw Haskoin).
 
 - **Where a Bitcoin trail leaves the chain.** `bitcoin.transfers` (btc only, not
   Litecoin or Dogecoin) asks `bitcoin.dead_end(address, txs)` once per address and

@@ -9,6 +9,8 @@ Branch `feat/cashfusion-detection` off main 35e646c. One commit per task, not pu
 - 1.2 `transfers`, `co_inputs`, `cluster` call `detect(tx, chain)` on every chain (None off btc/bch); `trace.coinjoin_steps` opened to bch; selftest 292 (rows, verify, trace, --offline, cluster).
 - 2.1 `cluster._confidence` and `render.coinjoin_cluster_note` treat bch like btc; old section-268 check narrowed to the read cap; selftest 293.
 - 2.2 store v24 drops bch transfers/fetched and bch common-input clusters without `seed_entity` (members too); section 290 version check relaxed to >= 23; selftest 294.
+- 3.1 live check (below).
+- 3.2 docs: README (BCH CoinJoins, cluster confidence, roadmap now names the CashShuffle gap), architecture (CoinJoin on Bitcoin Cash, store v24), ЛОКАЛЬНІ-ЗМІНИ, `licenses-third-party/electron-cash/` (LICENSE-MIT, NOTICE). selftest 2478/0 without keys, validate --strict, specs 32/32. All tasks done; next: archive, merge, push on the owner's word.
 - Found in 1.1: a CashShuffle round where each player spends one coin is likely missed by `equal-output` (that input alone covers equal + change); design Risks updated, spec scenario fixed to the shape the rule does catch.
 
 ## Facts checked while proposing (2026-12-02)

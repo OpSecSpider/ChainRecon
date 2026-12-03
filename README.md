@@ -601,7 +601,13 @@ under one memo every time).
   478,558 (1 August 2017); `profile` says when transfers read are that old.
   Spends to old pay-to-pubkey outputs have no address, so such a wallet does not
   reconcile in `verify`, as on Bitcoin.
-- **Not detected:** CashFusion and other CoinJoins, so clusters are `medium`.
+- **CoinJoins.** A CashFusion round is recognised by the marker every fusion
+  writes (an OP_RETURN starting `FUZ\0`, then the 32-byte session hash):
+  CoinJoin `cashfusion`, confidence `high`. Equal-amount joins match the generic
+  `equal-output` rule (`medium`). A trace stops at the round ("CoinJoin
+  (CashFusion, 1 tx) — trail obscured"), a cluster skips its inputs, and nothing
+  gets a label or risk from it. A CashShuffle round where each player spends one
+  coin is probably not recognised.
   **Not read:** CashTokens; an output carrying tokens counts with its BCH value.
 - **THORChain** pools BCH: a BCH deposit with a swap memo and a payout to BCH
   are THORChain's record, with `chainrecon trace bitcoincash:… --chain bch`.
@@ -755,11 +761,11 @@ chainrecon store clusters                            # stored clusters
   DEX or bridge is kept but not read: co-spending with an exchange wallet makes the
   address the exchange's), "over 2,000 addresses — probably a service's wallet",
   or a member's history longer than what was read.
-- **Confidence.** `high` on Bitcoin when every link came from a transaction with
-  fewer than 20 input addresses; `medium` when a link came from a wider transaction
-  that is not a recognised CoinJoin, and always on Litecoin, Dogecoin and Bitcoin
-  Cash (CoinJoins, CashFusion included, are not detected there). Recognised
-  CoinJoin rounds link nothing.
+- **Confidence.** `high` on Bitcoin and Bitcoin Cash when every link came from a
+  transaction with fewer than 20 input addresses; `medium` when a link came from a
+  wider transaction that is not a recognised CoinJoin, and always on Litecoin and
+  Dogecoin (CoinJoins are not detected there). Recognised CoinJoin rounds
+  (CashFusion included) link nothing.
 - **A lead, not proof.** One wrong link — a PayJoin (indistinguishable on chain),
   an unrecognised CoinJoin, a shared custodial wallet — joins two owners, and the
   closure spreads it; every member shows the transaction that linked it so a
@@ -1724,7 +1730,8 @@ openspec/          # specs and change history
   the flow-pattern detector; the files are on Kaggle behind a login and are
   downloaded by hand. IBM's `random` shape (a chain of fresh wallets) is not
   named: every trace path already shows it.
-- CashFusion detection on Bitcoin Cash, if cases need it.
+- CashShuffle rounds on Bitcoin Cash where each player spends one coin (the
+  generic equal-output rule leaves them out); needs a live round to check against.
 - More chains: Gnosis (Etherscan wants a paid plan, and its
   Blockscout instance now redirects there — waits for an optional Blockscout
   key). On XRP: the XRPL EVM sidechain and Axelar bridges.
