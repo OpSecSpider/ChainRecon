@@ -3,7 +3,7 @@
 ## 1. Parsing
 
 - [x] 1.1 `_from_blockcypher` marks the coinbase input (`output_index` −1) as `is_coinbase` with its script; `coinbase_pool` takes the chain and matches payout addresses on Bitcoin only. Verify: selftest with fixtures of a Dogecoin coinbase (BlockCypher shape, tx `ac7f36d3…`), a Bitcoin Cash coinbase (Haskoin shape, tx `4755fd97…`, tag "Rabid Pool") and a Litecoin coinbase (Esplora shape) whose tag is in the stored pools.
-- [ ] 1.2 `transfers()` makes coinbase rows on ltc, doge and bch; store v22 re-reads their rows. Verify: selftest on rows, `verify` totals of the fixtures, funder "newly mined coins", profile "Block rewards" line, upgrade from v21 keeps btc rows, offline round-trip.
+- [x] 1.2 `transfers()` makes coinbase rows on ltc, doge and bch; store v22 re-reads their rows. Verify: selftest on rows, `verify` totals of the fixtures, funder "newly mined coins", profile "Block rewards" line, upgrade from v21 keeps btc rows, offline round-trip.
 
 ## 2. Checks and docs
 

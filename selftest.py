@@ -17692,7 +17692,7 @@ try:
     ver276 = c276.execute("PRAGMA user_version").fetchone()[0]
     c276.close()
     check("v20 → v21: btc, ltc, bch, doge rows and fetch records dropped, others kept",
-          left276 == ["eth", "tron"] and fet276 == ["eth"] and ver276 == 21, str((left276, fet276, ver276)))
+          left276 == ["eth", "tron"] and fet276 == ["eth"] and ver276 >= 21, str((left276, fet276, ver276)))
     store276.DB_PATH = dir276 / "new.sqlite"
     bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
     bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H274 if address == ME274 else []
@@ -18320,6 +18320,85 @@ check("a payout address names a pool on Bitcoin only: the same text on Litecoin 
       and btc286.coinbase_pool(LTC_ADDR286, POOLS286, chain="btc") == "F2Pool")
 check("Bitcoin by default: payout-address match unchanged (section 232)",
       btc286.coinbase_pool(PAYOUT232, POOLS232) == "BlockFills")
+
+section("287. Block rewards on Litecoin, Dogecoin and Bitcoin Cash: rows, verify, funder, profile, --offline, store v22 (add-utxo-block-rewards 1.2)")
+import sqlite3 as sqlite287
+from chainrecon.labels import bulk as bulk287
+from chainrecon import store as store287, prices as prices287
+import chainrecon.cli as cli287
+dir287 = pathlib229.Path(tempfile.mkdtemp())
+real287 = (bulk287.DB_PATH, bulk287.HIDDEN_PATH, btc286.raw_txs, btc286.transfers, btc286.stats, btc286.balance,
+           btc286.change, store287.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices287.native_price)
+bulk287.DB_PATH, bulk287.HIDDEN_PATH = dir287 / "bulk_labels.sqlite", dir287 / "hidden_labels.json"
+bulk287._reset()
+# the BCH miner later spends 1 BCH of its reward to another address
+BCH_PAY287 = btc286._from_haskoin({
+    "txid": "77" * 32, "time": 1796240000, "block": {"height": 980010, "position": 3}, "fee": 1000,
+    "inputs": [{"txid": BCH_CB286["txid"], "output": 0, "sigscript": "", "pkscript": "76a9", "value": 309455851,
+                "address": BCH_MINER286}],
+    "outputs": [{"address": "bitcoincash:qrtrtv77m8y9m0ljfughee6zj33pgmv4hccyecmpht", "value": 100000000,
+                 "pkscript": "76a9"},
+                {"address": BCH_MINER286, "value": 209454851, "pkscript": "76a9"}]})
+H287 = {"bch": [BCH_PAY287, BCH_CB286], "doge": [DOGE_CB286], "ltc": [LTC_TAG286]}
+try:
+    bulk287.replace_dataset({"dataset": "mempool-mining-pools", "title": "t", "source": "s", "source_kind": "community",
+                             "url": "", "licence": "MIT", "imported_at": "2026-12-02"}, [], pools=POOLS286)
+    btc286.transfers, btc286.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    btc286.raw_txs = lambda address, max_txs=500, chain="btc": H287.get(chain, [])
+    got287 = {c: [(r["from"], r["to"], round(r["value"], 8), r.get("kind"), r.get("pool"))
+                  for r in btc286.transfers(m, chain=c) if r.get("kind") == "coinbase"]
+              for c, m in (("bch", BCH_MINER286), ("doge", DOGE_MINER286), ("ltc", LTC_MINER286))}
+    check("one block-reward row per chain from `coinbase`, with its value and pool (tag only; Dogecoin unknown)",
+          got287 == {"bch": [("coinbase", BCH_MINER286, 3.09455851, "coinbase", "Rabid Pool")],
+                     "doge": [("coinbase", DOGE_MINER286, 10003.12380031, "coinbase", "")],
+                     "ltc": [("coinbase", LTC_MINER286, 6.25, "coinbase", "F2Pool")]}, str(got287))
+    btc286.stats = lambda address, chain="btc": {"received": 5.18910702, "sent": 3.09455851, "balance": 2.09454851,
+                                                 "tx_count": 2, "funded_outputs": 2}
+    btc286.balance = lambda address, chain="btc": 2.09454851
+    prices287.native_price = lambda chain: None
+    store287.DB_PATH = dir287 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    ver287 = __import__("chainrecon.verify", fromlist=["x"]).reconcile(BCH_MINER286, "bch")
+    check("verify on Bitcoin Cash counts the block reward as received and reconciles (was off by 3.09455851)",
+          ver287["status"] == "verified" and abs(ver287["computed_received"] - 3.09455851) < 1e-8
+          and abs(ver287["chain_received"] - 5.18910702) < 1e-8,
+          str({k: ver287.get(k) for k in ("status", "computed_received", "chain_received", "computed_sent", "notes")}))
+    fun287 = run279(["funder", BCH_MINER286, "--chain", "bch"])
+    check("funder on Bitcoin Cash: newly mined coins with the pool, no funder address",
+          "newly mined coins (block reward, Rabid Pool)" in fun287 and "funded by" not in fun287, fun287)
+    prof287 = run279(["profile", BCH_MINER286, "--chain", "bch"])
+    check("profile on Bitcoin Cash lists the block reward by pool and no counterparty named coinbase",
+          "Block reward (Rabid Pool): 1, total 3.09455851 BCH" in prof287
+          and " coinbase " not in f" {prof287} ".replace("Block reward", ""), prof287[-700:])
+    profd287 = run279(["profile", DOGE_MINER286, "--chain", "doge"])
+    check("profile on Dogecoin shows an unknown miner's block reward",
+          "Block reward (unknown miner): 1, total 10003.12380031 DOGE" in profd287, profd287[-600:])
+    chains.OFFLINE = True
+    off287 = [(r.get("kind"), r.get("pool")) for r in chains.transfers(BCH_MINER286, "bch") if r.get("kind")]
+    chains.OFFLINE = False
+    check("--offline reads the stored Bitcoin Cash block reward with its pool",
+          off287 == [("coinbase", "Rabid Pool")], str(off287))
+    store287.DB_PATH = dir287 / "v21.sqlite"
+    store287._conn().close()
+    c287 = sqlite287.connect(store287.DB_PATH)
+    c287.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) VALUES (?,?,?,?,?,?,?,?)",
+                     [(f"k{c}", c, "h", "a", "b", 1.0, "X", 5) for c in ("btc", "ltc", "bch", "doge", "eth")])
+    c287.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES (?,?,?,?,?,?)",
+                     [(c, "a", "", 1_800_000_000, 1, 1) for c in ("btc", "ltc", "bch", "doge", "eth")])
+    c287.execute("PRAGMA user_version=21")
+    c287.commit(); c287.close()
+    store287._conn().close()
+    c287 = sqlite287.connect(store287.DB_PATH)
+    left287 = sorted(r[0] for r in c287.execute("SELECT chain FROM transfers"))
+    fet287 = sorted(r[0] for r in c287.execute("SELECT chain FROM fetched"))
+    v287 = c287.execute("PRAGMA user_version").fetchone()[0]
+    c287.close()
+    check("v21 → v22: ltc, bch, doge rows and fetch records dropped; btc and others kept",
+          left287 == ["btc", "eth"] and fet287 == ["btc", "eth"] and v287 == 22, str((left287, fet287, v287)))
+finally:
+    (bulk287.DB_PATH, bulk287.HIDDEN_PATH, btc286.raw_txs, btc286.transfers, btc286.stats, btc286.balance,
+     btc286.change, store287.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices287.native_price) = real287
+    bulk287._reset()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

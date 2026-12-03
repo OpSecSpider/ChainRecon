@@ -582,14 +582,15 @@ def transfers(address: str, limit: int = 1000, chain: str = "btc") -> List[Dict]
         # and the fee are taken over the whole transaction (spec script-outputs)
         ins = list(_in_pairs(tx))
         outs = list(_out_pairs(tx))
-        if chain == "btc" and is_coinbase(tx):
+        if is_coinbase(tx):
             # newly mined coins: no sender, so one row from the sentinel `coinbase`
-            # with the pool that mined it (spec mining-pools); never a counterparty
+            # with the pool that mined it (spec mining-pools), on every UTXO chain
+            # (add-utxo-block-rewards); never a counterparty
             mine_out = sum(v for a, v in outs if a == me)
             if mine_out > 0:
                 rows.append({"from": "coinbase", "to": me, "value": mine_out, "timestamp": ts,
                              "hash": h, "symbol": sym, "kind": "coinbase",
-                             "pool": coinbase_pool(tx)})
+                             "pool": coinbase_pool(tx, chain=chain)})
             if len(rows) >= limit:
                 break
             continue
