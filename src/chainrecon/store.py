@@ -363,6 +363,14 @@ def _conn() -> sqlite3.Connection:
         c.execute("DELETE FROM fetched WHERE chain IN ('btc','ltc','bch','doge')")
         c.execute("PRAGMA user_version=21")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 22:
+        # Coinbase rows on Litecoin, Dogecoin and Bitcoin Cash (add-utxo-block-rewards):
+        # rows stored before never held block rewards, so those histories are read
+        # again; Bitcoin has had them since version 19 and is kept
+        c.execute("DELETE FROM transfers WHERE chain IN ('ltc','bch','doge')")
+        c.execute("DELETE FROM fetched WHERE chain IN ('ltc','bch','doge')")
+        c.execute("PRAGMA user_version=22")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
 

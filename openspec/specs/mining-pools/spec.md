@@ -1,7 +1,7 @@
 # mining-pools Specification
 
 ## Purpose
-Mining pools from mempool's community list and the block rewards they explain: `update-labels` stores pool payout addresses as weak `miner` labels and the pools' coinbase tags; a Bitcoin coinbase transaction paying an address is shown as a block reward naming its pool (tag compared as literal text, else payout address), counts in balances and `verify`, and is never a counterparty, graph node, cluster member or funder.
+Mining pools from mempool's community list and the block rewards they explain: `update-labels` stores pool payout addresses as weak `miner` labels and the pools' coinbase tags; a coinbase transaction on Bitcoin, Litecoin, Dogecoin or Bitcoin Cash paying an address is shown as a block reward naming its pool (tag compared as literal text, else, on Bitcoin only, payout address), counts in balances and `verify`, and is never a counterparty, graph node, cluster member or funder.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ Mining pools from mempool's community list and the block rewards they explain: `
 - **THEN** the previous pools and labels stay and the update line shows the error
 
 ### Requirement: Coinbase transactions are shown on Bitcoin
-A Bitcoin coinbase transaction that pays the address SHALL appear in its transfers as an incoming row with `from` `coinbase`, `kind` `coinbase`, the value paid to the address, and `pool` naming the pool whose coinbase tag occurs in the coinbase script, else the pool one of whose payout addresses the transaction pays, else empty. Tags SHALL be compared as literal text, case-insensitively, never as patterns.
+A coinbase transaction on Bitcoin, Litecoin, Dogecoin or Bitcoin Cash paying the address SHALL appear in its transfers as an incoming row: `from` `coinbase`, `kind` `coinbase`, the value paid to the address, and `pool` naming the pool whose coinbase tag occurs in the coinbase script, else (on Bitcoin only) the pool one of whose payout addresses the transaction pays, else empty. Tags SHALL be compared as literal text, case-insensitively, never as patterns.
 
 #### Scenario: Block reward tagged by its pool
 - **WHEN** an address received an output of a coinbase transaction whose script contains `/BlockfillsPool/` and the pools are stored
@@ -41,7 +41,19 @@ A Bitcoin coinbase transaction that pays the address SHALL appear in its transfe
 
 #### Scenario: History stored by an earlier version
 - **WHEN** a store written before this change is opened
-- **THEN** its Bitcoin rows are read again from the network on next use, and rows of other chains are kept
+- **THEN** its Litecoin, Dogecoin and Bitcoin Cash rows are read again from the network on next use, and rows of other chains are kept
+
+#### Scenario: Bitcoin Cash block reward
+- **WHEN** `chainrecon verify bitcoincash:qpsjfuc0kk2rl87psshthfn8c4p8kml0lczcghr586 --chain bch` runs and the address was paid 3.09455851 BCH by coinbase tx `4755fd97…`
+- **THEN** its transfers hold a "Block reward" row of 3.09455851 BCH and the received total reconciles with the chain
+
+#### Scenario: Dogecoin coinbase from BlockCypher
+- **WHEN** BlockCypher returns a transaction whose input has `output_index` −1 and no address
+- **THEN** it is read as a coinbase transaction and the address it pays gets a "Block reward" row, not a payment from a script
+
+#### Scenario: Payout address on another chain
+- **WHEN** a Litecoin coinbase transaction carries no known tag and pays an address equal in text to a Bitcoin pool's payout address
+- **THEN** the row's pool is empty
 
 ### Requirement: Coinbase rows are not payments
 Coinbase rows SHALL count in balances, in the local store and in the `GET /api/transfers` JSON (with `kind` `coinbase` and `pool`), and SHALL NOT make `coinbase` a counterparty, a trace or graph node, a cluster member or a funder. Funder search SHALL report newly mined coins with the pool when the earliest incoming row is a coinbase row.
