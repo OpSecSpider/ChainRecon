@@ -18271,6 +18271,56 @@ try:
 finally:
     case281.CASES_DIR, chains.transfers = saved285b
 
+section("286. Coinbase transactions on Litecoin, Dogecoin and Bitcoin Cash: parsing and pool by tag (add-utxo-block-rewards 1.1)")
+from chainrecon.fetchers import bitcoin as btc286
+DOGE_MINER286 = "DTZSTXecLmSXpRGSfht4tAMyqra1wsL7xb"
+BCH_MINER286 = "bitcoincash:qpsjfuc0kk2rl87psshthfn8c4p8kml0lczcghr586"
+LTC_MINER286 = "ltc1qminerminerminerminerminerminerm0abcd"
+POOLS286 = [{"id": 1, "name": "Rabid Pool", "tags": ["Rabid Pool"], "addresses": []},
+            {"id": 2, "name": "F2Pool", "tags": ["/f2pool/"], "addresses": [LTC_MINER286]},
+            {"id": 3, "name": "BlockFills", "tags": ["/BlockfillsPool/"], "addresses": [POOL_A]}]
+# BlockCypher, Dogecoin block 6,482,132 (tx ac7f36d3…, read 2026-12-02): the coinbase input has
+# output_index -1, no address and no value; the script holds the height only (merge mining)
+DOGE_CB286 = btc286._from_blockcypher({
+    "hash": "ac7f36d3853cf42cad54d4130d77f0a6aea7d5885c9d95fc764db7dddcd0ae6e", "block_height": 6482132,
+    "confirmed": "2026-12-02T18:10:41.461Z",
+    "inputs": [{"output_index": -1, "script": "03d4e8620101", "sequence": 4294967295, "script_type": "empty",
+                "age": 6482132}],
+    "outputs": [{"addresses": [DOGE_MINER286], "value": 1000312380031, "script_type": "pay-to-pubkey-hash"}]})
+check("BlockCypher: an input with output_index -1 is a coinbase input with its script",
+      btc286.is_coinbase(DOGE_CB286) and DOGE_CB286["vin"][0] == {"is_coinbase": True, "scriptsig": "03d4e8620101",
+                                                                    "prevout": None}, str(DOGE_CB286["vin"]))
+check("BlockCypher: an ordinary input is still read with its address and value",
+      not btc286.is_coinbase(bc33) and bc33["vin"][0]["prevout"]["value"] == 300_000_000)
+check("Dogecoin coinbase without a tag (merge-mined: height only) names no pool",
+      btc286.coinbase_pool(DOGE_CB286, POOLS286, chain="doge") == "")
+# Haskoin, Bitcoin Cash block 979,999 (tx 4755fd97…, read 2026-12-02)
+BCH_CB286 = btc286._from_haskoin({
+    "txid": "4755fd97a900bd58a7352259b9c1316ed8d49f7eb0634b8acdd7d0c58ae91794", "time": 1796235406,
+    "block": {"height": 979999, "position": 0}, "fee": 0,
+    "inputs": [{"coinbase": True, "txid": "00" * 32, "output": 4294967295,
+                "sigscript": "031ff40e10526162696420506f6f6c20534f4c4f0003144b45", "pkscript": None,
+                "value": None, "address": None}],
+    "outputs": [{"address": BCH_MINER286, "value": 309455851,
+                 "pkscript": "76a9146124f30fb5943f9fc1842ebba667c5427b6feffe88ac"},
+                {"address": None, "value": 0, "pkscript": "6a0e90a7b18cf03d02001d5b00000000"},
+                {"address": "bitcoincash:qrtrtv77m8y9m0ljfughee6zj33pgmv4hccyecmpht", "value": 3125816,
+                 "pkscript": "76a914d635b3ded9c85dbff24f117ce7429462146d95be88ac"}]})
+check("Haskoin: the Bitcoin Cash coinbase is recognised and named by its tag 'Rabid Pool'",
+      btc286.is_coinbase(BCH_CB286) and btc286.coinbase_pool(BCH_CB286, POOLS286, chain="bch") == "Rabid Pool")
+LTC_TAG286 = {"txid": "4d311fb76e06b89a0ffb0dd1bc2fa80d8b10f624b65ff44b8393cb2c345777e8",
+              "status": {"block_time": 1796235000},
+              "vin": [{"is_coinbase": True, "scriptsig": "\x03\x01\x02/F2Pool/ ltc".encode().hex(), "prevout": None}],
+              "vout": [{"scriptpubkey_address": LTC_MINER286, "value": 625000000}]}
+LTC_ADDR286 = {**LTC_TAG286, "vin": [{"is_coinbase": True, "scriptsig": "no tag".encode().hex(), "prevout": None}]}
+check("Esplora (Litecoin): the coinbase is named by its tag, case-insensitively",
+      btc286.coinbase_pool(LTC_TAG286, POOLS286, chain="ltc") == "F2Pool")
+check("a payout address names a pool on Bitcoin only: the same text on Litecoin names none",
+      btc286.coinbase_pool(LTC_ADDR286, POOLS286, chain="ltc") == ""
+      and btc286.coinbase_pool(LTC_ADDR286, POOLS286, chain="btc") == "F2Pool")
+check("Bitcoin by default: payout-address match unchanged (section 232)",
+      btc286.coinbase_pool(PAYOUT232, POOLS232) == "BlockFills")
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

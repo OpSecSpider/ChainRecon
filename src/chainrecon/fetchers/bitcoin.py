@@ -160,13 +160,20 @@ def _from_blockcypher(tx: dict) -> dict:
     return {
         "txid": tx.get("hash", ""),
         "status": {"block_time": _bc_time(tx)},
-        "vin": [{"prevout": {"scriptpubkey_address": first(i.get("addresses")),
-                             "value": i.get("output_value") or 0,
-                             **({} if first(i.get("addresses")) else
-                                {"scriptpubkey_type": _bc_type(i.get("script_type"))})}}
-                for i in tx.get("inputs") or []],
+        "vin": [_bc_in(i, first) for i in tx.get("inputs") or []],
         "vout": [_bc_out(o, first) for o in tx.get("outputs") or []],
     }
+
+
+def _bc_in(i: dict, first) -> dict:
+    """One BlockCypher input. A coinbase input (newly mined coins) has `output_index`
+    -1 and no address or value; it is marked as Esplora marks it, with its script,
+    so the block reward and its pool tag are read (spec mining-pools)."""
+    if i.get("output_index") == -1:
+        return {"is_coinbase": True, "scriptsig": i.get("script") or "", "prevout": None}
+    addr = first(i.get("addresses"))
+    return {"prevout": {"scriptpubkey_address": addr, "value": i.get("output_value") or 0,
+                        **({} if addr else {"scriptpubkey_type": _bc_type(i.get("script_type"))})}}
 
 
 # BlockCypher's script types of entries it gives no address for (spec script-outputs).
@@ -399,12 +406,13 @@ def _script_text(hexstr: str) -> str:
     return "".join(chr(b) for b in raw if 32 <= b < 127)
 
 
-def coinbase_pool(tx: dict, pools: Optional[List[dict]] = None) -> str:
+def coinbase_pool(tx: dict, pools: Optional[List[dict]] = None, chain: str = "btc") -> str:
     """The pool that mined a coinbase transaction (add-bitcoinheist-and-mining-pools
     decision 4): first a pool whose tag occurs in the coinbase script, compared as
     literal text, case-insensitively — tags are untrusted and never compiled as
-    patterns — then a pool one of whose payout addresses the transaction pays;
-    '' when neither."""
+    patterns — then, on Bitcoin only, a pool one of whose payout addresses the
+    transaction pays (the list's addresses are Bitcoin's; add-utxo-block-rewards
+    decision 3); '' when neither."""
     if pools is None:
         from chainrecon.labels import bulk
         try:
@@ -417,6 +425,8 @@ def coinbase_pool(tx: dict, pools: Optional[List[dict]] = None) -> str:
     for p in pools:
         if any(tag and str(tag).lower() in script for tag in p.get("tags") or []):
             return p["name"]
+    if chain != "btc":
+        return ""
     paid = {a.lower() for a, _ in _out_pairs(tx, scripts=False)}
     for p in pools:
         if any(str(a).lower() in paid for a in p.get("addresses") or []):
