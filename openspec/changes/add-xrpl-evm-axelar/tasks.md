@@ -14,7 +14,7 @@
 ## 3. Checks and docs
 
 - [x] 3.1 Live check: `profile`, `trace`, `tokens`, `verify` on 0xD2F6…0e14 (`xrplevm`), `trace` on rfFc99…WBum (`xrp`) through Axelar, `trace` on 0x16A4…f316 (`xrplevm`) to the XRP Ledger. Verify: numbers in HANDOFF.md.
-- [ ] 3.2 Docs: `README.md` (chain table, Axelar section, roadmap line removed), `openspec/docs/architecture.md` (hosts, store v25, Axelar), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: chain, host, rules named.
+- [x] 3.2 Docs: `README.md` (chain table, Axelar section, roadmap line removed), `openspec/docs/architecture.md` (hosts, store v25, Axelar), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: chain, host, rules named.
 - [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-xrpl-evm-axelar --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up

@@ -35,3 +35,7 @@ Fixtures in `tools/fixtures/axelar/` (XRPL `tx` 99FA7EA4… and 9257CEBF…, Blo
 - `trace 0x16A4…f316 --chain xrplevm`: 149 hashes into ITS (a bot); first run printed one line per transfer → grouped now: "Axelar, 50 transfers: 0.05 XRP (gas paid 32.89 XRP) → rhnu1DRT…gfk on the XRP Ledger", "99 Axelar transfers not looked up: over this command's cap of 50 … running it again reads the next 50". Older ones went to Solana (receiver as 32 bytes → now base58) and Base. ~47 s for 50 `gettxinfo` reads.
 - `trace rhnu1DRT…gfk --chain xrp --direction in`: 406 payouts from Axelar's account; reading each with `tx` hit xrplcluster's quota (waits of 73 s). Fixed: `xrpl._row` hands entries touching Axelar's account to `axelar.note_xrpl`, which keeps and stores the leg from the memos already in the history entry; `tx` is read only for histories stored before.
 - Legend line names Axelar. Selftest 300 (balance RPC, Cosmos note, grouping, base58, legs from the history read), 2558/0. Specs: network-access split (balance requirement), axelar-bridge grouping + Cosmos note requirements; design decision 13.
+
+## 3.2 (2026-12-03)
+
+README: API-keys and chain tables (XRPL EVM row), bridges paragraph (Axelar labels; XRPL EVM bank mints), new section "Axelar (XRP Ledger ↔ XRPL EVM and other chains)", limitation on the Cosmos side, roadmap (XRPL EVM/Axelar line replaced by IBC + Axelarscan follow-ups), project layout. architecture.md: XRPL EVM bullet, KEYLESS_EVM_APIS, chain table row, Axelar paragraph, store v25. ЛОКАЛЬНІ-ЗМІНИ.md section.
