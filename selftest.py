@@ -18582,6 +18582,81 @@ finally:
     (tron290.native_page, tron290._get, store290.DB_PATH, chains.USE_STORE, chains.OFFLINE) = real290
     tc288.reset()
 
+# ---------------------------------------------------------------- add-cashfusion-detection
+section("291. CashFusion rounds on Bitcoin Cash by their FUZ marker; equal-output on bch; Bitcoin rules unchanged (add-cashfusion-detection 1.1)")
+import json as json291
+from pathlib import Path as Path291
+from chainrecon import coinjoin as cj291
+from chainrecon.fetchers import bitcoin as btc291
+FX291 = Path291(__file__).resolve().parent / "tools" / "fixtures" / "cashfusion"
+# Haskoin, Bitcoin Cash block 822,373 (read 2026-12-02): 63 P2PKH inputs, 80 outputs, output 0
+# `OP_RETURN 04 FUZ\0 20 <session hash>` with value 0, no two outputs of the same amount
+RAW291 = json291.loads((FX291 / "cbe2290bc89db7c2264cd0fac6bb8c55de527e13c65be74eb8cf3acf3d917c42.json")
+                       .read_text(encoding="utf-8"))
+FUSION291 = btc291._from_haskoin(RAW291)
+got291 = cj291.detect(FUSION291, chain="bch")
+check("Haskoin keeps the raw OP_RETURN script as scriptpubkey next to its data",
+      FUSION291["vout"][0]["scriptpubkey"].startswith("6a0446555a0020")
+      and FUSION291["vout"][0]["scriptpubkey_asm"].startswith("OP_RETURN 46555a00"), str(FUSION291["vout"][0]))
+check("real fusion cbe2290b…: protocol cashfusion, confidence high, no denomination, 63 in / 80 out",
+      got291 == {"protocol": "cashfusion", "confidence": "high", "denomination": None, "equal_outputs": 0,
+                 "inputs": 63, "outputs": 80}, str(got291))
+check("CashFusion has a name for case files and traces", cj291.name("cashfusion") == "CashFusion")
+check("no two outputs are equal, so equal-output alone would miss it",
+      len({o["value"] for o in FUSION291["vout"]}) == 80)
+
+
+def fusion291(**change):
+    """The real round with output 0 swapped for another script or value."""
+    raw = json291.loads(json291.dumps(RAW291))
+    raw["outputs"][0].update(change)
+    return btc291._from_haskoin(raw)
+
+
+HASH291 = RAW291["outputs"][0]["pkscript"][14:]
+check("a 33-byte push after FUZ\\0 is not the marker",
+      cj291.detect(fusion291(pkscript="6a0446555a0021" + HASH291 + "00"), chain="bch") is None)
+check("another 4-byte prefix (FUZ\\1) is not the marker",
+      cj291.detect(fusion291(pkscript="6a0446555a0120" + HASH291), chain="bch") is None)
+check("the marker in an output of value above 0 is not a round",
+      cj291.detect(fusion291(value=1000), chain="bch") is None)
+one291 = dict(FUSION291, vin=FUSION291["vin"][:1])
+check("one input with the marker is not a round", cj291.detect(one291, chain="bch") is None)
+check("the same transaction read as Bitcoin, Litecoin or Dogecoin is not a CashFusion round",
+      all((cj291.detect(FUSION291, chain=c) or {}).get("protocol") != "cashfusion" for c in ("btc", "ltc", "doge")))
+
+# invented CashShuffle-like round: five players with two coins each, one equal output and one change each
+EQ291 = 100_000_000
+ins291 = [{"address": f"bitcoincash:qplayer{i}", "value": 60_000_000, "pkscript": "76a914" + f"{i:02d}" * 20 + "88ac"}
+          for i in range(5) for _ in range(2)]
+outs291 = ([{"address": f"bitcoincash:qmixed{i}", "value": EQ291, "pkscript": "76a914" + f"{i + 10:02d}" * 20 + "88ac"}
+            for i in range(5)]
+           + [{"address": f"bitcoincash:qchange{i}", "value": 19_990_000 - i * 1000,
+               "pkscript": "76a914" + f"{i + 20:02d}" * 20 + "88ac"} for i in range(5)])
+SHUFFLE291 = btc291._from_haskoin({"txid": "ab" * 32, "time": 1560000000, "block": {"height": 590000},
+                                   "inputs": ins291, "outputs": outs291})
+sh291 = cj291.detect(SHUFFLE291, chain="bch")
+check("equal-output on Bitcoin Cash: ten inputs of five players, five equal outputs, five changes → medium",
+      sh291 is not None and sh291["protocol"] == "equal-output" and sh291["confidence"] == "medium"
+      and sh291["denomination"] == EQ291 and sh291["equal_outputs"] == 5, str(sh291))
+single291 = btc291._from_haskoin({"txid": "cd" * 32, "time": 1560000000, "block": {"height": 590000},
+                                  "inputs": [dict(ins291[0], value=120_000_000)], "outputs": outs291[:3]})
+check("one payer paying three equal amounts on Bitcoin Cash is not a round",
+      cj291.detect(single291, chain="bch") is None)
+# a Whirlpool-shaped transaction on Bitcoin Cash: the Bitcoin-only rules are not tried there
+WP291 = {"txid": "ef" * 32, "status": {"block_height": 800000},
+         "vin": [{"prevout": {"scriptpubkey": f"0014{i:02d}" + "00" * 19, "scriptpubkey_type": "v0_p2wpkh",
+                              "value": 1_000_000 + 1000 * i}} for i in range(5)],
+         "vout": [{"scriptpubkey": f"0014{i + 10:02d}" + "00" * 19, "scriptpubkey_type": "v0_p2wpkh",
+                   "value": 1_000_000} for i in range(5)]}
+check("Bitcoin: a Whirlpool shape is still whirlpool (default chain unchanged)",
+      (cj291.detect(WP291) or {}).get("protocol") == "whirlpool")
+check("Bitcoin Cash: the same shape is not called whirlpool (Bitcoin-only rule)",
+      (cj291.detect(WP291, chain="bch") or {}).get("protocol") != "whirlpool")
+check("a Bitcoin round is no CashFusion even with the marker bytes: the rule is Bitcoin Cash's own",
+      (cj291.detect(dict(WP291, vout=WP291["vout"] + [{"scriptpubkey": RAW291["outputs"][0]["pkscript"],
+                                                        "value": 0}])) or {}).get("protocol") != "cashfusion")
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

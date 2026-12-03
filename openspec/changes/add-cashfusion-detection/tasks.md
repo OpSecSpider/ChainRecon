@@ -2,7 +2,7 @@
 
 ## 1. Detection
 
-- [ ] 1.1 `coinjoin.detect(tx, chain="btc")`: protocol `cashfusion` ("CashFusion", confidence `high`, no denomination) for an output of value 0 with script exactly `6a0446555a0020` + 32 bytes and at least two inputs; on `bch` try `cashfusion`, then `equal-output`; Wasabi and Whirlpool stay `btc` only. `_from_haskoin` keeps `pkscript` as `scriptpubkey` on OP_RETURN outputs. Verify: selftest with a fixture of tx `cbe2290b…3d917c42` in Haskoin shape (recognised), the same with a 33-byte push, a `FUZ\1` prefix or a valued marker output (not recognised), a CashShuffle-like equal-output fixture on bch (`equal-output`), and every existing Bitcoin fixture unchanged.
+- [x] 1.1 `coinjoin.detect(tx, chain="btc")`: protocol `cashfusion` ("CashFusion", confidence `high`, no denomination) for an output of value 0 with script exactly `6a0446555a0020` + 32 bytes and at least two inputs; on `bch` try `cashfusion`, then `equal-output`; Wasabi and Whirlpool stay `btc` only. `_from_haskoin` keeps `pkscript` as `scriptpubkey` on OP_RETURN outputs. Verify: selftest with a fixture of tx `cbe2290b…3d917c42` in Haskoin shape (recognised), the same with a 33-byte push, a `FUZ\1` prefix or a valued marker output (not recognised), a CashShuffle-like equal-output fixture on bch (`equal-output`), and every existing Bitcoin fixture unchanged.
 - [ ] 1.2 `fetchers/bitcoin.py`: `transfers`, `co_inputs` and `cluster` call `detect` on `bch` too; rows of a fusion carry `kind` `coinjoin`, protocol `cashfusion`, confidence `high`. Verify: selftest on transfers (rows marked, `verify` still reconciles), trace (terminal step "CoinJoin (CashFusion, 1 tx)") and cluster (round skipped and counted) over bch fixtures.
 
 ## 2. Clusters and store

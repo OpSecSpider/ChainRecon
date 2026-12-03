@@ -12,7 +12,7 @@ ChainRecon SHALL check every Bitcoin Cash transaction it reads against `cashfusi
 - **THEN** it is not recognised as a CashFusion round
 
 #### Scenario: Equal-output round on Bitcoin Cash
-- **WHEN** a Bitcoin Cash transaction without the marker has five inputs from five addresses, five equal outputs and five change outputs, and no input could pay an equal output and a change output by itself
+- **WHEN** a Bitcoin Cash transaction without the marker has ten inputs from five addresses, five equal outputs and five change outputs of different amounts, and no input could pay an equal output and a change output by itself
 - **THEN** it is recognised as a CoinJoin with protocol `equal-output` and confidence `medium`
 
 #### Scenario: Trace reaches a fusion

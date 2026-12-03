@@ -267,6 +267,8 @@ def _from_haskoin(tx: dict) -> dict:
         if data is not None:
             out["scriptpubkey_type"] = "op_return"
             out["scriptpubkey_asm"] = "OP_RETURN " + data
+            # the raw script too: the CashFusion marker is told by its push lengths
+            out["scriptpubkey"] = o.get("pkscript") or ""
         elif not o.get("address"):
             out["scriptpubkey_type"] = _script_type(o.get("pkscript") or "")
         vout.append(out)
