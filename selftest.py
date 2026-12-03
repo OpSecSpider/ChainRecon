@@ -18075,6 +18075,57 @@ check("web: pattern banner and tooltip lines, escaped; cleared on a new investig
       and "PATTERNS=[]; renderPatterns();\n  if(mode()==='step')" in html282 and "journal=J; PATTERNS=[]; renderPatterns();" in html282)
 check("web: saved file leaves patterns out", "patterns:undefined" in html282)
 
+section("283. Bipartite blocks among a graph's transfers (add-bipartite-stack-patterns 1.1)")
+
+
+def bp283(rows, **kw):
+    return [p for p in pat277.detect(rows, graph=True, **kw)["patterns"] if p["method"] == "bipartite"]
+
+
+full283 = [r277(f"s{i}", f"r{j}", 1.0, (i * 3 + j) * H277) for i in range(3) for j in range(3)]
+b283 = bp283(full283)
+check("bipartite: 3 senders each pay the same 3 recipients in 9 h → one block, 9 payments, medium",
+      len(b283) == 1 and b283[0]["senders"] == ["s0", "s1", "s2"] and b283[0]["recipients"] == ["r0", "r1", "r2"]
+      and b283[0]["payments"] == 9 and b283[0]["degree"] == 9 and b283[0]["confidence"] == "medium"
+      and b283[0]["centre"] is None and b283[0]["value"] == 9.0 and heur277.is_heuristic(b283[0]), str(b283))
+check("bipartite: line, rule and description",
+      pat277.line(b283[0]).startswith("bipartite: 3 senders → 3 recipients, 9 payments in 8 h, 9 ETH")
+      and "[heuristic: bipartite]" in pat277.line(b283[0]) and "24 h" in b283[0]["rule"]
+      and "one party" in pat277.describe(b283[0]), pat277.line(b283[0]))
+check("bipartite is graph-only", not [p for p in pat277.detect(full283)["patterns"] if p["method"] == "bipartite"])
+gap283 = [r277(f"s{i}", f"r{j}", 1.0, (i * 4 + j) * H277) for i in range(4) for j in range(4)
+          if (i, j) not in ((0, 3), (3, 0))]
+g283 = bp283(gap283)
+check("bipartite: 4 × 4 with two missing payments → one block, low",
+      len(g283) == 1 and len(g283[0]["senders"]) == 4 and len(g283[0]["recipients"]) == 4
+      and g283[0]["degree"] == 14 and g283[0]["confidence"] == "low", str(g283))
+fans283 = [r277("c", f"m{i}", 1.0, i * H277) for i in range(5)] + [r277(f"n{i}", "d", 1.0, i * H277) for i in range(5)]
+check("fan-out next to fan-in is not a block", bp283(fans283) == [])
+check("scatter-gather is not a block", bp283(sg278) == [])
+slow283 = [r277(f"s{i}", f"r{j}", 1.0, (i * 3 + j) * 6 * H277) for i in range(3) for j in range(3)]
+check("bipartite: the 9 payments spread over 48 h (6 h apart) with no 24 h holding a block → nothing", bp283(slow283) == [])
+two283 = [r277(f"s{i}", f"r{j}", 1.0, (i * 2 + j) * H277) for i in range(3) for j in range(2)]
+check("bipartite: 3 senders × 2 recipients → nothing", bp283(two283) == [])
+mix283 = [dict(r, symbol="USDT") if r["from"] == "s2" else r for r in full283]
+check("bipartite: symbols never mixed (one sender in USDT) → nothing", bp283(mix283) == [])
+ex283 = full283 + [r277(f"s{i}", "X", 1.0, 9 * H277 + i) for i in range(3)]
+dx283 = pat277.detect([r for r in ex283 if r["to"] != "r2"], graph=True, is_service=lambda a: a == "X")
+check("bipartite: block that needs an exchange among its recipients → nothing, exchange counted",
+      not [p for p in dx283["patterns"] if p["method"] == "bipartite"] and dx283["services"] == ["X"], str(dx283))
+kx283 = bp283(ex283, is_service=lambda a: a == "X")
+check("bipartite: exchange taken out, the rest still a block", len(kx283) == 1 and "X" not in kx283[0]["members"], str(kx283))
+mutual283 = full283 + [r277(f"r{j}", f"s{i}", 1.0, 9 * H277 + i * 3 + j) for i in range(3) for j in range(3)]
+check("bipartite: members paying each other back are not one block",
+      all(not (set(p["senders"]) & set(p["recipients"])) for p in bp283(mutual283)), str(bp283(mutual283)))
+rep283 = full283 + [dict(r, timestamp=r["timestamp"] + 3 * 86400, hash=r["hash"] + "-b") for r in full283]
+check("bipartite: the same block three days later → two results", len(bp283(rep283)) == 2, str(bp283(rep283)))
+real_max283 = pat277.MAX_STEPS
+try:
+    pat277.MAX_STEPS = 3
+    check("bipartite search over its step limit → cut", pat277.detect(full283, graph=True)["cut"] is True)
+finally:
+    pat277.MAX_STEPS = real_max283
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

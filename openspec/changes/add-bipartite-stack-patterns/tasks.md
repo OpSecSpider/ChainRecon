@@ -2,7 +2,7 @@
 
 ## 1. Detector
 
-- [ ] 1.1 `patterns.py`: `bipartite` with `graph=True` — 24-hour windows, services removed and counted, (2,2)-core pruning, components with ≥ 3 per side, both-side addresses dropped, overlap dedupe, confidence, step budget (design decisions 1, 3, 4); `RULES`, `line`, `heuristics.METHODS`. Verify: selftest section — 3 × 3 complete block found `medium`; 4 × 4 with two missing edges found `low`; fan-out next to fan-in not a block; scatter-gather not a block; block spread over 30 hours not found; block through a labelled exchange not found and counted; symbols not mixed; step limit sets `cut`.
+- [x] 1.1 `patterns.py`: `bipartite` with `graph=True` — 24-hour windows, services removed and counted, (2,2)-core pruning, components with ≥ 3 per side, both-side addresses dropped, overlap dedupe, confidence, step budget (design decisions 1, 3, 4); `RULES`, `line`, `heuristics.METHODS`. Verify: selftest section — 3 × 3 complete block found `medium`; 4 × 4 with two missing edges found `low`; fan-out next to fan-in not a block; scatter-gather not a block; block spread over 30 hours not found; block through a labelled exchange not found and counted; symbols not mixed; step limit sets `cut`.
 - [ ] 1.2 `stack` (decisions 2, 5): two blocks through ≥ 3 shared middle addresses within 24 hours and ≥ half the value, reported instead of the two bipartites; `high` when the middle is exclusive. Verify: selftest — stack found and its two bipartites not listed; second layer 30 hours late gives two bipartites; second layer moving a third of the value gives two bipartites; exclusive middle gives `high`.
 
 ## 2. Where it shows
