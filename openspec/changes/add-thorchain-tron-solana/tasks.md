@@ -8,7 +8,7 @@
 
 ## 2. Checks and docs
 
-- [ ] 2.1 Live check: trace a Tron depositor (`TY49waT8…`, USDT → TRX), a Solana depositor (`Cz879r4G…`, SOL → BNB) and the receiving side of a Solana payout (`F3W3YfRE…`, `--direction in`); each shows THORChain's record with the other leg. Results in HANDOFF.md.
+- [x] 2.1 Live check: trace a Tron depositor (`TY49waT8…`, USDT → TRX), a Solana depositor (`Cz879r4G…`, SOL → BNB) and the receiving side of a Solana payout (`F3W3YfRE…`, `--direction in`); each shows THORChain's record with the other leg. Results in HANDOFF.md.
 - [ ] 2.2 Docs: README (THORChain on Tron and Solana, vault list and how to refresh it, Limits line removed), architecture (store v23, vault list), `ЛОКАЛЬНІ-ЗМІНИ.md`. Full checks: selftest offline with no keys, 0 failed; `openspec validate add-thorchain-tron-solana --strict`; `openspec validate --specs --strict`; reference cases unchanged.
 
 ## Workflow follow-up
