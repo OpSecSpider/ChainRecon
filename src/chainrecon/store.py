@@ -371,6 +371,16 @@ def _conn() -> sqlite3.Connection:
         c.execute("DELETE FROM fetched WHERE chain IN ('ltc','bch','doge')")
         c.execute("PRAGMA user_version=22")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 23:
+        # THORChain memos on Tron and Solana (add-thorchain-tron-solana): native Tron rows
+        # and Solana rows stored before carry no memo and no mark, so they are read again;
+        # Tron TRC-20 rows are kept (their marks come with the native read)
+        c.execute("DELETE FROM transfers WHERE chain='tron' AND (contract IS NULL OR contract='')")
+        c.execute("DELETE FROM fetched WHERE chain='tron' AND asset=''")
+        c.execute("DELETE FROM transfers WHERE chain='sol'")
+        c.execute("DELETE FROM fetched WHERE chain='sol'")
+        c.execute("PRAGMA user_version=23")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
 
@@ -770,6 +780,21 @@ def thorchain_mark(chain: str, tx_hash: str) -> Optional[str]:
     except sqlite3.Error:
         return None
     return row[0] if row else None
+
+
+def thorchain_mark_put(chain: str, tx_hash: str, kind: str) -> None:
+    """Store one mark that came with no row (a Tron USDT call's memo, a memo read for a
+    TRC-20 row from a THORChain vault; add-thorchain-tron-solana)."""
+    try:
+        c = _conn()
+        try:
+            c.execute("INSERT OR REPLACE INTO thorchain_marks(chain,tx_hash,kind) VALUES (?,?,?)",
+                      (chain, tx_hash, kind))
+            c.commit()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        pass
 
 
 def thorchain_unmarked(chain: str, address: str) -> bool:

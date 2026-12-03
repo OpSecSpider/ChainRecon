@@ -4,7 +4,7 @@
 
 - [x] 1.1 `thorchain.py`: `MEMO_CHAINS` gains `tron` and `sol`; `midgard_txid(hash, chain)` keeps Solana signatures as they are; `labels/thorchain_vaults.json` (Tron and Solana asgard vaults from THORNode, source and date) with a loader and "THORChain: Vault" labels. Verify: selftest on hash spelling (hex upper, base58 unchanged), vault loading, labels.
 - [x] 1.2 `fetchers/solana.py`: `spl-memo` text marks the transaction's SOL rows (`memo`, `thorchain`). Verify: selftest with fixtures of deposit `N5Q6iYGB…` (`=:s:…`) and payout `5sJo7T33…` (`OUT:C62CAB3F…`); unrelated memo gives no mark.
-- [ ] 1.3 `fetchers/tron.py` and `chains.py`: memo from `raw_data.data` for every native item; TRX rows carry the mark, other items write mark-only entries; `tron.memo(hash)` via `gettransactionbyid` for incoming TRC-20 rows from a shipped vault, within `--max-swaps`; store v23 re-reads tron native and sol rows. Verify: selftest with fixtures of `e5733b35…` (TRX deposit), `6018bb0b…` (USDT deposit by TriggerSmartContract), `ee4ea4f0…` (TRX payout) and a USDT payout from `TNkwNyP1…`; offline round-trip; upgrade from v22 keeps TRC-20 rows.
+- [x] 1.3 `fetchers/tron.py` and `chains.py`: memo from `raw_data.data` for every native item; TRX rows carry the mark, other items write mark-only entries; `tron.memo(hash)` via `gettransactionbyid` for incoming TRC-20 rows from a shipped vault, within `--max-swaps`; store v23 re-reads tron native and sol rows. Verify: selftest with fixtures of `e5733b35…` (TRX deposit), `6018bb0b…` (USDT deposit by TriggerSmartContract), `ee4ea4f0…` (TRX payout) and a USDT payout from `TNkwNyP1…`; offline round-trip; upgrade from v22 keeps TRC-20 rows.
 
 ## 2. Checks and docs
 

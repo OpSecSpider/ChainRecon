@@ -17692,7 +17692,7 @@ try:
     ver276 = c276.execute("PRAGMA user_version").fetchone()[0]
     c276.close()
     check("v20 → v21: btc, ltc, bch, doge rows and fetch records dropped, others kept",
-          left276 == ["eth", "tron"] and fet276 == ["eth"] and ver276 >= 21, str((left276, fet276, ver276)))
+          "eth" in left276 and not set(left276) & {"btc", "ltc", "bch", "doge"} and fet276 == ["eth"] and ver276 >= 21, str((left276, fet276, ver276)))
     store276.DB_PATH = dir276 / "new.sqlite"
     bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
     bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H274 if address == ME274 else []
@@ -18394,7 +18394,7 @@ try:
     v287 = c287.execute("PRAGMA user_version").fetchone()[0]
     c287.close()
     check("v21 → v22: ltc, bch, doge rows and fetch records dropped; btc and others kept",
-          left287 == ["btc", "eth"] and fet287 == ["btc", "eth"] and v287 == 22, str((left287, fet287, v287)))
+          left287 == ["btc", "eth"] and fet287 == ["btc", "eth"] and v287 >= 22, str((left287, fet287, v287)))
 finally:
     (bulk287.DB_PATH, bulk287.HIDDEN_PATH, btc286.raw_txs, btc286.transfers, btc286.stats, btc286.balance,
      btc286.change, store287.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices287.native_price) = real287
@@ -18478,6 +18478,109 @@ plain289["transaction"]["message"]["instructions"] = [i for i in plain289["trans
                                                       if i.get("program") != "spl-memo"]
 check("a transaction without spl-memo gives rows without memo",
       all("memo" not in r for r in sol289._parse_tx(SOL_SIG288, plain289)))
+
+section("290. Tron: THORChain memos from raw_data.data, USDT calls marked, USDT payouts from a vault read once, --offline, store v23 (add-thorchain-tron-solana 1.3)")
+import sqlite3 as sqlite290
+import tempfile as tempfile290
+from chainrecon.fetchers import tron as tron290
+from chainrecon import store as store290
+def fx290(name):
+    return json288.loads((FIX289 / name).read_text(encoding="utf-8"))
+trx_dep290, usdt_dep290, trx_out290 = fx290("tron-e5733b35.json"), fx290("tron-6018bb0b.json"), fx290("tron-ee4ea4f0.json")
+r290 = tron290.trx_row(trx_dep290)
+check("TRX deposit e5733b35…: the row carries the memo and is marked deposit",
+      r290 and r290["thorchain"] == "deposit" and r290["memo"].startswith("=:TRON.USDT:TQhTdTdxdgyFa5GMaAfJ4GE7Uatg4ymCwH")
+      and r290["from"] == "TQhTdTdxdgyFa5GMaAfJ4GE7Uatg4ymCwH" and tc288.is_vault(r290["to"], "tron"), str(r290)[:300])
+check("USDT deposit 6018bb0b…: the contract call makes no TRX row but its memo marks the hash",
+      tron290.trx_row(usdt_dep290) is None
+      and tron290.item_mark(usdt_dep290) == ("6018bb0baddc5bfb3694b923995a2bb53c97eb666099f955cd0f3beef8318610", "deposit"))
+o290 = tron290.trx_row(trx_out290)
+check("TRX payout ee4ea4f0…: marked payout to TY49…",
+      o290 and o290["thorchain"] == "payout" and o290["to"] == "TY49waT8C8mmy8Ag4xVKMWqBonjUhgxqii"
+      and o290["memo"].startswith("OUT:6018BB0B"), str(o290)[:300])
+check("a note that is not text or not THORChain's gives no mark",
+      tron290.memo_text({"raw_data": {"data": "ff00fe"}}) == "" and tron290.item_mark({"txID": "ab", "raw_data": {"data": "68656c6c6f"}}) is None
+      and tron290.memo_text({"raw_data": {}}) == "")
+cd290 = usdt_dep290["raw_data"]["contract"][0]["parameter"]["value"]["data"]
+USDT_VAULT290 = tron290.hex_to_base58("41" + cd290[8 + 24:8 + 64])
+USDT290 = "tr7nhqjekqxgtci8q8zy4pl8otszgjlj6t"
+ME290 = "TY49waT8C8mmy8Ag4xVKMWqBonjUhgxqii"
+dep_row290 = {"from": ME290, "to": USDT_VAULT290, "value": 2049.0964, "timestamp": 1796276500,
+              "hash": "6018bb0baddc5bfb3694b923995a2bb53c97eb666099f955cd0f3beef8318610", "symbol": "USDT", "contract": USDT290}
+pay290 = tron290.trc20_row(fx290("trc20-2aa69e89.json"))
+RCV290 = "TRmSZRaMAqLEevAdGwo3R43bRBXamWR5bd"
+dir290 = Path288(tempfile290.mkdtemp())
+real290 = (tron290.native_page, tron290._get, store290.DB_PATH, chains.USE_STORE, chains.OFFLINE)
+calls290 = []
+def fake_get290(path, params=None, timeout=30):
+    calls290.append((path, dict(params or {})))
+    if path == "/wallet/gettransactionbyid":
+        return fx290("tron-2aa69e89.json") if params["value"].startswith("2aa69e89") else {}
+    return {"data": []}
+try:
+    store290.DB_PATH = dir290 / "t.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    tron290._get = fake_get290
+    tron290.native_page = lambda address, **kw: ([trx_dep290, usdt_dep290, trx_out290], None)
+    tc288.reset()
+    nat290, _ = chains._tron_native(ME290, 50)
+    check("the native read of TY49… gives the TRX payout row and notes the USDT call's mark",
+          [r["hash"][:8] for r in nat290 if r["to"] == ME290] == ["ee4ea4f0"]
+          and tc288._marks.get(("tron", dep_row290["hash"])) == "deposit", str(nat290)[:200])
+    check("the USDT row of that hash is a THORChain deposit, with no request to TronGrid",
+          tc288.row_kind(dep_row290, "tron", ME290) == "deposit" and not calls290, str(calls290))
+    check("the mark is in the store too", store290.thorchain_mark("tron", dep_row290["hash"]) == "deposit")
+    check("the TRC-20 fixture is a USDT transfer from the shipped vault TNkwNyP1…",
+          pay290 and pay290["from"] == "TNkwNyP15SMzRiaa14HKH5H4ScYt61toky" and pay290["to"] == RCV290
+          and pay290["contract"] == USDT290, str(pay290))
+    tc288.reset()
+    k290 = tc288.row_kind(pay290, "tron", RCV290)
+    check("USDT payout 2aa69e89…: one gettransactionbyid for its hash, memo OUT: → payout",
+          k290 == "payout" and calls290 == [("/wallet/gettransactionbyid", {"value": pay290["hash"]})], str((k290, calls290)))
+    calls290.clear()
+    check("asked once: the second look uses the noted mark",
+          tc288.row_kind(pay290, "tron", RCV290) == "payout" and not calls290)
+    stranger290 = dict(pay290, **{"from": "TQhTdTdxdgyFa5GMaAfJ4GE7Uatg4ymCwH", "hash": "cd" * 32})
+    check("a USDT transfer from an address not in the vault list causes no request",
+          tc288.row_kind(stranger290, "tron", RCV290) is None and not calls290, str(calls290))
+    novault290 = dict(pay290, hash="ef" * 32)
+    check("a vault transfer TronGrid does not know is left unmarked and not stored",
+          tc288.row_kind(novault290, "tron", RCV290) is None and store290.thorchain_mark("tron", "ef" * 32) is None)
+    tc288.reset(0)
+    calls290.clear()
+    capped290 = dict(pay290, hash="aa" * 32)
+    check("past --max-swaps no memo is read and the cap note counts it",
+          tc288.row_kind(capped290, "tron", RCV290) is None and not calls290 and tc288.unasked() == 1)
+    tc288.reset()
+    chains.OFFLINE = True
+    check("--offline: the stored mark of the USDT payout is found, nothing is asked",
+          tc288.row_kind(pay290, "tron", RCV290) == "payout" and not calls290)
+    check("--offline: an unread vault transfer is not asked about",
+          tc288.row_kind(dict(pay290, hash="bb" * 32), "tron", RCV290) is None and not calls290)
+    chains.OFFLINE = False
+    store290.DB_PATH = dir290 / "v22.sqlite"
+    store290._conn().close()
+    c290 = sqlite290.connect(store290.DB_PATH)
+    c290.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,contract,ts) VALUES (?,?,?,?,?,?,?,?,?)",
+                     [("a", "tron", "h", "x", "y", 1.0, "TRX", None, 5), ("b", "tron", "h2", "x", "y", 1.0, "USDT", USDT290, 5),
+                      ("c", "sol", "s", "x", "y", 1.0, "SOL", None, 5), ("d", "sol", "s2", "x", "y", 1.0, "SPL", "mint", 5),
+                      ("e", "eth", "e", "x", "y", 1.0, "ETH", None, 5)])
+    c290.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES (?,?,?,?,?,?)",
+                     [("tron", "x", "", 1, 1, 1), ("tron", "x", USDT290, 1, 1, 1), ("sol", "x", "", 1, 1, 1),
+                      ("sol", "x", "*", 1, 1, 1), ("eth", "x", "", 1, 1, 1)])
+    c290.execute("PRAGMA user_version=22")
+    c290.commit(); c290.close()
+    store290._conn().close()
+    c290 = sqlite290.connect(store290.DB_PATH)
+    left290 = sorted(r[0] for r in c290.execute("SELECT id FROM transfers"))
+    fet290 = sorted((r[0], r[1]) for r in c290.execute("SELECT chain, asset FROM fetched"))
+    v290 = c290.execute("PRAGMA user_version").fetchone()[0]
+    c290.close()
+    check("v22 → v23: native tron and all sol rows and records dropped; TRC-20 and other chains kept",
+          left290 == ["b", "e"] and fet290 == [("eth", ""), ("tron", USDT290)] and v290 == 23, str((left290, fet290, v290)))
+finally:
+    (tron290.native_page, tron290._get, store290.DB_PATH, chains.USE_STORE, chains.OFFLINE) = real290
+    tc288.reset()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

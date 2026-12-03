@@ -124,9 +124,50 @@ def trx_row(tx: Dict) -> Optional[Dict]:
         return None
     if amt <= 0:
         return None
-    return {"from": frm, "to": to, "value": amt,
-            "timestamp": int((tx.get("block_timestamp") or 0) / 1000),
-            "hash": tx.get("txID", ""), "symbol": "TRX"}
+    row = {"from": frm, "to": to, "value": amt,
+           "timestamp": int((tx.get("block_timestamp") or 0) / 1000),
+           "hash": tx.get("txID", ""), "symbol": "TRX"}
+    memo = memo_text(tx)
+    if memo:
+        from chainrecon import thorchain          # a swap in or out of THORChain (add-thorchain-tron-solana)
+        row["memo"] = memo
+        kind = thorchain.memo_kind(memo)
+        if kind:
+            row["thorchain"] = kind
+    return row
+
+
+def memo_text(tx: Dict) -> str:
+    """The transaction's note (`raw_data.data`, hex) as text cut to 200 characters; ''
+    when there is none or it is not text. THORChain writes its memos there."""
+    try:
+        raw = bytes.fromhex(str((tx.get("raw_data") or {}).get("data") or ""))
+    except (ValueError, AttributeError):
+        return ""
+    text = " ".join(raw.decode("utf-8", errors="replace").split())
+    if not text or "\ufffd" in text:
+        return ""
+    return text[:200]
+
+
+def item_mark(tx: Dict) -> Optional[Tuple[str, str]]:
+    """(tx hash, deposit|payout|other) for any `/transactions` item whose note is a
+    THORChain memo — also a USDT call, which makes no TRX row; else None."""
+    memo = memo_text(tx)
+    if not memo or not tx.get("txID"):
+        return None
+    from chainrecon import thorchain
+    kind = thorchain.memo_kind(memo)
+    return (str(tx["txID"]).lower(), kind) if kind else None
+
+
+def tx_memo(tx_hash: str) -> Optional[str]:
+    """The note of one transaction, read with TronGrid's gettransactionbyid ('' when it
+    has none); None when TronGrid does not know the hash. Only the hash is sent."""
+    d = _get("/wallet/gettransactionbyid", {"value": (tx_hash or "").lower()})
+    if not isinstance(d, dict) or not d.get("raw_data"):
+        return None
+    return memo_text(d)
 
 
 def native_page(address: str, *, fingerprint: Optional[str] = None,
