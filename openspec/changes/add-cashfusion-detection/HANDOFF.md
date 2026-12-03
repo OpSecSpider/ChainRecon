@@ -1,0 +1,13 @@
+# Handoff — add-cashfusion-detection
+
+Branch `feat/cashfusion-detection` off main 35e646c. One commit per task, not pushed.
+
+## State
+
+- Proposal written; waiting for the owner's go-ahead before task 1.1.
+
+## Facts checked while proposing (2026-12-02)
+
+- Marker source: Electron Cash (MIT) `electroncash_plugins/fusion/protocol.py` `FUSE_ID = b'FUZ\x00'`; `util.py` `tx_from_components` puts `OP_RETURN 04 FUZ\0 20 <session_hash>` as output 0 with value 0.
+- Live (Haskoin): tx `cbe2290bc89db7c2264cd0fac6bb8c55de527e13c65be74eb8cf3acf3d917c42`, block 822,373: 63 P2PKH inputs (63 distinct addresses), 80 outputs, output 0 `6a0446555a00206cf5e6…4a19` value 0, no equal output amounts, so `equal-output` misses it.
+- Owner's store: 4 BCH common-input clusters, 7 BTC (2 seeded).
