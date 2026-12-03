@@ -18577,7 +18577,7 @@ try:
     v290 = c290.execute("PRAGMA user_version").fetchone()[0]
     c290.close()
     check("v22 → v23: native tron and all sol rows and records dropped; TRC-20 and other chains kept",
-          left290 == ["b", "e"] and fet290 == [("eth", ""), ("tron", USDT290)] and v290 == 23, str((left290, fet290, v290)))
+          left290 == ["b", "e"] and fet290 == [("eth", ""), ("tron", USDT290)] and v290 >= 23, str((left290, fet290, v290)))
 finally:
     (tron290.native_page, tron290._get, store290.DB_PATH, chains.USE_STORE, chains.OFFLINE) = real290
     tc288.reset()
@@ -18751,6 +18751,43 @@ check("the Litecoin note is unchanged",
 check("no 'not detected on Bitcoin Cash' wording is left in the code",
       not any("not detected on Bitcoin Cash" in f.read_text(encoding="utf-8")
               for f in pathlib229.Path(cl293.__file__).parent.rglob("*.py")))
+
+section("294. Store v24: Bitcoin Cash rows re-read, Bitcoin Cash common-input clusters dropped (add-cashfusion-detection 2.2)")
+import sqlite3 as sqlite294
+from chainrecon import store as store294
+dir294 = pathlib229.Path(tempfile.mkdtemp())
+real294 = store294.DB_PATH
+try:
+    store294.DB_PATH = dir294 / "v23.sqlite"
+    store294._conn().close()
+    c294 = sqlite294.connect(store294.DB_PATH)
+    c294.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) VALUES (?,?,?,?,?,?,?,?)",
+                     [(f"k{c}", c, "h", "a", "b", 1.0, "X", 5) for c in ("btc", "bch", "ltc")])
+    c294.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES (?,?,?,?,?,?)",
+                     [(c, "a", "", 1_800_000_000, 1, 1) for c in ("btc", "bch", "ltc")])
+    c294.executemany("INSERT INTO clusters(id,chain,method,seed,seed_entity) VALUES (?,?,?,?,?)",
+                     [(1, "bch", "common-input", "qa", None), (2, "btc", "common-input", "1a", None),
+                      (3, "bch", "common-input", "qm", "some-mixer"), (4, "ltc", "common-input", "La", None)])
+    c294.executemany("INSERT INTO cluster_members(chain,method,address,cluster_id,distance) VALUES (?,?,?,?,?)",
+                     [("bch", "common-input", "qa", 1, 0), ("bch", "common-input", "qb", 1, 1),
+                      ("btc", "common-input", "1a", 2, 0), ("bch", "common-input", "qm", 3, 0),
+                      ("ltc", "common-input", "La", 4, 0)])
+    c294.execute("PRAGMA user_version=23")
+    c294.commit(); c294.close()
+    store294._conn().close()
+    c294 = sqlite294.connect(store294.DB_PATH)
+    rows294 = sorted(r[0] for r in c294.execute("SELECT chain FROM transfers"))
+    fet294 = sorted(r[0] for r in c294.execute("SELECT chain FROM fetched"))
+    cl294 = sorted(r[0] for r in c294.execute("SELECT id FROM clusters"))
+    mem294 = sorted(r[0] for r in c294.execute("SELECT address FROM cluster_members"))
+    v294 = c294.execute("PRAGMA user_version").fetchone()[0]
+    c294.close()
+    check("v23 → v24: bch rows and fetch records dropped; btc and ltc kept",
+          rows294 == ["btc", "ltc"] and fet294 == ["btc", "ltc"] and v294 == 24, str((rows294, fet294, v294)))
+    check("v23 → v24: the bch common-input cluster and its members are gone; btc, ltc and a seeded one stay",
+          cl294 == [2, 3, 4] and mem294 == ["1a", "La", "qm"], str((cl294, mem294)))
+finally:
+    store294.DB_PATH = real294
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

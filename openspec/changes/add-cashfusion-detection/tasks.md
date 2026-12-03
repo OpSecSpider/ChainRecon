@@ -8,7 +8,7 @@
 ## 2. Clusters and store
 
 - [x] 2.1 `cluster._confidence` and `render.coinjoin_cluster_note`: Bitcoin Cash uses the Bitcoin rule and note; the "not detected on Bitcoin Cash" wording is gone; Litecoin and Dogecoin unchanged. Verify: selftest on a bch cluster with only narrow links (`high`), with a wide non-CoinJoin link (`medium`), and the ltc note.
-- [ ] 2.2 Store v24: delete bch `transfers` and `fetched`, and bch `common-input` clusters with their members (not those with `seed_entity`). Verify: selftest upgrading a v23 store that holds bch, btc rows and bch, btc clusters; only the bch rows and the bch cluster are gone.
+- [x] 2.2 Store v24: delete bch `transfers` and `fetched`, and bch `common-input` clusters with their members (not those with `seed_entity`). Verify: selftest upgrading a v23 store that holds bch, btc rows and bch, btc clusters; only the bch rows and the bch cluster are gone.
 
 ## 3. Checks and docs
 

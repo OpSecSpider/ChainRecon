@@ -381,6 +381,18 @@ def _conn() -> sqlite3.Connection:
         c.execute("DELETE FROM fetched WHERE chain='sol'")
         c.execute("PRAGMA user_version=23")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 24:
+        # CashFusion and equal-output rounds on Bitcoin Cash (add-cashfusion-detection):
+        # rows stored before carry no CoinJoin mark, so they are read again; common-input
+        # clusters may hold members linked through a round, so they are dropped and a
+        # later `cluster` run rebuilds them (seeded mixer clusters are kept)
+        c.execute("DELETE FROM transfers WHERE chain='bch'")
+        c.execute("DELETE FROM fetched WHERE chain='bch'")
+        gone = "SELECT id FROM clusters WHERE chain='bch' AND method='common-input' AND seed_entity IS NULL"
+        c.execute(f"DELETE FROM cluster_members WHERE cluster_id IN ({gone})")
+        c.execute(f"DELETE FROM clusters WHERE id IN ({gone})")
+        c.execute("PRAGMA user_version=24")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
 
