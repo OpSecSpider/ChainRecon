@@ -18444,6 +18444,41 @@ check("a transfer to a vault without a memo is not a deposit",
       tc288.row_kind({"from": "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj", "to": SOL_VAULT288, "hash": "x" * 88},
                      "sol", "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj") is None)
 
+section("289. Solana: spl-memo text kept, THORChain deposits and payouts marked on SOL rows (add-thorchain-tron-solana 1.2)")
+import copy as copy289
+from chainrecon.fetchers import solana as sol289
+FIX289 = Path288(__file__).resolve().parent / "tools" / "fixtures" / "thorchain"
+dep289 = json288.loads((FIX289 / "sol-N5Q6iYGB.json").read_text(encoding="utf-8"))
+out289 = json288.loads((FIX289 / "sol-5sJo7T33.json").read_text(encoding="utf-8"))
+SOL_ME289 = "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj"
+rows289 = sol289._parse_tx(SOL_SIG288, dep289)
+sol_rows289 = [r for r in rows289 if r["symbol"] == "SOL" and r["from"] == SOL_ME289 and r["to"] == SOL_VAULT288]
+check("deposit N5Q6iYGB…: the SOL row to the vault is marked deposit with its memo",
+      len(sol_rows289) == 1 and sol_rows289[0]["thorchain"] == "deposit"
+      and sol_rows289[0]["memo"].startswith("=:s:0xbbE01Ca273a59f6E079EaCB11fD27dbA67edC947"), str(rows289)[:300])
+check("row_kind: the depositor's row is a THORChain deposit",
+      tc288.row_kind(sol_rows289[0], "sol", SOL_ME289) == "deposit" if sol_rows289 else False)
+SOL_OUT_SIG289 = "5sJo7T33BZ8yqiJhZ716ejJWVW8RfVb1RE5R6FJPJZPEDFf2kKzyU3D2wo7NNLcRVBf8jrDz2CEf2rPdtJUg8Fbr"
+SOL_RCV289 = "F3W3YfREzbGDNY3bwg7v1dFVeA1UaBstxue6uYRnstPm"
+pay289 = [r for r in sol289._parse_tx(SOL_OUT_SIG289, out289) if r["to"] == SOL_RCV289]
+check("payout 5sJo7T33…: the SOL row to the receiver is marked payout, memo OUT:<inbound hash>",
+      len(pay289) == 1 and pay289[0]["thorchain"] == "payout"
+      and pay289[0]["memo"] == "OUT:C62CAB3F92CFD45202FC19CCCE7B01B9630519711DA4BA7A3736B5DFDB527C52"
+      and tc288.row_kind(pay289[0], "sol", SOL_RCV289) == "payout", str(pay289)[:300])
+other289 = copy289.deepcopy(dep289)
+for ins in other289["transaction"]["message"]["instructions"]:
+    if ins.get("program") == "spl-memo":
+        ins["parsed"] = "thanks for lunch"
+rows289b = sol289._parse_tx(SOL_SIG288, other289)
+check("an unrelated memo is kept as text and marks nothing",
+      rows289b and all(r.get("memo") == "thanks for lunch" and "thorchain" not in r for r in rows289b)
+      and tc288.row_kind(rows289b[0], "sol", SOL_ME289) is None, str(rows289b)[:200])
+plain289 = copy289.deepcopy(dep289)
+plain289["transaction"]["message"]["instructions"] = [i for i in plain289["transaction"]["message"]["instructions"]
+                                                      if i.get("program") != "spl-memo"]
+check("a transaction without spl-memo gives rows without memo",
+      all("memo" not in r for r in sol289._parse_tx(SOL_SIG288, plain289)))
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
