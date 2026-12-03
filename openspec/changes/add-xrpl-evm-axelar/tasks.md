@@ -3,7 +3,7 @@
 ## 1. XRPL EVM in
 
 - [x] 1.1 `config.py`, `fetchers/etherscan.py`: `KEYLESS_EVM_APIS` replacing `ROUTESCAN_CHAINS` (decision 2); Blockscout status 2 and 429 (decision 3); `xrplevm` in `config.CHAINS` with symbol, explorer, dust, CoinGecko `ripple`, DefiLlama `xrplevm`, web picker (decisions 1, 5). Verify: selftest — routing without key or chainid, per-host pacing, status 2 not cached, Avalanche sections unchanged, per-chain map completeness; `chainrecon chains` lists XRPL EVM as keyless.
-- [ ] 1.2 XRP as native token and Axelar mint rows (decision 4). Verify: selftest — 0xEeee row read as native once, left out of tokens, mint row inside ITS `execute` shown from ITS, other mint kept from 0x0; live: whether a plain native send also makes a 0xEeee row (result in HANDOFF.md).
+- [x] 1.2 XRP as native token and Axelar mint rows (decision 4). Verify: selftest — 0xEeee row read as native once, left out of tokens, mint row inside ITS `execute` shown from ITS, other mint kept from 0x0; live: whether a plain native send also makes a 0xEeee row (result in HANDOFF.md).
 
 ## 2. Axelar
 

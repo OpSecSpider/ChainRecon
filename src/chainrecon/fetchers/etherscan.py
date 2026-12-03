@@ -345,6 +345,35 @@ def _block(row: dict) -> int:
     return int(v)
 
 
+TX_CACHE_AGE = 30 * 24 * 3600      # a mined transaction does not change
+
+
+def get_tx(tx_hash: str, chain: str = "eth") -> Optional[dict]:
+    """One transaction's sender, receiver, input and value (add-xrpl-evm-axelar decisions
+    4, 8): Etherscan's `proxy eth_getTransactionByHash`, or Blockscout's
+    `transaction gettxinfo` on a Blockscout host. Values are ints; None when the host
+    does not know the hash."""
+    api = config.KEYLESS_EVM_APIS.get(chain) or {}
+    if api.get("blockscout"):
+        data = _call(chain, {"module": "transaction", "action": "gettxinfo", "txhash": tx_hash},
+                     cache_age=TX_CACHE_AGE)
+        r = data.get("result")
+        if not isinstance(r, dict):
+            return None
+        value = int(str(r.get("value") or "0"))
+    else:
+        data = _call(chain, {"module": "proxy", "action": "eth_getTransactionByHash", "txhash": tx_hash},
+                     cache_age=TX_CACHE_AGE)
+        r = data.get("result")
+        if not isinstance(r, dict):
+            return None
+        v = str(r.get("value") or "0x0")
+        value = int(v, 16) if v.startswith("0x") else int(v)
+    return {"hash": (r.get("hash") or tx_hash), "from": (r.get("from") or "").lower(),
+            "to": (r.get("to") or "").lower(), "input": (r.get("input") or "0x").lower(),
+            "value": value}
+
+
 def head_block(chain: str = "eth") -> int:
     """The chain's newest block number (not cached)."""
     data = _call(chain, {"module": "proxy", "action": "eth_blockNumber"}, cache=False)

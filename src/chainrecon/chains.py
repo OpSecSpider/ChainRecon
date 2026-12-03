@@ -21,6 +21,7 @@ from chainrecon import config
 from chainrecon import addresses as _addresses
 from chainrecon import assets
 from chainrecon import spam as _spam
+from chainrecon import axelar as _axelar
 from chainrecon.labels import labels as _labels
 from chainrecon.fetchers import etherscan, bitcoin, http as _http, tron, solana, ton, xrpl
 
@@ -254,10 +255,14 @@ def _tx_key(tx: dict, internal: bool):
 # event only for a transfer() call on it with the POL as transaction value; txlist and
 # txlistinternal show that move as two halves through the contract (sender → 0x…1010,
 # 0x…1010 → receiver), which the token row replaces (fix-native-token-double-row
-# decisions 1, 2, checked on chain 2026-12-01).
+# decisions 1, 2, checked on chain 2026-12-01). XRPL EVM's XRP 0xEeee…EEeE is
+# listed only for moves its bank makes (bridged XRP minted from 0x0, burned to 0x0);
+# a plain send makes no token row there (add-xrpl-evm-axelar decision 4, checked on
+# chain 2026-12-03), and axelar.mark_coin_rows shows those rows from or to Axelar's ITS.
 NATIVE_TOKEN = {"celo": "0x471ece3750da237f93b8e339c536989b8978a438",
                 "stable": "0x779ded0c9e1022225f8e0630b35a9b54be713736",
-                "polygon": "0x0000000000000000000000000000000000001010"}
+                "polygon": "0x0000000000000000000000000000000000001010",
+                "xrplevm": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
 
 # Contracts the all-token history leaves out because they are the chain's coin: every
 # NATIVE_TOKEN entry, plus Abstract's ETH L2BaseToken, whose events only mirror moves
@@ -278,7 +283,7 @@ def _native_token_row(tx: dict, chain: str) -> Optional[Dict]:
 # decimals of each NATIVE_TOKEN contract: Stable's USDT0 event carries 6 while the
 # native value carries 18 (56.141036979 native is a 56.141036 event, seen live
 # 2026-11-30), so a move is compared at the token's precision, cut down, not rounded
-NATIVE_TOKEN_DECIMALS = {"celo": 18, "stable": 6, "polygon": 18}
+NATIVE_TOKEN_DECIMALS = {"celo": 18, "stable": 6, "polygon": 18, "xrplevm": 18}
 
 
 def _same_move(row: Dict, decimals: int = 18):
@@ -459,7 +464,7 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
                                          a, c, limit=limit, contract=con, **kw),
                                      address, chain, limit, pages,
                                      build=lambda tx: _native_token_row(tx, chain), key=_token_key)
-            rows = _add_native_token(rows, got, chain)
+            rows = _axelar.mark_coin_rows(_add_native_token(rows, got, chain), chain)
             hist.pages = max(hist.pages, info["pages"])
             hist.cut = hist.cut or info["cut"]
         hist.complete = False           # a start-of-history slice, never the whole of it
@@ -481,7 +486,7 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
             extra, c = _evm_list(etherscan.get_token_txs, address, chain, limit, pages, since,
                                  build=lambda tx: _native_token_row(tx, chain), key=_token_key,
                                  counts=counts, contract=NATIVE_TOKEN[chain])
-            rows = _add_native_token(rows, extra, chain)
+            rows = _axelar.mark_coin_rows(_add_native_token(rows, extra, chain), chain)
             infos.append(c)
         hist.pages = max(i["pages"] for i in infos)
         hist.dust = sum(i["dust"] for i in infos)

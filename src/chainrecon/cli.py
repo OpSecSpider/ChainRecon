@@ -24,7 +24,7 @@ from chainrecon.labels import labels
 import time
 
 from chainrecon import render, trace as trace_mod, report as report_mod, assets, prices, funder as funder_mod, offramp as offramp_mod, bridges as bridges_mod, watch as watch_mod, heuristics
-from chainrecon import thorchain as thorchain_mod, patterns as patterns_mod
+from chainrecon import thorchain as thorchain_mod, patterns as patterns_mod, axelar as axelar_mod
 
 ASSET_OPT = typer.Option(
     "eth", "--asset", "-a",
@@ -90,6 +90,7 @@ def _main(
     chains_mod.HISTORY_PAGES = history_pages
     prices.reset_status()          # why a price is unknown is said per command
     thorchain_mod.reset()          # THORChain/MAYAChain/Chainflip lookups are counted and capped per command
+    axelar_mod.reset()             # Axelar transaction reads too (add-xrpl-evm-axelar decision 11)
 
 from chainrecon import chains as chains_mod
 

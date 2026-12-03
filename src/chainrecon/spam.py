@@ -83,6 +83,7 @@ _NATIVE_CONTRACTS = {
     "optimism": {"0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000"},   # LegacyERC20ETH
     "mantle": {"0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000"},     # legacy MNT
     "abstract": {"0x000000000000000000000000000000000000800a"},   # ZK-stack L2BaseToken
+    "xrplevm": {"0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},    # bank XRP (add-xrpl-evm-axelar)
 }
 
 

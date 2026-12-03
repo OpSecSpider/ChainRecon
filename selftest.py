@@ -18919,6 +18919,95 @@ check("`chainrecon chains` lists xrplevm as keyless, naming its explorer, not un
       and txt295.index("xrplevm") > txt295.index("no API key needed"), txt295)
 check("reports name the explorer as XRPL EVM's data source", rep295.SOURCES["xrplevm"].startswith("XRPL EVM explorer"))
 
+
+section("296. XRPL EVM's XRP read as native; Axelar mint and burn rows shown from and to ITS (add-xrpl-evm-axelar 1.2)")
+from chainrecon import chains as ch296, axelar as ax296, prices as prices296
+from chainrecon.fetchers import etherscan as es296
+XRP296 = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+ITS296 = "0xb5fb4be02232b1bba4dc8f81dc24c26980de9e3c"
+ZERO296 = "0x" + "0" * 40
+RCV296 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+SND296 = "0x16a4e49030e2d07d1d58590533651b761841f316"
+H296 = {"in": "0x589ca535ba3bdcffb34c6911ca83563240095af7461516f22b16c7ebc2302430",
+        "mint": "0x" + "a1" * 32, "out": "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6",
+        "burn": "0x" + "b2" * 32}
+
+
+def tok296(h, frm, to, wei, block):
+    return {"hash": h, "from": frm, "to": to, "value": str(wei), "contractAddress": XRP296,
+            "tokenDecimal": "18", "tokenSymbol": "XRP", "tokenName": "XRP",
+            "timeStamp": str(1_796_000_000 + block), "blockNumber": str(block)}
+
+
+NORMAL296 = {SND296: [{"hash": H296["out"], "from": SND296, "to": ITS296, "value": "657614967421125062",
+                       "isError": "0", "timeStamp": "1796213944", "blockNumber": "300"}]}
+TOKENS296 = {RCV296: [tok296(H296["in"], ZERO296, RCV296, 11_800_000_000_000_000_000, 200),
+                      tok296(H296["mint"], ZERO296, RCV296, 5 * 10 ** 18, 150)],
+             SND296: [tok296(H296["out"], SND296, ZERO296, 10 ** 15, 300),
+                      tok296(H296["burn"], SND296, ZERO296, 2 * 10 ** 18, 250)]}
+TXS296 = {H296["in"]: {"to": ITS296, "input": "0x49160658" + "00" * 32},
+          H296["mint"]: {"to": "0x" + "c3" * 20, "input": "0x12345678"},
+          H296["burn"]: {"to": ITS296, "input": "0xda081c73" + "00" * 32}}
+READS296 = []
+
+
+def list296(table):
+    def get(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None, contract=None, **kw):
+        return [dict(t) for t in table.get(address.lower(), [])
+                if endblock is None or int(t["blockNumber"]) <= int(endblock)][:limit]
+    return get
+
+
+def tx296(h, chain="eth"):
+    READS296.append((h, chain))
+    t = TXS296.get(h)
+    return None if t is None else {"hash": h, "from": "", "to": t["to"], "input": t["input"], "value": 0}
+
+
+saved296 = (es296.get_txs, es296.get_internal_txs, es296.get_token_txs, es296.get_tx,
+            ch296.USE_STORE, ch296.HISTORY_PAGES, ch296.OFFLINE, prices296.native_price)
+try:
+    ch296.USE_STORE, ch296.HISTORY_PAGES, ch296.OFFLINE = False, 1, False
+    prices296.native_price = lambda chain: None
+    es296.get_txs, es296.get_internal_txs = list296(NORMAL296), list296({})
+    es296.get_token_txs, es296.get_tx = list296(TOKENS296), tx296
+    ax296.reset()
+    rows296, _ = ch296._evm_native(RCV296, "xrplevm", 100)
+    by296 = {r["hash"]: r for r in rows296}
+    check("XRPL EVM's coin contract is read as native and left out of token holdings",
+          ch296.NATIVE_TOKEN["xrplevm"] == XRP296 and ch296.COIN_CONTRACT["xrplevm"] == XRP296)
+    check("bridged XRP (a token row from 0x0 inside ITS execute) is native, 11.8 XRP from Axelar's ITS",
+          by296[H296["in"]]["from"] == ITS296 and by296[H296["in"]]["to"] == RCV296
+          and abs(by296[H296["in"]]["value"] - 11.8) < 1e-9 and by296[H296["in"]]["symbol"] == "XRP"
+          and by296[H296["in"]].get("axelar") == "execute", str(by296.get(H296["in"])))
+    check("a mint outside Axelar stays from 0x0 and is said to be minted by the chain",
+          by296[H296["mint"]]["from"] == ZERO296 and by296[H296["mint"]].get("note") == "minted by the chain")
+    check("each mint's transaction is read once from the explorer", sorted(READS296) == sorted(
+          [(H296["in"], "xrplevm"), (H296["mint"], "xrplevm")]), repr(READS296))
+    READS296.clear()
+    rows296, _ = ch296._evm_native(SND296, "xrplevm", 100)
+    out296 = [r for r in rows296 if r["hash"] == H296["out"]]
+    check("a burn in the same transaction as a send to ITS goes to ITS without reading it again: "
+          "0.001 XRP bridged and the 0.6576 XRP gas, both to ITS",
+          sorted(round(r["value"], 6) for r in out296) == [0.001, 0.657615]
+          and all(r["to"] == ITS296 for r in out296) and (H296["out"], "xrplevm") not in READS296, str(out296))
+    burn296 = [r for r in rows296 if r["hash"] == H296["burn"]][0]
+    check("a burn whose own transaction calls ITS (through no row of the history) is read once and goes to ITS",
+          burn296["to"] == ITS296 and burn296.get("axelar") == "transfer" and READS296 == [(H296["burn"], "xrplevm")])
+    ax296.reset(cap=0)
+    READS296.clear()
+    rows296, _ = ch296._evm_native(RCV296, "xrplevm", 100)
+    check("at the cap nothing is read: the mint stays from 0x0 without a note, and the left-out reads are counted",
+          READS296 == [] and all(r["from"] == ZERO296 and not r.get("note") for r in rows296)
+          and ax296.unasked() == 2, str((READS296, ax296.unasked())))
+    ax296.reset()
+    rows296, _ = ch296._evm_native("0x" + "77" * 20, "eth", 100)
+    check("other chains are untouched (no read, no ITS retargeting)", READS296 == [])
+finally:
+    (es296.get_txs, es296.get_internal_txs, es296.get_token_txs, es296.get_tx,
+     ch296.USE_STORE, ch296.HISTORY_PAGES, ch296.OFFLINE, prices296.native_price) = saved296
+    ax296.reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

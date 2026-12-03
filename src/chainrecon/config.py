@@ -70,7 +70,10 @@ KEYLESS_EVM_APIS = {
                   "interval": 0.5, "daily": "10,000 calls a day per IP"},
     "xrplevm": {"name": "XRPL EVM explorer (explorer.xrplevm.org)",
                 "url": "https://explorer.xrplevm.org/api",
-                "interval": 0.25, "daily": None},
+                "interval": 0.25, "daily": None,
+                # Blockscout has no `proxy` module: one transaction is read with
+                # module=transaction&action=gettxinfo (checked live 2026-12-03)
+                "blockscout": True},
 }
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
 PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}
