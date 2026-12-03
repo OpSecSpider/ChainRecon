@@ -987,8 +987,24 @@ it, so the other side of a swap is a **link, not a guess**:
   routers since 2021, one on BNB Chain, two on Base; they also show as the
   label "THORChain: Router"), or a Bitcoin, Litecoin, Dogecoin or Bitcoin Cash transaction
   whose OP_RETURN starts with a THORChain memo (`=:`, `SWAP:`, `s:` … for
-  deposits; `OUT:`, `REFUND:` for payouts). Tron and Solana deposits are not
-  recognised yet. MAYAChain (below) uses the same memos.
+  deposits; `OUT:`, `REFUND:` for payouts). The same memo marks an XRP payment
+  (its `Memos` field), a Tron transaction (its note, `raw_data.data`: TRX and
+  USDT) and a Solana transaction (an `spl-memo` instruction; THORChain pools only
+  SOL there). MAYAChain (below) uses the same memos.
+- **Tron USDT payouts and the vault list.** A USDT payout reaches the receiver
+  only as a TRC-20 transfer, which carries no note. So a USDT transfer to or from
+  a THORChain vault in the shipped list `labels/thorchain_vaults.json` is read
+  once from TronGrid (`gettransactionbyid`, only the hash is sent; counted
+  against `--max-swaps`, so a busy receiver may need a higher cap) and marked by
+  its memo. The list holds the Tron and
+  Solana vaults THORNode lists now and earlier ones found as the signer of
+  sampled payouts; they also show as the label "THORChain: Vault". A transfer to
+  a vault without a THORChain memo is not a deposit. A USDT payout from a vault
+  missing from the list is not recognised; TRX and SOL payouts always are (by
+  memo). Maintainers refresh the list with
+  `python tools/refresh_thorchain_vaults.py --write` (old vaults are kept).
+- **Solana hashes keep their case.** Midgard finds a Solana signature only as
+  written (base58); hex hashes are sent upper-case.
 - **What is sent, and where.** Only the hashes of transactions recognised that
   way, to THORChain's Midgard at `gateway.liquify.com` (keyless; Liquify states
   50,000 requests a day per IP). No address under investigation and no key.
@@ -1611,7 +1627,8 @@ victim.
   JSON and the case files.
 - **Cross-chain swaps are covered for THORChain, MAYAChain and Chainflip.**
   Other swap services (instant exchangers) end the trail at their deposit
-  address; THORChain deposits on Tron and Solana are not recognised yet; a
+  address; a Tron USDT payout from a THORChain vault missing from the shipped
+  list is not recognised; a
   Chainflip payout cannot be traced back to its swap, and Bitcoin vaults older
   than the shipped list are not recognised.
 - **Labels are only as good as the database.** Unlabelled ≠ innocent.

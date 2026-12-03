@@ -15,3 +15,5 @@ Live facts behind the proposal (2026-12-02): THORNode inbound vaults TRON `TLy6c
 - `trace F3W3YfREzbGDNY3bwg7v1dFVeA1UaBstxue6uYRnstPm --chain sol --direction in`: from vault `3agMW8sx…`, "came from a THORChain swap: 37.62634 TRX from THaGism… on tron, tx C62CAB3F… → 0.14606803 SOL (success)".
 - `trace TRmSZRaMAqLEevAdGwo3R43bRBXamWR5bd --chain tron --asset usdt --direction in --branching 40` (USDT payouts): 23 swaps shown from four vaults; then the cap 25 was reached, 8 not looked up and said so. The same with `--offline`: 23 swaps from stored marks and swaps.
 - Seen: memo reads for USDT payouts and Midgard lookups share `--max-swaps`; a busy receiver needs a higher cap.
+
+Next: archive (sync spec thorchain-swaps), merge into main, push — on the owner's word.
