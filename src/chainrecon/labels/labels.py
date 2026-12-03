@@ -447,6 +447,19 @@ def _load() -> None:
                          "entity": entity[proto], "source_kind": "research",
                          "source": "; ".join(x for x in (thorchain.router_source(proto), seen, cur) if x),
                          "added": thorchain._router_doc.get("fetched") or ""}
+    # THORChain vaults on Tron and Solana (add-thorchain-tron-solana decision 8): bridge
+    # labels from the shipped vault list, checked with the chain's validator on the
+    # original case (a lower-cased Solana key may not look like one)
+    for v in thorchain.vault_entries():
+        raw = str(v.get("address") or "")
+        a = raw.lower()
+        if a and a not in merged and addresses.validate(raw, v.get("chain"))[0]:
+            seen = f"seen paying out {v['first_seen']} to {v['last_seen']}" if v.get("first_seen") else ""
+            now = f"THORNode asgard {v['asgard']}" if v.get("asgard") else ""
+            merged[a] = {"name": "THORChain: Vault", "type": "bridge", "chain": v.get("chain"),
+                         "entity": "thorchain", "source_kind": "research",
+                         "source": "; ".join(x for x in (thorchain.vault_source(), seen, now) if x),
+                         "added": thorchain.vault_fetched()}
     # Chainflip Vaults (spec chainflip-swaps): curated bridge labels from the shipped list,
     # entity "chainflip" of GraphSense's ActorPack
     from chainrecon import chainflip

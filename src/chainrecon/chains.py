@@ -712,9 +712,21 @@ def _tron_native(address: str, limit: int, since: Optional[int] = None) -> Tuple
     of the oldest transaction read — how far back the read got, `newest_ts` of the
     newest. `since` reads only transactions after that time (see `_tron_read`)."""
     threshold = _spam.dust_threshold("tron")
+
+    def build(tx):
+        row = tron.trx_row(tx)
+        if row is None:
+            # a THORChain memo on a USDT call: the TRC-20 row of that hash is a deposit
+            # or payout (add-thorchain-tron-solana decision 2)
+            mark = tron.item_mark(tx)
+            if mark:
+                from chainrecon import thorchain
+                thorchain.note_mark("tron", *mark)
+        return row
+
     rows, info = _tron_read(
         lambda cur: tron.native_page(address, fingerprint=cur, **_since_kw(since)), limit,
-        key=_trx_key, build=tron.trx_row, counts=lambda r: _counts(r, address, threshold),
+        key=_trx_key, build=build, counts=lambda r: _counts(r, address, threshold),
         since=since)
     hist = History(pages=-(-info["requests"] // info["per"]), rows=info["items"],
                    dust=info["dust"] + info["none"], calls=info["none"],

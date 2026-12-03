@@ -160,7 +160,25 @@ def _parse_tx(sig: str, tx=None) -> List[Dict]:
                 "value": val, "timestamp": ts, "hash": sig,
                 "symbol": _KNOWN_MINTS.get(mint, "SPL"),
                 "contract": mint or "spl"})       # the mint; keeps token rows apart from SOL
+    memo = _memo(instrs)
+    if memo and rows:
+        from chainrecon import thorchain          # a swap in or out of THORChain (add-thorchain-tron-solana)
+        kind = thorchain.memo_kind(memo)
+        for r in rows:
+            r["memo"] = memo
+            if kind and r["symbol"] == "SOL" and not r.get("contract"):
+                r["thorchain"] = kind             # THORChain pools only SOL on Solana
     return rows
+
+
+def _memo(instrs: list) -> str:
+    """The text of the transaction's first spl-memo instruction (THORChain memos, notes),
+    cut to 200 characters; '' when there is none."""
+    for ins in instrs:
+        if ins.get("program") == "spl-memo" and isinstance(ins.get("parsed"), str):
+            text = " ".join(ins["parsed"].split())
+            return text[:200]
+    return ""
 
 
 def transfers(address: str, limit: int = MAX_TXS) -> List[Dict]:

@@ -90,8 +90,12 @@ CHAIN_MAP = PROTOCOLS[THORCHAIN]["chains"]
 EVM_ROUTER_CHAINS = ("eth", "bsc", "base", "arbitrum")
 UTXO_MEMO_CHAINS = ("btc", "ltc", "doge", "bch")
 # chains whose THORChain transactions are told by a memo read with the history: the
-# Bitcoin-like ones (OP_RETURN) and the XRP Ledger (the payment's Memos field)
-MEMO_CHAINS = UTXO_MEMO_CHAINS + ("xrp",)
+# Bitcoin-like ones (OP_RETURN), the XRP Ledger (the payment's Memos field), Tron
+# (`raw_data.data`) and Solana (an spl-memo instruction) (add-thorchain-tron-solana)
+MEMO_CHAINS = UTXO_MEMO_CHAINS + ("xrp", "tron", "sol")
+# chains with a shipped vault list (labels/thorchain_vaults.json): Tron USDT payouts reach
+# the receiver without a memo, so a TRC-20 row from a vault is asked for its memo
+VAULT_CHAINS = ("tron", "sol")
 
 _routers: Dict[str, Dict[str, str]] = {}      # chain -> {router address: protocol}
 _router_doc: Dict = {}
@@ -138,6 +142,50 @@ def router_protocol(address: str, chain: str) -> Optional[str]:
 def router_entries() -> List[Dict]:
     _load_routers()
     return list(_router_doc.get("routers") or [])
+
+
+# ---------------------------------------------------------------- vaults
+
+_vaults: Dict[str, Set[str]] = {}             # chain -> {vault address, lower-case}
+_vault_doc: Dict = {}
+
+
+def _load_vaults() -> None:
+    if _vault_doc.get("loaded"):
+        return
+    _vault_doc["loaded"] = True
+    try:
+        doc = json.loads((_HERE / "thorchain_vaults.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    from chainrecon import addresses
+    _vault_doc.update(doc)
+    for v in doc.get("vaults") or []:
+        a, c = str(v.get("address") or ""), v.get("chain")
+        if c in VAULT_CHAINS and addresses.validate(a, c)[0]:
+            _vaults.setdefault(c, set()).add(a.lower())
+
+
+def is_vault(address: str, chain: str) -> bool:
+    """A THORChain vault on Tron or Solana in the shipped list."""
+    _load_vaults()
+    return (address or "").lower() in _vaults.get(chain, set())
+
+
+def vault_entries() -> List[Dict]:
+    _load_vaults()
+    return [v for v in _vault_doc.get("vaults") or []
+            if (str(v.get("address") or "")).lower() in _vaults.get(v.get("chain"), set())]
+
+
+def vault_source() -> str:
+    _load_vaults()
+    return str(_vault_doc.get("source") or "")
+
+
+def vault_fetched() -> str:
+    _load_vaults()
+    return str(_vault_doc.get("fetched") or "")
 
 
 def router_source(protocol: str = THORCHAIN) -> str:
@@ -207,8 +255,12 @@ def row_kind(row: dict, chain: str, me: str) -> Optional[str]:
     if chain in MEMO_CHAINS:
         kind = row.get("thorchain")
         if kind is None and row.get("hash"):
+            kind = _marks.get((chain, row["hash"]))
+        if kind is None and row.get("hash"):
             from chainrecon import store
             kind = store.thorchain_mark(chain, row["hash"])
+        if kind is None and chain == "tron" and row.get("contract"):
+            kind = _vault_memo(row, me)
         if kind == DEPOSIT and row.get("from") == me:
             return DEPOSIT
         if kind == PAYOUT and row.get("to") == me:
@@ -218,12 +270,67 @@ def row_kind(row: dict, chain: str, me: str) -> Optional[str]:
     return None
 
 
+_HEX = set("0123456789abcdefABCDEF")
+
+
+# marks noted while a history was read that belong to no row of that read (a Tron USDT
+# call makes no TRX row) or were read on purpose (`_vault_memo`): (chain, hash) -> kind;
+# NO_MEMO when the transaction carries no THORChain memo
+NO_MEMO = "none"
+_marks: Dict[tuple, str] = {}
+
+
+def note_mark(chain: str, tx_hash: str, kind: str) -> None:
+    """Keep a mark for this command and in the store, so stored rows find it offline."""
+    if not tx_hash or not kind:
+        return
+    _marks[(chain, tx_hash)] = kind
+    from chainrecon import chains
+    if not chains.USE_STORE:
+        return
+    try:
+        from chainrecon import store
+        store.thorchain_mark_put(chain, tx_hash, kind)
+    except Exception:
+        pass        # a store problem never breaks an investigation
+
+
+def _vault_memo(row: dict, me: str) -> Optional[str]:
+    """A Tron TRC-20 row to or from a shipped vault: its memo, read once with TronGrid
+    (add-thorchain-tron-solana decision 3). USDT payouts reach the receiver only as a
+    TRC-20 row, so this is how they are told; a deposit's memo is usually known from the
+    native read already. Counted against the command's cap; offline nothing is read."""
+    other = row.get("to") if row.get("from") == me else row.get("from") if row.get("to") == me else None
+    if not other or not is_vault(other, "tron"):
+        return None
+    offline, _ = _modes()
+    if offline:
+        return None
+    if _state["asked"] >= _state["cap"]:
+        _state["unasked"] += 1
+        return None
+    _state["asked"] += 1
+    from chainrecon.fetchers import tron
+    try:
+        memo = tron.tx_memo(row["hash"])
+    except Exception:
+        return None             # not read: unmarked now, asked again next time
+    if memo is None:
+        return None
+    kind = memo_kind(memo) or NO_MEMO
+    note_mark("tron", row["hash"], kind)
+    return kind
+
+
 def midgard_txid(tx_hash: str) -> str:
-    """Midgard's spelling of a transaction hash: upper-case hex without 0x."""
+    """Midgard's spelling of a transaction hash: hex upper-case without 0x; anything
+    else (a Solana signature, base58) as it is — Midgard finds a Solana hash only in
+    its own case (checked live 2026-12-02)."""
     h = (tx_hash or "").strip()
-    if h[:2].lower() == "0x":
-        h = h[2:]
-    return h.upper()
+    body = h[2:] if h[:2].lower() == "0x" else h
+    if body and set(body) <= _HEX:
+        return body.upper()
+    return h
 
 
 # ---------------------------------------------------------------- swap legs
@@ -404,6 +511,7 @@ NO_RECORD = no_record_text([THORCHAIN])
 
 def reset(cap: Optional[int] = None) -> None:
     """Start a new command: lookups counted from zero, past failures forgotten."""
+    _marks.clear()
     _state.update(asked=0, blocked={}, unasked=0,
                   cap=max(0, min(MAX_CAP, cap if cap is not None else DEFAULT_CAP)))
 
@@ -530,7 +638,16 @@ def history_txs(address: str, chain: str) -> List[tuple]:
     from chainrecon import chains
     me = chains.norm_addr(address, chain)
     out: Dict[str, tuple] = {}
-    for r in chains.transfers(address, chain):
+    rows = list(chains.transfers(address, chain))
+    if chain == "tron":
+        # THORChain's Tron pool also takes USDT: its rows are TRC-20 transfers, read after
+        # the native ones so a USDT call's memo is already noted (add-thorchain-tron-solana)
+        from chainrecon import assets
+        try:
+            rows += chains.transfers(address, chain, asset=assets.resolve_asset("usdt", "tron"))
+        except Exception:
+            pass        # no USDT read: the native swaps are still listed
+    for r in rows:
         if (r.get("value") or 0) <= 0 or r.get("kind") or not r.get("hash"):
             continue
         k = row_kind(r, chain, me)

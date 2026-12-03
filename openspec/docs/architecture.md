@@ -551,8 +551,17 @@ shows as THORChain deposits or payouts (`actions?txid=`), at most 25 per command
 `chainrecon thorchain ADDRESS` sends that address (`actions?address=`, 50 per page, 4
 pages by default, `--pages` up to 20, an hour in `cache.sqlite`). Recognition needs no
 request: EVM rows to or from a router in `labels/thorchain_routers.json` (refreshed by the
-maintainer tool `tools/refresh_thorchain_routers.py`), and an OP_RETURN THORChain memo
-on btc, ltc and doge, marked when the history is read.
+maintainer tool `tools/refresh_thorchain_routers.py`), and a THORChain memo marked when
+the history is read: OP_RETURN on btc, ltc, doge and bch, `Memos` on xrp, the note
+(`raw_data.data`) on tron and an `spl-memo` instruction on sol (add-thorchain-tron-solana).
+A Tron USDT call makes no TRX row, so its mark is noted by hash (`thorchain.note_mark`, the
+`thorchain_marks` table) and the TRC-20 row of that hash finds it. A USDT payout reaches the
+receiver only as a TRC-20 row: a row to or from a vault in `labels/thorchain_vaults.json`
+(maintainer tool `tools/refresh_thorchain_vaults.py`: THORNode asgard vaults plus signers of
+sampled payouts) is read once with TronGrid's `wallet/gettransactionbyid` (the hash only,
+within `--max-swaps`, not offline) and its mark — or `none` — stored. `midgard_txid` keeps a
+Solana signature as written (Midgard matches base58 case-sensitively); hex is upper-cased.
+Store v23 re-reads native tron and all sol rows (they had no memo).
 
 MAYAChain's Midgard (same module, spec mayachain-swaps): `midgard.mayachain.info/v2` by
 default (Cloudflare in front, no challenge; Liquify's gateway does not serve it), or

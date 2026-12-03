@@ -1,0 +1,14 @@
+{
+"transaction_id": "2aa69e89801ba67d36997908ecdad6fe87250e3d50ea57356d48bc5fd276ba4b",
+"token_info": {
+"symbol": "USDT",
+"address": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+"decimals": 6,
+"name": "Tether USD"
+},
+"block_timestamp": 1796240550000,
+"from": "TNkwNyP15SMzRiaa14HKH5H4ScYt61toky",
+"to": "TRmSZRaMAqLEevAdGwo3R43bRBXamWR5bd",
+"type": "Transfer",
+"value": "4986785829"
+}
