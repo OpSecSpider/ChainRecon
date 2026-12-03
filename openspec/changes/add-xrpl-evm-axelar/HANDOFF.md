@@ -39,3 +39,7 @@ Fixtures in `tools/fixtures/axelar/` (XRPL `tx` 99FA7EA4… and 9257CEBF…, Blo
 ## 3.2 (2026-12-03)
 
 README: API-keys and chain tables (XRPL EVM row), bridges paragraph (Axelar labels; XRPL EVM bank mints), new section "Axelar (XRP Ledger ↔ XRPL EVM and other chains)", limitation on the Cosmos side, roadmap (XRPL EVM/Axelar line replaced by IBC + Axelarscan follow-ups), project layout. architecture.md: XRPL EVM bullet, KEYLESS_EVM_APIS, chain table row, Axelar paragraph, store v25. ЛОКАЛЬНІ-ЗМІНИ.md section.
+
+## 3.3 (2026-12-03)
+
+Selftest without any key 2558/0 (sections 295–300); `openspec validate add-xrpl-evm-axelar --strict` valid; `openspec validate --specs --strict` 32/32. All tasks done; not pushed. Next on the owner's word: archive (new spec axelar-bridge; evm-history, network-access synced), merge --no-ff into main, push. Follow-ups: XRPL EVM Cosmos side (IBC transfers of ethm1 accounts, seen going to Osmosis), Axelarscan record, token-contract interchainTransfer; paused add-blockscout-fallback should rebase onto KEYLESS_EVM_APIS.
