@@ -893,11 +893,11 @@ with 1,000–3,300 ETH each in April 2022; from any one of them, its 17 siblings
 
 ```bash
 chainrecon profile ADDRESS --chain btc      # the address's own fans
-chainrecon trace ADDRESS --chain eth        # fans of every expanded address, cycles on the drawing
+chainrecon trace ADDRESS --chain eth        # fans of every expanded address, cycles and blocks on the drawing
 chainrecon case patterns my-case            # the same over a case's saved step graphs
 ```
 
-Layering has shapes. ChainRecon names five of them, with the definitions of
+Layering has shapes. ChainRecon names seven of them, with the definitions of
 IBM's AML-Data paper (Altman et al., NeurIPS 2023) and thresholds of its own,
 printed with each result:
 
@@ -908,6 +908,8 @@ printed with each result:
 | `gather-scatter` | a fan-in, then within 24 hours a fan-out of at least half its value |
 | `scatter-gather` | at least 3 recipients of one address pay one other address within 24 hours of receiving |
 | `cycle` | payments in time order come back to their first sender through 2–6 addresses within 7 days |
+| `bipartite` | at least 3 senders pay at least 3 other addresses within 24 hours, each sender paying at least 2 of them and each recipient paid by at least 2 of the senders |
+| `stack` | two such blocks in a row: at least 3 recipients of the first are senders of the second, which starts within 24 hours and moves at least half the value |
 
 Each comes with its addresses, time span, value, transactions and a confidence
 (`low`, `medium`, `high`). On the DMM Bitcoin hack address `trace` shows
@@ -923,8 +925,9 @@ goes. An exchange, mixer, bridge, DEX or other service with a label is never the
 centre of a pattern, since fanning in and out is its business; the output says
 how many were skipped. Nothing extra is read: patterns come from the transfers
 the command has already read, without noise rows (dust, fake tokens) or CoinJoin
-rounds. Scatter-gathers and cycles in a trace use only the drawn addresses, so
-what is named can be seen on the graph.
+rounds. Scatter-gathers, cycles, bipartite blocks and stacks in a trace use only
+the drawn addresses, so what is named can be seen on the graph. A stack is shown
+instead of its two blocks and of the scatter-gathers that run through its middle.
 
 ### Cross-chain tracing (bridges)
 
@@ -1697,7 +1700,8 @@ openspec/          # specs and change history
   an address).
 - IBM AML-Data (synthetic laundering patterns, CDLA-Sharing) as a benchmark for
   the flow-pattern detector; the files are on Kaggle behind a login and are
-  downloaded by hand. Bipartite and stack patterns are not detected yet.
+  downloaded by hand. IBM's `random` shape (a chain of fresh wallets) is not
+  named: every trace path already shows it.
 - Block rewards on Litecoin and Dogecoin.
 - CashFusion detection on Bitcoin Cash, if cases need it.
 - More chains: Gnosis (Etherscan wants a paid plan, and its

@@ -52,6 +52,11 @@ METHODS: Dict[str, str] = {
                       "were probably moved by one party through throwaway wallets",
     "cycle": "funds that come back to their first sender through other addresses in time order may be "
              "round-tripped to blur their origin; refunds and own transfers look the same",
+    "bipartite": "several addresses that each pay several of the same other addresses within a day may be "
+                 "one party spreading funds over its wallets; customers of one service paying its deposit "
+                 "addresses look the same",
+    "stack": "funds spread from several addresses over several others and on again over a third set "
+             "within a day are probably layered through throwaway wallets by one party",
     "xmr-atomic-swap": "a P2WSH output spent with the script <A> CHECKSIGVERIFY <B> CHECKSIG is the lock "
                        "of a BTC→Monero atomic swap, so the other side of the trade is on Monero",
 }

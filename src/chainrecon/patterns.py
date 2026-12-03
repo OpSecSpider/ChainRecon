@@ -1,11 +1,14 @@
-"""Flow patterns: fan-out, fan-in, gather-scatter, scatter-gather and cycle (spec flow-patterns).
+"""Flow patterns: fan-out, fan-in, gather-scatter, scatter-gather, cycle, bipartite and stack
+(spec flow-patterns).
 
 The shapes are those of IBM AML-Data (Altman et al., "Realistic Synthetic Financial
 Transactions for Anti-Money Laundering Models", NeurIPS 2023, arXiv 2306.16424, sec. 3.2):
 a fan-out or fan-in is one address with payments to or from at least k different
 addresses; a gather-scatter is a fan-in and a fan-out of the same address; a
 scatter-gather is a fan-out of v and a fan-in of u through the same intermediaries; a
-cycle starts and ends at one address and visits the others at most once. The paper
+cycle starts and ends at one address and visits the others at most once; a bipartite is a
+set of senders paying a set of recipients, and a stack is a bipartite with one more layer
+(add-bipartite-stack-patterns). The paper
 gives no thresholds; the ones below are ours (add-flow-patterns design decision 2) and
 are printed with every result.
 
@@ -31,6 +34,8 @@ MAX_STEPS = 200_000          # search steps for cycles (and gather-scatter pairi
 SIMILAR_CV = 0.25            # coefficient of variation under which a fan's amounts are "similar"
 MANY = 10                    # a fan this wide is `medium` whatever its amounts
 MAX_TXIDS = 50
+BP_MIN = 3                   # senders and recipients of a bipartite block
+BP_LINKS = 2                 # counterparties each block member has on the other side
 
 RULES: Dict[str, str] = {
     "fan-out": f"at least {MIN_DEGREE} distinct recipients within 24 h",
@@ -41,6 +46,10 @@ RULES: Dict[str, str] = {
                       f"within 24 h of receiving",
     "cycle": f"payments in time order return to their first sender through 2–{MAX_CYCLE} "
              f"addresses within 7 days",
+    "bipartite": f"at least {BP_MIN} senders and {BP_MIN} recipients within 24 h, each paying or "
+                 f"paid by at least {BP_LINKS} on the other side",
+    "stack": f"two such blocks through at least {BP_MIN} shared middle addresses, the second within "
+             f"24 h of the first and moving at least half the value",
 }
 
 Row = Dict
@@ -184,7 +193,8 @@ def detect(rows: Iterable[Row], *, centres: Optional[Iterable[str]] = None, grap
            is_service: Callable[[str], bool] = _NO_SERVICE) -> Dict:
     """{"patterns", "skipped_services", "no_time", "cut"} for payment rows whose `from`/`to`
     are already normalised (decision 1). `centres` limits fan and gather-scatter centres;
-    `graph` also looks for scatter-gather and cycle among all the rows given."""
+    `graph` also looks for scatter-gather, cycle, bipartite and stack among all the rows
+    given."""
     usable, no_time = _usable(rows)
     budget = [MAX_STEPS]
     cs = set(centres) if centres is not None else None
@@ -192,8 +202,9 @@ def detect(rows: Iterable[Row], *, centres: Optional[Iterable[str]] = None, grap
     if graph:
         sg, s1 = _scatter_gather(usable, is_service)
         cy, s2 = _cycles(usable, is_service, budget)
-        found += sg + cy
-        skipped |= s1 | s2
+        bp, s3 = _bipartite(usable, is_service, budget)
+        found += [p for p in sg if not _inside_stack(p, bp)] + cy + bp
+        skipped |= s1 | s2 | s3
     found.sort(key=lambda p: (p["first"], p["method"], p.get("centre") or ""))
     return {"patterns": found, "skipped_services": len(skipped), "services": sorted(skipped),
             "no_time": no_time, "cut": budget[0] < 0}
@@ -342,6 +353,203 @@ def _cycle_results(best: Dict[tuple, List[Row]]) -> list:
     return out
 
 
+def _inside_stack(sg: dict, blocks: list) -> bool:
+    """A scatter-gather whose centre, intermediaries and gatherer are sender, middle and
+    recipient of one stack in the same symbol and time is part of that stack
+    (add-bipartite-stack-patterns decision 2) and is not listed on its own."""
+    for st in blocks:
+        if (st["method"] == "stack" and st["symbol"] == sg["symbol"] and sg["centre"] in st["senders"]
+                and sg["gatherer"] in st["recipients"] and set(sg["intermediaries"]) <= set(st["middle"])
+                and st["first"] <= sg["first"] and sg["last"] <= st["last"]):
+            return True
+    return False
+
+
+def _core(edges: Set[Tuple[str, str]]) -> Set[Tuple[str, str]]:
+    """The (BP_LINKS, BP_LINKS)-core of a sender → recipient edge set: drop senders with
+    fewer than BP_LINKS recipients and recipients with fewer than BP_LINKS senders until
+    nothing changes (add-bipartite-stack-patterns decision 1)."""
+    edges = set(edges)
+    while True:
+        outs: Dict[str, int] = {}
+        ins: Dict[str, int] = {}
+        for s, r in edges:
+            outs[s] = outs.get(s, 0) + 1
+            ins[r] = ins.get(r, 0) + 1
+        keep = {(s, r) for s, r in edges if outs[s] >= BP_LINKS and ins[r] >= BP_LINKS}
+        if keep == edges:
+            return edges
+        edges = keep
+
+
+def _components(edges: Set[Tuple[str, str]]) -> List[Set[Tuple[str, str]]]:
+    """Connected components of a bipartite edge set; an address is one vertex as sender
+    and another as recipient."""
+    near: Dict[tuple, List[tuple]] = {}
+    for s, r in edges:
+        near.setdefault(("s", s), []).append(("r", r))
+        near.setdefault(("r", r), []).append(("s", s))
+    seen: Set[tuple] = set()
+    out = []
+    for v in sorted(near):
+        if v in seen:
+            continue
+        comp, todo = set(), [v]
+        seen.add(v)
+        while todo:
+            x = todo.pop()
+            comp.add(x)
+            for y in near[x]:
+                if y not in seen:
+                    seen.add(y)
+                    todo.append(y)
+        out.append({(s, r) for s, r in edges if ("s", s) in comp})
+    return out
+
+
+def _blocks(edges: Set[Tuple[str, str]]) -> List[Set[Tuple[str, str]]]:
+    """Blocks of at least BP_MIN × BP_MIN in the core; an address on both sides of one
+    block is taken out and the core recomputed."""
+    out, todo = [], _components(_core(edges))
+    while todo:
+        comp = todo.pop()
+        both = {s for s, _ in comp} & {r for _, r in comp}
+        if both:
+            todo += _components(_core({(s, r) for s, r in comp if s not in both and r not in both}))
+            continue
+        if len({s for s, _ in comp}) >= BP_MIN and len({r for _, r in comp}) >= BP_MIN:
+            out.append(comp)
+    return out
+
+
+def _bipartite(rows: List[Row], is_service, budget) -> Tuple[list, Set[str]]:
+    """Dense sender → recipient blocks within WINDOW (add-bipartite-stack-patterns
+    decisions 1, 3, 4). One result per set of payments; overlapping candidates keep the
+    one with the most edges (ties: earliest)."""
+    service: Dict[str, bool] = {}
+
+    def svc(a):
+        if a not in service:
+            service[a] = bool(is_service(a))
+        return service[a]
+
+    by_sym: Dict[str, List[Row]] = {}
+    for r in rows:
+        by_sym.setdefault(r.get("symbol") or "", []).append(r)
+    skipped: Set[str] = set()
+    per_sym: List[Tuple[str, Dict[frozenset, List[Row]]]] = []
+    for sym, pays in sorted(by_sym.items()):
+        pays.sort(key=lambda r: r["timestamp"])
+        cands: Dict[frozenset, List[Row]] = {}
+        per_sym.append((sym, cands, pays))
+        j, prev_j = 0, -1
+        for i in range(len(pays)):
+            while j < len(pays) and pays[j]["timestamp"] - pays[i]["timestamp"] <= WINDOW:
+                j += 1
+            if j == prev_j:              # a subset of the previous window: its core is inside that one's
+                continue
+            prev_j = j
+            win = pays[i:j]
+            budget[0] -= len(win)
+            if budget[0] < 0:
+                return _block_results(per_sym), skipped
+            if len({r["from"] for r in win}) < BP_MIN or len({r["to"] for r in win}) < BP_MIN:
+                continue
+            edges, outs, ins = set(), {}, {}
+            for r in win:
+                outs.setdefault(r["from"], set()).add(r["to"])
+                ins.setdefault(r["to"], set()).add(r["from"])
+            for r in win:
+                a, b = r["from"], r["to"]
+                if svc(a) or svc(b):
+                    for x, side in ((a, outs), (b, ins)):
+                        if svc(x) and len(side.get(x, ())) >= BP_LINKS:
+                            skipped.add(x)
+                    continue
+                edges.add((a, b))
+            for block in _blocks(edges):
+                part = [r for r in win if (r["from"], r["to"]) in block]
+                key = frozenset(id(r) for r in part)
+                if not any(key <= k for k in cands):
+                    for k in [k for k in cands if k <= key]:
+                        del cands[k]
+                    cands[key] = part
+    return _block_results(per_sym), skipped
+
+
+def _block_results(per_sym) -> list:
+    """Candidates that share no payment, most edges first (ties: earliest); then pairs of
+    them joined into stacks (decision 2)."""
+    out = []
+    for sym, cands, pays in per_sym:
+        chosen: List[List[Row]] = []
+        taken: Set[int] = set()
+        for part in sorted(cands.values(), key=lambda p: (-len({(r["from"], r["to"]) for r in p}),
+                                                         p[0]["timestamp"])):
+            ids = {id(r) for r in part}
+            if ids & taken:
+                continue
+            taken |= ids
+            chosen.append(part)
+        chosen.sort(key=lambda p: p[0]["timestamp"])
+        used: Set[int] = set()
+        for a, b1 in enumerate(chosen):
+            if a in used:
+                continue
+            for b in range(len(chosen)):
+                if b == a or b in used:
+                    continue
+                b2 = chosen[b]
+                if not b1[0]["timestamp"] <= b2[0]["timestamp"] <= b1[-1]["timestamp"] + GATHER_LAG:
+                    continue
+                middle = [m for m in dict.fromkeys(r["to"] for r in b1) if m in {r["from"] for r in b2}]
+                if len(middle) < BP_MIN:
+                    continue
+                v_in = sum(r["value"] for r in b1 if r["to"] in middle)
+                v_out = sum(r["value"] for r in b2 if r["from"] in middle)
+                if v_out < v_in / 2:
+                    continue
+                used |= {a, b}
+                out.append(_stack(b1, b2, middle, v_in, v_out, sym, pays))
+                break
+        out += [_block(part, sym) for i, part in enumerate(chosen) if i not in used]
+    return out
+
+
+def _stack(b1: List[Row], b2: List[Row], middle: List[str], v_in: float, v_out: float,
+           sym: str, pays: List[Row]) -> dict:
+    inside = {id(r) for r in b1 + b2}
+    mid = set(middle)
+    exclusive = not any(id(r) not in inside and (r["from"] in mid or r["to"] in mid) for r in pays)
+    senders = list(dict.fromkeys(r["from"] for r in b1))
+    recipients = list(dict.fromkeys(r["to"] for r in b2))
+    part = sorted(b1 + b2, key=lambda r: r["timestamp"])
+    tx = _txids(part)
+    return heuristics.mark({
+        "centre": None, "members": list(dict.fromkeys(senders + middle + recipients)),
+        "senders": senders, "middle": middle, "recipients": recipients,
+        "degree": len({(r["from"], r["to"]) for r in part}), "payments": len(part),
+        "first": part[0]["timestamp"], "last": part[-1]["timestamp"],
+        "value": round(v_in, 8), "value_out": round(v_out, 8), "symbol": sym,
+        "txids": tx[:MAX_TXIDS], "tx_count": len(tx),
+        "confidence": "high" if exclusive else "medium", "rule": RULES["stack"]}, "stack")
+
+
+def _block(part: List[Row], sym: str) -> dict:
+    senders = list(dict.fromkeys(r["from"] for r in part))
+    recipients = list(dict.fromkeys(r["to"] for r in part))
+    pairs = {(r["from"], r["to"]) for r in part}
+    tx = _txids(part)
+    return heuristics.mark({
+        "centre": None, "members": senders + recipients, "senders": senders, "recipients": recipients,
+        "degree": len(pairs), "payments": len(part),
+        "first": part[0]["timestamp"], "last": part[-1]["timestamp"],
+        "value": round(sum(r["value"] for r in part), 8), "symbol": sym,
+        "txids": tx[:MAX_TXIDS], "tx_count": len(tx),
+        "confidence": "medium" if len(pairs) == len(senders) * len(recipients) else "low",
+        "rule": RULES["bipartite"]}, "bipartite")
+
+
 SERVICE_TYPES = ("exchange", "mixer", "bridge", "dex", "service")
 
 
@@ -367,8 +575,8 @@ def of_address(address: str, chain: str, rows: Iterable[Row], asset: Optional[di
 def of_graph(histories: Dict[str, List[Row]], chain: str, asset: Optional[dict],
              centres: Iterable[str], drawn: Iterable[str]) -> Dict:
     """Patterns of a trace (decision 4): fans and gather-scatter of the expanded
-    addresses (`centres`) over every row read for them; scatter-gather and cycle over
-    the rows whose both ends are drawn. `histories` maps each expanded address to the
+    addresses (`centres`) over every row read for them; scatter-gather, cycle, bipartite and
+    stack over the rows whose both ends are drawn. `histories` maps each expanded address to the
     rows the walk read for it — nothing is read here."""
     from chainrecon import chains
     norm = lambda a: chains.norm_addr(a, chain)
@@ -453,6 +661,13 @@ def line(p: dict, short: Callable[[str], str] = lambda a: a) -> str:
     elif m == "scatter-gather":
         what = (f"scatter-gather: {short(p['centre'])} → {p['degree']} addresses → {short(p['gatherer'])} "
                 f"in {took}, {_amount(p['value'], p['symbol'])}")
+    elif m == "bipartite":
+        what = (f"bipartite: {len(p['senders'])} senders → {len(p['recipients'])} recipients, "
+                f"{p['payments']} payments in {took}, {_amount(p['value'], p['symbol'])}")
+    elif m == "stack":
+        what = (f"stack: {len(p['senders'])} senders → {len(p['middle'])} addresses → "
+                f"{len(p['recipients'])} recipients in {took}, {_amount(p['value'], p['symbol'])} in, "
+                f"{_amount(p['value_out'], p['symbol'])} out")
     else:
         what = (f"cycle: {' → '.join(short(a) for a in p['members'] + [p['members'][0]])} in {took}, "
                 f"{_amount(p['value'], p['symbol'])} out, {_amount(p['returned'], p['symbol'])} back")

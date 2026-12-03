@@ -2414,8 +2414,8 @@ def case_export(name: str = CASE_ARG,
 @case_app.command("patterns")
 def case_patterns(name: str = CASE_ARG,
                   graph: List[int] = typer.Option([], "--graph", "-g", help="Graph number (repeat; default: all)")):
-    """Flow patterns (fan-out, fan-in, gather-scatter, scatter-gather, cycle) in the case's
-    step graphs — leads, not labels. Nothing is fetched."""
+    """Flow patterns (fan-out, fan-in, gather-scatter, scatter-gather, cycle, bipartite,
+    stack) in the case's step graphs — leads, not labels. Nothing is fetched."""
     from chainrecon import case as case_mod, casefile
     case = _case_call(case_mod.load, name)
     chosen = _case_call(casefile._choose, case, graph or None)
