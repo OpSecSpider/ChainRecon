@@ -17223,9 +17223,9 @@ check("dust 0.01 BCH, CoinGecko id bitcoin-cash",
 check("norm_addr turns legacy and bare spellings into the prefixed CashAddr",
       ch268.norm_addr("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "bch") == C268
       and ch268.norm_addr(C268.split(":")[1].upper(), "bch") == C268)
-check("cluster: 25 reads by default and a medium confidence naming CashFusion",
-      cl268.DEFAULT_MAX_READS["bch"] == 25 and cl268._confidence("bch", 0)[0] == "medium"
-      and "CashFusion" in cl268._confidence("bch", 0)[1] and "CashFusion" in rd268.coinjoin_cluster_note("bch", 0))
+# confidence on Bitcoin Cash follows the Bitcoin rule since add-cashfusion-detection (section 293)
+check("cluster: 25 reads by default on Bitcoin Cash",
+      cl268.DEFAULT_MAX_READS["bch"] == 25)
 check("Bitcoin Cash in the cluster, mixer-lead and hacks chain lists",
       "bch" in gf268.CLUSTER_CHAINS and "bch" in mx268.LEAD_CHAINS and "bch" in hk268.ADDRESS_CHAINS)
 try:
@@ -18731,6 +18731,26 @@ try:
 finally:
     (btc291.raw_txs, btc291.transfers, btc291.stats, btc291.balance, btc291.change, store292.DB_PATH,
      chains.USE_STORE, chains.OFFLINE, prices292.native_price) = real292
+
+section("293. Bitcoin Cash clusters use the Bitcoin confidence rule and note (add-cashfusion-detection 2.1)")
+from chainrecon import cluster as cl293, render as rd293
+check("Bitcoin Cash, only narrow links: high, with the same reason as on Bitcoin",
+      cl293._confidence("bch", 0) == cl293._confidence("btc", 0) and cl293._confidence("bch", 0)[0] == "high",
+      str(cl293._confidence("bch", 0)))
+check("Bitcoin Cash, one wide link that is no recognised round: medium, '1 link from wide transactions (≥ 20 inputs)'",
+      cl293._confidence("bch", 1) == ("medium", "1 link from wide transactions (≥ 20 inputs)"),
+      str(cl293._confidence("bch", 1)))
+check("Litecoin and Dogecoin keep medium with 'CoinJoins are not detected'",
+      cl293._confidence("ltc", 0) == ("medium", "CoinJoins are not detected on Litecoin")
+      and cl293._confidence("doge", 0)[0] == "medium")
+check("cluster note on Bitcoin Cash counts skipped rounds like on Bitcoin",
+      rd293.coinjoin_cluster_note("bch", 1).startswith("skipped 1 CoinJoin transaction (heuristic: coinjoin)")
+      and rd293.coinjoin_cluster_note("bch", 0) == "No CoinJoin transaction among the co-spends (heuristic: coinjoin).")
+check("the Litecoin note is unchanged",
+      rd293.coinjoin_cluster_note("ltc", 0) == "CoinJoin transactions are not detected on Litecoin.")
+check("no 'not detected on Bitcoin Cash' wording is left in the code",
+      not any("not detected on Bitcoin Cash" in f.read_text(encoding="utf-8")
+              for f in pathlib229.Path(cl293.__file__).parent.rglob("*.py")))
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
