@@ -22,3 +22,7 @@ Code: `chains.NATIVE_TOKEN["xrplevm"]`, `spam._NATIVE_CONTRACTS`, new `axelar.py
 ## 2.2 (2026-12-03)
 
 Fixtures in `tools/fixtures/axelar/` (XRPL `tx` 99FA7EA4… and 9257CEBF…, Blockscout `gettxinfo` 0x94f452bd… and 0x589ca535…). `axelar.py`: `memos`, `xrpl_leg` (out / message / payout), ABI helpers, `decode_transfer`, `decode_payload` (type 4 from the hub → inner type 0), `decode_execute`, `evm_leg` (out / in / call), `follow_command`, `method_of`. Found: the account_tx entry already holds every memo, so the XRPL side needs no extra read when the history is read (2.3 records it then; the `tx` read stays for stored histories). The payout's message_id is `<hub tx>-<index>`. Selftest 298, 2536/0.
+
+## 2.3 (2026-12-03)
+
+`store.axelar_links` (v25: new table only) with `axelar_get`/`axelar_put` (JSON leg; `none` kept). `axelar.leg_for` (store → offline → cap → XRPL `tx` or `etherscan.get_tx` → store), `edge_hashes`, `leg_text`, `not_looked_up_text`, `finding` (kind link, protocol axelar). `trace._axelar_lines` under each edge to/from an Axelar address; such an edge is not followed ("Axelar — funds cross chains here…"). Report `_link_lines`/intro and investigate headline know Axelar; `thorchain.OTHER_NAMES` names it. Step trace has no protocol lines (THORChain neither), so it is untouched — design/tasks wording adjusted. Selftest 299 (both directions on both chains, offline, cap, report, v24→v25); 294's version check now ≥ 24. 2549/0.

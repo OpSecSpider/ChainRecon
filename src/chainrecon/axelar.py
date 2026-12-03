@@ -397,3 +397,121 @@ def method_of(leg: Dict) -> str:
     if leg.get("kind") == "in":
         return METHOD_PAYLOAD
     return METHOD_MEMO if leg.get("chain") == "xrp" else METHOD_CALLDATA
+
+
+# ---------------------------------------------------------------- legs in a trace
+
+CHAIN_NAMES = {"xrp": "the XRP Ledger", "xrplevm": "XRPL EVM"}
+NOT_LOOKED_UP = {"offline": "offline, and not read before",
+                 "cap": f"over this command's cap of {DEFAULT_CAP} Axelar reads",
+                 "failed": "the transaction could not be read"}
+
+
+def chain_name(chain: Optional[str], axelar_name: str = "") -> str:
+    if chain:
+        return CHAIN_NAMES.get(chain, chain)
+    return f"{cut(axelar_name, 40) or 'another chain'} (not read by ChainRecon)"
+
+
+def _key(address: str, chain: str) -> str:
+    from chainrecon import chains as _chains
+    return _chains.norm_addr(address, chain)
+
+
+def leg_for(chain: str, tx_hash: str, address: str):
+    """(leg or None, status) for one transaction on an edge with an Axelar address, seen
+    from `address`: stored first; else read once (XRPL `tx`, EVM one transaction),
+    counted against the cap, and stored. status: found, none, offline, cap, failed."""
+    from chainrecon import chains as _chains, store
+    me = _key(address, chain)
+    if _chains.USE_STORE:
+        got = store.axelar_get(chain, tx_hash, me)
+        if got is not None:
+            return (None, "none") if got.get("kind") == "none" else (got, "found")
+    if _offline():
+        return None, "offline"
+    if not _budget():
+        return None, "cap"
+    leg = None
+    try:
+        if chain == "xrp":
+            from chainrecon.fetchers import xrpl
+            entry = xrpl.rpc("tx", {"transaction": tx_hash, "binary": False, "api_version": 2})
+            leg = xrpl_leg(entry)
+            if leg and me not in (leg.get("src_address"), leg.get("dst_address")):
+                leg = None
+        else:
+            from chainrecon.fetchers import etherscan
+            leg = evm_leg(etherscan.get_tx(tx_hash, chain), chain, me)
+    except Exception:
+        return None, "failed"
+    if _chains.USE_STORE:
+        try:
+            store.axelar_put(chain, tx_hash, me, leg)
+        except Exception:
+            pass
+    return (leg, "found") if leg else (None, "none")
+
+
+def edge_hashes(address: str, to: str, chain: str, asset=None, direction: str = "out") -> List[str]:
+    """Transactions on the edge address→to (out) or to→address (in) when `to` is an Axelar
+    address on `chain`, newest first."""
+    if not is_axelar(to, chain):
+        return []
+    from chainrecon import chains as _chains
+    me = _chains.norm_addr(address, chain)
+    near, far = ("from", "to") if direction == "out" else ("to", "from")
+    rows = [r for r in _chains.transfers(address, chain, asset=asset)
+            if r.get(near) == me and r.get(far) == to and (r.get("value") or 0) > 0 and r.get("hash")]
+    rows.sort(key=lambda r: r.get("timestamp") or 0, reverse=True)
+    return list(dict.fromkeys(r["hash"] for r in rows))
+
+
+def _num(x) -> str:
+    return f"{x:.6g}" if isinstance(x, (int, float)) else "?"
+
+
+def leg_text(leg: Dict) -> str:
+    """One line for a leg, words from the rules; addresses and names already cut."""
+    kind, tok = leg.get("kind"), leg.get("token") or ""
+    if kind == "out":
+        where = chain_name(leg.get("dst_chain"), leg.get("dst_chain_name", ""))
+        fee = leg.get("fee")
+        if leg.get("chain") == "xrp" and isinstance(fee, (int, float)) and isinstance(leg.get("amount"), (int, float)):
+            money = (f"{_num(leg['amount'])} {tok} sent, fee {_num(fee)} {tok}, "
+                     f"about {_num(leg['amount'] - fee)} {tok} expected there")
+        else:
+            money = f"{_num(leg.get('amount'))} {tok}" + (f" (gas paid {_num(fee)})" if fee else "")
+        return (f"Axelar: {money} → {leg.get('dst_address') or '?'} on {where} — receiver named by the "
+                "sender; arrival not checked [link]")
+    if kind == "in":
+        where = chain_name(leg.get("src_chain"), leg.get("src_chain_name", ""))
+        return (f"Axelar: {_num(leg.get('amount'))} {tok} sent by {leg.get('src_address') or '?'} on {where} "
+                "— named by Axelar's message that paid it out [link]")
+    if kind == "payout":
+        mid = leg.get("message_id") or "?"
+        return (f"Axelar payout (message {mid}) — the XRP Ledger does not name the sender; "
+                "the message id can be looked up on axelarscan.io")
+    if kind == "message":
+        return f"Axelar message ({leg.get('type') or 'no type'}), not a transfer — no receiver to follow"
+    return "Axelar ITS call, not a transfer to a named receiver"
+
+
+def not_looked_up_text(status: str, tx_hash: str) -> str:
+    return f"Axelar transfer not looked up: {NOT_LOOKED_UP.get(status, status)} (tx {tx_hash[:16]}…)"
+
+
+def finding(address: str, chain: str, tx_hash: str, direction: str, leg: Optional[Dict], status: str,
+            symbol: str) -> Dict:
+    """A finding of kind `link` (decision 10): no label, no risk."""
+    follow = follow_command(leg) if leg else None
+    text = leg_text(leg) if leg else not_looked_up_text(status, tx_hash)
+    amount = (leg or {}).get("amount") if isinstance((leg or {}).get("amount"), (int, float)) else 0
+    return {"kind": KIND_LINK, "method": method_of(leg) if leg else METHOD_CALLDATA, "type": "axelar-transfer",
+            "protocol": "axelar", "address": address, "chain": chain, "tx": tx_hash, "direction": direction,
+            "label": text, "lines": [text], "status": status, "leg": leg or {},
+            "follow": [follow] if follow else [],
+            "source": SOURCE_PAYLOAD if (leg or {}).get("kind") == "in" else SOURCE,
+            "looked_up": "found" if leg else status, "reason": "" if leg else NOT_LOOKED_UP.get(status, status),
+            "risk": 0, "value_reached": round(amount or 0, 8), "symbol": symbol, "usd_reached": None,
+            "tx_count": 1}

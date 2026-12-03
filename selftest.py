@@ -18783,7 +18783,7 @@ try:
     v294 = c294.execute("PRAGMA user_version").fetchone()[0]
     c294.close()
     check("v23 → v24: bch rows and fetch records dropped; btc and ltc kept",
-          rows294 == ["btc", "ltc"] and fet294 == ["btc", "ltc"] and v294 == 24, str((rows294, fet294, v294)))
+          rows294 == ["btc", "ltc"] and fet294 == ["btc", "ltc"] and v294 >= 24, str((rows294, fet294, v294)))
     check("v23 → v24: the bch common-input cluster and its members are gone; btc, ltc and a seeded one stay",
           cl294 == [2, 3, 4] and mem294 == ["1a", "La", "qm"], str((cl294, mem294)))
 finally:
@@ -19153,6 +19153,133 @@ check("a cut input is not decoded (no crash, no receiver)",
 check("legs name their method: memo on the XRP Ledger, calldata out of EVM, payload for an arrival",
       ax298.method_of(leg298) == "axelar-memo" and ax298.method_of(tr298) == "axelar-calldata"
       and ax298.method_of(ex298) == "axelar-payload")
+
+
+section("299. Axelar legs in trace, findings and reports; stored, offline, capped; store v25 (add-xrpl-evm-axelar 2.3)")
+import tempfile as tempfile299, sqlite3 as sqlite299, io as io299
+from pathlib import Path as P299
+from rich.console import Console as Console299
+from chainrecon import store as store299, chains as ch299, axelar as ax299, trace as trace299, prices as prices299
+from chainrecon import report as report299
+from chainrecon.fetchers import xrpl as xrpl299, etherscan as es299
+F299 = P299(__file__).parent / "tools" / "fixtures" / "axelar"
+fx299 = lambda n: json.loads((F299 / f"{n}.json").read_text(encoding="utf-8"))
+OUT299, PAY299 = fx299("xrpl-out-99FA7EA4"), fx299("xrpl-payout-9257CEBF")
+TR299, EX299 = fx299("xrplevm-transfer-94f452bd")["result"], fx299("xrplevm-execute-589ca535")["result"]
+for t299 in (TR299, EX299):
+    t299.update(to=t299["to"].lower(), **{"from": t299["from"].lower()}, input=t299["input"].lower())
+SRC299, ACC299 = "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum", ax299.XRPL_ACCOUNT
+RCV299, SND299, ITS299 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14", "0x16a4e49030e2d07d1d58590533651b761841f316", ax299.ITS
+PAYEE299 = "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk"
+H_OUT299, H_PAY299 = OUT299["hash"], PAY299["hash"]
+H_TR299, H_EX299 = TR299["hash"], EX299["hash"]
+
+
+def text299(tree):
+    c = Console299(record=True, width=260, file=io299.StringIO())
+    c.print(tree)
+    return " ".join(c.export_text().split())
+
+
+RPC299, GETTX299 = [], []
+def rpc299(method, params, cache=True, ttl=3600):
+    RPC299.append((method, params.get("transaction")))
+    return {H_OUT299: OUT299, H_PAY299: PAY299}[params["transaction"]]
+def gettx299(h, chain="eth"):
+    GETTX299.append((h, chain))
+    return {H_TR299: TR299, H_EX299: EX299}.get(h)
+
+
+dir299 = P299(tempfile299.mkdtemp())
+real299 = (store299.DB_PATH, ch299.USE_STORE, ch299.OFFLINE, prices299.native_price, xrpl299.rpc, es299.get_tx,
+           ax299._offline)
+try:
+    store299.DB_PATH = dir299 / "transfers.sqlite"
+    ch299.USE_STORE, ch299.OFFLINE = True, True          # histories from the store
+    prices299.native_price = lambda chain: None
+    xrpl299.rpc, es299.get_tx = rpc299, gettx299
+    xr = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store299.save("xrp", SRC299, [xr(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    store299.save("xrp", PAYEE299, [xr(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000)])
+    store299.save("xrplevm", SND299, [xr(SND299, ITS299, 0.6576, H_TR299, 1795500000),
+                                      xr(SND299, ITS299, 0.001, H_TR299, 1795500000)])
+    store299.save("xrplevm", RCV299, [xr(ITS299, RCV299, 11.8, H_EX299, 1795400000)])
+
+    ax299._offline = lambda: False                     # Axelar reads allowed, histories offline
+    ax299.reset()
+    tree299, find299 = trace299.build(SRC299, "xrp", 3, 5)
+    t299 = text299(tree299)
+    check("trace on xrp: the edge into Axelar's account shows 12 XRP sent, fee 0.2, 11.8 expected, "
+          "receiver 0xd2f6…0e14 on XRPL EVM, as named by the sender",
+          "Axelar: 12 XRP sent, fee 0.2 XRP, about 11.8 XRP expected there → "
+          "0xd2f641d990a132f5c20a0beacdd989c4a7030e14 on XRPL EVM — receiver named by the sender; arrival not checked" in t299,
+          t299[:1500])
+    check("… offers the trace command there and does not follow Axelar's account on the XRP Ledger",
+          f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t299
+          and "not followed on this chain" in t299 and "run `chainrecon crosschain`" not in t299)
+    link299 = [f for f in find299 if f.get("kind") == "link"]
+    check("one link finding: method axelar-memo, protocol axelar, no risk, the follow command",
+          len(link299) == 1 and link299[0]["method"] == "axelar-memo" and link299[0]["protocol"] == "axelar"
+          and link299[0]["risk"] == 0 and link299[0]["follow"] == [f"chainrecon trace {RCV299} --chain xrplevm"]
+          and link299[0]["tx"] == H_OUT299, str(link299))
+    check("the XRP Ledger transaction was read once and the leg stored for the sender",
+          RPC299 == [("tx", H_OUT299)] and store299.axelar_get("xrp", H_OUT299, SRC299)["dst_address"] == RCV299)
+    RPC299.clear()
+    ax299._offline = real299[6]                        # now offline for Axelar too
+    xrpl299.rpc = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no network offline"))
+    t299b = text299(trace299.build(SRC299, "xrp", 3, 5)[0])
+    check("--offline: the same leg from the store, no read",
+          "→ 0xd2f641d990a132f5c20a0beacdd989c4a7030e14 on XRPL EVM" in t299b and RPC299 == [])
+    xrpl299.rpc = rpc299
+    ax299._offline = lambda: False
+
+    t299c = text299(trace299.build(SND299, "xrplevm", 3, 5)[0])
+    check("trace on xrplevm: the edge into ITS names 0.001 XRP to rhnu1DRT…gfk on the XRP Ledger, gas paid",
+          "Axelar: 0.001 XRP (gas paid 0.657615) → rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk on the XRP Ledger" in t299c
+          and "continue there: chainrecon trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp" in t299c, t299c[:1500])
+    check("one read for the transaction although two rows share it", GETTX299 == [(H_TR299, "xrplevm")], repr(GETTX299))
+
+    tin299, fin299 = trace299.build(RCV299, "xrplevm", 2, 5, direction="in")
+    t299d = text299(tin299)
+    check("trace --direction in on xrplevm: the inflow from ITS names its sender rfFc99…WBum on the XRP Ledger",
+          "Axelar: 11.8 XRP sent by rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum on the XRP Ledger" in t299d
+          and "continue there: chainrecon trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp --direction in" in t299d,
+          t299d[:1500])
+    check("… as a link by Axelar's payload",
+          [f["method"] for f in fin299 if f.get("kind") == "link"] == ["axelar-payload"])
+    t299e = text299(trace299.build(PAYEE299, "xrp", 2, 5, direction="in")[0])
+    check("trace --direction in on xrp: a payout from Axelar's account with its message id; no sender named",
+          "Axelar payout (message 0xa8b3282b1c2c520543265706f299d68b2f3698e9a06d5b0f0229c32a458a07c3-7925342)" in t299e
+          and "does not name the sender" in t299e and "continue there" not in t299e, t299e[:1500])
+
+    store299.save("xrp", "rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH",
+                  [xr("rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", ACC299, 5.0, "C" * 64, 1795800000)])
+    ax299.reset(cap=0)
+    t299f = text299(trace299.build("rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", "xrp", 2, 5)[0])
+    check("over the cap: the leg is shown as not looked up, nothing is read, the left-out read is counted",
+          "Axelar transfer not looked up: over this command's cap of 50 Axelar reads" in t299f
+          and ax299.unasked() == 1 and store299.axelar_get("xrp", "C" * 64, "rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH") is None,
+          t299f[:800])
+    ax299.reset()
+
+    rep299 = report299._link_lines(link299[0])
+    check("reports list the Axelar leg and its command under cross-chain links",
+          rep299[0].startswith("Axelar: 12 XRP sent") and rep299[-1] == f"continue there: chainrecon trace {RCV299} --chain xrplevm"
+          and "Axelar transfer names" in report299._LINKS_INTRO)
+
+    old299 = dir299 / "old.sqlite"
+    c299 = sqlite299.connect(old299); c299.execute("PRAGMA user_version=24"); c299.commit(); c299.close()
+    store299.DB_PATH = old299
+    store299._conn().close()
+    c299 = sqlite299.connect(old299)
+    v299 = c299.execute("PRAGMA user_version").fetchone()[0]
+    has299 = c299.execute("SELECT name FROM sqlite_master WHERE name='axelar_links'").fetchone()
+    c299.close()
+    check("v24 → v25: the axelar_links table is added, nothing else read again", v299 == 25 and has299)
+finally:
+    (store299.DB_PATH, ch299.USE_STORE, ch299.OFFLINE, prices299.native_price, xrpl299.rpc, es299.get_tx,
+     ax299._offline) = real299
+    ax299.reset()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

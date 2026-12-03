@@ -141,6 +141,20 @@ def _conn() -> sqlite3.Connection:
             fetched_at   INTEGER
         ) WITHOUT ROWID;
 
+        -- Axelar legs (spec axelar-bridge, version 25): what one transaction to or from
+        -- an Axelar address names for one traced address, as decoded (JSON, untrusted
+        -- text already cut); kind `none` when the transaction is no Axelar transfer, so
+        -- it is not read again
+        CREATE TABLE IF NOT EXISTS axelar_links (
+            chain      TEXT NOT NULL,
+            tx_hash    TEXT NOT NULL,
+            address    TEXT NOT NULL,
+            kind       TEXT NOT NULL,          -- out | in | payout | message | call | none
+            payload    TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, tx_hash, address)
+        ) WITHOUT ROWID;
+
         -- heuristic address clusters (spec address-clusters): never labels, kept so a
         -- cluster is grown from where it stopped instead of recomputed
         CREATE TABLE IF NOT EXISTS clusters (
@@ -392,6 +406,11 @@ def _conn() -> sqlite3.Connection:
         c.execute(f"DELETE FROM cluster_members WHERE cluster_id IN ({gone})")
         c.execute(f"DELETE FROM clusters WHERE id IN ({gone})")
         c.execute("PRAGMA user_version=24")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 25:
+        # Axelar legs (add-xrpl-evm-axelar decision 11): a new table only, no history is
+        # read again
+        c.execute("PRAGMA user_version=25")
         c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
@@ -1286,6 +1305,50 @@ def chainflip_put(keys: List[str], swap_id: str, state: str, answer: dict) -> bo
     try:
         c.executemany("INSERT OR REPLACE INTO chainflip_swaps(deposit_hash,swap_id,state,answer,fetched_at) "
                       "VALUES (?,?,?,?,?)", [(k, swap_id, state, payload, now) for k in dict.fromkeys(keys) if k])
+        c.commit()
+    finally:
+        c.close()
+    return True
+
+
+# ---------------------------------------------------------------- Axelar
+# Legs (spec axelar-bridge): one row per (chain, transaction, traced address).
+
+AXELAR_PAYLOAD_MAX = 4_000
+
+
+def axelar_get(chain: str, tx_hash: str, address: str) -> Optional[Dict[str, Any]]:
+    """The stored leg ({"kind": "none"} for a transaction that is no Axelar transfer), or
+    None when it was never read."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT kind, payload FROM axelar_links WHERE chain=? AND tx_hash=? AND address=?",
+                            (chain, tx_hash, address)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        leg = json.loads(row[1] or "{}")
+    except ValueError:
+        return None
+    leg["kind"] = row[0]
+    return leg
+
+
+def axelar_put(chain: str, tx_hash: str, address: str, leg: Optional[Dict[str, Any]]) -> bool:
+    """Store a decoded leg, or that the transaction is none (leg None)."""
+    kind = (leg or {}).get("kind") or "none"
+    payload = json.dumps(leg or {}, separators=(",", ":"))
+    if len(payload.encode("utf-8")) > AXELAR_PAYLOAD_MAX:
+        return False
+    c = _conn()
+    try:
+        c.execute("INSERT OR REPLACE INTO axelar_links(chain,tx_hash,address,kind,payload,fetched_at) "
+                  "VALUES (?,?,?,?,?,?)", (chain, tx_hash, address, kind, payload, int(time.time())))
         c.commit()
     finally:
         c.close()

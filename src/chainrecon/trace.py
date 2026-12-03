@@ -6,6 +6,7 @@ from rich.text import Text
 from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
 from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin, deadend, thorchain, chainflip, patterns
+from chainrecon import axelar
 
 
 def _outflows(address, chain, top, asset, direction="out", rest=False):
@@ -236,6 +237,26 @@ def _thorchain_lines(child, address, to, ctx, findings):
     return " or ".join(thorchain.pname(p) for p in thorchain.MEMO_ORDER if p in named) or "THORChain or MAYAChain"
 
 
+def _axelar_lines(child, address, to, ctx, findings) -> bool:
+    """Under an edge into (out) or from (in) an Axelar address: what each transaction names
+    on the other side (spec axelar-bridge). True when the edge is Axelar's."""
+    hashes = axelar.edge_hashes(address, to, ctx.chain, ctx.asset, ctx.direction)
+    for h in hashes:
+        leg, status = axelar.leg_for(ctx.chain, h, address)
+        if leg:
+            child.add(Text(f"↳ {axelar.leg_text(leg)}", style="magenta"))
+            cmd = axelar.follow_command(leg)
+            if cmd:
+                child.add(Text(f"  continue there: {cmd}", style="dim"))
+        else:
+            if status == "none":
+                continue
+            child.add(Text(f"↳ {axelar.not_looked_up_text(status, h)}", style="yellow"))
+        if findings is not None:
+            findings.append(axelar.finding(address, ctx.chain, h, ctx.direction, leg, status, ctx.symbol))
+    return bool(hashes)
+
+
 # label types whose node the trace never expands: a channel check would read their history for nothing
 _STOP_TYPES = ("exchange", "mixer", "sanctioned", "dex", "bridge")
 
@@ -422,6 +443,10 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
                     "where the funds went") if cf == "channel" else \
                    "swept together with the Chainflip vault's payout — not followed"
             child.add(Text(f"↳ {what}", style="cyan"))
+            continue
+        if _axelar_lines(child, address, to, ctx, findings):
+            child.add(Text("↳ Axelar — funds cross chains here; the line above names the other side; "
+                           "not followed on this chain", style="cyan"))
             continue
         if vault and not thorchain.is_router(to, ctx.chain):
             # a vault of THORChain's or MAYAChain's: its own history is everyone's swaps

@@ -26,7 +26,7 @@ Avalanche (add-avalanche-chain) was the first EVM chain read from a keyless Ethe
 
 10. **Link, not heuristic.** Findings use kind `link`, method `axelar-memo` (XRPL source) or `axelar-calldata` (EVM source) or `axelar-payload` (arrival), source text "named by the sender in the Axelar transfer; the arrival is not checked". A follow command is offered only for a supported chain and an address valid on it. Memo and payload text is untrusted: cut to 120 characters and validated as an address before use.
 
-11. **Storage.** New table `axelar_links(chain, tx_hash, kind, src_chain, src_address, dst_chain, dst_address, token, amount, fee, raw)` (store v25), written after each read, read under `--offline`; no history is read again. Per-command cap: 50 Axelar reads (shared by the `tx` and `getTransactionByHash` reads), beyond which the line says "not looked up (cap)".
+11. **Storage.** New table `axelar_links(chain, tx_hash, address, kind, payload, fetched_at)` (store v25): one row per transaction and traced address (an arrival is decoded for its receiver), the decoded leg as JSON in `payload`, kind `none` for a transaction that is no Axelar transfer so it is not read again; written after each read, read under `--offline`; no history is read again. Per-command cap: 50 Axelar reads (shared by the `tx` and `getTransactionByHash` reads), beyond which the line says "not looked up (cap)".
 
 12. **Cross-chain search.** `crosschain` and `bridges.find_arrivals` include `xrplevm` through `config.CHAINS`, keyless; nothing else changes there.
 
