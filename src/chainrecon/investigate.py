@@ -159,9 +159,15 @@ def build_guidance(r: dict) -> dict:
         follows = list(dict.fromkeys(c for f in r["links"] for c in f.get("follow") or []))
         names = " and ".join(dict.fromkeys(thorchain_mod.pname(f.get("protocol")) for f in r["links"]
                                            if f.get("looked_up") == "found"))
-        headline = (f"Some of the funds were swapped through {names} to another blockchain. The protocol's "
-                    "own record of the swap (read from its Midgard or status API) names the address and transaction on the "
-                    "other chain, so the trail continues there — a link, not a guess.")
+        found = [f for f in r["links"] if f.get("looked_up") == "found"]
+        if all(f.get("protocol") == "axelar" for f in found):
+            headline = ("Some of the funds crossed to another blockchain through Axelar. The transfer itself names "
+                        "the address on the other chain (in the XRP Ledger memo or the contract call), so the "
+                        "trail continues there — a link named by the sender, not a guess; check that it arrived.")
+        else:
+            headline = (f"Some of the funds were swapped through {names} to another blockchain. The protocol's "
+                        "own record of the swap (read from its Midgard or status API) names the address and transaction on the "
+                        "other chain, so the trail continues there — a link, not a guess.")
         steps.append({
             "title": "Continue the trace on the other chain",
             "body": ("Run: " + "; ".join(follows[:5])) if follows else

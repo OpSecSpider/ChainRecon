@@ -270,6 +270,7 @@ ETHLABELS_CHAINS: Dict[int, tuple] = {
     999: ("hyperevm", "hyperevmscan.io"), 143: ("monad", "monadscan.com"),
     9745: ("plasma", "plasmascan.to"), 988: ("stable", "stablescan.xyz"),
     43114: ("avalanche", "snowtrace.io"),
+    1440000: ("xrplevm", "explorer.xrplevm.org"),
 }
 ETHLABELS_UNTRACED = {100: "gnosis"}
 # Etherscan label slug → ChainRecon type. Only slugs that name a category map;
@@ -472,6 +473,22 @@ def _load() -> None:
                          "entity": "chainflip", "source_kind": "research",
                          "source": "; ".join(x for x in (chainflip.vault_source(), how, seen) if x),
                          "added": chainflip._doc.get("fetched") or ""}
+    # Axelar (add-xrpl-evm-axelar decision 6): Gateway, ITS and Gas Service on every
+    # chain Axelar's own deployment list names, and its XRP Ledger multisig account. One
+    # address is often the same contract on many chains, so the chains go in the source.
+    from chainrecon import axelar
+    for e in axelar.entries():
+        raw = str(e.get("address") or "")
+        chains = e.get("chains") or []
+        one = chains[0] if len(chains) == 1 else None
+        a = raw.lower()
+        ok = addresses.validate(raw, one)[0] if one in ("xrp", "sol") else _valid(a)
+        if a and a not in merged and ok:
+            merged[a] = {"name": e.get("name") or "Axelar", "type": "bridge", "chain": one,
+                         "entity": "cr:axelar", "source_kind": "self-published",
+                         "source": f"{axelar.source()}; {', '.join(e.get('contracts', []))} on "
+                                   f"{', '.join(chains)}; fetched {axelar.fetched()}",
+                         "added": axelar.fetched()}
     _KNOWN = merged
     _PARTIAL = _load_partials()
 

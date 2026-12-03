@@ -420,6 +420,9 @@ def _row(frm: str, to: str, contract: str, value: float, t: dict, tx: dict, **ex
         if kind:
             r["thorchain"] = kind
     r.update({k: v for k, v in extra.items() if v not in (None, "", False)})
+    from chainrecon import axelar                 # Axelar's memos, kept while they are at hand
+    if axelar.XRPL_ACCOUNT in (frm, to):
+        axelar.note_xrpl(t)
     return r
 
 

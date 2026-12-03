@@ -16841,8 +16841,8 @@ with cl259.redirect_stdout(out259):
         cli259.console.file = sys.stdout
 txt259 = out259.getvalue()
 check("`chainrecon chains` lists avalanche under Routescan, not under the Etherscan key",
-      "Routescan, no API key needed" in txt259 and "avalanche  chainid 43114" in txt259
-      and txt259.index("avalanche") > txt259.index("Routescan"), txt259)
+      "no API key needed" in txt259 and "avalanche  chainid 43114 — Routescan" in txt259
+      and txt259.index("avalanche") > txt259.index("no API key needed"), txt259)
 check("reports name Routescan as Avalanche's data source", rep259.SOURCES["avalanche"].startswith("Routescan"))
 
 
@@ -18783,11 +18783,590 @@ try:
     v294 = c294.execute("PRAGMA user_version").fetchone()[0]
     c294.close()
     check("v23 → v24: bch rows and fetch records dropped; btc and ltc kept",
-          rows294 == ["btc", "ltc"] and fet294 == ["btc", "ltc"] and v294 == 24, str((rows294, fet294, v294)))
+          rows294 == ["btc", "ltc"] and fet294 == ["btc", "ltc"] and v294 >= 24, str((rows294, fet294, v294)))
     check("v23 → v24: the bch common-input cluster and its members are gone; btc, ltc and a seeded one stay",
           cl294 == [2, 3, 4] and mem294 == ["1a", "La", "qm"], str((cl294, mem294)))
 finally:
     store294.DB_PATH = real294
+
+
+section("295. XRPL EVM: chain, keyless explorer API, pacing, status 2, chains list (add-xrpl-evm-axelar 1.1)")
+from chainrecon import config as cfg295, chains as ch295, spam as spam295, prices as prices295, addresses as addr295
+from chainrecon import cli as cli295, report as rep295
+from chainrecon.fetchers import etherscan as es295
+import io as io295, contextlib as cl295
+A295 = "0x" + "95" * 20
+check("xrplevm: chainid 1440000, an EVM chain with 0x addresses, native symbol XRP",
+      cfg295.CHAINS.get("xrplevm") == 1440000 and ch295.is_evm("xrplevm")
+      and ch295.SYMBOL["xrplevm"] == "XRP" and addr295.validate(A295, "xrplevm")[0])
+check("explorer links go to explorer.xrplevm.org",
+      ch295.EXPLORER["xrplevm"].format(A295) == f"https://explorer.xrplevm.org/address/{A295}"
+      and ch295.TX_EXPLORER["xrplevm"].format("0x1") == "https://explorer.xrplevm.org/tx/0x1")
+check("dust level 3 XRP (about USD 2.8 on 2026-12-02)", spam295.dust_threshold("xrplevm") == 3.0)
+check("prices: CoinGecko ripple for XRP, DefiLlama `xrplevm` for tokens",
+      prices295._COINGECKO_NATIVE["xrplevm"] == "ripple" and prices295._LLAMA_CHAIN["xrplevm"] == "xrplevm")
+check("a token called XRP on XRPL EVM is checked as a counterfeit of the coin", "XRP" in spam295._NATIVE["xrplevm"])
+check("not under Etherscan's paid or shared-quota lists",
+      "xrplevm" not in (cfg295.PAID_PLAN_CHAINS | cfg295.SHARED_QUOTA_CHAINS))
+from pathlib import Path as P295
+html295 = (P295(ch295.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("the web picker offers xrplevm and links to explorer.xrplevm.org",
+      '<option value="xrplevm">xrplevm</option>' in html295
+      and "xrplevm:'https://explorer.xrplevm.org'" in html295 and "xrplevm:'https://explorer.xrplevm.org/tx/'" in html295)
+check("keyless hosts are one map: Avalanche (Routescan) and XRPL EVM (its explorer), each with name, URL, spacing",
+      set(cfg295.KEYLESS_EVM_APIS) == {"avalanche", "xrplevm"}
+      and cfg295.KEYLESS_EVM_APIS["xrplevm"]["url"] == "https://explorer.xrplevm.org/api"
+      and cfg295.KEYLESS_EVM_APIS["xrplevm"]["interval"] == 0.25
+      and cfg295.KEYLESS_EVM_APIS["avalanche"]["interval"] == 0.5 and not hasattr(cfg295, "ROUTESCAN_CHAINS"))
+check("errors and notes name the explorer", es295.source_name("xrplevm") == "XRPL EVM explorer (explorer.xrplevm.org)"
+      and es295.source_name("avalanche") == "Routescan (api.routescan.io)" and es295.source_name("eth") == "Etherscan")
+
+
+class Resp295:
+    def __init__(self, data=None, code=200, text="", headers=None):
+        self._data, self.status_code, self.text, self.headers = data, code, text, headers or {}
+
+    def json(self):
+        if self._data is None:
+            raise ValueError("no json")
+        return self._data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise es295.requests.HTTPError(f"{self.status_code} error")
+
+
+CALLS295, QUEUE295, SLEPT295 = [], [], []
+def get295(url, params=None, timeout=None, **kw):
+    CALLS295.append((url, dict(params or {})))
+    return QUEUE295.pop(0) if QUEUE295 else Resp295({"status": "1", "message": "OK", "result": []})
+state295 = (es295.requests.get, cfg295.ETHERSCAN_API_KEY, es295.time.sleep, es295.time.time, dict(es295._last_keyless))
+es295.requests.get, es295.time.sleep = get295, (lambda s: SLEPT295.append(s))
+try:
+    cfg295.ETHERSCAN_API_KEY = "SECRETKEY295xyz"
+    ok295 = Resp295({"status": "1", "message": "OK", "result": [{"hash": "0xb"}]})
+    QUEUE295[:] = [ok295]
+    got295 = es295._call("xrplevm", {"module": "account", "action": "txlist", "address": A295}, cache=False)
+    url295, q295 = CALLS295[-1]
+    check("an XRPL EVM request goes to explorer.xrplevm.org/api",
+          url295 == "https://explorer.xrplevm.org/api" and got295["result"] == [{"hash": "0xb"}], url295)
+    check("with an Etherscan key set, neither the key nor chainid is sent there",
+          "apikey" not in q295 and "chainid" not in q295 and "SECRETKEY295xyz" not in repr(q295), repr(q295))
+    cfg295.ETHERSCAN_API_KEY = ""
+    n295 = len(CALLS295)
+    es295._call("xrplevm", {"module": "account", "action": "balance", "address": A295}, cache=False)
+    check("XRPL EVM is read without ETHERSCAN_API_KEY", len(CALLS295) == n295 + 1)
+
+    # pacing: each host on its own clock
+    clock295 = [1000.0]
+    es295.time.time = lambda: clock295[0]
+    es295._last_keyless.clear()
+    SLEPT295.clear()
+    es295._call("xrplevm", {"module": "account", "action": "balance", "address": "0x" + "96" * 20}, cache=False)
+    es295._call("avalanche", {"module": "account", "action": "balance", "address": "0x" + "96" * 20}, cache=False)
+    check("the first request to each host does not wait for the other host", SLEPT295 == [], repr(SLEPT295))
+    clock295[0] += 0.1
+    es295._call("xrplevm", {"module": "account", "action": "balance", "address": "0x" + "97" * 20}, cache=False)
+    check("a second XRPL EVM request 0.1 s later waits the rest of 0.25 s",
+          len(SLEPT295) == 1 and abs(SLEPT295[0] - 0.15) < 1e-6, repr(SLEPT295))
+    es295.time.time = state295[3]
+
+    SLEPT295.clear()
+    QUEUE295[:] = [Resp295(None, 429, "Too Many Requests", {"x-ratelimit-reset": "7000"}), ok295]
+    got295 = es295._call("xrplevm", {"module": "account", "action": "txlist", "address": "0x" + "98" * 20}, cache=False)
+    check("HTTP 429 is retried, honouring Blockscout's x-ratelimit-reset (milliseconds)",
+          got295["result"] == [{"hash": "0xb"}] and 7.0 in SLEPT295, repr(SLEPT295))
+    QUEUE295[:] = [Resp295(None, 429, "You have exceeded 10000 calls/day")] + [ok295]
+    got295 = es295._call("xrplevm", {"module": "account", "action": "txlist", "address": "0x" + "99" * 20}, cache=False)
+    check("a host without a daily allowance retries a 429 whatever its text", got295["result"] == [{"hash": "0xb"}])
+    QUEUE295[:] = [Resp295(None, 429, "Too Many Requests")] * 5
+    try:
+        es295._call("xrplevm", {"module": "account", "action": "txlist", "address": "0x" + "9a" * 20}, cache=False)
+        err295 = ""
+    except es295.EtherscanError as e:
+        err295 = str(e)
+    check("a 429 that does not clear names the explorer and says the wallet is not empty",
+          "XRPL EVM explorer (explorer.xrplevm.org) rate limit reached" in err295 and "not empty" in err295, err295)
+
+    p295 = {"module": "account", "action": "txlistinternal", "address": "0x" + "9b" * 20}
+    QUEUE295[:] = [Resp295({"status": "2", "message": "Internal transactions for this address are still being indexed", "result": []})]
+    n295 = len(CALLS295)
+    try:
+        es295._call("xrplevm", p295)
+        err295 = ""
+    except es295.EtherscanError as e:
+        err295 = str(e)
+    check("status 2 is an error: the explorer has not indexed internal transactions yet, not an empty list",
+          "has not indexed this address's internal transactions yet" in err295 and "XRPL EVM explorer" in err295, err295)
+    QUEUE295[:] = [ok295]
+    got295 = es295._call("xrplevm", p295)
+    check("the status-2 answer was not cached: the next call asks again",
+          len(CALLS295) == n295 + 2 and got295["result"] == [{"hash": "0xb"}])
+finally:
+    (es295.requests.get, cfg295.ETHERSCAN_API_KEY, es295.time.sleep, es295.time.time) = state295[:4]
+    es295._last_keyless.clear(); es295._last_keyless.update(state295[4])
+
+out295 = io295.StringIO()
+with cl295.redirect_stdout(out295):
+    cli295.console.file = out295
+    try:
+        cli295.chains()
+    finally:
+        cli295.console.file = sys.stdout
+txt295 = out295.getvalue()
+check("`chainrecon chains` lists xrplevm as keyless, naming its explorer, not under the Etherscan key",
+      "xrplevm    chainid 1440000 — XRPL EVM explorer (explorer.xrplevm.org)" in txt295
+      and txt295.index("xrplevm") > txt295.index("no API key needed"), txt295)
+check("reports name the explorer as XRPL EVM's data source", rep295.SOURCES["xrplevm"].startswith("XRPL EVM explorer"))
+
+
+section("296. XRPL EVM's XRP read as native; Axelar mint and burn rows shown from and to ITS (add-xrpl-evm-axelar 1.2)")
+from chainrecon import chains as ch296, axelar as ax296, prices as prices296
+from chainrecon.fetchers import etherscan as es296
+XRP296 = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+ITS296 = "0xb5fb4be02232b1bba4dc8f81dc24c26980de9e3c"
+ZERO296 = "0x" + "0" * 40
+RCV296 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+SND296 = "0x16a4e49030e2d07d1d58590533651b761841f316"
+H296 = {"in": "0x589ca535ba3bdcffb34c6911ca83563240095af7461516f22b16c7ebc2302430",
+        "mint": "0x" + "a1" * 32, "out": "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6",
+        "burn": "0x" + "b2" * 32}
+
+
+def tok296(h, frm, to, wei, block):
+    return {"hash": h, "from": frm, "to": to, "value": str(wei), "contractAddress": XRP296,
+            "tokenDecimal": "18", "tokenSymbol": "XRP", "tokenName": "XRP",
+            "timeStamp": str(1_796_000_000 + block), "blockNumber": str(block)}
+
+
+NORMAL296 = {SND296: [{"hash": H296["out"], "from": SND296, "to": ITS296, "value": "657614967421125062",
+                       "isError": "0", "timeStamp": "1796213944", "blockNumber": "300"}]}
+TOKENS296 = {RCV296: [tok296(H296["in"], ZERO296, RCV296, 11_800_000_000_000_000_000, 200),
+                      tok296(H296["mint"], ZERO296, RCV296, 5 * 10 ** 18, 150)],
+             SND296: [tok296(H296["out"], SND296, ZERO296, 10 ** 15, 300),
+                      tok296(H296["burn"], SND296, ZERO296, 2 * 10 ** 18, 250)]}
+TXS296 = {H296["in"]: {"to": ITS296, "input": "0x49160658" + "00" * 32},
+          H296["mint"]: {"to": "0x" + "c3" * 20, "input": "0x12345678"},
+          H296["burn"]: {"to": ITS296, "input": "0xda081c73" + "00" * 32}}
+READS296 = []
+
+
+def list296(table):
+    def get(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None, contract=None, **kw):
+        return [dict(t) for t in table.get(address.lower(), [])
+                if endblock is None or int(t["blockNumber"]) <= int(endblock)][:limit]
+    return get
+
+
+def tx296(h, chain="eth"):
+    READS296.append((h, chain))
+    t = TXS296.get(h)
+    return None if t is None else {"hash": h, "from": "", "to": t["to"], "input": t["input"], "value": 0}
+
+
+saved296 = (es296.get_txs, es296.get_internal_txs, es296.get_token_txs, es296.get_tx,
+            ch296.USE_STORE, ch296.HISTORY_PAGES, ch296.OFFLINE, prices296.native_price)
+try:
+    ch296.USE_STORE, ch296.HISTORY_PAGES, ch296.OFFLINE = False, 1, False
+    prices296.native_price = lambda chain: None
+    es296.get_txs, es296.get_internal_txs = list296(NORMAL296), list296({})
+    es296.get_token_txs, es296.get_tx = list296(TOKENS296), tx296
+    ax296.reset()
+    rows296, _ = ch296._evm_native(RCV296, "xrplevm", 100)
+    by296 = {r["hash"]: r for r in rows296}
+    check("XRPL EVM's coin contract is read as native and left out of token holdings",
+          ch296.NATIVE_TOKEN["xrplevm"] == XRP296 and ch296.COIN_CONTRACT["xrplevm"] == XRP296)
+    check("bridged XRP (a token row from 0x0 inside ITS execute) is native, 11.8 XRP from Axelar's ITS",
+          by296[H296["in"]]["from"] == ITS296 and by296[H296["in"]]["to"] == RCV296
+          and abs(by296[H296["in"]]["value"] - 11.8) < 1e-9 and by296[H296["in"]]["symbol"] == "XRP"
+          and by296[H296["in"]].get("axelar") == "execute", str(by296.get(H296["in"])))
+    check("a mint outside Axelar stays from 0x0 and is said to be minted by the chain",
+          by296[H296["mint"]]["from"] == ZERO296 and by296[H296["mint"]].get("note") == "minted by the chain")
+    check("each mint's transaction is read once from the explorer", sorted(READS296) == sorted(
+          [(H296["in"], "xrplevm"), (H296["mint"], "xrplevm")]), repr(READS296))
+    READS296.clear()
+    rows296, _ = ch296._evm_native(SND296, "xrplevm", 100)
+    out296 = [r for r in rows296 if r["hash"] == H296["out"]]
+    check("a burn in the same transaction as a send to ITS goes to ITS without reading it again: "
+          "0.001 XRP bridged and the 0.6576 XRP gas, both to ITS",
+          sorted(round(r["value"], 6) for r in out296) == [0.001, 0.657615]
+          and all(r["to"] == ITS296 for r in out296) and (H296["out"], "xrplevm") not in READS296, str(out296))
+    burn296 = [r for r in rows296 if r["hash"] == H296["burn"]][0]
+    check("a burn whose own transaction calls ITS (through no row of the history) is read once and goes to ITS",
+          burn296["to"] == ITS296 and burn296.get("axelar") == "transfer" and READS296 == [(H296["burn"], "xrplevm")])
+    ax296.reset(cap=0)
+    READS296.clear()
+    rows296, _ = ch296._evm_native(RCV296, "xrplevm", 100)
+    check("at the cap nothing is read: the mint stays from 0x0 without a note, and the left-out reads are counted",
+          READS296 == [] and all(r["from"] == ZERO296 and not r.get("note") for r in rows296)
+          and ax296.unasked() == 2, str((READS296, ax296.unasked())))
+    ax296.reset()
+    rows296, _ = ch296._evm_native("0x" + "77" * 20, "eth", 100)
+    check("other chains are untouched (no read, no ITS retargeting)", READS296 == [])
+finally:
+    (es296.get_txs, es296.get_internal_txs, es296.get_token_txs, es296.get_tx,
+     ch296.USE_STORE, ch296.HISTORY_PAGES, ch296.OFFLINE, prices296.native_price) = saved296
+    ax296.reset()
+
+
+section("297. Axelar's own list as bridge labels on every mapped chain (add-xrpl-evm-axelar 2.1)")
+from chainrecon import axelar as ax297, config as cfg297, chains as ch297
+from chainrecon.labels import labels as lab297
+import importlib.util as ilu297
+doc297 = ax297._load()
+check("the shipped list names its source (Axelar's mainnet.json at a pinned commit, MIT) and fetch date",
+      "axelar-contract-deployments/blob/5f831550e98e13d95590a600445e4c65b3d6a055" in ax297.source()
+      and "(MIT)" in ax297.source() and ax297.fetched() == "2026-12-03")
+check("every Axelar chain in it maps to a ChainRecon chain, and each mapped chain is one ChainRecon reads",
+      all(v in ch297.ALL_CHAINS for v in doc297["chains"].values()) and len(doc297["chains"]) == 16
+      and ax297.our_chain("xrpl-evm") == "xrplevm" and ax297.our_chain("xrpl") == "xrp"
+      and ax297.our_chain("Ethereum") == "eth" and ax297.our_chain("binance") == "bsc"
+      and ax297.our_chain("sui") is None, str(doc297["chains"]))
+check("the EVM chains in it are exactly those ChainRecon reads that Axelar names (by chainId)",
+      sorted(v for v in doc297["chains"].values() if v not in ("xrp", "sol")) == sorted(
+          ["arbitrum", "avalanche", "base", "berachain", "bsc", "celo", "eth", "hyperevm", "linea", "mantle",
+           "monad", "optimism", "polygon", "xrplevm"]))
+check("ITS is one address on every mapped EVM chain, the one axelar.ITS holds",
+      [e["address"].lower() for e in ax297.entries() if "InterchainTokenService" in e["contracts"]
+       and e["chains"] != ["xrp"] and e["chains"] != ["sol"]] == [ax297.ITS]
+      and ax297.is_its(ax297.ITS.upper().replace("0X", "0x"), "xrplevm") and ax297.is_its(ax297.ITS, "eth"))
+check("the XRP Ledger account is Gateway and ITS, as axelar.XRPL_ACCOUNT holds",
+      ax297.is_its(ax297.XRPL_ACCOUNT, "xrp") and ax297.is_axelar(ax297.XRPL_ACCOUNT, "xrp")
+      and not ax297.is_axelar(ax297.XRPL_ACCOUNT.lower(), "xrp"))
+check("Gateways differ on the older chains (Ethereum 0x4F44…, BNB 0x304a…), and are only Axelar there",
+      ax297.is_axelar("0x4F4495243837681061C4743b74B3eEdf548D56A5", "eth")
+      and not ax297.is_axelar("0x4F4495243837681061C4743b74B3eEdf548D56A5", "bsc")
+      and ax297.is_axelar("0x304acf330bbe08d1e512eefaa92f6a57871fd895", "bsc"))
+check("XRP's ITS token id is kept", ax297.xrp_token_id() == "0xba5a21ca88ef6bba2bfff5088994f90e1077e2a1cc3dcc38bd261f00fce2824f")
+lab297._KNOWN.clear()
+its297 = lab297.lookup("0xB5FB4BE02232B1bBA4dC8f81dc24C26980dE9e3C") or {}
+check("labels why: ITS is a bridge \"Axelar ITS\", entity Axelar, self-published, source and chains named",
+      its297.get("name") == "Axelar ITS" and its297.get("type") == "bridge"
+      and (its297.get("entity") or {}).get("id") == "cr:axelar" and its297.get("source_kind") == "self-published"
+      and "mainnet.json" in its297.get("source", "") and "xrplevm" in its297.get("source", ""), str(its297))
+xr297 = lab297.lookup("rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw") or {}
+check("Axelar's XRP Ledger account is labelled as the Axelar bridge on xrp",
+      xr297.get("name") == "Axelar (XRP Ledger multisig)" and xr297.get("type") == "bridge" and xr297.get("chain") == "xrp",
+      str(xr297))
+gas297 = lab297.lookup("0x2d5d7d31F671F86C782533cc367F14109a082712") or {}
+check("the Gas Service is a bridge label too", gas297.get("name") == "Axelar Gas Service" and gas297.get("type") == "bridge")
+spec297 = ilu297.spec_from_file_location("refresh_axelar297", str(Path(__file__).parent / "tools" / "refresh_axelar.py"))
+tool297 = ilu297.module_from_spec(spec297); spec297.loader.exec_module(tool297)
+fake297 = {"chains": {
+    "ethereum": {"axelarId": "Ethereum", "chainId": 1, "chainType": "evm",
+                 "contracts": {"AxelarGateway": {"address": "0x" + "11" * 20},
+                               "InterchainTokenService": {"address": "0x" + "22" * 20}}},
+    "xrpl-evm": {"axelarId": "xrpl-evm", "chainId": 1440000, "chainType": "evm",
+                 "contracts": {"InterchainTokenService": {"address": "0x" + "22" * 20},
+                               "XRP": {"tokenId": "0xABC"}}},
+    "sui": {"axelarId": "sui", "chainType": "sui", "contracts": {"AxelarGateway": {"address": "0x" + "33" * 32}}},
+    "fantom": {"axelarId": "fantom", "chainId": 250, "chainType": "evm",
+               "contracts": {"AxelarGateway": {"address": "0x" + "44" * 20}}},
+    "xrpl": {"axelarId": "xrpl", "chainType": "xrpl",
+             "contracts": {"AxelarGateway": {"address": "rXXX"}, "InterchainTokenService": {"address": "rXXX"}}}}}
+built297 = tool297.build(fake297, "abc", "2026-12-03")
+check("refresh_axelar: chains mapped by chainId (EVM) or type (XRPL); unread chains (Sui, Fantom) left out; "
+      "one ITS entry across chains; the XRPL account named as multisig",
+      built297["chains"] == {"ethereum": "eth", "xrpl-evm": "xrplevm", "xrpl": "xrp"}
+      and [e["chains"] for e in built297["entries"] if e["address"] == "0x" + "22" * 20] == [["eth", "xrplevm"]]
+      and [e["name"] for e in built297["entries"] if e["address"] == "rXXX"] == ["Axelar (XRP Ledger multisig)"]
+      and built297["xrp_token_id"] == "0xabc" and "blob/abc/" in built297["source"], json.dumps(built297)[:400])
+check("the Axelar licence and notice are shipped",
+      (Path(__file__).parent / "licenses-third-party" / "axelar" / "LICENSE-MIT").exists()
+      and "No code is copied" in (Path(__file__).parent / "licenses-third-party" / "axelar" / "NOTICE").read_text())
+
+
+section("298. Axelar legs decoded from XRPL memos, ITS calldata and ITS payloads (add-xrpl-evm-axelar 2.2)")
+from chainrecon import axelar as ax298
+import copy as copy298
+F298 = Path(__file__).parent / "tools" / "fixtures" / "axelar"
+def fx298(name):
+    return json.loads((F298 / f"{name}.json").read_text(encoding="utf-8"))
+OUT298, PAY298 = fx298("xrpl-out-99FA7EA4"), fx298("xrpl-payout-9257CEBF")
+TR298 = fx298("xrplevm-transfer-94f452bd")["result"]
+EX298 = fx298("xrplevm-execute-589ca535")["result"]
+for t298 in (TR298, EX298):
+    t298["to"], t298["from"], t298["input"] = t298["to"].lower(), t298["from"].lower(), t298["input"].lower()
+SND298, RCV298 = "0x16a4e49030e2d07d1d58590533651b761841f316", "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+
+leg298 = ax298.xrpl_leg(OUT298)
+check("XRPL → XRPL EVM (tx 99FA7EA4…): 12 XRP sent, fee 0.2 XRP, receiver 0xd2f6…0e14 on xrplevm, from the memos",
+      leg298 and leg298["kind"] == "out" and leg298["src_address"] == "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum"
+      and leg298["dst_chain"] == "xrplevm" and leg298["dst_address"] == RCV298
+      and leg298["amount"] == 12.0 and abs(leg298["fee"] - 0.2) < 1e-12 and leg298["token"] == "XRP", str(leg298))
+check("… with the trace command for the receiver",
+      ax298.follow_command(leg298) == f"chainrecon trace {RCV298} --chain xrplevm")
+check("memos decode by their hex type: type, destination_chain, destination_address, gas_fee_amount",
+      ax298.memos(OUT298["tx_json"]) == {"type": "interchain_transfer", "destination_address": RCV298[2:],
+                                         "destination_chain": "xrpl-evm", "gas_fee_amount": "200000"})
+pay298 = ax298.xrpl_leg(PAY298)
+check("an XRPL payout from Axelar's account (tx 9257CEBF…) is a payout with its hub message id and no sender",
+      pay298 and pay298["kind"] == "payout" and pay298["dst_address"] == "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk"
+      and pay298["amount"] == 0.001 and pay298["message_id"].startswith("0xa8b3282b1c2c5205")
+      and pay298["src_address"] == "" and ax298.follow_command(pay298) is None, str(pay298))
+msg298 = copy298.deepcopy(OUT298)
+msg298["tx_json"]["Memos"][0]["Memo"]["MemoData"] = "call_contract".encode().hex()
+m298 = ax298.xrpl_leg(msg298)
+check("a memo type other than interchain_transfer is an Axelar message, not a transfer, and not followed",
+      m298["kind"] == "message" and m298["type"] == "call_contract" and ax298.follow_command(m298) is None)
+far298 = copy298.deepcopy(OUT298)
+for mm in far298["tx_json"]["Memos"]:
+    if bytes.fromhex(mm["Memo"]["MemoType"]).decode() == "destination_chain":
+        mm["Memo"]["MemoData"] = "sui".encode().hex()
+f298 = ax298.xrpl_leg(far298)
+check("a destination chain ChainRecon does not read is shown by name, with no trace command",
+      f298["kind"] == "out" and f298["dst_chain"] is None and f298["dst_chain_name"] == "sui"
+      and ax298.follow_command(f298) is None)
+bad298 = copy298.deepcopy(OUT298)
+for mm in bad298["tx_json"]["Memos"]:
+    if bytes.fromhex(mm["Memo"]["MemoType"]).decode() == "destination_address":
+        mm["Memo"]["MemoData"] = ("not-an-address " * 20).encode().hex()
+b298 = ax298.xrpl_leg(bad298)
+check("an invalid destination address is cut to 120 characters and not followed",
+      len(b298["dst_address"]) <= 120 and ax298.follow_command(b298) is None)
+failed298 = copy298.deepcopy(OUT298); failed298["meta"]["TransactionResult"] = "tecPATH_DRY"
+check("a failed payment is no leg", ax298.xrpl_leg(failed298) is None)
+
+tr298 = ax298.evm_leg(TR298, "xrplevm", SND298)
+check("XRPL EVM → XRPL (interchainTransfer 0x94f452bd…): 0.001 XRP to rhnu1DRT…gfk on the XRP Ledger, gas 0.6576 XRP",
+      tr298 and tr298["kind"] == "out" and tr298["dst_chain"] == "xrp" and tr298["dst_chain_name"] == "xrpl"
+      and tr298["dst_address"] == "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk" and tr298["amount"] == 0.001
+      and abs(tr298["fee"] - 0.657614967421125062) < 1e-12, str(tr298))
+check("… with the trace command on xrp",
+      ax298.follow_command(tr298) == "chainrecon trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp")
+ex298 = ax298.evm_leg(EX298, "xrplevm", RCV298)
+check("an ITS execute paying 0xd2f6…0e14 (0x589ca535…) names its source: xrpl rfFc99…WBum, 11.8 XRP",
+      ex298 and ex298["kind"] == "in" and ex298["src_chain"] == "xrp" and ex298["src_chain_name"] == "xrpl"
+      and ex298["src_address"] == "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum" and abs(ex298["amount"] - 11.8) < 1e-12, str(ex298))
+check("… with the trace command for the sender, inflows first",
+      ax298.follow_command(ex298) == "chainrecon trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp --direction in")
+check("an execute paying someone else names no source for the traced address",
+      ax298.evm_leg(EX298, "xrplevm", "0x" + "11" * 20) is None)
+other298 = dict(TR298, input="0x12345678" + "00" * 64)
+check("another call to ITS is a bridge call without a receiver",
+      ax298.evm_leg(other298, "xrplevm", SND298)["kind"] == "call"
+      and ax298.follow_command(ax298.evm_leg(other298, "xrplevm", SND298)) is None)
+check("a call to another contract is no Axelar leg", ax298.evm_leg(dict(TR298, to="0x" + "22" * 20), "xrplevm", SND298) is None)
+short298 = dict(TR298, input=TR298["input"][:200])
+check("a cut input is not decoded (no crash, no receiver)",
+      ax298.decode_transfer(short298["input"]) is None and ax298.evm_leg(short298, "xrplevm", SND298)["kind"] == "call")
+check("legs name their method: memo on the XRP Ledger, calldata out of EVM, payload for an arrival",
+      ax298.method_of(leg298) == "axelar-memo" and ax298.method_of(tr298) == "axelar-calldata"
+      and ax298.method_of(ex298) == "axelar-payload")
+
+
+section("299. Axelar legs in trace, findings and reports; stored, offline, capped; store v25 (add-xrpl-evm-axelar 2.3)")
+import tempfile as tempfile299, sqlite3 as sqlite299, io as io299
+from pathlib import Path as P299
+from rich.console import Console as Console299
+from chainrecon import store as store299, chains as ch299, axelar as ax299, trace as trace299, prices as prices299
+from chainrecon import report as report299
+from chainrecon.fetchers import xrpl as xrpl299, etherscan as es299
+F299 = P299(__file__).parent / "tools" / "fixtures" / "axelar"
+fx299 = lambda n: json.loads((F299 / f"{n}.json").read_text(encoding="utf-8"))
+OUT299, PAY299 = fx299("xrpl-out-99FA7EA4"), fx299("xrpl-payout-9257CEBF")
+TR299, EX299 = fx299("xrplevm-transfer-94f452bd")["result"], fx299("xrplevm-execute-589ca535")["result"]
+for t299 in (TR299, EX299):
+    t299.update(to=t299["to"].lower(), **{"from": t299["from"].lower()}, input=t299["input"].lower())
+SRC299, ACC299 = "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum", ax299.XRPL_ACCOUNT
+RCV299, SND299, ITS299 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14", "0x16a4e49030e2d07d1d58590533651b761841f316", ax299.ITS
+PAYEE299 = "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk"
+H_OUT299, H_PAY299 = OUT299["hash"], PAY299["hash"]
+H_TR299, H_EX299 = TR299["hash"], EX299["hash"]
+
+
+def text299(tree):
+    c = Console299(record=True, width=260, file=io299.StringIO())
+    c.print(tree)
+    return " ".join(c.export_text().split())
+
+
+RPC299, GETTX299 = [], []
+def rpc299(method, params, cache=True, ttl=3600):
+    RPC299.append((method, params.get("transaction")))
+    return {H_OUT299: OUT299, H_PAY299: PAY299}[params["transaction"]]
+def gettx299(h, chain="eth"):
+    GETTX299.append((h, chain))
+    return {H_TR299: TR299, H_EX299: EX299}.get(h)
+
+
+dir299 = P299(tempfile299.mkdtemp())
+real299 = (store299.DB_PATH, ch299.USE_STORE, ch299.OFFLINE, prices299.native_price, xrpl299.rpc, es299.get_tx,
+           ax299._offline)
+try:
+    store299.DB_PATH = dir299 / "transfers.sqlite"
+    ch299.USE_STORE, ch299.OFFLINE = True, True          # histories from the store
+    prices299.native_price = lambda chain: None
+    xrpl299.rpc, es299.get_tx = rpc299, gettx299
+    xr = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store299.save("xrp", SRC299, [xr(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    store299.save("xrp", PAYEE299, [xr(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000)])
+    store299.save("xrplevm", SND299, [xr(SND299, ITS299, 0.6576, H_TR299, 1795500000),
+                                      xr(SND299, ITS299, 0.001, H_TR299, 1795500000)])
+    store299.save("xrplevm", RCV299, [xr(ITS299, RCV299, 11.8, H_EX299, 1795400000)])
+
+    ax299._offline = lambda: False                     # Axelar reads allowed, histories offline
+    ax299.reset()
+    tree299, find299 = trace299.build(SRC299, "xrp", 3, 5)
+    t299 = text299(tree299)
+    check("trace on xrp: the edge into Axelar's account shows 12 XRP sent, fee 0.2, 11.8 expected, "
+          "receiver 0xd2f6…0e14 on XRPL EVM, as named by the sender",
+          "Axelar: 12 XRP sent, fee 0.2 XRP, about 11.8 XRP expected there → "
+          "0xd2f641d990a132f5c20a0beacdd989c4a7030e14 on XRPL EVM — receiver named by the sender; arrival not checked" in t299,
+          t299[:1500])
+    check("… offers the trace command there and does not follow Axelar's account on the XRP Ledger",
+          f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t299
+          and "not followed on this chain" in t299 and "run `chainrecon crosschain`" not in t299)
+    link299 = [f for f in find299 if f.get("kind") == "link"]
+    check("one link finding: method axelar-memo, protocol axelar, no risk, the follow command",
+          len(link299) == 1 and link299[0]["method"] == "axelar-memo" and link299[0]["protocol"] == "axelar"
+          and link299[0]["risk"] == 0 and link299[0]["follow"] == [f"chainrecon trace {RCV299} --chain xrplevm"]
+          and link299[0]["tx"] == H_OUT299, str(link299))
+    check("the XRP Ledger transaction was read once and the leg stored for the sender",
+          RPC299 == [("tx", H_OUT299)] and store299.axelar_get("xrp", H_OUT299, SRC299)["dst_address"] == RCV299)
+    RPC299.clear()
+    ax299._offline = real299[6]                        # now offline for Axelar too
+    xrpl299.rpc = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no network offline"))
+    t299b = text299(trace299.build(SRC299, "xrp", 3, 5)[0])
+    check("--offline: the same leg from the store, no read",
+          "→ 0xd2f641d990a132f5c20a0beacdd989c4a7030e14 on XRPL EVM" in t299b and RPC299 == [])
+    xrpl299.rpc = rpc299
+    ax299._offline = lambda: False
+
+    t299c = text299(trace299.build(SND299, "xrplevm", 3, 5)[0])
+    check("trace on xrplevm: the edge into ITS names 0.001 XRP to rhnu1DRT…gfk on the XRP Ledger, gas paid",
+          "Axelar: 0.001 XRP (gas paid 0.657615 XRP) → rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk on the XRP Ledger" in t299c
+          and "continue there: chainrecon trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp" in t299c, t299c[:1500])
+    check("one read for the transaction although two rows share it", GETTX299 == [(H_TR299, "xrplevm")], repr(GETTX299))
+
+    tin299, fin299 = trace299.build(RCV299, "xrplevm", 2, 5, direction="in")
+    t299d = text299(tin299)
+    check("trace --direction in on xrplevm: the inflow from ITS names its sender rfFc99…WBum on the XRP Ledger",
+          "Axelar: 11.8 XRP sent by rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum on the XRP Ledger" in t299d
+          and "continue there: chainrecon trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp --direction in" in t299d,
+          t299d[:1500])
+    check("… as a link by Axelar's payload",
+          [f["method"] for f in fin299 if f.get("kind") == "link"] == ["axelar-payload"])
+    t299e = text299(trace299.build(PAYEE299, "xrp", 2, 5, direction="in")[0])
+    check("trace --direction in on xrp: a payout from Axelar's account with its message id; no sender named",
+          "Axelar payout (message 0xa8b3282b1c2c520543265706f299d68b2f3698e9a06d5b0f0229c32a458a07c3-7925342)" in t299e
+          and "does not name the sender" in t299e and "continue there" not in t299e, t299e[:1500])
+
+    store299.save("xrp", "rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH",
+                  [xr("rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", ACC299, 5.0, "C" * 64, 1795800000)])
+    ax299.reset(cap=0)
+    t299f = text299(trace299.build("rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", "xrp", 2, 5)[0])
+    check("over the cap: the leg is shown as not looked up, nothing is read, the left-out read is counted",
+          "Axelar transfer not looked up: over this command's cap of 50 Axelar reads" in t299f
+          and ax299.unasked() == 1 and store299.axelar_get("xrp", "C" * 64, "rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH") is None,
+          t299f[:800])
+    ax299.reset()
+
+    rep299 = report299._link_lines(link299[0])
+    check("reports list the Axelar leg and its command under cross-chain links",
+          rep299[0].startswith("Axelar: 12 XRP sent") and rep299[-1] == f"continue there: chainrecon trace {RCV299} --chain xrplevm"
+          and "Axelar transfer names" in report299._LINKS_INTRO)
+
+    old299 = dir299 / "old.sqlite"
+    c299 = sqlite299.connect(old299); c299.execute("PRAGMA user_version=24"); c299.commit(); c299.close()
+    store299.DB_PATH = old299
+    store299._conn().close()
+    c299 = sqlite299.connect(old299)
+    v299 = c299.execute("PRAGMA user_version").fetchone()[0]
+    has299 = c299.execute("SELECT name FROM sqlite_master WHERE name='axelar_links'").fetchone()
+    c299.close()
+    check("v24 → v25: the axelar_links table is added, nothing else read again", v299 == 25 and has299)
+finally:
+    (store299.DB_PATH, ch299.USE_STORE, ch299.OFFLINE, prices299.native_price, xrpl299.rpc, es299.get_tx,
+     ax299._offline) = real299
+    ax299.reset()
+
+
+section("300. After the live check: XRPL EVM balance from its JSON-RPC, Cosmos-side note, grouped and stored Axelar legs (add-xrpl-evm-axelar 3.1)")
+import tempfile as tempfile300
+from pathlib import Path as P300
+from chainrecon import config as cfg300, addresses as addr300, axelar as ax300, verify as verify300
+from chainrecon import chains as ch300, store as store300
+from chainrecon.fetchers import etherscan as es300, xrpl as xrpl300
+RCV300 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+check("an EVM account's Cosmos spelling on XRPL EVM: 0xd2f6…0e14 is ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz",
+      addr300.cosmos_address(RCV300) == "ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz"
+      and addr300.check_bech32(addr300.cosmos_address(RCV300), "ethm")[0])
+POSTS300 = []
+
+
+class R300:
+    status_code = 200
+    def __init__(self, data): self._d = data
+    def json(self): return self._d
+    def raise_for_status(self): pass
+
+
+def post300(url, json=None, timeout=None, **kw):
+    POSTS300.append((url, json))
+    return R300({"jsonrpc": "2.0", "id": 1, "result": "0x71afd498d0000"})
+def get300(*a, **k):
+    raise AssertionError("the explorer's balance is not asked on XRPL EVM")
+saved300 = (es300.requests.post, es300.requests.get, es300.time.sleep, ch300.transfers, ch300.balance)
+try:
+    es300.requests.post, es300.requests.get, es300.time.sleep = post300, get300, (lambda s: None)
+    bal300 = es300.get_balance(RCV300, "xrplevm")
+    check("XRPL EVM's balance comes from rpc.xrplevm.org eth_getBalance (0.002 XRP), not from the explorer",
+          abs(bal300 - 0.002) < 1e-12 and POSTS300[-1][0] == "https://rpc.xrplevm.org"
+          and POSTS300[-1][1]["method"] == "eth_getBalance" and POSTS300[-1][1]["params"] == [RCV300, "latest"],
+          repr(POSTS300))
+    ch300.transfers = lambda *a, **k: [{"from": ax300.ITS, "to": RCV300, "value": 11.8, "hash": "0x1", "timestamp": 1},
+                                       {"from": ax300.ITS, "to": RCV300, "value": 4.29995, "hash": "0x2", "timestamp": 2}]
+    ch300.balance = lambda a, c: 0.002
+    v300 = verify300.reconcile(RCV300, "xrplevm")
+    check("verify on XRPL EVM: a gap names the chain's Cosmos side and the account to look up there",
+          any("Cosmos side" in n and "ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz" in n
+              and "governance.xrplevm.org/xrplevm/accounts/ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz" in n
+              for n in v300["notes"]), str(v300["notes"]))
+    ch300.transfers = lambda *a, **k: [{"from": "0x" + "11" * 20, "to": "0x" + "22" * 20, "value": 1.0, "hash": "0x3", "timestamp": 1}]
+    ch300.balance = lambda a, c: 7.0
+    check("… and only there", not any("Cosmos side" in n for n in verify300.reconcile("0x" + "22" * 20, "eth")["notes"]))
+finally:
+    es300.requests.post, es300.requests.get, es300.time.sleep, ch300.transfers, ch300.balance = saved300
+
+legs300 = [dict(kind="out", chain="xrplevm", token="XRP", amount=0.001, fee=0.6, dst_chain="xrp",
+                dst_address="rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk", tx_hash=f"0x{i}") for i in range(3)]
+legs300.append(dict(kind="out", chain="xrplevm", token="XRP", amount=0.5, fee=0.1, dst_chain="base",
+                    dst_address="0x" + "33" * 20, tx_hash="0x9"))
+g300 = ax300.group(legs300)
+check("legs to the same receiver are one line: count, summed amount and gas, every hash kept",
+      len(g300) == 2 and g300[0]["count"] == 3 and abs(g300[0]["amount"] - 0.003) < 1e-12
+      and abs(g300[0]["fee"] - 1.8) < 1e-12 and g300[0]["hashes"] == ["0x0", "0x1", "0x2"]
+      and ax300.leg_text(g300[0]).startswith("Axelar, 3 transfers: 0.003 XRP (gas paid 1.8 XRP) → rhnu1DRT"),
+      ax300.leg_text(g300[0]))
+check("a Solana receiver given as 32 raw bytes is written in base58 and can be followed",
+      ax300._address("0x2befd7c0191bc3d3afc4cb8757dbbe74a95c60569fb184f0e1b04a3ecc882582", "sol")
+      == "3xWeeoom7LUpfML89bSVet5TZ8QmTqM6B6uwS2MjYPS9")
+check("the cap note says a new run reads the next 50, since legs read are stored",
+      "running it again reads the next 50" in ax300.not_looked_up_text("cap", "0x" + "ab" * 32, 99)
+      and ax300.not_looked_up_text("cap", "0x" + "ab" * 32, 99).startswith("99 Axelar transfers not looked up"))
+
+F300 = P300(__file__).parent / "tools" / "fixtures" / "axelar"
+OUT300 = json.loads((F300 / "xrpl-out-99FA7EA4.json").read_text(encoding="utf-8"))
+dir300 = P300(tempfile300.mkdtemp())
+real300 = (store300.DB_PATH, ch300.USE_STORE, xrpl300.rpc)
+try:
+    store300.DB_PATH = dir300 / "transfers.sqlite"
+    ch300.USE_STORE = True
+    ax300._noted.clear()
+    xrpl300.rpc = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no tx read"))
+    rows300 = xrpl300.rows_for("rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum", OUT300)
+    ax300.reset(cap=0)
+    leg300, st300 = ax300.leg_for("xrp", OUT300["hash"], "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum")
+    check("an XRP Ledger history read keeps Axelar's memos: the leg is known with no `tx` read, even at cap 0",
+          rows300 and st300 == "found" and leg300["dst_address"] == RCV300 and ax300.unasked() == 0)
+    ax300._noted.clear()
+    leg300b, st300b = ax300.leg_for("xrp", OUT300["hash"], "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum")
+    check("… and stored, so a later run finds it in the store", st300b == "found" and leg300b["amount"] == 12.0)
+finally:
+    store300.DB_PATH, ch300.USE_STORE, xrpl300.rpc = real300
+    ax300._noted.clear()
+    ax300.reset()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

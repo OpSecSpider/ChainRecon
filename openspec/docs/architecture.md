@@ -290,10 +290,10 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   the old 99,999,999 hid every Mantle row past block 100M.
 
 - **Avalanche C-Chain** (`add-avalanche-chain`, 4.9). Etherscan V2 serves 43114
-  on paid plans only, so `config.ROUTESCAN_CHAINS` sends `avalanche` to Routescan's
-  keyless Etherscan-compatible API: `etherscan._call` hands it to `_routescan`
-  (same params, no `chainid`, no key, own 0.5 s clock, same `{chain}:` cache
-  key). Everything above `_call` (paging, 10,000-row window, stores, logs) is
+  on paid plans only, so `config.KEYLESS_EVM_APIS` (was `ROUTESCAN_CHAINS`) sends
+  `avalanche` to Routescan's keyless Etherscan-compatible API: `etherscan._call` hands
+  it to `_keyless` (same params, no `chainid`, no key, a 0.5 s clock per host URL,
+  same `{chain}:` cache key). Everything above `_call` (paging, 10,000-row window, stores, logs) is
   shared. 429 is retried honouring `Retry-After`; an answer naming a daily limit
   is raised at once and never cached. Dust 0.5 AVAX; `spam._NATIVE` calls a
   token named AVAX a counterfeit. Binance PoR code AVAXC maps here (35 of 35
@@ -301,6 +301,24 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   AVAXC, wallet-attribution `avalanche`. Gnosis (100) has no keyless source
   (gnosis.blockscout.com now redirects to gnosisscan.io) and waits for
   `add-blockscout-fallback`.
+
+- **XRPL EVM** (`add-xrpl-evm-axelar`). Chainid 1440000 is on neither Etherscan V2
+  nor Routescan; `config.KEYLESS_EVM_APIS["xrplevm"]` sends it to the chain's own
+  Blockscout explorer (`explorer.xrplevm.org/api`, Etherscan params, no key, 0.25 s
+  apart, ~300 calls/min per IP). 429 waits `Retry-After` or Blockscout's
+  `x-ratelimit-reset` (ms, ≤ 60 s); Blockscout status `"2"` (internal transactions
+  not indexed yet) is an error, never cached; a daily-limit text counts only for a
+  host with a `daily` allowance. Blockscout has no `proxy` module, so
+  `etherscan.get_tx` uses `transaction gettxinfo` there (`blockscout: True`) and
+  `proxy eth_getTransactionByHash` elsewhere, cached 30 days. The explorer's balance
+  misses moves on the chain's Cosmos side (IBC, bank sends), so `get_balance` asks
+  `balance_rpc` (rpc.xrplevm.org `eth_getBalance`, not cached); `verify` names the
+  account's `ethm1…` spelling (`addresses.cosmos_address`) and governance.xrplevm.org.
+  Native XRP is also the token 0xEeee…EEeE (`chains.NATIVE_TOKEN`), whose rows appear
+  only for bank mints and burns; `axelar.mark_coin_rows` shows a mint inside ITS
+  `execute` from ITS and a burn of bridged XRP to ITS (by a send to ITS in the same
+  transaction, else one read), others stay from 0x0 with note "minted by the chain".
+  Dust 3 XRP; CoinGecko `ripple`, DefiLlama `xrplevm`.
 
 - **More free-tier EVM chains** (`add-more-free-evm-chains`, 4.9). Abstract 2741,
   Berachain 80094, World Chain 480 (`worldchain`), Sei 1329, HyperEVM 999,
@@ -475,7 +493,10 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   `transfers`, `co_inputs`, `cluster` and `trace.coinjoin_steps` run on bch as on
   btc; `cluster._confidence` and the cluster note treat bch like btc. Store v24
   re-reads bch rows and drops bch common-input clusters (not seeded ones). Fixture:
-  `tools/fixtures/cashfusion/` (raw Haskoin).
+  `tools/fixtures/cashfusion/` (raw Haskoin). Store v25 adds `axelar_links (chain,
+  tx_hash, address, kind, payload, fetched_at)` `WITHOUT ROWID` — one decoded Axelar
+  leg per transaction and traced address as JSON (≤ 4 KB), kind `none` for a
+  transaction that is no Axelar transfer; nothing is read again (`add-xrpl-evm-axelar`).
 
 - **Where a Bitcoin trail leaves the chain.** `bitcoin.transfers` (btc only, not
   Litecoin or Dogecoin) asks `bitcoin.dead_end(address, txs)` once per address and
@@ -534,7 +555,8 @@ and filters still read the type).
 
 | Chain | Fetcher | Host | Key |
 |---|---|---|---|
-| avalanche | `etherscan.py` (`config.ROUTESCAN_CHAINS`) | api.routescan.io (`/v2/network/mainnet/evm/43114/etherscan/api`, Etherscan params without `chainid`) | none; 0.5 s apart, 10,000 calls/day per IP; no key is sent |
+| avalanche | `etherscan.py` (`config.KEYLESS_EVM_APIS`) | api.routescan.io (`/v2/network/mainnet/evm/43114/etherscan/api`, Etherscan params without `chainid`) | none; 0.5 s apart, 10,000 calls/day per IP; no key is sent |
+| xrplevm | `etherscan.py` (`config.KEYLESS_EVM_APIS`) | explorer.xrplevm.org (`/api`, Blockscout, Etherscan params without `chainid`); balance from rpc.xrplevm.org (`eth_getBalance`) | none; 0.25 s apart per host, ~300 calls/min per IP; no key is sent |
 | eth, bsc, polygon, arbitrum, optimism, base, linea, mantle, sonic, unichain, celo, abstract, berachain, worldchain, sei, hyperevm, monad, plasma, stable | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan; linea/celo share a daily free quota |
 | btc, ltc | `bitcoin.py` (Esplora) | mempool.space, litecoinspace.org | none |
 | doge | `bitcoin.py` (BlockCypher) | api.blockcypher.com | none, ~100 calls/hour |
@@ -606,6 +628,26 @@ does this for the listed vaults (`add-chainflip-vault-swap-addresses`). The tool
 waits 30, 60, 90… s after a 429, and keeps each paged address in
 `tools/.chainflip_vaults.partial*.json` (git-ignored) so `--resume` goes on after a failure.
 ChainRecon never contacts mempool.space for that at runtime beyond ordinary Bitcoin history reads.
+
+Axelar (`axelar.py`, spec axelar-bridge) adds no host. A transaction is read again
+only when the history shows it to or from an address in `labels/axelar.json`
+(Gateway, ITS, Gas Service per chain and the XRP Ledger multisig account
+rfmS3zqr…Yhw, built by the maintainer tool `tools/refresh_axelar.py` from Axelar's
+`axelar-contract-deployments` `mainnet.json`, MIT, pinned commit), or as an XRPL EVM
+XRP mint from 0x0: once, from the chain's own history host (`etherscan.get_tx`, or
+xrplcluster `tx` for an XRP Ledger history stored before this change — a history read
+hands Axelar entries to `axelar.note_xrpl`, which decodes and stores the memos at once),
+at most 50 per command (`axelar.reset` per command; the cap counts the mint reads too).
+`xrpl_leg` decodes memos (`interchain_transfer` → `out`, other types → `message`, a
+payment from Axelar's account → `payout` with `message_id`); `evm_leg` decodes ITS
+`interchainTransfer` (0xda081c73) as `out` and ITS `execute` (0x49160658) whose
+message is type 4 (from the hub) wrapping type 0 (transfer) to the traced address as
+`in`; any other ITS call is `call`. Amounts are coins for XRP's ITS token id, raw units
+otherwise. Axelar chain names (`axelarId`) map to ChainRecon chains by chainId; a
+receiver is followed only on a read chain and when valid there (32 bytes → base58 on
+Solana). `trace._axelar_lines` groups legs per receiver, adds `kind: link` findings
+(`axelar-memo`, `axelar-calldata`, `axelar-payload`; protocol `axelar`), and does not
+expand the Axelar address.
 
 `tornado sync` uses Etherscan with the same key: `getLogs` for the four Tornado Cash
 ETH pools and the three routers' `EncryptedNote` events, `txlist` of the pools, and

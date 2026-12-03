@@ -55,7 +55,7 @@ MEMO_ORDER = (THORCHAIN, MAYACHAIN)
 
 
 # Chainflip (chainflip.py) shares the line and finding shapes but not Midgard
-OTHER_NAMES = {"chainflip": "Chainflip"}
+OTHER_NAMES = {"chainflip": "Chainflip", "axelar": "Axelar"}
 
 
 def pname(protocol: Optional[str]) -> str:

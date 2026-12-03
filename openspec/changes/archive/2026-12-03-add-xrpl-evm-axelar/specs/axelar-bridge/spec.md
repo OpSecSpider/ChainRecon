@@ -1,0 +1,90 @@
+## ADDED Requirements
+
+### Requirement: Axelar addresses labelled from Axelar's own list
+ChainRecon SHALL ship Axelar's Gateway, Interchain Token Service and Gas Service addresses for every supported chain that Axelar's deployment list (axelar-contract-deployments `mainnet.json`) names, and Axelar's XRP Ledger account, as `bridge` labels with that list as their source and its fetch date.
+
+#### Scenario: ITS on XRPL EVM
+- **WHEN** the user runs `chainrecon labels why 0xB5FB4BE02232B1bBA4dC8f81dc24C26980dE9e3C`
+- **THEN** it is shown as a bridge, "Axelar ITS", with Axelar's deployment list as the source
+
+#### Scenario: Axelar on the XRP Ledger
+- **WHEN** a trace on `xrp` reaches rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw
+- **THEN** the counterparty is shown as the Axelar bridge, not as an unknown account
+
+### Requirement: Receiver named in an XRP Ledger payment to Axelar
+For a Payment from the traced account to Axelar's XRP Ledger account, ChainRecon SHALL read the memos (from the history entry when it was read in the run, else from the transaction read once) and, when `type` is `interchain_transfer`, show the destination chain and address they name, the amount sent, the `gas_fee_amount` and the amount left for the receiver, as a link named by the sender, and offer a trace command when the chain is supported and the address valid on it.
+
+#### Scenario: XRP to XRPL EVM
+- **GIVEN** rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum paid 12 XRP to rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw with memos `type=interchain_transfer`, `destination_chain=xrpl-evm`, `destination_address=d2f641d990a132f5c20a0beacdd989c4a7030e14`, `gas_fee_amount=200000`
+- **WHEN** the user runs `chainrecon trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp`
+- **THEN** the edge to Axelar shows 12 XRP sent to 0xd2f641d990a132f5c20a0beacdd989c4a7030e14 on XRPL EVM, a fee of 0.2 XRP, 11.8 XRP expected there, and the command `chainrecon trace 0xd2f641d990a132f5c20a0beacdd989c4a7030e14 --chain xrplevm`
+
+#### Scenario: Not a transfer
+- **GIVEN** a Payment to Axelar's account whose `type` memo is not `interchain_transfer`
+- **WHEN** the sender is traced
+- **THEN** the line says it is an Axelar message, not a transfer, and offers no trace command
+
+#### Scenario: Destination on an unsupported chain
+- **GIVEN** the memos name a destination chain ChainRecon does not read
+- **WHEN** the sender is traced
+- **THEN** the chain and address are shown and no trace command is offered
+
+### Requirement: Receiver named in an ITS transfer call
+For a transaction from the traced address to Axelar's ITS contract on a supported EVM chain, ChainRecon SHALL read the transaction's input and, when it is `interchainTransfer`, show the destination chain and address, the token and amount, as a link named by the sender, and offer a trace command when the chain is supported and the address valid on it.
+
+#### Scenario: XRPL EVM to the XRP Ledger
+- **GIVEN** 0x16A4E49030E2D07D1D58590533651b761841f316 called `interchainTransfer` on 0xB5FB4BE02232B1bBA4dC8f81dc24C26980dE9e3C with destination chain `xrpl`, destination address `rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk` and XRP's token id
+- **WHEN** the user runs `chainrecon trace 0x16A4E49030E2D07D1D58590533651b761841f316 --chain xrplevm`
+- **THEN** the edge to Axelar shows the XRP amount sent to rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk on the XRP Ledger and the command `chainrecon trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp`
+
+#### Scenario: Other calls to ITS
+- **GIVEN** a transaction to the ITS contract whose input is not `interchainTransfer`
+- **WHEN** the sender is traced
+- **THEN** the edge is shown as a bridge edge without a named receiver
+
+### Requirement: Sender named in an ITS arrival
+For funds that reach the traced address inside an ITS `execute` transaction on a supported EVM chain, ChainRecon SHALL decode the payload and, when it is an interchain transfer to the traced address, show the source chain and source address; a payload naming another receiver or of an unknown type SHALL NOT name a source.
+
+#### Scenario: XRP arriving on XRPL EVM
+- **GIVEN** 0xD2F641d990A132F5c20a0beaCdD989C4a7030e14 received 11.8 XRP in ITS `execute` 0x589ca535ba3bdcffb34c6911ca83563240095af7461516f22b16c7ebc2302430 whose payload names source chain `xrpl` and source address rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum
+- **WHEN** the user runs `chainrecon trace 0xD2F641d990A132F5c20a0beaCdD989C4a7030e14 --chain xrplevm --direction in`
+- **THEN** the inflow from Axelar shows 11.8 XRP sent by rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum on the XRP Ledger and the command `chainrecon trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp --direction in`
+
+#### Scenario: Payout on the XRP Ledger
+- **GIVEN** an XRP account received a Payment from rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw with memos `type=proof` and a `message_id`
+- **WHEN** the account is traced with `--direction in`
+- **THEN** the inflow is shown as an Axelar payout with its message id, and the line says the XRP Ledger does not name the sender
+
+### Requirement: Repeated Axelar transfers are one line
+Axelar legs on one edge that go to (or come from) the same address on the same chain in the same token SHALL be shown as one line with their number and summed amounts and fees.
+
+#### Scenario: A bot bridging many times
+- **GIVEN** an XRPL EVM address sent 50 `interchainTransfer` calls of 0.001 XRP each to rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk on the XRP Ledger
+- **WHEN** the address is traced
+- **THEN** one line says Axelar, 50 transfers, 0.05 XRP, with the summed gas, to that account, and one trace command
+
+### Requirement: Cosmos-side moves on XRPL EVM are named
+On XRPL EVM, when `verify` finds that the net of the read transfers differs from the balance, it SHALL say that the account also moves coins on the chain's Cosmos side, which the EVM explorer does not list, and name the account's `ethm1…` address and where to look it up.
+
+#### Scenario: Bridged in, sent on by IBC
+- **GIVEN** 0xD2F641d990A132F5c20a0beaCdD989C4a7030e14 received 16.09995 XRP through Axelar and sent it on by IBC transfers, and the chain reports 0.002 XRP
+- **WHEN** the user runs `chainrecon verify 0xD2F641d990A132F5c20a0beaCdD989C4a7030e14 --chain xrplevm`
+- **THEN** the check fails and a note names ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz and governance.xrplevm.org
+
+### Requirement: Axelar links are stored, capped and kept apart from heuristics
+Axelar legs SHALL be shown as links named by the sender (or by the protocol's payload for arrivals), never as heuristics or labels; each read SHALL be stored and reused under `--offline`; at most 50 Axelar reads SHALL be made per command, and a leg beyond the cap SHALL be shown as not looked up.
+
+#### Scenario: Offline
+- **GIVEN** rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum was traced online after this change
+- **WHEN** the user runs `chainrecon --offline trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp`
+- **THEN** the Axelar leg to XRPL EVM is shown from stored data
+
+#### Scenario: Cap reached
+- **GIVEN** a trace meets 60 Axelar transactions
+- **WHEN** it runs online
+- **THEN** 50 are read and the other 10 are shown as not looked up (cap), saying that a new run reads the next ones
+
+#### Scenario: Untrusted memo text
+- **GIVEN** a memo's `destination_address` is not a valid address on the named chain
+- **WHEN** the sender is traced
+- **THEN** the text is shown cut to 120 characters and no trace command is offered

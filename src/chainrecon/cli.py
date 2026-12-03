@@ -24,7 +24,7 @@ from chainrecon.labels import labels
 import time
 
 from chainrecon import render, trace as trace_mod, report as report_mod, assets, prices, funder as funder_mod, offramp as offramp_mod, bridges as bridges_mod, watch as watch_mod, heuristics
-from chainrecon import thorchain as thorchain_mod, patterns as patterns_mod
+from chainrecon import thorchain as thorchain_mod, patterns as patterns_mod, axelar as axelar_mod
 
 ASSET_OPT = typer.Option(
     "eth", "--asset", "-a",
@@ -90,6 +90,7 @@ def _main(
     chains_mod.HISTORY_PAGES = history_pages
     prices.reset_status()          # why a price is unknown is said per command
     thorchain_mod.reset()          # THORChain/MAYAChain/Chainflip lookups are counted and capped per command
+    axelar_mod.reset()             # Axelar transaction reads too (add-xrpl-evm-axelar decision 11)
 
 from chainrecon import chains as chains_mod
 
@@ -378,7 +379,8 @@ def trace(
     console.print(
         "\n[dim]Legend: \U0001F7E2 exchange  \U0001F7E3 mixer  \U0001F534 sanctioned/scam"
         "  \U0001F309 bridge  \U0001F504 DEX  \U0001F537 service  ⚪ unknown"
-        "  ↳ CoinJoin = trail obscured (heuristic)  ↳ THORChain/MAYAChain/Chainflip swap = the protocol's own record[/dim]"
+        "  ↳ CoinJoin = trail obscured (heuristic)  ↳ THORChain/MAYAChain/Chainflip swap = the protocol's own record  "
+        "↳ Axelar = the receiver the transfer names[/dim]"
     )
     _swaps_unasked_note()
     if export:
@@ -2075,15 +2077,16 @@ def chains():
     """List supported chains."""
     console.print("[bold]EVM[/bold] (Etherscan v2, needs ETHERSCAN_API_KEY):")
     for name, cid in config.CHAINS.items():
-        if name in config.ROUTESCAN_CHAINS:
+        if name in config.KEYLESS_EVM_APIS:
             continue
         paid = ("  (paid Etherscan plan only)" if name in config.PAID_PLAN_CHAINS
                 else "  (free, shared daily quota)" if name in config.SHARED_QUOTA_CHAINS else "")
         console.print(f"  {name:<10} chainid {cid}{paid}")
-    if config.ROUTESCAN_CHAINS:
-        console.print("\n[bold]EVM[/bold] (Routescan, no API key needed; 10,000 calls a day per IP):")
-        for name in config.ROUTESCAN_CHAINS:
-            console.print(f"  {name:<10} chainid {config.CHAINS[name]}")
+    if config.KEYLESS_EVM_APIS:
+        console.print("\n[bold]EVM[/bold] (no API key needed):")
+        for name, api in config.KEYLESS_EVM_APIS.items():
+            limit = f"; {api['daily']}" if api.get("daily") else ""
+            console.print(f"  {name:<10} chainid {config.CHAINS[name]} — {api['name']}{limit}")
     console.print("\n[bold]Non-EVM[/bold] (no API key needed):")
     console.print("  btc        Bitcoin — mempool.space (UTXO)")
     console.print("  ltc        Litecoin — litecoinspace.org (UTXO)")

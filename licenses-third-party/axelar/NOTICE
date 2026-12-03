@@ -1,0 +1,9 @@
+Axelar contract deployments (https://github.com/axelarnetwork/axelar-contract-deployments),
+MIT (LICENSE-MIT, the repository's LICENSE file, "Copyright (c) 2023 Axelar Foundation").
+
+Used: data only — the mainnet contract addresses in axelar-chains-config/info/mainnet.json
+(commit 5f831550e98e13d95590a600445e4c65b3d6a055, 2026-11-10): AxelarGateway,
+InterchainTokenService and AxelarGasService per chain, the XRP Ledger multisig account,
+the axelarId chain names and XRP's ITS token id. tools/refresh_axelar.py reads the file
+and writes src/chainrecon/labels/axelar.json. No code is copied. The message and memo
+formats decoded in src/chainrecon/axelar.py were read from live transactions.

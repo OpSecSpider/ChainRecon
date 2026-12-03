@@ -9,7 +9,7 @@ How much of an EVM address's native-coin history ChainRecon reads, so that dust 
 When ChainRecon reads an EVM address's native-coin history (normal and internal transactions), `--limit` SHALL count only rows sent by the address itself and rows carrying at least the chain's dust level (about USD 3 of its native coin; the levels are listed in the scenario below). Incoming dust, failed transactions and zero-value calls SHALL still be returned and stored, but SHALL NOT count toward `--limit`.
 
 #### Scenario: Dust level per chain
-- **WHEN** an incoming native transfer is smaller than its chain's dust level: 0.002 ETH on Ethereum, Arbitrum, Optimism, Base, Linea, Unichain, Abstract and World Chain; 0.005 BNB on BSC; 5 MATIC on Polygon; 10 MNT on Mantle; 100 S on Sonic; 50 CELO on Celo; 40 BERA on Berachain; 80 SEI on Sei; 0.05 HYPE on HyperEVM; 300 MON on Monad; 70 XPL on Plasma; 1 USDT0 on Stable; 0.5 AVAX on Avalanche
+- **WHEN** an incoming native transfer is smaller than its chain's dust level: 0.002 ETH on Ethereum, Arbitrum, Optimism, Base, Linea, Unichain, Abstract and World Chain; 0.005 BNB on BSC; 5 MATIC on Polygon; 10 MNT on Mantle; 100 S on Sonic; 50 CELO on Celo; 40 BERA on Berachain; 80 SEI on Sei; 0.05 HYPE on HyperEVM; 300 MON on Monad; 70 XPL on Plasma; 1 USDT0 on Stable; 0.5 AVAX on Avalanche; 3 XRP on XRPL EVM
 - **THEN** it is stored and returned but does not count toward `--limit`
 #### Scenario: Payouts older than a burst of dust are traced
 - **WHEN** an Ethereum address sent 40 transfers of 10,000 ETH and afterwards received 982 incoming transfers of 0.0001 ETH, and `trace` is run on it with the default `--limit 1000` and `--history-pages 5`
@@ -204,7 +204,7 @@ ChainRecon SHALL treat an Etherscan page that holds at least 90 % of the rows it
 - **THEN** ChainRecon makes one `txlist` request for it
 
 ### Requirement: A native coin that is also a token is read once as native
-On a chain whose native coin is also a token contract (Celo's CELO 0x471EcE3750Da237f93B8E339c536989b8978a438, Stable's USDT0 0x779Ded0c9e1022225f8E0630b35a9b54bE713736, Polygon's POL 0x0000000000000000000000000000000000001010), native history SHALL include that contract's token transfers, each kept only when no normal or internal row has the same hash, sender, receiver and amount at the token's precision, and shown as the native coin. The all-token history SHALL leave the contract out.
+On a chain whose native coin is also a token contract (Celo's CELO, Stable's USDT0, Polygon's POL at 0x…1010, XRPL EVM's XRP at 0xEeee…EEeE), native history SHALL include that contract's token transfers, each kept only when no normal or internal row has the same hash, sender, receiver and amount at the token's precision, and shown as the native coin. The all-token history SHALL leave the contract out.
 
 #### Scenario: CELO sent through the token interface
 - **WHEN** a Celo address calls a contract with transaction value 0 that moves 80 CELO from it through the CELO token contract
@@ -221,6 +221,14 @@ On a chain whose native coin is also a token contract (Celo's CELO 0x471EcE3750D
 #### Scenario: POL sent through the system contract
 - **WHEN** a Polygon address A calls `transfer(B, 79)` on 0x…1010 with 79 POL as transaction value, which Etherscan lists as A → 0x…1010 for A, as an internal 0x…1010 → B for B, and as a POL token transfer A → B
 - **THEN** the native history of A and of B each shows 79 POL from A to B once, no row to or from 0x…1010, and their token holdings do not list 0x…1010
+
+#### Scenario: XRP bridged to XRPL EVM
+- **WHEN** an XRPL EVM address received 11.8 XRP through Axelar, which the explorer lists only as an XRP token transfer from 0x0000000000000000000000000000000000000000 in a transaction that calls `execute` on Axelar's ITS contract
+- **THEN** its native history shows 11.8 XRP received from Axelar's ITS contract (0xB5FB4BE02232B1bBA4dC8f81dc24C26980dE9e3C), and its token holdings do not list the XRP contract
+
+#### Scenario: XRP minted outside Axelar
+- **WHEN** an XRPL EVM address received XRP as a token transfer from 0x0000000000000000000000000000000000000000 in a transaction not sent to Axelar's ITS contract
+- **THEN** its native history shows that XRP received from 0x0000000000000000000000000000000000000000 and the trace line says it was minted by the chain
 
 ### Requirement: A move through the coin contract shows its real counterpart
 When the coin's token contract carries a move, normal or internal rows of the same hash and amount that go from the token row's sender to the contract or from the contract to its receiver SHALL be replaced by the token row.
