@@ -11,7 +11,7 @@
 
 ## 3. Docs and checks
 
-- [ ] 3.1 README (pattern table with seven rows, roadmap line: bipartite and stack done, `random` not planned), `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
+- [x] 3.1 README (pattern table with seven rows, roadmap line: bipartite and stack done, `random` not planned), `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian.
 - [ ] 3.2 Full checks: `python3 selftest.py` in a scratch venv with `.[web,pdf,labels]` (0 failed), `openspec validate add-bipartite-stack-patterns --strict`, specs validate; HANDOFF.md current.
 
 ## Workflow follow-up

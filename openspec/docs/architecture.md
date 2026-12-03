@@ -23,7 +23,7 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
   heuristics.py — marks inferred links (never labels)
   coinjoin.py — recognises Bitcoin CoinJoin rounds (heuristic: coinjoin)
   patterns.py — flow patterns over transfer rows: fan-out, fan-in, gather-scatter,
-                scatter-gather, cycle (heuristic: the pattern's name)
+                scatter-gather, cycle, bipartite, stack (heuristic: the pattern's name)
   cluster.py — transitive common-input clusters on UTXO chains, stored in
                transfers.sqlite and grown across runs (heuristic: common-input)
   mixers.py — custodial mixers (Blender.io, Sinbad, ChipMixer, Bitcoin Fog): the
@@ -151,7 +151,7 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   "listed by OFAC per …; not on the current list" (`bulk.sanctions_notes`).
 - **Heuristics.** `heuristics.py` names the inference methods (off-ramp forwarding,
   bridge timing, first funder, gas funding, common input, coinjoin, lightning-channel,
-  xmr-atomic-swap, and the five flow patterns). Results of `offramp`,
+  xmr-atomic-swap, and the seven flow patterns). Results of `offramp`,
   `funder`, `gascluster` and `bridges` carry `kind = "heuristic"` and `method`; they
   are worded "probably" / "likely" and never written to the label database.
 - **Local hide list.** `labels hide` writes `hidden_labels.json`; hidden imported
@@ -428,7 +428,12 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   densest reported; a fan-in followed within 24 h by a fan-out of at least half its
   value is one `gather-scatter`. With `graph=True`: `scatter-gather` (3 recipients of v
   pay one u within 24 h) and time-respecting `cycle` (2–6 addresses, 7 days, a DFS
-  bounded at 200,000 steps, then `cut`). `is_service` (label type exchange, mixer,
+  bounded at 200,000 steps, then `cut`), `bipartite` (per symbol, each 24 h window's
+  (2,2)-core with sender and recipient as separate vertices, components of at least
+  3 × 3, addresses on both sides dropped; services removed before pruning) and
+  `stack` (two blocks sharing at least 3 middle addresses, the second within 24 h and
+  moving at least half the value; replaces the two blocks and the scatter-gathers
+  inside it); the block search shares the step budget. `is_service` (label type exchange, mixer,
   bridge, dex, service; THORChain router; Chainflip vault; mixer cluster) keeps
   services out of every pattern, counted. Callers: `profile`/`investigate`/`/api/profile`
   (`of_address` over the history read, noise marked by `steptrace.classify`); `trace`
