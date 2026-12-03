@@ -16841,8 +16841,8 @@ with cl259.redirect_stdout(out259):
         cli259.console.file = sys.stdout
 txt259 = out259.getvalue()
 check("`chainrecon chains` lists avalanche under Routescan, not under the Etherscan key",
-      "Routescan, no API key needed" in txt259 and "avalanche  chainid 43114" in txt259
-      and txt259.index("avalanche") > txt259.index("Routescan"), txt259)
+      "no API key needed" in txt259 and "avalanche  chainid 43114 — Routescan" in txt259
+      and txt259.index("avalanche") > txt259.index("no API key needed"), txt259)
 check("reports name Routescan as Avalanche's data source", rep259.SOURCES["avalanche"].startswith("Routescan"))
 
 
@@ -18788,6 +18788,136 @@ try:
           cl294 == [2, 3, 4] and mem294 == ["1a", "La", "qm"], str((cl294, mem294)))
 finally:
     store294.DB_PATH = real294
+
+
+section("295. XRPL EVM: chain, keyless explorer API, pacing, status 2, chains list (add-xrpl-evm-axelar 1.1)")
+from chainrecon import config as cfg295, chains as ch295, spam as spam295, prices as prices295, addresses as addr295
+from chainrecon import cli as cli295, report as rep295
+from chainrecon.fetchers import etherscan as es295
+import io as io295, contextlib as cl295
+A295 = "0x" + "95" * 20
+check("xrplevm: chainid 1440000, an EVM chain with 0x addresses, native symbol XRP",
+      cfg295.CHAINS.get("xrplevm") == 1440000 and ch295.is_evm("xrplevm")
+      and ch295.SYMBOL["xrplevm"] == "XRP" and addr295.validate(A295, "xrplevm")[0])
+check("explorer links go to explorer.xrplevm.org",
+      ch295.EXPLORER["xrplevm"].format(A295) == f"https://explorer.xrplevm.org/address/{A295}"
+      and ch295.TX_EXPLORER["xrplevm"].format("0x1") == "https://explorer.xrplevm.org/tx/0x1")
+check("dust level 3 XRP (about USD 2.8 on 2026-12-02)", spam295.dust_threshold("xrplevm") == 3.0)
+check("prices: CoinGecko ripple for XRP, DefiLlama `xrplevm` for tokens",
+      prices295._COINGECKO_NATIVE["xrplevm"] == "ripple" and prices295._LLAMA_CHAIN["xrplevm"] == "xrplevm")
+check("a token called XRP on XRPL EVM is checked as a counterfeit of the coin", "XRP" in spam295._NATIVE["xrplevm"])
+check("not under Etherscan's paid or shared-quota lists",
+      "xrplevm" not in (cfg295.PAID_PLAN_CHAINS | cfg295.SHARED_QUOTA_CHAINS))
+from pathlib import Path as P295
+html295 = (P295(ch295.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("the web picker offers xrplevm and links to explorer.xrplevm.org",
+      '<option value="xrplevm">xrplevm</option>' in html295
+      and "xrplevm:'https://explorer.xrplevm.org'" in html295 and "xrplevm:'https://explorer.xrplevm.org/tx/'" in html295)
+check("keyless hosts are one map: Avalanche (Routescan) and XRPL EVM (its explorer), each with name, URL, spacing",
+      set(cfg295.KEYLESS_EVM_APIS) == {"avalanche", "xrplevm"}
+      and cfg295.KEYLESS_EVM_APIS["xrplevm"]["url"] == "https://explorer.xrplevm.org/api"
+      and cfg295.KEYLESS_EVM_APIS["xrplevm"]["interval"] == 0.25
+      and cfg295.KEYLESS_EVM_APIS["avalanche"]["interval"] == 0.5 and not hasattr(cfg295, "ROUTESCAN_CHAINS"))
+check("errors and notes name the explorer", es295.source_name("xrplevm") == "XRPL EVM explorer (explorer.xrplevm.org)"
+      and es295.source_name("avalanche") == "Routescan (api.routescan.io)" and es295.source_name("eth") == "Etherscan")
+
+
+class Resp295:
+    def __init__(self, data=None, code=200, text="", headers=None):
+        self._data, self.status_code, self.text, self.headers = data, code, text, headers or {}
+
+    def json(self):
+        if self._data is None:
+            raise ValueError("no json")
+        return self._data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise es295.requests.HTTPError(f"{self.status_code} error")
+
+
+CALLS295, QUEUE295, SLEPT295 = [], [], []
+def get295(url, params=None, timeout=None, **kw):
+    CALLS295.append((url, dict(params or {})))
+    return QUEUE295.pop(0) if QUEUE295 else Resp295({"status": "1", "message": "OK", "result": []})
+state295 = (es295.requests.get, cfg295.ETHERSCAN_API_KEY, es295.time.sleep, es295.time.time, dict(es295._last_keyless))
+es295.requests.get, es295.time.sleep = get295, (lambda s: SLEPT295.append(s))
+try:
+    cfg295.ETHERSCAN_API_KEY = "SECRETKEY295xyz"
+    ok295 = Resp295({"status": "1", "message": "OK", "result": [{"hash": "0xb"}]})
+    QUEUE295[:] = [ok295]
+    got295 = es295._call("xrplevm", {"module": "account", "action": "txlist", "address": A295}, cache=False)
+    url295, q295 = CALLS295[-1]
+    check("an XRPL EVM request goes to explorer.xrplevm.org/api",
+          url295 == "https://explorer.xrplevm.org/api" and got295["result"] == [{"hash": "0xb"}], url295)
+    check("with an Etherscan key set, neither the key nor chainid is sent there",
+          "apikey" not in q295 and "chainid" not in q295 and "SECRETKEY295xyz" not in repr(q295), repr(q295))
+    cfg295.ETHERSCAN_API_KEY = ""
+    n295 = len(CALLS295)
+    es295._call("xrplevm", {"module": "account", "action": "balance", "address": A295}, cache=False)
+    check("XRPL EVM is read without ETHERSCAN_API_KEY", len(CALLS295) == n295 + 1)
+
+    # pacing: each host on its own clock
+    clock295 = [1000.0]
+    es295.time.time = lambda: clock295[0]
+    es295._last_keyless.clear()
+    SLEPT295.clear()
+    es295._call("xrplevm", {"module": "account", "action": "balance", "address": "0x" + "96" * 20}, cache=False)
+    es295._call("avalanche", {"module": "account", "action": "balance", "address": "0x" + "96" * 20}, cache=False)
+    check("the first request to each host does not wait for the other host", SLEPT295 == [], repr(SLEPT295))
+    clock295[0] += 0.1
+    es295._call("xrplevm", {"module": "account", "action": "balance", "address": "0x" + "97" * 20}, cache=False)
+    check("a second XRPL EVM request 0.1 s later waits the rest of 0.25 s",
+          len(SLEPT295) == 1 and abs(SLEPT295[0] - 0.15) < 1e-6, repr(SLEPT295))
+    es295.time.time = state295[3]
+
+    SLEPT295.clear()
+    QUEUE295[:] = [Resp295(None, 429, "Too Many Requests", {"x-ratelimit-reset": "7000"}), ok295]
+    got295 = es295._call("xrplevm", {"module": "account", "action": "txlist", "address": "0x" + "98" * 20}, cache=False)
+    check("HTTP 429 is retried, honouring Blockscout's x-ratelimit-reset (milliseconds)",
+          got295["result"] == [{"hash": "0xb"}] and 7.0 in SLEPT295, repr(SLEPT295))
+    QUEUE295[:] = [Resp295(None, 429, "You have exceeded 10000 calls/day")] + [ok295]
+    got295 = es295._call("xrplevm", {"module": "account", "action": "txlist", "address": "0x" + "99" * 20}, cache=False)
+    check("a host without a daily allowance retries a 429 whatever its text", got295["result"] == [{"hash": "0xb"}])
+    QUEUE295[:] = [Resp295(None, 429, "Too Many Requests")] * 5
+    try:
+        es295._call("xrplevm", {"module": "account", "action": "txlist", "address": "0x" + "9a" * 20}, cache=False)
+        err295 = ""
+    except es295.EtherscanError as e:
+        err295 = str(e)
+    check("a 429 that does not clear names the explorer and says the wallet is not empty",
+          "XRPL EVM explorer (explorer.xrplevm.org) rate limit reached" in err295 and "not empty" in err295, err295)
+
+    p295 = {"module": "account", "action": "txlistinternal", "address": "0x" + "9b" * 20}
+    QUEUE295[:] = [Resp295({"status": "2", "message": "Internal transactions for this address are still being indexed", "result": []})]
+    n295 = len(CALLS295)
+    try:
+        es295._call("xrplevm", p295)
+        err295 = ""
+    except es295.EtherscanError as e:
+        err295 = str(e)
+    check("status 2 is an error: the explorer has not indexed internal transactions yet, not an empty list",
+          "has not indexed this address's internal transactions yet" in err295 and "XRPL EVM explorer" in err295, err295)
+    QUEUE295[:] = [ok295]
+    got295 = es295._call("xrplevm", p295)
+    check("the status-2 answer was not cached: the next call asks again",
+          len(CALLS295) == n295 + 2 and got295["result"] == [{"hash": "0xb"}])
+finally:
+    (es295.requests.get, cfg295.ETHERSCAN_API_KEY, es295.time.sleep, es295.time.time) = state295[:4]
+    es295._last_keyless.clear(); es295._last_keyless.update(state295[4])
+
+out295 = io295.StringIO()
+with cl295.redirect_stdout(out295):
+    cli295.console.file = out295
+    try:
+        cli295.chains()
+    finally:
+        cli295.console.file = sys.stdout
+txt295 = out295.getvalue()
+check("`chainrecon chains` lists xrplevm as keyless, naming its explorer, not under the Etherscan key",
+      "xrplevm    chainid 1440000 — XRPL EVM explorer (explorer.xrplevm.org)" in txt295
+      and txt295.index("xrplevm") > txt295.index("no API key needed"), txt295)
+check("reports name the explorer as XRPL EVM's data source", rep295.SOURCES["xrplevm"].startswith("XRPL EVM explorer"))
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

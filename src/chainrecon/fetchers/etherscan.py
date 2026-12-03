@@ -8,9 +8,10 @@ need a paid plan. Etherscan says so in an error, which used to pass for an
 empty history — a wallet there looked untouched. Now any error Etherscan
 returns is raised (and never cached); only "No transactions found" is empty.
 
-Avalanche is read from Routescan's keyless Etherscan-compatible API instead
-(config.ROUTESCAN_CHAINS, add-avalanche-chain): same parameters, same answers,
-no chainid and no key sent, 2 requests a second and 10,000 a day per IP.
+Avalanche (Routescan) and XRPL EVM (its Blockscout explorer) are read from keyless
+Etherscan-compatible APIs instead (config.KEYLESS_EVM_APIS, add-avalanche-chain,
+add-xrpl-evm-axelar): same parameters, same answers, no chainid and no key sent,
+each host paced on its own clock.
 """
 import json
 import sqlite3
@@ -72,14 +73,15 @@ def _failed(data: dict) -> bool:
 
 MIN_INTERVAL = 0.22        # the free plan allows 5 calls a second
 _last_call = 0.0
-MIN_INTERVAL_ROUTESCAN = 0.5   # Routescan keyless: 2 calls a second
-_last_routescan = 0.0
+MIN_INTERVAL_ROUTESCAN = config.KEYLESS_EVM_APIS["avalanche"]["interval"]  # 2 calls a second
+_last_keyless: Dict[str, float] = {}      # host URL -> time of its last request
 RETRIES = 4
 
 
 def source_name(chain: str) -> str:
     """The service a chain's EVM data comes from, for notes and errors."""
-    return "Routescan (api.routescan.io)" if chain in config.ROUTESCAN_CHAINS else "Etherscan"
+    api = config.KEYLESS_EVM_APIS.get(chain)
+    return api["name"] if api else "Etherscan"
 
 
 def _daily_limit(text: str) -> bool:
@@ -87,12 +89,31 @@ def _daily_limit(text: str) -> bool:
     return any(w in t for w in ("daily", "per day", "/day", "day limit", "calls/day"))
 
 
-def _routescan(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
-               _tries: int = 0) -> dict:
-    """One Routescan request (decisions 2-3): the Etherscan params without chainid or key.
-    429 and "rate limit" answers are retried; a daily limit is raised at once. Errors
+def _wait_header(headers) -> float:
+    """Seconds a 429 asks to wait: Retry-After, else Blockscout's x-ratelimit-reset
+    (milliseconds); at most 60."""
+    headers = headers or {}
+    try:
+        after = float(headers.get("Retry-After", 0) or 0)
+    except ValueError:
+        after = 0.0
+    if not after:
+        try:
+            after = float(headers.get("x-ratelimit-reset", 0) or 0) / 1000
+        except ValueError:
+            after = 0.0
+    return min(after, 60.0)
+
+
+def _keyless(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
+             _tries: int = 0) -> dict:
+    """One request to a keyless Etherscan-compatible host (add-avalanche-chain decisions
+    2-3, add-xrpl-evm-axelar decisions 2-3): the Etherscan params without chainid or key.
+    429 and "rate limit" answers are retried; a daily limit is raised at once; a
+    Blockscout status "2" (internal transactions not yet indexed) is an error. Errors
     are never cached."""
-    url = config.ROUTESCAN_CHAINS[chain]
+    api = config.KEYLESS_EVM_APIS[chain]
+    url = api["url"]
     where = source_name(chain)
     key = f"{chain}:" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
     from chainrecon.fetchers import http
@@ -102,29 +123,24 @@ def _routescan(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
 
     def spent() -> EtherscanError:
         return EtherscanError(
-            f"{where} daily limit for keyless use is spent (10,000 calls a day per IP). Wait for "
+            f"{where} daily limit for keyless use is spent ({api.get('daily') or 'its daily allowance'}). Wait for "
             f"it to refill; ChainRecon cannot read {chain} until then — it is not that the "
             "wallet is empty.")
 
-    global _last_routescan
-    wait = MIN_INTERVAL_ROUTESCAN - (time.time() - _last_routescan)
+    wait = api["interval"] - (time.time() - _last_keyless.get(url, 0.0))
     if wait > 0:
         time.sleep(wait)
-    _last_routescan = time.time()
+    _last_keyless[url] = time.time()
     try:
         resp = requests.get(url, params=params, timeout=30)
         code = getattr(resp, "status_code", 200)
         if code == 429:
             text = getattr(resp, "text", "") or ""
-            if _daily_limit(text):
+            if api.get("daily") and _daily_limit(text):
                 raise spent()
             if _tries < RETRIES:
-                try:
-                    after = float((getattr(resp, "headers", None) or {}).get("Retry-After", 0))
-                except ValueError:
-                    after = 0.0
-                time.sleep(max(after, 1 + _tries))
-                return _routescan(chain, params, cache_age, cache, _tries + 1)
+                time.sleep(max(_wait_header(getattr(resp, "headers", None)), 1 + _tries))
+                return _keyless(chain, params, cache_age, cache, _tries + 1)
             raise EtherscanError(
                 f"{where} rate limit reached (HTTP 429 after {RETRIES} retries). Wait a little, "
                 f"or lower --depth/--branching; the wallet on {chain} is not empty.")
@@ -132,13 +148,18 @@ def _routescan(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
         data = resp.json()
     except (requests.RequestException, ValueError) as e:
         raise EtherscanError(config.redact(f"{where} request failed: {e}")) from None
+    if str(data.get("status")) == "2":
+        raise EtherscanError(
+            f"{where} has not indexed this address's internal transactions yet "
+            f"({str(data.get('message') or '')[:120]}). Try again later; the list on {chain} "
+            "is not empty for that reason.")
     if _failed(data):
         said = str(data.get("result") or data.get("message") or "")
-        if _daily_limit(said):
+        if api.get("daily") and _daily_limit(said):
             raise spent()
         if "rate limit" in said.lower() and _tries < RETRIES:
             time.sleep(1 + _tries)
-            return _routescan(chain, params, cache_age, cache, _tries + 1)
+            return _keyless(chain, params, cache_age, cache, _tries + 1)
         raise EtherscanError(f"{where} answered: {said}")
     if cache:
         _cache_put(key, data)
@@ -151,8 +172,8 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
     (pool event pages: large, and stored in their own table instead)."""
     if chain not in config.CHAINS:
         raise EtherscanError(f"unsupported chain '{chain}'. Options: {list(config.CHAINS)}")
-    if chain in config.ROUTESCAN_CHAINS:
-        return _routescan(chain, params, cache_age, cache)
+    if chain in config.KEYLESS_EVM_APIS:
+        return _keyless(chain, params, cache_age, cache)
     if not config.ETHERSCAN_API_KEY:
         raise EtherscanError(
             "No API key. Get a free one at https://etherscan.io/myapikey "

@@ -270,6 +270,7 @@ ETHLABELS_CHAINS: Dict[int, tuple] = {
     999: ("hyperevm", "hyperevmscan.io"), 143: ("monad", "monadscan.com"),
     9745: ("plasma", "plasmascan.to"), 988: ("stable", "stablescan.xyz"),
     43114: ("avalanche", "snowtrace.io"),
+    1440000: ("xrplevm", "explorer.xrplevm.org"),
 }
 ETHLABELS_UNTRACED = {100: "gnosis"}
 # Etherscan label slug → ChainRecon type. Only slugs that name a category map;

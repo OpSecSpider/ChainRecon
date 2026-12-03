@@ -30,6 +30,8 @@ DUST = {"btc": 0.0005, "ltc": 0.001, "doge": 5.0, "bch": 0.01, "eth": 0.002, "bs
         "monad": 300.0, "plasma": 70.0, "stable": 1.0,
         # about USD 3.3 at 6.56 USD on 2026-12-01 (add-avalanche-chain decision 5)
         "avalanche": 0.5,
+        # about USD 2.8 at 0.93 USD on 2026-12-02 (add-xrpl-evm-axelar decision 5)
+        "xrplevm": 3.0,
         "tron": 5.0, "sol": 0.01, "ton": 0.01, "xrp": 1.0}
 
 
@@ -67,7 +69,7 @@ _NATIVE = {"eth": ("ETH",), "arbitrum": ("ETH",), "optimism": ("ETH",), "base": 
            "linea": ("ETH",), "unichain": ("ETH",), "abstract": ("ETH",), "worldchain": ("ETH",),
            "bsc": ("BNB",), "polygon": ("POL", "MATIC"), "mantle": ("MNT",), "sonic": ("S",),
            "celo": ("CELO",), "berachain": ("BERA",), "sei": ("SEI",), "hyperevm": ("HYPE",),
-           "monad": ("MON",), "plasma": ("XPL",), "stable": ("USDT0",), "avalanche": ("AVAX",),
+           "monad": ("MON",), "plasma": ("XPL",), "stable": ("USDT0",), "avalanche": ("AVAX",), "xrplevm": ("XRP",),
            "tron": ("TRX",), "ton": ("TON",), "xrp": ("XRP",)}
 
 # Contracts that are the coin itself on their own chain, so they carry its ticker by

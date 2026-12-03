@@ -53,13 +53,24 @@ CHAINS = {
     "stable": 988,
     # add-avalanche-chain: read through Routescan, not Etherscan (checked live 2026-12-01)
     "avalanche": 43114,
+    # add-xrpl-evm-axelar: read through the chain's own Blockscout explorer (checked live 2026-12-02)
+    "xrplevm": 1440000,
 }
-# EVM chains read from Routescan's keyless Etherscan-compatible API instead of
-# Etherscan (Avalanche: paid-only on Etherscan V2). Same parameters and answers; no
-# chainid and no key are sent; 2 requests a second and 10,000 a day per IP keyless
-# (docs.routescan.io, read 2026-12-01). add-avalanche-chain decision 2.
-ROUTESCAN_CHAINS = {
-    "avalanche": "https://api.routescan.io/v2/network/mainnet/evm/43114/etherscan/api",
+# EVM chains read from a keyless Etherscan-compatible API instead of Etherscan
+# (add-xrpl-evm-axelar decision 2; Avalanche since add-avalanche-chain). Same
+# parameters and answers; no chainid and no key are sent. Per chain: the service
+# name used in notes and errors, its URL, the spacing of requests in seconds, and
+# its daily allowance (None when it has none).
+#   Routescan: 2 requests a second and 10,000 a day per IP keyless (docs.routescan.io,
+#   read 2026-12-01). XRPL EVM's Blockscout explorer: 300 a minute per IP
+#   (x-ratelimit-limit, read 2026-12-02).
+KEYLESS_EVM_APIS = {
+    "avalanche": {"name": "Routescan (api.routescan.io)",
+                  "url": "https://api.routescan.io/v2/network/mainnet/evm/43114/etherscan/api",
+                  "interval": 0.5, "daily": "10,000 calls a day per IP"},
+    "xrplevm": {"name": "XRPL EVM explorer (explorer.xrplevm.org)",
+                "url": "https://explorer.xrplevm.org/api",
+                "interval": 0.25, "daily": None},
 }
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
 PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}

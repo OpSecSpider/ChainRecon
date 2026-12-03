@@ -31,7 +31,8 @@ from chainrecon.labels import audit, labels
 
 SOURCES = {"btc": "mempool.space", "tron": "TronGrid", "sol": "Solana JSON-RPC",
            "ton": "toncenter", "xrp": "XRP Ledger JSON-RPC",
-           "avalanche": "Routescan (Etherscan-compatible API)"}
+           "avalanche": "Routescan (Etherscan-compatible API)",
+           "xrplevm": "XRPL EVM explorer (Blockscout, Etherscan-compatible API)"}
 
 
 def _now() -> str:
