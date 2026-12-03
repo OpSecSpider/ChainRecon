@@ -217,9 +217,7 @@ def cluster_table(address: str, peers: list) -> Table:
 def coinjoin_cluster_note(chain: str, skipped: int) -> str:
     """What common-input clustering did with CoinJoin rounds (spec coinjoin-detection)."""
     from chainrecon.fetchers import bitcoin
-    if chain == "bch":
-        return "CashFusion and other CoinJoin transactions are not detected on Bitcoin Cash."
-    if chain != "btc":
+    if chain not in ("btc", "bch"):
         return f"CoinJoin transactions are not detected on {bitcoin.NETWORKS[chain]['name']}."
     if not skipped:
         return "No CoinJoin transaction among the co-spends (heuristic: coinjoin)."

@@ -1,4 +1,4 @@
-"""Which Bitcoin transactions are CoinJoin rounds (spec coinjoin-detection).
+"""Which Bitcoin and Bitcoin Cash transactions are CoinJoin rounds (spec coinjoin-detection).
 
 A CoinJoin is many owners spending into one transaction whose outputs are
 deliberately alike, so nobody can tell which output belongs to which input.
@@ -52,6 +52,15 @@ address went away. crocs-muni/coinjoin-analysis (MIT) lists such transactions
 per protocol in `false_cjtxs.json`; `coinjoin_false.json` carries their ids
 (first 16 hex digits), and a listed transaction is never called a round of the
 protocol it is listed for. Unlisted look-alikes still match.
+
+Bitcoin Cash (add-cashfusion-detection): CashFusion marks every round it builds.
+Electron Cash (MIT, `electroncash_plugins/fusion/util.py` `tx_from_components`,
+`protocol.py` `FUSE_ID`) puts an output of value 0 first whose script is
+OP_RETURN, a 4-byte push of `FUZ\\0` and a 32-byte push of the session hash. That
+byte format is the rule (re-implemented, no code copied); fusion amounts are
+random, so the round has no denomination and `equal-output` would miss it. After
+it the generic `equal-output` rule runs (CashShuffle and other equal-amount
+joins). The Wasabi and Whirlpool rules are Bitcoin's own and are not tried there.
 """
 import json
 from collections import Counter
@@ -90,7 +99,12 @@ PROTOCOLS = {
     "wasabi1": "Wasabi 1.x",
     "wasabi2": "Wasabi 2.x",
     "equal-output": "equal-output (JoinMarket-like)",
+    "cashfusion": "CashFusion",
 }
+
+# CashFusion: OP_RETURN, push 4 bytes `FUZ\0`, push 32 bytes (session hash)
+CASHFUSION_PREFIX = "6a04" + b"FUZ\x00".hex() + "20"
+CASHFUSION_SCRIPT_LEN = 39                      # bytes: 1 + (1 + 4) + (1 + 32)
 
 P2WPKH = "v0_p2wpkh"
 P2TR = "v1_p2tr"
@@ -143,21 +157,39 @@ def _script(o: dict) -> str:
     return o.get("scriptpubkey") or o.get("scriptpubkey_address") or ""
 
 
+def _is_cashfusion(vin: List[dict], vout: List[dict]) -> bool:
+    """At least two inputs and an output of value 0 carrying the CashFusion marker."""
+    if len(vin) < 2:
+        return False
+    for o in vout:
+        script = (o.get("scriptpubkey") or "").lower()
+        if (int(o.get("value") or 0) == 0 and len(script) == 2 * CASHFUSION_SCRIPT_LEN
+                and script.startswith(CASHFUSION_PREFIX)):
+            return True
+    return False
+
+
 def _is_descending(values: List[int]) -> bool:
     return all(a >= b for a, b in zip(values, values[1:]))
 
 
-def detect(tx: dict) -> Optional[Dict]:
+def detect(tx: dict, chain: str = "btc") -> Optional[Dict]:
     """The CoinJoin protocol this transaction matches, or None.
 
     Returns {"protocol", "confidence", "denomination" (sats or None),
-    "equal_outputs", "inputs", "outputs"}. Rules are tried in the order
-    wasabi2, wasabi1, whirlpool, equal-output; the first match wins.
+    "equal_outputs", "inputs", "outputs"}. On Bitcoin the rules are tried in
+    the order wasabi2, wasabi1, whirlpool, equal-output; on Bitcoin Cash
+    cashfusion, then equal-output; the first match wins. Other chains: None.
     """
+    if chain not in ("btc", "bch"):
+        return None
     vin = tx.get("vin") or []
     vout = tx.get("vout") or []
     if not vin or not vout or any(v.get("is_coinbase") for v in vin):
         return None
+    if chain == "bch" and _is_cashfusion(vin, vout):
+        return {"protocol": "cashfusion", "confidence": "high", "denomination": None,
+                "equal_outputs": 0, "inputs": len(vin), "outputs": len(vout)}
     ins = [v.get("prevout") or {} for v in vin]
     if any(not p for p in ins):
         return None                     # no prevout: cannot judge (e.g. BlockCypher shape)
@@ -184,8 +216,10 @@ def detect(tx: dict) -> Optional[Dict]:
         return {"protocol": protocol, "confidence": confidence, "denomination": denomination,
                 "equal_outputs": equal, "inputs": n_in, "outputs": n_out}
 
+    bitcoin_rules = chain == "btc"
+
     # Wasabi 2.x (WabiSabi): big rounds, standard denominations, sorted in and out
-    if (h >= FIRST_WASABI2_BLOCK and allowed("wasabi2")
+    if (bitcoin_rules and h >= FIRST_WASABI2_BLOCK and allowed("wasabi2")
             and all(t in (P2WPKH, P2TR) for t in in_types)
             and n_in >= WASABI2_MIN_INPUTS
             and _is_descending(in_vals) and _is_descending(out_vals)
@@ -193,7 +227,7 @@ def detect(tx: dict) -> Optional[Dict]:
         return result("wasabi2", "high", None, eq_count)
 
     # Wasabi 1.x (ZeroLink): ~0.1 BTC base denomination
-    if h >= FIRST_WASABI1_BLOCK and allowed("wasabi1"):
+    if bitcoin_rules and h >= FIRST_WASABI1_BLOCK and allowed("wasabi1"):
         if h < FIRST_WASABI1_NO_COORD_ADDRESS_BLOCK:
             w1 = (any(o.get("scriptpubkey_address") in WASABI1_COORDINATOR_ADDRESSES for o in vout)
                   and eq_count > 2)
@@ -206,7 +240,7 @@ def detect(tx: dict) -> Optional[Dict]:
             return result("wasabi1", "high", eq_val, eq_count)
 
     # Whirlpool (Samourai): 5–10 in = out, every output the pool size
-    if h >= FIRST_WHIRLPOOL_BLOCK and allowed("whirlpool") and segwit_only and WHIRLPOOL_MIN <= n_in <= WHIRLPOOL_MAX \
+    if bitcoin_rules and h >= FIRST_WHIRLPOOL_BLOCK and allowed("whirlpool") and segwit_only and WHIRLPOOL_MIN <= n_in <= WHIRLPOOL_MAX \
             and n_in == n_out and len(set(out_vals)) == 1:
         pool = out_vals[0]
         if (pool in WHIRLPOOL_POOLS and any(v == pool for v in in_vals)

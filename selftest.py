@@ -17223,9 +17223,9 @@ check("dust 0.01 BCH, CoinGecko id bitcoin-cash",
 check("norm_addr turns legacy and bare spellings into the prefixed CashAddr",
       ch268.norm_addr("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "bch") == C268
       and ch268.norm_addr(C268.split(":")[1].upper(), "bch") == C268)
-check("cluster: 25 reads by default and a medium confidence naming CashFusion",
-      cl268.DEFAULT_MAX_READS["bch"] == 25 and cl268._confidence("bch", 0)[0] == "medium"
-      and "CashFusion" in cl268._confidence("bch", 0)[1] and "CashFusion" in rd268.coinjoin_cluster_note("bch", 0))
+# confidence on Bitcoin Cash follows the Bitcoin rule since add-cashfusion-detection (section 293)
+check("cluster: 25 reads by default on Bitcoin Cash",
+      cl268.DEFAULT_MAX_READS["bch"] == 25)
 check("Bitcoin Cash in the cluster, mixer-lead and hacks chain lists",
       "bch" in gf268.CLUSTER_CHAINS and "bch" in mx268.LEAD_CHAINS and "bch" in hk268.ADDRESS_CHAINS)
 try:
@@ -18577,10 +18577,217 @@ try:
     v290 = c290.execute("PRAGMA user_version").fetchone()[0]
     c290.close()
     check("v22 → v23: native tron and all sol rows and records dropped; TRC-20 and other chains kept",
-          left290 == ["b", "e"] and fet290 == [("eth", ""), ("tron", USDT290)] and v290 == 23, str((left290, fet290, v290)))
+          left290 == ["b", "e"] and fet290 == [("eth", ""), ("tron", USDT290)] and v290 >= 23, str((left290, fet290, v290)))
 finally:
     (tron290.native_page, tron290._get, store290.DB_PATH, chains.USE_STORE, chains.OFFLINE) = real290
     tc288.reset()
+
+# ---------------------------------------------------------------- add-cashfusion-detection
+section("291. CashFusion rounds on Bitcoin Cash by their FUZ marker; equal-output on bch; Bitcoin rules unchanged (add-cashfusion-detection 1.1)")
+import json as json291
+from pathlib import Path as Path291
+from chainrecon import coinjoin as cj291
+from chainrecon.fetchers import bitcoin as btc291
+FX291 = Path291(__file__).resolve().parent / "tools" / "fixtures" / "cashfusion"
+# Haskoin, Bitcoin Cash block 822,373 (read 2026-12-02): 63 P2PKH inputs, 80 outputs, output 0
+# `OP_RETURN 04 FUZ\0 20 <session hash>` with value 0, no two outputs of the same amount
+RAW291 = json291.loads((FX291 / "cbe2290bc89db7c2264cd0fac6bb8c55de527e13c65be74eb8cf3acf3d917c42.json")
+                       .read_text(encoding="utf-8"))
+FUSION291 = btc291._from_haskoin(RAW291)
+got291 = cj291.detect(FUSION291, chain="bch")
+check("Haskoin keeps the raw OP_RETURN script as scriptpubkey next to its data",
+      FUSION291["vout"][0]["scriptpubkey"].startswith("6a0446555a0020")
+      and FUSION291["vout"][0]["scriptpubkey_asm"].startswith("OP_RETURN 46555a00"), str(FUSION291["vout"][0]))
+check("real fusion cbe2290b…: protocol cashfusion, confidence high, no denomination, 63 in / 80 out",
+      got291 == {"protocol": "cashfusion", "confidence": "high", "denomination": None, "equal_outputs": 0,
+                 "inputs": 63, "outputs": 80}, str(got291))
+check("CashFusion has a name for case files and traces", cj291.name("cashfusion") == "CashFusion")
+check("no two outputs are equal, so equal-output alone would miss it",
+      len({o["value"] for o in FUSION291["vout"]}) == 80)
+
+
+def fusion291(**change):
+    """The real round with output 0 swapped for another script or value."""
+    raw = json291.loads(json291.dumps(RAW291))
+    raw["outputs"][0].update(change)
+    return btc291._from_haskoin(raw)
+
+
+HASH291 = RAW291["outputs"][0]["pkscript"][14:]
+check("a 33-byte push after FUZ\\0 is not the marker",
+      cj291.detect(fusion291(pkscript="6a0446555a0021" + HASH291 + "00"), chain="bch") is None)
+check("another 4-byte prefix (FUZ\\1) is not the marker",
+      cj291.detect(fusion291(pkscript="6a0446555a0120" + HASH291), chain="bch") is None)
+check("the marker in an output of value above 0 is not a round",
+      cj291.detect(fusion291(value=1000), chain="bch") is None)
+one291 = dict(FUSION291, vin=FUSION291["vin"][:1])
+check("one input with the marker is not a round", cj291.detect(one291, chain="bch") is None)
+check("the same transaction read as Bitcoin, Litecoin or Dogecoin is not a CashFusion round",
+      all((cj291.detect(FUSION291, chain=c) or {}).get("protocol") != "cashfusion" for c in ("btc", "ltc", "doge")))
+
+# invented CashShuffle-like round: five players with two coins each, one equal output and one change each
+EQ291 = 100_000_000
+ins291 = [{"address": f"bitcoincash:qplayer{i}", "value": 60_000_000, "pkscript": "76a914" + f"{i:02d}" * 20 + "88ac"}
+          for i in range(5) for _ in range(2)]
+outs291 = ([{"address": f"bitcoincash:qmixed{i}", "value": EQ291, "pkscript": "76a914" + f"{i + 10:02d}" * 20 + "88ac"}
+            for i in range(5)]
+           + [{"address": f"bitcoincash:qchange{i}", "value": 19_990_000 - i * 1000,
+               "pkscript": "76a914" + f"{i + 20:02d}" * 20 + "88ac"} for i in range(5)])
+SHUFFLE291 = btc291._from_haskoin({"txid": "ab" * 32, "time": 1560000000, "block": {"height": 590000},
+                                   "inputs": ins291, "outputs": outs291})
+sh291 = cj291.detect(SHUFFLE291, chain="bch")
+check("equal-output on Bitcoin Cash: ten inputs of five players, five equal outputs, five changes → medium",
+      sh291 is not None and sh291["protocol"] == "equal-output" and sh291["confidence"] == "medium"
+      and sh291["denomination"] == EQ291 and sh291["equal_outputs"] == 5, str(sh291))
+single291 = btc291._from_haskoin({"txid": "cd" * 32, "time": 1560000000, "block": {"height": 590000},
+                                  "inputs": [dict(ins291[0], value=120_000_000)], "outputs": outs291[:3]})
+check("one payer paying three equal amounts on Bitcoin Cash is not a round",
+      cj291.detect(single291, chain="bch") is None)
+# a Whirlpool-shaped transaction on Bitcoin Cash: the Bitcoin-only rules are not tried there
+WP291 = {"txid": "ef" * 32, "status": {"block_height": 800000},
+         "vin": [{"prevout": {"scriptpubkey": f"0014{i:02d}" + "00" * 19, "scriptpubkey_type": "v0_p2wpkh",
+                              "value": 1_000_000 + 1000 * i}} for i in range(5)],
+         "vout": [{"scriptpubkey": f"0014{i + 10:02d}" + "00" * 19, "scriptpubkey_type": "v0_p2wpkh",
+                   "value": 1_000_000} for i in range(5)]}
+check("Bitcoin: a Whirlpool shape is still whirlpool (default chain unchanged)",
+      (cj291.detect(WP291) or {}).get("protocol") == "whirlpool")
+check("Bitcoin Cash: the same shape is not called whirlpool (Bitcoin-only rule)",
+      (cj291.detect(WP291, chain="bch") or {}).get("protocol") != "whirlpool")
+check("a Bitcoin round is no CashFusion even with the marker bytes: the rule is Bitcoin Cash's own",
+      (cj291.detect(dict(WP291, vout=WP291["vout"] + [{"scriptpubkey": RAW291["outputs"][0]["pkscript"],
+                                                        "value": 0}])) or {}).get("protocol") != "cashfusion")
+
+section("292. Bitcoin Cash fusions in transfers, verify, trace and cluster (add-cashfusion-detection 1.2)")
+from chainrecon import store as store292, prices as prices292, trace as trace292
+P292 = FUSION291["vin"][0]["prevout"]["scriptpubkey_address"]       # an input of the real fusion
+F292 = "bitcoincash:qfunderfunderfunderfunderfunderfunderfund0"
+A292 = "bitcoincash:qcosignercosignercosignercosignercosignerc0"
+# the participant's coin comes from an ordinary payment, then goes into the fusion
+FUND292 = btc291._from_haskoin({
+    "txid": "92" * 32, "time": 1701700000, "block": {"height": 822300, "position": 5},
+    "inputs": [{"txid": "91" * 32, "output": 0, "pkscript": "76a9", "value": 6_000_000, "address": F292}],
+    "outputs": [{"address": P292, "value": 5_873_633, "pkscript": "76a9"},
+                {"address": F292, "value": 126_000, "pkscript": "76a9"}]})
+# an ordinary co-spend of the participant with A, for clustering only
+COSPEND292 = btc291._from_haskoin({
+    "txid": "93" * 32, "time": 1701600000, "block": {"height": 822200, "position": 9},
+    "inputs": [{"txid": "94" * 32, "output": 0, "pkscript": "76a9", "value": 1000, "address": P292},
+               {"txid": "95" * 32, "output": 0, "pkscript": "76a9", "value": 2000, "address": A292}],
+    "outputs": [{"address": F292, "value": 2500, "pkscript": "76a9"}]})
+dir292 = pathlib229.Path(tempfile.mkdtemp())
+real292 = (btc291.raw_txs, btc291.transfers, btc291.stats, btc291.balance, btc291.change, store292.DB_PATH,
+           chains.USE_STORE, chains.OFFLINE, prices292.native_price)
+H292 = [FUSION291, FUND292]
+try:
+    btc291.transfers, btc291.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    btc291.raw_txs = lambda address, max_txs=500, chain="btc": H292 if chain == "bch" else []
+    rows292 = btc291.transfers(P292, chain="bch")
+    cj292 = [r for r in rows292 if r["hash"] == FUSION291["txid"]]
+    check("every row of the participant in the fusion is kind coinjoin, protocol cashfusion, confidence high",
+          cj292 and all(r.get("kind") == "coinjoin" and r.get("coinjoin") == "cashfusion"
+                        and r.get("confidence") == "high" and r.get("denomination") is None for r in cj292),
+          str(cj292[:2]))
+    check("the funding payment stays an ordinary row",
+          [r.get("kind") for r in rows292 if r["hash"] == FUND292["txid"]] == [None])
+    check("the fusion's values still add up: the participant's share of the outputs plus its fee share is its coin",
+          abs(sum(r["value"] for r in cj292) + cj292[0]["fee_share"] - 0.05873633) < 1e-8,
+          str((sum(r["value"] for r in cj292), cj292[0].get("fee_share"))))
+    btc291.raw_txs = lambda address, max_txs=500, chain="btc": H292 if chain == "bch" else [FUSION291]
+    check("Bitcoin rows of the same bytes are not marked (the rule is Bitcoin Cash's own)",
+          not any(r.get("kind") == "coinjoin" for r in btc291.transfers(P292, chain="btc")))
+    btc291.raw_txs = lambda address, max_txs=500, chain="btc": H292 if chain == "bch" else []
+    btc291.stats = lambda address, chain="btc": {"received": 0.05873633, "sent": 0.05873633, "balance": 0.0,
+                                                 "tx_count": 2, "funded_outputs": 1}
+    btc291.balance = lambda address, chain="btc": 0.0
+    prices292.native_price = lambda chain: None
+    store292.DB_PATH = dir292 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    ver292 = __import__("chainrecon.verify", fromlist=["x"]).reconcile(P292, "bch")
+    check("verify on Bitcoin Cash reconciles with a fusion in the history",
+          ver292["status"] == "verified",
+          str({k: ver292.get(k) for k in ("status", "computed_received", "computed_sent", "chain_sent", "notes")}))
+    steps292 = trace292.coinjoin_steps(P292, "bch")
+    check("trace step: one CashFusion entry with 1 tx and no denomination",
+          len(steps292) == 1 and steps292[0]["protocol"] == "cashfusion" and steps292[0]["tx_count"] == 1
+          and trace292.coinjoin_title(steps292[0], "BCH") == "CoinJoin (CashFusion, 1 tx)", str(steps292))
+    tr292 = run279(["trace", P292, "--chain", "bch"])
+    check("trace --chain bch stops at the fusion and says so",
+          "CoinJoin (CashFusion, 1 tx) — trail obscured, not followed [heuristic: coinjoin]" in tr292, tr292[-900:])
+    check("trace --chain bch does not follow the fusion's other outputs",
+          FUSION291["vout"][5]["scriptpubkey_address"] not in tr292)
+    chains.OFFLINE = True
+    off292 = trace292.coinjoin_steps(P292, "bch")
+    chains.OFFLINE = False
+    check("--offline: the stored rows give the same CashFusion step",
+          [(s_["protocol"], s_["tx_count"]) for s_ in off292] == [("cashfusion", 1)], str(off292))
+    btc291.raw_txs = lambda address, max_txs=500, chain="btc": [FUSION291, COSPEND292] if chain == "bch" else []
+    peers292, skipped292 = btc291.cluster(P292, "bch")
+    check("cluster on Bitcoin Cash: the fusion links nothing and is counted; the ordinary co-spend links A",
+          [a for a, _ in peers292] == [A292] and skipped292 == 1, str((peers292[:3], skipped292)))
+    links292 = btc291.co_inputs(P292, "bch")["links"]
+    check("co_inputs names the fusion's protocol on its link",
+          sorted((l["txid"][:4], l["coinjoin"]) for l in links292) == [("9393", None), (FUSION291["txid"][:4], "cashfusion")],
+          str([(l["txid"][:8], l["coinjoin"]) for l in links292]))
+finally:
+    (btc291.raw_txs, btc291.transfers, btc291.stats, btc291.balance, btc291.change, store292.DB_PATH,
+     chains.USE_STORE, chains.OFFLINE, prices292.native_price) = real292
+
+section("293. Bitcoin Cash clusters use the Bitcoin confidence rule and note (add-cashfusion-detection 2.1)")
+from chainrecon import cluster as cl293, render as rd293
+check("Bitcoin Cash, only narrow links: high, with the same reason as on Bitcoin",
+      cl293._confidence("bch", 0) == cl293._confidence("btc", 0) and cl293._confidence("bch", 0)[0] == "high",
+      str(cl293._confidence("bch", 0)))
+check("Bitcoin Cash, one wide link that is no recognised round: medium, '1 link from wide transactions (≥ 20 inputs)'",
+      cl293._confidence("bch", 1) == ("medium", "1 link from wide transactions (≥ 20 inputs)"),
+      str(cl293._confidence("bch", 1)))
+check("Litecoin and Dogecoin keep medium with 'CoinJoins are not detected'",
+      cl293._confidence("ltc", 0) == ("medium", "CoinJoins are not detected on Litecoin")
+      and cl293._confidence("doge", 0)[0] == "medium")
+check("cluster note on Bitcoin Cash counts skipped rounds like on Bitcoin",
+      rd293.coinjoin_cluster_note("bch", 1).startswith("skipped 1 CoinJoin transaction (heuristic: coinjoin)")
+      and rd293.coinjoin_cluster_note("bch", 0) == "No CoinJoin transaction among the co-spends (heuristic: coinjoin).")
+check("the Litecoin note is unchanged",
+      rd293.coinjoin_cluster_note("ltc", 0) == "CoinJoin transactions are not detected on Litecoin.")
+check("no 'not detected on Bitcoin Cash' wording is left in the code",
+      not any("not detected on Bitcoin Cash" in f.read_text(encoding="utf-8")
+              for f in pathlib229.Path(cl293.__file__).parent.rglob("*.py")))
+
+section("294. Store v24: Bitcoin Cash rows re-read, Bitcoin Cash common-input clusters dropped (add-cashfusion-detection 2.2)")
+import sqlite3 as sqlite294
+from chainrecon import store as store294
+dir294 = pathlib229.Path(tempfile.mkdtemp())
+real294 = store294.DB_PATH
+try:
+    store294.DB_PATH = dir294 / "v23.sqlite"
+    store294._conn().close()
+    c294 = sqlite294.connect(store294.DB_PATH)
+    c294.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) VALUES (?,?,?,?,?,?,?,?)",
+                     [(f"k{c}", c, "h", "a", "b", 1.0, "X", 5) for c in ("btc", "bch", "ltc")])
+    c294.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES (?,?,?,?,?,?)",
+                     [(c, "a", "", 1_800_000_000, 1, 1) for c in ("btc", "bch", "ltc")])
+    c294.executemany("INSERT INTO clusters(id,chain,method,seed,seed_entity) VALUES (?,?,?,?,?)",
+                     [(1, "bch", "common-input", "qa", None), (2, "btc", "common-input", "1a", None),
+                      (3, "bch", "common-input", "qm", "some-mixer"), (4, "ltc", "common-input", "La", None)])
+    c294.executemany("INSERT INTO cluster_members(chain,method,address,cluster_id,distance) VALUES (?,?,?,?,?)",
+                     [("bch", "common-input", "qa", 1, 0), ("bch", "common-input", "qb", 1, 1),
+                      ("btc", "common-input", "1a", 2, 0), ("bch", "common-input", "qm", 3, 0),
+                      ("ltc", "common-input", "La", 4, 0)])
+    c294.execute("PRAGMA user_version=23")
+    c294.commit(); c294.close()
+    store294._conn().close()
+    c294 = sqlite294.connect(store294.DB_PATH)
+    rows294 = sorted(r[0] for r in c294.execute("SELECT chain FROM transfers"))
+    fet294 = sorted(r[0] for r in c294.execute("SELECT chain FROM fetched"))
+    cl294 = sorted(r[0] for r in c294.execute("SELECT id FROM clusters"))
+    mem294 = sorted(r[0] for r in c294.execute("SELECT address FROM cluster_members"))
+    v294 = c294.execute("PRAGMA user_version").fetchone()[0]
+    c294.close()
+    check("v23 → v24: bch rows and fetch records dropped; btc and ltc kept",
+          rows294 == ["btc", "ltc"] and fet294 == ["btc", "ltc"] and v294 == 24, str((rows294, fet294, v294)))
+    check("v23 → v24: the bch common-input cluster and its members are gone; btc, ltc and a seeded one stay",
+          cl294 == [2, 3, 4] and mem294 == ["1a", "La", "qm"], str((cl294, mem294)))
+finally:
+    store294.DB_PATH = real294
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

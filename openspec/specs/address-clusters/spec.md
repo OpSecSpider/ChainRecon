@@ -50,7 +50,7 @@ A seed of a curated custodial mixer and a member of a seeded mixer cluster SHALL
 - **THEN** that address is not added or read, the cluster is incomplete and the output says "reaches Blender.io (mixer; heuristic cluster) — not expanded"
 
 ### Requirement: Method and confidence
-Every cluster SHALL carry `kind: heuristic`, method `common-input`, the method's one-line description and a confidence with its reason: `high` on Bitcoin when every link came from a transaction with fewer than 20 distinct input addresses, `medium` when any link came from a wider transaction not recognised as a CoinJoin, and `medium` on Litecoin and Dogecoin because CoinJoins are not detected there, and `medium` on Bitcoin Cash because CashFusion and other CoinJoins are not detected there.
+Every cluster SHALL carry `kind: heuristic`, method `common-input`, the method's one-line description and a confidence with its reason: `high` on Bitcoin and Bitcoin Cash when every link came from a transaction with fewer than 20 distinct input addresses, `medium` when any link came from a wider transaction not recognised as a CoinJoin, and `medium` on Litecoin and Dogecoin because CoinJoins are not detected there.
 
 #### Scenario: Wide transaction
 - **WHEN** one member joined through a 35-input transaction that is not a recognised CoinJoin
@@ -61,8 +61,8 @@ Every cluster SHALL carry `kind: heuristic`, method `common-input`, the method's
 - **THEN** its confidence is `medium` with the reason that CoinJoins are not detected on Litecoin
 
 #### Scenario: Bitcoin Cash
-- **WHEN** `cluster --chain bch` builds a cluster
-- **THEN** its confidence is `medium` with the reason that CashFusion and other CoinJoins are not detected on Bitcoin Cash
+- **WHEN** `cluster --chain bch` builds a cluster whose every link came from a transaction with fewer than 20 distinct input addresses
+- **THEN** its confidence is `high` with the same reason as on Bitcoin
 
 ### Requirement: Clusters are stored and grown incrementally
 Clusters SHALL be stored in `~/.chainrecon/transfers.sqlite` with method, parameters, seed, times, stop reason and confidence, and per member its distance, linking transaction and read time. A later run on any member SHALL continue from the unread members within its caps and SHALL NOT re-read a read member unless `--fresh` is given. An interrupted run SHALL keep every member stored before the interruption. The output SHALL state the date of the oldest history read.

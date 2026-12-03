@@ -276,9 +276,9 @@ def grow(address: str, chain: str = "btc", max_addresses: Optional[int] = None,
 
 
 def _confidence(chain: str, wide_links: int):
-    if chain == "bch":
-        return "medium", "CashFusion and other CoinJoins are not detected on Bitcoin Cash"
-    if chain != "btc":
+    # Bitcoin Cash: CashFusion and equal-output rounds are recognised, so the Bitcoin
+    # rule applies there too (add-cashfusion-detection)
+    if chain not in ("btc", "bch"):
         return "medium", f"CoinJoins are not detected on {CHAIN_NAMES[chain]}"
     if wide_links:
         return "medium", (f"{wide_links} link{'s' if wide_links != 1 else ''} from wide transactions "
