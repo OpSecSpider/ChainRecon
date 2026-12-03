@@ -1,0 +1,976 @@
+{
+ "source": "THORChain vaults on Tron and Solana: the current ones from THORNode's asgard vaults (https://gateway.liquify.com/chain/thorchain_api/thorchain/vaults/asgard); earlier ones as the signer of payouts (memo OUT:/REFUND:) recorded by Midgard (https://gateway.liquify.com/chain/thorchain_midgard/v2/actions), sampled every 50,000 THORChain blocks back from the latest, read on api.trongrid.io and api.mainnet-beta.solana.com; tools/refresh_thorchain_vaults.py",
+ "fetched": "2026-12-02",
+ "vaults": [
+  {
+   "chain": "sol",
+   "address": "GogodXVKU6KfeZiSR9oybanGGZXRuQ34ogb2i3f3WvYi",
+   "first_seen": "2026-04-30",
+   "last_seen": "2026-04-30",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "sol",
+   "address": "FPYvgKjBq64bUJ571kxgSN4SnvMWoQsNbHDz6EVp5pbP",
+   "first_seen": "2026-05-03",
+   "last_seen": "2026-05-03",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "sol",
+   "address": "2RPdfcMsTa4rka61uApQoq3c24pXS6ygWQxDtDq1ULWj",
+   "first_seen": "2026-05-07",
+   "last_seen": "2026-05-07",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "sol",
+   "address": "6UwZNE98MirDd5Gc3Lm7rLVHFXhGF7yELLnTeTkZSxDF",
+   "first_seen": "2026-05-11",
+   "last_seen": "2026-05-11",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "sol",
+   "address": "GWkubRWn7u43w82pZHayfLbLjyFt8EUvi4TZfWc8rU6n",
+   "first_seen": "2026-05-14",
+   "last_seen": "2026-05-14",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "sol",
+   "address": "4xn1eAcfRn1qvikjNG3CSzrRn1UwoGMKEe1wHjNG4jJW",
+   "first_seen": "2026-05-15",
+   "last_seen": "2026-05-15",
+   "payouts_checked": 13
+  },
+  {
+   "chain": "sol",
+   "address": "9sgjxrzCJUCNeqSJ2PXuWEoAnJkPdSbM4TxnTVQqUBwn",
+   "first_seen": "2026-07-03",
+   "last_seen": "2026-07-03",
+   "payouts_checked": 5
+  },
+  {
+   "chain": "sol",
+   "address": "CfTArpDsx8DtcfcGBqMD8xZhmGGyCtb5i7SpZ3NnW5bR",
+   "first_seen": "2026-07-22",
+   "last_seen": "2026-07-23",
+   "payouts_checked": 10
+  },
+  {
+   "chain": "sol",
+   "address": "HykxLdjJGxZJFAWrvVkq2dvLVZBup3mSeJ2LYS83z5RD",
+   "first_seen": "2026-08-30",
+   "last_seen": "2026-08-30",
+   "payouts_checked": 4
+  },
+  {
+   "chain": "sol",
+   "address": "82Hjztoz7CCFbsN1zgP1MTX2EyrxPT5HFP517h4mDp8o",
+   "first_seen": "2026-09-14",
+   "last_seen": "2026-09-14",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "sol",
+   "address": "BzD89jZp2oeRQKdh25Gx1Rsk1c9arqERKD8p4G4bLqvM",
+   "first_seen": "2026-09-15",
+   "last_seen": "2026-09-15",
+   "payouts_checked": 3
+  },
+  {
+   "chain": "sol",
+   "address": "9waCLiN9G99f1GXMVBQqifbPMwGMYvJZFUHywRCQPG5F",
+   "first_seen": "2026-09-28",
+   "last_seen": "2026-09-28",
+   "payouts_checked": 8
+  },
+  {
+   "chain": "sol",
+   "address": "Crhguz59E1KrJeHXhZknXqw2kSrbR6Urs6zt3oAzyoXL",
+   "first_seen": "2026-10-27",
+   "last_seen": "2026-10-27",
+   "payouts_checked": 4
+  },
+  {
+   "chain": "sol",
+   "address": "4ZG5opFRTvkVDBPEgLynpTD5gh3VGPrR3zBVAPQ3GQry",
+   "first_seen": "2026-11-11",
+   "last_seen": "2026-11-15",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "sol",
+   "address": "FAciMaxjYFmEL4bseN4wzM7vQXm9kBCceRjf4nyfBdJS",
+   "first_seen": "2026-11-18",
+   "last_seen": "2026-11-18",
+   "payouts_checked": 1,
+   "asgard": "InactiveVault"
+  },
+  {
+   "chain": "sol",
+   "address": "7iW21To98K7egNUANW2BHjc9RRWvx6jpinmPTF2eQdLf",
+   "first_seen": "2026-11-22",
+   "last_seen": "2026-11-22",
+   "payouts_checked": 1,
+   "asgard": "ActiveVault"
+  },
+  {
+   "chain": "sol",
+   "address": "3agMW8sxRa98zAnfUBsMiwhA7YUBLZjJDpgq5WFZDmRE",
+   "first_seen": "2026-11-25",
+   "last_seen": "2026-12-02",
+   "payouts_checked": 2,
+   "asgard": "ActiveVault"
+  },
+  {
+   "chain": "sol",
+   "address": "EZvRyXY9XYXfz1HghMgYLxEF4srSy91tSucwMyoeHzM5",
+   "first_seen": "2026-11-29",
+   "last_seen": "2026-11-29",
+   "payouts_checked": 1,
+   "asgard": "ActiveVault"
+  },
+  {
+   "chain": "sol",
+   "address": "2KsR6ymWzcpSNPt43LEUKGA8XJFqxwnU6MAd6w9wqFdV",
+   "first_seen": "",
+   "last_seen": "",
+   "payouts_checked": 0,
+   "asgard": "InactiveVault"
+  },
+  {
+   "chain": "sol",
+   "address": "3YoPN9KkfxQvyigYs1JEqsUbCRELMqNScnLF9g1xgyKW",
+   "first_seen": "",
+   "last_seen": "",
+   "payouts_checked": 0,
+   "asgard": "InactiveVault"
+  },
+  {
+   "chain": "sol",
+   "address": "4yGL3J4qDFVZLtEWq9ah2VJqNE8UpuxzzowhpW8Hkg6i",
+   "first_seen": "",
+   "last_seen": "",
+   "payouts_checked": 0,
+   "asgard": "ActiveVault"
+  },
+  {
+   "chain": "sol",
+   "address": "4yZyc6jv2VkRuJQqKaCpQ3z98mCP81xZoVsZMfzUGXEU",
+   "first_seen": "",
+   "last_seen": "",
+   "payouts_checked": 0,
+   "asgard": "InactiveVault"
+  },
+  {
+   "chain": "sol",
+   "address": "CJ6oM1NwkarWav97igQF2YhpkVGFjEHGWx3jBsTQ2GtU",
+   "first_seen": "",
+   "last_seen": "",
+   "payouts_checked": 0,
+   "asgard": "ActiveVault"
+  },
+  {
+   "chain": "tron",
+   "address": "TG1BTYTdHpTYkxUaXPtMF76jFXtmjFaeRZ",
+   "first_seen": "2025-10-01",
+   "last_seen": "2025-10-01",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TGz28xfUJFBP4Qjem3ZjvmgnpDvRfFJ2N9",
+   "first_seen": "2025-10-05",
+   "last_seen": "2025-10-05",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TBWt68UhbFdRQdLi8hhs5ntCSs5yFFkj5v",
+   "first_seen": "2025-10-09",
+   "last_seen": "2025-10-09",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TBDravsS5GLrJsMkbC1rNnZbX7C8sFRXia",
+   "first_seen": "2025-10-13",
+   "last_seen": "2025-10-13",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TBpwsSu6cnGMJjS2veTcsr4fgxdPyv8RFp",
+   "first_seen": "2025-10-16",
+   "last_seen": "2025-10-16",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TRrajiPXwVxMTeyvmwePfqnZFXHZia2bnj",
+   "first_seen": "2025-10-20",
+   "last_seen": "2025-10-20",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TFJWedVDAE8ftFwJ17i8qDvmLBvb9mjAKV",
+   "first_seen": "2025-10-23",
+   "last_seen": "2025-10-23",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TMZkGoq1CtHLCEefbcRFAiYrPNtEWEjbp5",
+   "first_seen": "2025-10-27",
+   "last_seen": "2025-10-27",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TUaXbSHZYGRjAbBD5rjfV6P1QMFGnr8WeS",
+   "first_seen": "2025-10-30",
+   "last_seen": "2025-10-30",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TLoiPQGzj5VcMRmxxfeXrdeGwy3JyXwhWM",
+   "first_seen": "2025-10-31",
+   "last_seen": "2025-10-31",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TDtNBkQPt3upBRXR9QwoBThBPhkMSAhh5v",
+   "first_seen": "2025-11-03",
+   "last_seen": "2025-11-03",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TPqeVxQFprpcAgy5RWUpG5LmpHpDq2L6u8",
+   "first_seen": "2025-11-03",
+   "last_seen": "2025-11-03",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TBWto4jeamPsuipJWBUHAeMjZ8RmKx3wMn",
+   "first_seen": "2025-11-07",
+   "last_seen": "2025-11-07",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TXpf8kgLkqZm44J2tCxoTsX6jq5CEAemhd",
+   "first_seen": "2025-11-07",
+   "last_seen": "2025-11-07",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TWnEPmiWEsemqmPWyeRCSAfEaYc28ErYdt",
+   "first_seen": "2025-11-10",
+   "last_seen": "2025-11-10",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TYYX8Wgu5KXKUSdXSAa2eT5bVLJfk6mKoD",
+   "first_seen": "2025-11-10",
+   "last_seen": "2025-11-10",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TYnXvq4ZMU1Ue1hMTmuoCfhJUh3WWer51L",
+   "first_seen": "2025-11-14",
+   "last_seen": "2025-11-14",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TSB8J6p9Rz5N5Vw293wJcedVge1uxzGyRX",
+   "first_seen": "2025-11-18",
+   "last_seen": "2025-11-18",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TBsNDGM9eAkurV9UEGPhYHL621VpeRMLrm",
+   "first_seen": "2025-11-21",
+   "last_seen": "2025-11-21",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TK1K1F4aR3L2HEWpvsD63jMbdwa8mkZ7iC",
+   "first_seen": "2025-11-21",
+   "last_seen": "2025-11-21",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TXtofnfti1nG2oFE5MbXrKV75o6a1DbDf4",
+   "first_seen": "2025-11-25",
+   "last_seen": "2025-11-25",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "THvaG9V5NSN5PbgqDRt8r9B7osGAdQcGXx",
+   "first_seen": "2025-11-28",
+   "last_seen": "2025-11-28",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TGGwikcdG1xAeftPWpS7jpomLTobTV7BGY",
+   "first_seen": "2025-12-02",
+   "last_seen": "2025-12-02",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "THKLtHNRgtcdphgYacoSmaXcQaBTiQwJzC",
+   "first_seen": "2025-12-05",
+   "last_seen": "2025-12-06",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "THBNUwZtyULTQfoxA1zHygLwfCD7G9TyKn",
+   "first_seen": "2025-12-09",
+   "last_seen": "2025-12-09",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TRfKNbvZq33z6raGsZRx6pg66EWGSK5g4R",
+   "first_seen": "2025-12-09",
+   "last_seen": "2025-12-09",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TExHGbFMuJN56u6RaJkrYM4p4sSqd3cK6c",
+   "first_seen": "2025-12-13",
+   "last_seen": "2025-12-13",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TQreQfsUb5uXHD17NVD3fXN8RJjcNxhnL8",
+   "first_seen": "2025-12-13",
+   "last_seen": "2025-12-13",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TNot5fHTuF1o9D5UqPBQx4kUkurhquQQqs",
+   "first_seen": "2025-12-16",
+   "last_seen": "2025-12-16",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TVcoN58fJSkdP5siFEJdWvZGXQhDeKgBxn",
+   "first_seen": "2025-12-16",
+   "last_seen": "2025-12-16",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TPF5tw7cMLVvMeFaBJY7Eyt5SSFp232wbf",
+   "first_seen": "2025-12-20",
+   "last_seen": "2025-12-20",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TPRN2cM4mnrLxrrXnzbEyCVnZP2uNecDum",
+   "first_seen": "2025-12-23",
+   "last_seen": "2025-12-23",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "THArG2Qi6HisPmYiSkGJkThpTbWGP4BbfW",
+   "first_seen": "2025-12-27",
+   "last_seen": "2025-12-27",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TNPcMj525XovzmYZnZo8BsVG6YuGRTBAGe",
+   "first_seen": "2025-12-27",
+   "last_seen": "2025-12-27",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "THPFCvFVJm5CLxuCiTKmQVryMZdTWXhd8q",
+   "first_seen": "2025-12-30",
+   "last_seen": "2025-12-30",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TRqZUPEnEzA8sCG8W9bBGpd5q31U2wtgpm",
+   "first_seen": "2025-12-30",
+   "last_seen": "2025-12-30",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TXEHnHaNUeLokNZcgpZ2c5PdMhXi5c86Py",
+   "first_seen": "2026-01-03",
+   "last_seen": "2026-01-03",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TXPtVuggmM1SBcSGJfrQBks893fC2Ffbxw",
+   "first_seen": "2026-01-06",
+   "last_seen": "2026-01-06",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TCw4Ez8rB6vqkUEkZe9k1wUBhCf4aSne75",
+   "first_seen": "2026-01-07",
+   "last_seen": "2026-01-07",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TEMHjYqM7Lh62aVdBLqU7Mbv6cSdNuv4xT",
+   "first_seen": "2026-01-10",
+   "last_seen": "2026-01-10",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TUPv8hjaknX57USTSHhk9c1CdxpzQLGf7f",
+   "first_seen": "2026-01-10",
+   "last_seen": "2026-01-10",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TFKhQhiqiWYBbaPbAs6z9d63zXTUe2TN8Y",
+   "first_seen": "2026-01-14",
+   "last_seen": "2026-01-14",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TKV2SCaizx7TQP953zCEtmm7EAqEjHN7P1",
+   "first_seen": "2026-01-14",
+   "last_seen": "2026-01-14",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TTdrDCdQFsFWiX7aiJRjELmZzqZtGyCMHb",
+   "first_seen": "2026-01-17",
+   "last_seen": "2026-01-22",
+   "payouts_checked": 3
+  },
+  {
+   "chain": "tron",
+   "address": "TSsNPdihHVtL9YGPX5ajd3srK8KWSf79Wa",
+   "first_seen": "2026-01-18",
+   "last_seen": "2026-01-18",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TCUovT8dni6CitMUoiefGh1bBqggcs1Rb5",
+   "first_seen": "2026-01-25",
+   "last_seen": "2026-01-25",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TQRbt7bf1WFFB5s2TybQc5Vrf81uXWm61a",
+   "first_seen": "2026-01-25",
+   "last_seen": "2026-01-25",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TJjBX31zx3rpnFSVFMnUvqYro2jYXBtsqf",
+   "first_seen": "2026-01-29",
+   "last_seen": "2026-01-29",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TD8jDMZ9fpfD5nyu4KVssKASBwxSM3dDv6",
+   "first_seen": "2026-02-01",
+   "last_seen": "2026-02-01",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TXXbagK7LYoqgWdrGEt5te1kV5UpayewPD",
+   "first_seen": "2026-02-01",
+   "last_seen": "2026-02-01",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TVP1Utquve1BUAWd7vfnK5XvY8p2SoiN81",
+   "first_seen": "2026-02-05",
+   "last_seen": "2026-02-05",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TY4ukLCEKenQYijKF5dT3RLJ7gEMoqsfg8",
+   "first_seen": "2026-02-05",
+   "last_seen": "2026-02-05",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TXyS1iq1goePWGXcw8RQ4f2Ymvd4UBPcY8",
+   "first_seen": "2026-02-06",
+   "last_seen": "2026-02-06",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TQLdG1PHbfGHaQDz3jxbBn8ZUo9fRPawVy",
+   "first_seen": "2026-02-12",
+   "last_seen": "2026-02-12",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TWBUM6criu4tLPY3jEa2pTRMU4rLYEfEfB",
+   "first_seen": "2026-02-12",
+   "last_seen": "2026-02-12",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TFkpptmgUyw7btBsuZRicBA2wPRWe4Sz8q",
+   "first_seen": "2026-02-16",
+   "last_seen": "2026-02-16",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TR5caVCvpCT2EGFqAmbN7eYDXPMfL5tKMs",
+   "first_seen": "2026-02-16",
+   "last_seen": "2026-02-16",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TR6emh4mfqmjaYrYU9a66Yxnhahm4UUtXb",
+   "first_seen": "2026-02-20",
+   "last_seen": "2026-02-20",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "THiDxYQuRDteQX2XVUXxnQ3yW8vJg1jkJK",
+   "first_seen": "2026-02-23",
+   "last_seen": "2026-02-23",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TLqiAijzw1msj4ycHG1PAGirLZUxZcgA53",
+   "first_seen": "2026-02-23",
+   "last_seen": "2026-02-23",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TX5iKX7SecQTgCPCKyqhLTXQvmp6z8oKWW",
+   "first_seen": "2026-02-27",
+   "last_seen": "2026-02-27",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TYoxBLUbihVZL6iXPPYCNWdszjU2d7yuog",
+   "first_seen": "2026-03-02",
+   "last_seen": "2026-03-02",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TX5DjRPzzKniNRXhQmSV9y7eRunjtVoAvL",
+   "first_seen": "2026-03-06",
+   "last_seen": "2026-03-06",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "THinVuzDRYqxR6Vss6ZHjXPNHqAvkHAPsH",
+   "first_seen": "2026-03-09",
+   "last_seen": "2026-03-13",
+   "payouts_checked": 4
+  },
+  {
+   "chain": "tron",
+   "address": "TQwm3UgUmfuxLX7pUn4pBrGz1dpwh2fckQ",
+   "first_seen": "2026-03-17",
+   "last_seen": "2026-03-17",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TRrpWpJfVF99GBs5udhAXu9qDeZoxwxwMw",
+   "first_seen": "2026-03-17",
+   "last_seen": "2026-03-17",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TDvPpk68V3wdYAGGYfShPe8Lp7L5odNvX8",
+   "first_seen": "2026-03-20",
+   "last_seen": "2026-03-21",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TNfouTjCVZGVgGanyM516i7QdPxJkdArgL",
+   "first_seen": "2026-03-24",
+   "last_seen": "2026-03-24",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TEAUXqw3RvLZeSJZ2odRjszj8RwcKbQn4y",
+   "first_seen": "2026-03-28",
+   "last_seen": "2026-03-28",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TG4jLwQq1wXhvh6auQMJFYLzg49W1ioBH9",
+   "first_seen": "2026-03-31",
+   "last_seen": "2026-03-31",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TTaHA9MC5sVaM7WRk5jdx8LAEWLs5ZfDYY",
+   "first_seen": "2026-03-31",
+   "last_seen": "2026-03-31",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TWZsCLpNvC63BcHE7aPGx17EZJg7ynQsvF",
+   "first_seen": "2026-04-04",
+   "last_seen": "2026-04-04",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TLUQAQQ3JZfphAuyRnTVnWgjfTRGv3RV98",
+   "first_seen": "2026-04-07",
+   "last_seen": "2026-04-08",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TU9CKSbu3stDR6qwVCv1tUMGB6rCqtxWn3",
+   "first_seen": "2026-04-11",
+   "last_seen": "2026-04-11",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "THFrFezTdcQzrjzykmPWPuDuRTEuG39Bqh",
+   "first_seen": "2026-04-18",
+   "last_seen": "2026-04-26",
+   "payouts_checked": 3
+  },
+  {
+   "chain": "tron",
+   "address": "TFhQjyxML58XLS6Q6QJcRtJZKwvjoESfsx",
+   "first_seen": "2026-04-22",
+   "last_seen": "2026-04-30",
+   "payouts_checked": 3
+  },
+  {
+   "chain": "tron",
+   "address": "TVLZsrF7y7Y3ugfhKfxecco7nqYYmxFGww",
+   "first_seen": "2026-04-22",
+   "last_seen": "2026-04-26",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TJapBbcRUJVyEQTMCBcdDE3kiEkWino8Hv",
+   "first_seen": "2026-05-03",
+   "last_seen": "2026-05-03",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TViD3Fr6QKGWZYoZ5wSenY7XQxTPkSG7ZX",
+   "first_seen": "2026-05-07",
+   "last_seen": "2026-05-11",
+   "payouts_checked": 4
+  },
+  {
+   "chain": "tron",
+   "address": "TDqP27osxTE9ninuxRD46XhKQwNgdTpcW3",
+   "first_seen": "2026-05-14",
+   "last_seen": "2026-05-14",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TNC8UGRmWspN9jeWibzT13oBvZZn5MNWuc",
+   "first_seen": "2026-05-14",
+   "last_seen": "2026-05-15",
+   "payouts_checked": 21
+  },
+  {
+   "chain": "tron",
+   "address": "TW2XfqjKyrG1NFhZL8oXusbvDxiqkGXqWQ",
+   "first_seen": "2026-06-24",
+   "last_seen": "2026-06-24",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TKB9Sg8spTvwEuoUPQXpoGW4L9nPr2w22R",
+   "first_seen": "2026-06-28",
+   "last_seen": "2026-08-25",
+   "payouts_checked": 8
+  },
+  {
+   "chain": "tron",
+   "address": "TXb64Hy5ayS6dD9uEtKp8zMpm4zd3Dr5DS",
+   "first_seen": "2026-06-28",
+   "last_seen": "2026-08-30",
+   "payouts_checked": 7
+  },
+  {
+   "chain": "tron",
+   "address": "TAGp5dtg1ckw8HeVJG6bJsYMeQJ7HgX2hC",
+   "first_seen": "2026-07-01",
+   "last_seen": "2026-08-25",
+   "payouts_checked": 8
+  },
+  {
+   "chain": "tron",
+   "address": "TBwafxQ2i6W7QbRLiHwMSzNjecVurv1VT8",
+   "first_seen": "2026-07-01",
+   "last_seen": "2026-08-21",
+   "payouts_checked": 9
+  },
+  {
+   "chain": "tron",
+   "address": "TWhCKmPTJL8k9ugzoQStN68KcAWUSzWWas",
+   "first_seen": "2026-07-12",
+   "last_seen": "2026-08-21",
+   "payouts_checked": 4
+  },
+  {
+   "chain": "tron",
+   "address": "TDGbEeTP6QQ1iCJ6twP5FNCDrbHTBme44f",
+   "first_seen": "2026-09-03",
+   "last_seen": "2026-09-14",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TLGFEbHhDS1wHYX4SQwHhdukPKZYtJ4xzt",
+   "first_seen": "2026-09-03",
+   "last_seen": "2026-09-03",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TMKfq5gixvpSavgqXhe4yfAbnAzW1a1UeL",
+   "first_seen": "2026-09-07",
+   "last_seen": "2026-09-10",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TPG1z3Dhdf674HRUxvskVk5z919GhPxqMD",
+   "first_seen": "2026-09-07",
+   "last_seen": "2026-09-14",
+   "payouts_checked": 3
+  },
+  {
+   "chain": "tron",
+   "address": "TLpXipL3wVq4RPz1CwLeqSdBi841vvGJWU",
+   "first_seen": "2026-09-17",
+   "last_seen": "2026-09-17",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TFy3B6zrCHBQnhXRk3hWjdbRvDc73CteCM",
+   "first_seen": "2026-09-21",
+   "last_seen": "2026-09-21",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "THFnZnq7Q5CjSNxwyv6rzo1KjQaw5Sr1NL",
+   "first_seen": "2026-09-21",
+   "last_seen": "2026-09-29",
+   "payouts_checked": 3
+  },
+  {
+   "chain": "tron",
+   "address": "TEaNyVWESyvyFtxi1kKpJtAf37LfcB7zTX",
+   "first_seen": "2026-09-25",
+   "last_seen": "2026-09-25",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TWCJ7AwsrU38HdNCsQcPijDNPeogSc7hQL",
+   "first_seen": "2026-10-02",
+   "last_seen": "2026-10-02",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TLfoEPJUKH3GSUMvMhV5p9yb6CukCe8s3k",
+   "first_seen": "2026-10-06",
+   "last_seen": "2026-10-06",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TJ35bL49kvnQLCXW5wioEN5a6ZGw78Z6ET",
+   "first_seen": "2026-10-09",
+   "last_seen": "2026-10-09",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TQFZuXmTssrCoAPU4bMTEBz5sNBSS1hxnP",
+   "first_seen": "2026-10-09",
+   "last_seen": "2026-10-09",
+   "payouts_checked": 1
+  },
+  {
+   "chain": "tron",
+   "address": "TKkJTcjxUhSnd5tW8kUKnSyUx9oYi8RwcE",
+   "first_seen": "2026-10-13",
+   "last_seen": "2026-10-13",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TH1YKH9MUuJtDmekPia4x9fZXAcpPrMv8B",
+   "first_seen": "2026-10-17",
+   "last_seen": "2026-10-17",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TBAPnuwEht65McDbxDvDYs2XLRSSbYQMUM",
+   "first_seen": "2026-10-20",
+   "last_seen": "2026-11-04",
+   "payouts_checked": 9
+  },
+  {
+   "chain": "tron",
+   "address": "THPaGKe6aZkUcNht24hcscZPLwtcJAbpun",
+   "first_seen": "2026-10-27",
+   "last_seen": "2026-11-15",
+   "payouts_checked": 5
+  },
+  {
+   "chain": "tron",
+   "address": "TGSNahJvAdh86aR5pdcxiep1mBWSRK3HHL",
+   "first_seen": "2026-11-11",
+   "last_seen": "2026-11-11",
+   "payouts_checked": 2
+  },
+  {
+   "chain": "tron",
+   "address": "TGbAZUL5M3NS1ayLD2S6BD7ZzmxsS7ktFc",
+   "first_seen": "2026-11-18",
+   "last_seen": "2026-11-18",
+   "payouts_checked": 2,
+   "asgard": "InactiveVault"
+  },
+  {
+   "chain": "tron",
+   "address": "TYPhyNgTerAv5FhCJrjox21d8uX3zVUYyd",
+   "first_seen": "2026-11-22",
+   "last_seen": "2026-11-22",
+   "payouts_checked": 2,
+   "asgard": "ActiveVault"
+  },
+  {
+   "chain": "tron",
+   "address": "TFcGRibu5hZYa3ma17SD7ZVvGnB5XSXJ9t",
+   "first_seen": "2026-11-25",
+   "last_seen": "2026-11-29",
+   "payouts_checked": 4,
+   "asgard": "ActiveVault"
+  },
+  {
+   "chain": "tron",
+   "address": "TNkwNyP15SMzRiaa14HKH5H4ScYt61toky",
+   "first_seen": "2026-12-02",
+   "last_seen": "2026-12-02",
+   "payouts_checked": 2,
+   "asgard": "ActiveVault"
+  },
+  {
+   "chain": "tron",
+   "address": "TJdWCaeDMzmDJSho9ssUGcyF7H4isTfV1A",
+   "first_seen": "",
+   "last_seen": "",
+   "payouts_checked": 0,
+   "asgard": "ActiveVault"
+  },
+  {
+   "chain": "tron",
+   "address": "TKjVJPJgtTDz5ev52pFrzsoDa928agpBsL",
+   "first_seen": "",
+   "last_seen": "",
+   "payouts_checked": 0,
+   "asgard": "InactiveVault"
+  },
+  {
+   "chain": "tron",
+   "address": "TLy6cKtpkVGFT4jKEWnsPpDg41eL48Ci1w",
+   "first_seen": "",
+   "last_seen": "",
+   "payouts_checked": 0,
+   "asgard": "ActiveVault"
+  },
+  {
+   "chain": "tron",
+   "address": "TMQVE6mmW5UuwHT6D58NQcYBAD7BPdw3oK",
+   "first_seen": "",
+   "last_seen": "",
+   "payouts_checked": 0,
+   "asgard": "InactiveVault"
+  },
+  {
+   "chain": "tron",
+   "address": "TYxf2vDPsAgeBfno26KN7kGTeSD9SVruCR",
+   "first_seen": "",
+   "last_seen": "",
+   "payouts_checked": 0,
+   "asgard": "InactiveVault"
+  }
+ ]
+}

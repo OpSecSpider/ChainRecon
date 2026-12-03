@@ -18400,6 +18400,50 @@ finally:
      btc286.change, store287.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices287.native_price) = real287
     bulk287._reset()
 
+# ---------------------------------------------------------------- add-thorchain-tron-solana
+section("288. THORChain on Tron and Solana: memo chains, Solana hashes keep their case, shipped vault list and labels (add-thorchain-tron-solana 1.1)")
+import json as json288
+from pathlib import Path as Path288
+from chainrecon import thorchain as tc288
+from chainrecon.labels import labels as labels288
+check("Tron and Solana are memo chains; their vault list is read",
+      "tron" in tc288.MEMO_CHAINS and "sol" in tc288.MEMO_CHAINS and tc288.VAULT_CHAINS == ("tron", "sol"))
+SOL_SIG288 = "N5Q6iYGBdoD7g8PKTWhWemZxo7P7FEuiu9xabBQsdkqFeQkqB6Qf564NDsv6ci4M972fC7gnkpYAfXHUJb5p26r"
+check("a Solana signature is sent to Midgard as it is (base58 is case-sensitive)",
+      tc288.midgard_txid(SOL_SIG288) == SOL_SIG288 and tc288.midgard_txid(" " + SOL_SIG288 + " ") == SOL_SIG288)
+check("hex hashes are still upper-case without 0x (Tron, EVM, Bitcoin, XRP)",
+      tc288.midgard_txid("e5733b3586cbce67cbd9b0a9bc2abd9f3b30c58932013ca7312869deecf45928")
+      == "E5733B3586CBCE67CBD9B0A9BC2ABD9F3B30C58932013CA7312869DEECF45928"
+      and tc288.midgard_txid("0x" + "ab" * 32) == "AB" * 32 and tc288.midgard_txid("") == "")
+doc288 = json288.loads((Path288(tc288.__file__).parent / "labels" / "thorchain_vaults.json").read_text(encoding="utf-8"))
+v288 = doc288.get("vaults") or []
+check("thorchain_vaults.json has a source, a date and vaults on tron and sol",
+      "asgard" in (doc288.get("source") or "") and doc288.get("fetched")
+      and {v["chain"] for v in v288} == {"tron", "sol"}, str(doc288)[:200])
+check("every vault is valid on its chain and listed once",
+      all(addresses.validate(v["address"], v["chain"])[0] for v in v288)
+      and len({(v["chain"], v["address"]) for v in v288}) == len(v288)
+      and len(tc288.vault_entries()) == len(v288))
+TRON_VAULT288, SOL_VAULT288 = "TLy6cKtpkVGFT4jKEWnsPpDg41eL48Ci1w", "CJ6oM1NwkarWav97igQF2YhpkVGFjEHGWx3jBsTQ2GtU"
+check("the inbound vaults of 2026-12-02 and the USDT payout vault are listed",
+      tc288.is_vault(TRON_VAULT288, "tron") and tc288.is_vault(SOL_VAULT288, "sol")
+      and tc288.is_vault("TNkwNyP15SMzRiaa14HKH5H4ScYt61toky", "tron"))
+check("a vault is a vault on its own chain only; other addresses are not",
+      not tc288.is_vault(TRON_VAULT288, "sol") and not tc288.is_vault("TQhTdTdxdgyFa5GMaAfJ4GE7Uatg4ymCwH", "tron")
+      and not tc288.is_vault("", "tron"))
+for a288, c288 in ((TRON_VAULT288, "tron"), (SOL_VAULT288, "sol")):
+    hit288 = labels288.lookup(a288)
+    check(f"labels: the {c288} vault is a bridge label 'THORChain: Vault' of entity thorchain, its source named",
+          hit288 and hit288["type"] == "bridge" and hit288["name"] == "THORChain: Vault"
+          and (hit288.get("entity") or {}).get("id") == "thorchain" and "asgard" in (hit288.get("source") or ""),
+          str(hit288)[:200])
+check("a stored mark on a Solana row is a deposit of its sender, as on Bitcoin",
+      tc288.row_kind({"from": "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj", "to": SOL_VAULT288, "hash": SOL_SIG288,
+                      "thorchain": "deposit"}, "sol", "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj") == "deposit")
+check("a transfer to a vault without a memo is not a deposit",
+      tc288.row_kind({"from": "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj", "to": SOL_VAULT288, "hash": "x" * 88},
+                     "sol", "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj") is None)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

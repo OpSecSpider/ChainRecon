@@ -90,8 +90,12 @@ CHAIN_MAP = PROTOCOLS[THORCHAIN]["chains"]
 EVM_ROUTER_CHAINS = ("eth", "bsc", "base", "arbitrum")
 UTXO_MEMO_CHAINS = ("btc", "ltc", "doge", "bch")
 # chains whose THORChain transactions are told by a memo read with the history: the
-# Bitcoin-like ones (OP_RETURN) and the XRP Ledger (the payment's Memos field)
-MEMO_CHAINS = UTXO_MEMO_CHAINS + ("xrp",)
+# Bitcoin-like ones (OP_RETURN), the XRP Ledger (the payment's Memos field), Tron
+# (`raw_data.data`) and Solana (an spl-memo instruction) (add-thorchain-tron-solana)
+MEMO_CHAINS = UTXO_MEMO_CHAINS + ("xrp", "tron", "sol")
+# chains with a shipped vault list (labels/thorchain_vaults.json): Tron USDT payouts reach
+# the receiver without a memo, so a TRC-20 row from a vault is asked for its memo
+VAULT_CHAINS = ("tron", "sol")
 
 _routers: Dict[str, Dict[str, str]] = {}      # chain -> {router address: protocol}
 _router_doc: Dict = {}
@@ -138,6 +142,50 @@ def router_protocol(address: str, chain: str) -> Optional[str]:
 def router_entries() -> List[Dict]:
     _load_routers()
     return list(_router_doc.get("routers") or [])
+
+
+# ---------------------------------------------------------------- vaults
+
+_vaults: Dict[str, Set[str]] = {}             # chain -> {vault address, lower-case}
+_vault_doc: Dict = {}
+
+
+def _load_vaults() -> None:
+    if _vault_doc.get("loaded"):
+        return
+    _vault_doc["loaded"] = True
+    try:
+        doc = json.loads((_HERE / "thorchain_vaults.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    from chainrecon import addresses
+    _vault_doc.update(doc)
+    for v in doc.get("vaults") or []:
+        a, c = str(v.get("address") or ""), v.get("chain")
+        if c in VAULT_CHAINS and addresses.validate(a, c)[0]:
+            _vaults.setdefault(c, set()).add(a.lower())
+
+
+def is_vault(address: str, chain: str) -> bool:
+    """A THORChain vault on Tron or Solana in the shipped list."""
+    _load_vaults()
+    return (address or "").lower() in _vaults.get(chain, set())
+
+
+def vault_entries() -> List[Dict]:
+    _load_vaults()
+    return [v for v in _vault_doc.get("vaults") or []
+            if (str(v.get("address") or "")).lower() in _vaults.get(v.get("chain"), set())]
+
+
+def vault_source() -> str:
+    _load_vaults()
+    return str(_vault_doc.get("source") or "")
+
+
+def vault_fetched() -> str:
+    _load_vaults()
+    return str(_vault_doc.get("fetched") or "")
 
 
 def router_source(protocol: str = THORCHAIN) -> str:
@@ -218,12 +266,18 @@ def row_kind(row: dict, chain: str, me: str) -> Optional[str]:
     return None
 
 
+_HEX = set("0123456789abcdefABCDEF")
+
+
 def midgard_txid(tx_hash: str) -> str:
-    """Midgard's spelling of a transaction hash: upper-case hex without 0x."""
+    """Midgard's spelling of a transaction hash: hex upper-case without 0x; anything
+    else (a Solana signature, base58) as it is — Midgard finds a Solana hash only in
+    its own case (checked live 2026-12-02)."""
     h = (tx_hash or "").strip()
-    if h[:2].lower() == "0x":
-        h = h[2:]
-    return h.upper()
+    body = h[2:] if h[:2].lower() == "0x" else h
+    if body and set(body) <= _HEX:
+        return body.upper()
+    return h
 
 
 # ---------------------------------------------------------------- swap legs
