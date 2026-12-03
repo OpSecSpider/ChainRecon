@@ -6,7 +6,7 @@ A THORChain swap moves funds from one chain to another through THORChain's vault
 ## Requirements
 
 ### Requirement: THORChain transactions recognised from chain data
-ChainRecon SHALL mark a transaction as a THORChain deposit or payout only from the chain's own data: on eth, bsc and base a transfer to or from a THORChain router in the shipped router list; on btc, ltc and doge an OP_RETURN output whose text starts with a THORChain memo prefix (`SWAP:`, `s:`, `=:`, `=<:`, `=>:` for deposits, `OUT:` and `REFUND:` for payouts, case-insensitive). Marks SHALL be stored with the transfer history and used under `--offline`.
+ChainRecon SHALL mark a transaction as a THORChain deposit or payout only from the chain's own data: on eth, bsc and base a transfer to or from a router in the shipped list; on btc, ltc, doge, bch, xrp, tron and sol a memo starting with a THORChain prefix (`SWAP:`, `s:`, `=:`, `=<:`, `=>:` deposits; `OUT:`, `REFUND:` payouts; case-insensitive). Marks SHALL be stored and used under `--offline`.
 
 #### Scenario: Deposit through the Ethereum router
 - **GIVEN** an address's history has an ETH transfer to the THORChain router `0xd37bbe5744d730a1d98d8dc97c42f0ca46ad7146`
@@ -27,6 +27,27 @@ ChainRecon SHALL mark a transaction as a THORChain deposit or payout only from t
 - **GIVEN** an address was traced online after this change and its history contained a THORChain deposit
 - **WHEN** the user runs `chainrecon --offline trace` on it
 - **THEN** the deposit is recognised from stored data
+
+#### Scenario: Tron USDT deposit
+- **GIVEN** a Tron account sent USDT to a THORChain vault by a contract call whose `raw_data.data` is `=:tr:T…`
+- **WHEN** the user runs `chainrecon trace T… --chain tron`
+- **THEN** the USDT transfer is treated as a THORChain deposit, though the call moved no TRX
+
+#### Scenario: Tron USDT payout from a vault
+- **GIVEN** a Tron account received USDT from an address in the shipped THORChain vault list
+- **WHEN** the account is traced with `--direction in`
+- **THEN** TronGrid is asked for that transaction once and, when its memo is `OUT:<hash>`, the transfer is treated as a THORChain payout
+- **AND** a USDT transfer from an address not in the list causes no extra request
+
+#### Scenario: Solana deposit memo
+- **GIVEN** a Solana transaction from the traced address pays SOL to a THORChain vault and has an `spl-memo` instruction `=:s:0x…`
+- **WHEN** the address is traced with `--chain sol`
+- **THEN** that transfer is treated as a THORChain deposit
+
+#### Scenario: Transfer to a vault without a memo
+- **WHEN** a traced Tron or Solana account sent funds to a shipped THORChain vault with no THORChain memo
+- **THEN** the transfer is not treated as a deposit and Midgard is not asked
+- **AND** the vault is shown with the label "THORChain: Vault"
 
 ### Requirement: Swap legs shown as THORChain's record
 For a recognised THORChain transaction, ChainRecon SHALL show the swap's other side as read from Midgard (chain, address, amount, transaction hash, status) and name it as THORChain's record with the host used. It SHALL NOT call it a heuristic nor add a label or risk score. For a destination ChainRecon reads, it SHALL give the command to trace there.
@@ -72,11 +93,15 @@ For a recognised THORChain transaction, ChainRecon SHALL show the swap's other s
 - **THEN** the case JSON holds a finding of kind `link` with method `thorchain-midgard`, the legs and the status, and no risk score
 
 ### Requirement: Only THORChain transaction hashes sent during analysis
-During `trace`, `report`, `investigate` and `crosschain`, ChainRecon SHALL send Midgard only the hashes of transactions recognised as THORChain deposits or payouts, and SHALL NOT send any address under investigation or any API key. `chainrecon thorchain ADDRESS` SHALL send the address the user gave and SHALL say so in its help and output.
+During `trace`, `report`, `investigate` and `crosschain`, ChainRecon SHALL send Midgard only the hashes of recognised THORChain transactions, a Solana hash in its own case and a hex hash upper-case, and SHALL NOT send any address under investigation or any API key. `chainrecon thorchain ADDRESS` SHALL send the address the user gave and SHALL say so in its help and output.
 
 #### Scenario: Trace without THORChain activity
 - **WHEN** the user traces an address whose history has no THORChain transaction
 - **THEN** Midgard is not contacted
+
+#### Scenario: Solana hash keeps its case
+- **WHEN** a Solana deposit `N5Q6iYGB…` is looked up
+- **THEN** Midgard is asked `actions?txid=N5Q6iYGB…` with the signature unchanged
 
 #### Scenario: Asking about an address on purpose
 - **WHEN** the user runs `chainrecon thorchain bc1q…`
