@@ -19075,6 +19075,85 @@ check("the Axelar licence and notice are shipped",
       (Path(__file__).parent / "licenses-third-party" / "axelar" / "LICENSE-MIT").exists()
       and "No code is copied" in (Path(__file__).parent / "licenses-third-party" / "axelar" / "NOTICE").read_text())
 
+
+section("298. Axelar legs decoded from XRPL memos, ITS calldata and ITS payloads (add-xrpl-evm-axelar 2.2)")
+from chainrecon import axelar as ax298
+import copy as copy298
+F298 = Path(__file__).parent / "tools" / "fixtures" / "axelar"
+def fx298(name):
+    return json.loads((F298 / f"{name}.json").read_text(encoding="utf-8"))
+OUT298, PAY298 = fx298("xrpl-out-99FA7EA4"), fx298("xrpl-payout-9257CEBF")
+TR298 = fx298("xrplevm-transfer-94f452bd")["result"]
+EX298 = fx298("xrplevm-execute-589ca535")["result"]
+for t298 in (TR298, EX298):
+    t298["to"], t298["from"], t298["input"] = t298["to"].lower(), t298["from"].lower(), t298["input"].lower()
+SND298, RCV298 = "0x16a4e49030e2d07d1d58590533651b761841f316", "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+
+leg298 = ax298.xrpl_leg(OUT298)
+check("XRPL → XRPL EVM (tx 99FA7EA4…): 12 XRP sent, fee 0.2 XRP, receiver 0xd2f6…0e14 on xrplevm, from the memos",
+      leg298 and leg298["kind"] == "out" and leg298["src_address"] == "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum"
+      and leg298["dst_chain"] == "xrplevm" and leg298["dst_address"] == RCV298
+      and leg298["amount"] == 12.0 and abs(leg298["fee"] - 0.2) < 1e-12 and leg298["token"] == "XRP", str(leg298))
+check("… with the trace command for the receiver",
+      ax298.follow_command(leg298) == f"chainrecon trace {RCV298} --chain xrplevm")
+check("memos decode by their hex type: type, destination_chain, destination_address, gas_fee_amount",
+      ax298.memos(OUT298["tx_json"]) == {"type": "interchain_transfer", "destination_address": RCV298[2:],
+                                         "destination_chain": "xrpl-evm", "gas_fee_amount": "200000"})
+pay298 = ax298.xrpl_leg(PAY298)
+check("an XRPL payout from Axelar's account (tx 9257CEBF…) is a payout with its hub message id and no sender",
+      pay298 and pay298["kind"] == "payout" and pay298["dst_address"] == "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk"
+      and pay298["amount"] == 0.001 and pay298["message_id"].startswith("0xa8b3282b1c2c5205")
+      and pay298["src_address"] == "" and ax298.follow_command(pay298) is None, str(pay298))
+msg298 = copy298.deepcopy(OUT298)
+msg298["tx_json"]["Memos"][0]["Memo"]["MemoData"] = "call_contract".encode().hex()
+m298 = ax298.xrpl_leg(msg298)
+check("a memo type other than interchain_transfer is an Axelar message, not a transfer, and not followed",
+      m298["kind"] == "message" and m298["type"] == "call_contract" and ax298.follow_command(m298) is None)
+far298 = copy298.deepcopy(OUT298)
+for mm in far298["tx_json"]["Memos"]:
+    if bytes.fromhex(mm["Memo"]["MemoType"]).decode() == "destination_chain":
+        mm["Memo"]["MemoData"] = "sui".encode().hex()
+f298 = ax298.xrpl_leg(far298)
+check("a destination chain ChainRecon does not read is shown by name, with no trace command",
+      f298["kind"] == "out" and f298["dst_chain"] is None and f298["dst_chain_name"] == "sui"
+      and ax298.follow_command(f298) is None)
+bad298 = copy298.deepcopy(OUT298)
+for mm in bad298["tx_json"]["Memos"]:
+    if bytes.fromhex(mm["Memo"]["MemoType"]).decode() == "destination_address":
+        mm["Memo"]["MemoData"] = ("not-an-address " * 20).encode().hex()
+b298 = ax298.xrpl_leg(bad298)
+check("an invalid destination address is cut to 120 characters and not followed",
+      len(b298["dst_address"]) <= 120 and ax298.follow_command(b298) is None)
+failed298 = copy298.deepcopy(OUT298); failed298["meta"]["TransactionResult"] = "tecPATH_DRY"
+check("a failed payment is no leg", ax298.xrpl_leg(failed298) is None)
+
+tr298 = ax298.evm_leg(TR298, "xrplevm", SND298)
+check("XRPL EVM → XRPL (interchainTransfer 0x94f452bd…): 0.001 XRP to rhnu1DRT…gfk on the XRP Ledger, gas 0.6576 XRP",
+      tr298 and tr298["kind"] == "out" and tr298["dst_chain"] == "xrp" and tr298["dst_chain_name"] == "xrpl"
+      and tr298["dst_address"] == "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk" and tr298["amount"] == 0.001
+      and abs(tr298["fee"] - 0.657614967421125062) < 1e-12, str(tr298))
+check("… with the trace command on xrp",
+      ax298.follow_command(tr298) == "chainrecon trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp")
+ex298 = ax298.evm_leg(EX298, "xrplevm", RCV298)
+check("an ITS execute paying 0xd2f6…0e14 (0x589ca535…) names its source: xrpl rfFc99…WBum, 11.8 XRP",
+      ex298 and ex298["kind"] == "in" and ex298["src_chain"] == "xrp" and ex298["src_chain_name"] == "xrpl"
+      and ex298["src_address"] == "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum" and abs(ex298["amount"] - 11.8) < 1e-12, str(ex298))
+check("… with the trace command for the sender, inflows first",
+      ax298.follow_command(ex298) == "chainrecon trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp --direction in")
+check("an execute paying someone else names no source for the traced address",
+      ax298.evm_leg(EX298, "xrplevm", "0x" + "11" * 20) is None)
+other298 = dict(TR298, input="0x12345678" + "00" * 64)
+check("another call to ITS is a bridge call without a receiver",
+      ax298.evm_leg(other298, "xrplevm", SND298)["kind"] == "call"
+      and ax298.follow_command(ax298.evm_leg(other298, "xrplevm", SND298)) is None)
+check("a call to another contract is no Axelar leg", ax298.evm_leg(dict(TR298, to="0x" + "22" * 20), "xrplevm", SND298) is None)
+short298 = dict(TR298, input=TR298["input"][:200])
+check("a cut input is not decoded (no crash, no receiver)",
+      ax298.decode_transfer(short298["input"]) is None and ax298.evm_leg(short298, "xrplevm", SND298)["kind"] == "call")
+check("legs name their method: memo on the XRP Ledger, calldata out of EVM, payload for an arrival",
+      ax298.method_of(leg298) == "axelar-memo" and ax298.method_of(tr298) == "axelar-calldata"
+      and ax298.method_of(ex298) == "axelar-payload")
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

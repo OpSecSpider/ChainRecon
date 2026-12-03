@@ -18,3 +18,7 @@ Code: `chains.NATIVE_TOKEN["xrplevm"]`, `spam._NATIVE_CONTRACTS`, new `axelar.py
 ## 2.1 (2026-12-03)
 
 `tools/refresh_axelar.py` (pinned commit 5f831550…, 2026-11-10) → `labels/axelar.json`: 11 addresses on 16 mapped chains (14 EVM by chainId + xrpl + solana by type; Sui, Stellar and unread EVM chains left out). ITS 0xB5FB…9e3C and Gas Service 0x2d5d…a082712 the same on all 14 EVM chains; Gateway 0xe432…8E31 on the newer chains, own Gateways on eth, avalanche, polygon, bsc. `axelar.py` loads it (`entries`, `our_chain` by axelarId, `is_axelar`, `is_its`, `xrp_token_id`). `labels.py` adds bridge labels (entity `cr:axelar`, new curated record in entities.json; chain only when one). Licence in `licenses-third-party/axelar/`. Selftest 297, 2519/0.
+
+## 2.2 (2026-12-03)
+
+Fixtures in `tools/fixtures/axelar/` (XRPL `tx` 99FA7EA4… and 9257CEBF…, Blockscout `gettxinfo` 0x94f452bd… and 0x589ca535…). `axelar.py`: `memos`, `xrpl_leg` (out / message / payout), ABI helpers, `decode_transfer`, `decode_payload` (type 4 from the hub → inner type 0), `decode_execute`, `evm_leg` (out / in / call), `follow_command`, `method_of`. Found: the account_tx entry already holds every memo, so the XRPL side needs no extra read when the history is read (2.3 records it then; the `tx` read stays for stored histories). The payout's message_id is `<hub tx>-<index>`. Selftest 298, 2536/0.
