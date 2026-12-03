@@ -7,7 +7,7 @@
 
 ## 2. Where it shows
 
-- [ ] 2.1 Trace, case and web text: `trace` / `/api/trace` (both directions) and `case patterns` / `case export` / `report` show the new shapes through the existing helpers; docstrings and help text that list five shapes list seven; `patterns` export attribute and web tooltips checked. Verify: selftest — trace over stubbed rows with a block among drawn addresses lists it, drawing and risk unchanged, offline makes no request; case export of a stored step graph with a stack; GraphML attribute `bipartite`/`stack`; page checked in the browser on a stored fixture.
+- [x] 2.1 Trace, case and web text: `trace` / `/api/trace` (both directions) and `case patterns` / `case export` / `report` show the new shapes through the existing helpers; docstrings and help text that list five shapes list seven; `patterns` export attribute and web tooltips checked. Verify: selftest — trace over stubbed rows with a block among drawn addresses lists it, drawing and risk unchanged, offline makes no request; case export of a stored step graph with a stack; GraphML attribute `bipartite`/`stack`; page checked in the browser on a stored fixture.
 
 ## 3. Docs and checks
 

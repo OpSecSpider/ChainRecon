@@ -18161,6 +18161,116 @@ before284 = layer284("m", "r", 0) + layer284("s", "m", 11 * H277)
 check("stack: the 'second' layer before the first → two bipartites, no stack",
       [p["method"] for p in shapes284(before284)] == ["bipartite", "bipartite"], str(shapes284(before284)))
 
+section("285. Bipartite and stack in trace, /api/trace, case patterns, case export and exports (add-bipartite-stack-patterns 2.1)")
+R285 = "0x" + "a1" * 20
+S285 = ["0x" + f"{0xa2 + i:02x}" * 20 for i in range(3)]
+T285 = ["0x" + f"{0xa5 + j:02x}" * 20 for j in range(3)]
+TT285 = 1_795_300_000
+ROWS285 = ([{"from": R285, "to": S285[i], "value": 10.0, "symbol": "ETH", "timestamp": TT285 + i * 60,
+             "hash": "0x" + f"{0x10 + i:02x}" * 32} for i in range(3)]
+           + [{"from": S285[i], "to": T285[j], "value": 3.0, "symbol": "ETH", "timestamp": TT285 + 3600 + (i * 3 + j) * 600,
+               "hash": "0x" + f"{0x20 + i * 3 + j:02x}" * 32} for i in range(3) for j in range(3)])
+READS285 = []
+
+
+def hist285(addr, chain="eth", limit=1000, asset=None, **kw):
+    READS285.append(addr.lower())
+    return [] if asset else [dict(r) for r in ROWS285 if addr.lower() in (r["from"], r["to"])]
+
+
+saved285 = (chains.transfers, prices.native_price, pat280.of_graph)
+try:
+    chains.transfers, prices.native_price = hist285, (lambda c="eth": None)
+    tree285, f285 = tr280.build(R285, "eth", 3, 10)
+    con285 = Console280(record=True, width=400, file=io280.StringIO())
+    con285.print(tree285)
+    t285 = " ".join(con285.export_text().split())
+    check("trace tree: the 3 × 3 block among drawn addresses under Flow patterns",
+          "Flow patterns (heuristic" in t285 and "bipartite: 3 senders → 3 recipients, 9 payments" in t285
+          and "[heuristic: bipartite]" in t285, t285[-700:])
+    pf285 = [f for f in f285 if f.get("type") == "pattern"]
+    bf285 = [f for f in pf285 if f["method"] == "bipartite"]
+    check("trace findings: the block as a heuristic finding with risk 0 and its first sender as address",
+          len(bf285) == 1 and bf285[0]["risk"] == 0 and bf285[0]["address"] == S285[0]
+          and len(bf285[0]["members"]) == 6 and all(f["risk"] == 0 for f in pf285), str(pf285)[:400])
+    check("the root's split into the block's senders stays a scatter-gather of its own",
+          sorted(f["method"] for f in pf285) == ["bipartite"] + ["scatter-gather"] * 3, str([f["method"] for f in pf285]))
+    READS285.clear()
+    g285 = tr280.build_graph(R285, "eth", 3, 10)
+    reads_on285 = len(READS285)
+    n285 = {n["id"]: n for n in g285["nodes"]}
+    check("graph JSON: the block in patterns and on its six nodes, not on the root",
+          [x["method"] for x in g285["patterns"]["items"]].count("bipartite") == 1
+          and all("bipartite" in n285[a]["patterns"] for a in S285 + T285) and "bipartite" not in n285[R285]["patterns"],
+          str(g285["patterns"])[:300])
+    pat280.of_graph = lambda *a, **k: {"patterns": [], "skipped_services": 0, "services": [], "no_time": 0, "cut": False}
+    READS285.clear()
+    g285off = tr280.build_graph(R285, "eth", 3, 10)
+    check("drawing unchanged and no extra read with blocks",
+          strip280(g285) == strip280(g285off) and len(READS285) == reads_on285, f"{len(READS285)} {reads_on285}")
+    pat280.of_graph = saved285[2]
+    gin285 = tr280.build_graph(T285[0], "eth", 3, 10, direction="in")
+    check("backward trace from one recipient draws only it of the three → no block named (drawn rows only)",
+          "bipartite" not in [x["method"] for x in gin285["patterns"]["items"]]
+          and not set(T285[1:]) & {n["id"] for n in gin285["nodes"]}, str(gin285["patterns"])[:300])
+    j285 = wa279.create_app().test_client().get(f"/api/trace?address={R285}&chain=eth&depth=3&branching=10").get_json()
+    check("/api/trace: patterns.items carry the block with its line and description",
+          [x for x in j285["patterns"]["items"] if x["method"] == "bipartite"]
+          and all("bipartite: 3 senders" in x["line"] and "one party" in x["description"]
+                  for x in j285["patterns"]["items"] if x["method"] == "bipartite"), str(j285.get("patterns"))[:300])
+    check("block results never give labels or risk", labels.risk_score(S285[0]) == 0 and labels.lookup(S285[0]) is None)
+    gml285 = ex282.render(g285, "eth", "graphml")
+    import re as re285
+    check("GraphML: the six block members carry 'bipartite', the root does not",
+          len(re285.findall(r'<data key="n_patterns">[^<]*bipartite[^<]*</data>', gml285)) == 6, gml285[:300])
+finally:
+    chains.transfers, prices.native_price, pat280.of_graph = saved285
+
+SX285 = ["0x" + f"{0xe0 + i:02x}" * 20 for i in range(3)]
+MX285 = ["0x" + f"{0xe3 + i:02x}" * 20 for i in range(3)]
+RX285 = ["0x" + f"{0xe6 + i:02x}" * 20 for i in range(3)]
+n285c = [100]
+
+
+def step285(frm, tos, t0, v):
+    edges = []
+    for j, to in enumerate(tos):
+        n285c[0] += 1
+        edges.append(row281(n285c[0], frm, to, v, t0 + j * 600))
+    return {"address": frm, "keys": [e["key"] for e in edges], "edges": edges}
+
+
+F285 = {"chainrecon_steps": 2, "chain": "eth", "asset": "native", "seed": SX285[0], "fanout": 20,
+        "saved": "2026-12-02T12:00:00Z", "notes": {},
+        "steps": [step285(SX285[i], MX285, 1_795_400_000 + i * 1800, 2.0) for i in range(3)]
+                 + [step285(MX285[i], RX285, 1_795_400_000 + 8 * 3600 + i * 1800, 1.9) for i in range(3)]}
+saved285b = (case281.CASES_DIR, chains.transfers)
+try:
+    case281.CASES_DIR = tmp281 / "cases"
+    case281.new("stack285")
+    (tmp281 / "g285.json").write_text(json281.dumps(F285), encoding="utf-8")
+    case281.add_graph("stack285", str(tmp281 / "g285.json"))
+    chains.transfers = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network read in case patterns"))
+    o285 = run279(["case", "patterns", "stack285"])
+    check("case patterns: the stored graph's stack, nothing fetched",
+          "stack: 3 senders → 3 addresses → 3 recipients" in o285 and "[heuristic: stack]" in o285
+          and "bipartite:" not in o285 and "Nothing was fetched" in o285, o285[-500:])
+    check("case patterns: the nine sender → middle → recipient scatter-gathers are folded into the stack",
+          "scatter-gather" not in o285, o285[-500:])
+    w285 = cf281.write("stack285", tmp281 / "out285")
+    p285 = {Path281(p).suffix: Path281(p) for p in w285["paths"]}
+    js285 = json281.loads(p285[".json"].read_text(encoding="utf-8"))
+    check("case export JSON: the stack with its rule",
+          [x["method"] for x in js285["graphs"][0]["patterns"]["items"]] == ["stack"]
+          and "shared middle" in js285["graphs"][0]["patterns"]["rules"]["stack"], str(js285["graphs"][0].get("patterns"))[:300])
+    check("case export HTML: the stack line under Flow patterns",
+          "heuristic: stack" in p285[".html"].read_text(encoding="utf-8"))
+    sg285 = Path281(cf281.write_graph("stack285", 1, "graphml", tmp281 / "out285")).read_text(encoding="utf-8")
+    check("step graph GraphML: the stack's nine members carry 'stack'",
+          sg285.count('<data key="n_patterns">stack</data>') == 9, sg285[:300])
+finally:
+    case281.CASES_DIR, chains.transfers = saved285b
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

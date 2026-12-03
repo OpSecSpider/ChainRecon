@@ -18,11 +18,11 @@ With graph shapes, ChainRecon SHALL find a `bipartite` block: at least 3 senders
 
 ### Requirement: Stacks are found on graphs
 
-With graph shapes, ChainRecon SHALL give a `stack` when at least 3 recipients of one bipartite block are senders of a second, the second starts no later than 24 hours after the first ends, and that middle sends at least half the value it received. A stack SHALL be given instead of its two blocks and SHALL name senders, middle and recipients.
+With graph shapes, ChainRecon SHALL give a `stack` when at least 3 recipients of one bipartite block are senders of a second, the second starts no later than 24 hours after the first ends, and that middle sends at least half the value it received. A stack SHALL be given instead of its two blocks and of the scatter-gathers that run from its senders through its middle to its recipients, and SHALL name senders, middle and recipients.
 
 #### Scenario: Two layers
 - **WHEN** a 3 × 3 block pays three middle addresses and within 20 hours those three pay three further addresses as a block, moving most of the value
-- **THEN** one `stack` result lists senders, middle and recipients, and neither block is listed as `bipartite`
+- **THEN** one `stack` result lists senders, middle and recipients, and neither block is listed as `bipartite` nor any sender-to-recipient path as `scatter-gather`
 
 #### Scenario: Second layer too late
 - **WHEN** the second block starts 30 hours after the first ends

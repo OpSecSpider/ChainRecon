@@ -193,7 +193,8 @@ def detect(rows: Iterable[Row], *, centres: Optional[Iterable[str]] = None, grap
            is_service: Callable[[str], bool] = _NO_SERVICE) -> Dict:
     """{"patterns", "skipped_services", "no_time", "cut"} for payment rows whose `from`/`to`
     are already normalised (decision 1). `centres` limits fan and gather-scatter centres;
-    `graph` also looks for scatter-gather and cycle among all the rows given."""
+    `graph` also looks for scatter-gather, cycle, bipartite and stack among all the rows
+    given."""
     usable, no_time = _usable(rows)
     budget = [MAX_STEPS]
     cs = set(centres) if centres is not None else None
@@ -202,7 +203,7 @@ def detect(rows: Iterable[Row], *, centres: Optional[Iterable[str]] = None, grap
         sg, s1 = _scatter_gather(usable, is_service)
         cy, s2 = _cycles(usable, is_service, budget)
         bp, s3 = _bipartite(usable, is_service, budget)
-        found += sg + cy + bp
+        found += [p for p in sg if not _inside_stack(p, bp)] + cy + bp
         skipped |= s1 | s2 | s3
     found.sort(key=lambda p: (p["first"], p["method"], p.get("centre") or ""))
     return {"patterns": found, "skipped_services": len(skipped), "services": sorted(skipped),
@@ -350,6 +351,18 @@ def _cycle_results(best: Dict[tuple, List[Row]]) -> list:
             "txids": tx[:MAX_TXIDS], "tx_count": len(tx),
             "confidence": "low" if len(order) == 2 else "medium", "rule": RULES["cycle"]}, "cycle"))
     return out
+
+
+def _inside_stack(sg: dict, blocks: list) -> bool:
+    """A scatter-gather whose centre, intermediaries and gatherer are sender, middle and
+    recipient of one stack in the same symbol and time is part of that stack
+    (add-bipartite-stack-patterns decision 2) and is not listed on its own."""
+    for st in blocks:
+        if (st["method"] == "stack" and st["symbol"] == sg["symbol"] and sg["centre"] in st["senders"]
+                and sg["gatherer"] in st["recipients"] and set(sg["intermediaries"]) <= set(st["middle"])
+                and st["first"] <= sg["first"] and sg["last"] <= st["last"]):
+            return True
+    return False
 
 
 def _core(edges: Set[Tuple[str, str]]) -> Set[Tuple[str, str]]:
@@ -562,8 +575,8 @@ def of_address(address: str, chain: str, rows: Iterable[Row], asset: Optional[di
 def of_graph(histories: Dict[str, List[Row]], chain: str, asset: Optional[dict],
              centres: Iterable[str], drawn: Iterable[str]) -> Dict:
     """Patterns of a trace (decision 4): fans and gather-scatter of the expanded
-    addresses (`centres`) over every row read for them; scatter-gather and cycle over
-    the rows whose both ends are drawn. `histories` maps each expanded address to the
+    addresses (`centres`) over every row read for them; scatter-gather, cycle, bipartite and
+    stack over the rows whose both ends are drawn. `histories` maps each expanded address to the
     rows the walk read for it — nothing is read here."""
     from chainrecon import chains
     norm = lambda a: chains.norm_addr(a, chain)

@@ -77,7 +77,7 @@ def _transfers(f: dict) -> List[dict]:
 
 
 def graph_patterns(chain: str, rows: List[dict], drawn: List[str]) -> dict:
-    """The five flow patterns over a stored graph's transfers (spec flow-patterns): every
+    """The seven flow patterns over a stored graph's transfers (spec flow-patterns): every
     drawn address may be a centre. Local only — labels for services, no request."""
     from chainrecon import patterns
     norm = lambda a: chains.norm_addr(a or "", chain)
