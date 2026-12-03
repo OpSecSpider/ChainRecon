@@ -8,7 +8,7 @@
 ## 2. Checks and docs
 
 - [x] 2.1 Live check: `chainrecon verify bitcoincash:qpsjfuc0kk2rl87psshthfn8c4p8kml0lczcghr586 --chain bch` is VERIFIED (received 5.01622419 BCH or its value at the time); one Litecoin and one Dogecoin pool payout address with `verify` and `profile`. Write the results in HANDOFF.md.
-- [ ] 2.2 Docs: README (block rewards on four chains, tag-only naming, Dogecoin merge mining in Limits; roadmap item removed), architecture (store v22), `ЛОКАЛЬНІ-ЗМІНИ.md`. Full checks: selftest offline with no keys, 0 failed; `openspec validate add-utxo-block-rewards --strict`; `openspec validate --specs --strict`; reference cases unchanged.
+- [x] 2.2 Docs: README (block rewards on four chains, tag-only naming, Dogecoin merge mining in Limits; roadmap item removed), architecture (store v22), `ЛОКАЛЬНІ-ЗМІНИ.md`. Full checks: selftest offline with no keys, 0 failed; `openspec validate add-utxo-block-rewards --strict`; `openspec validate --specs --strict`; reference cases unchanged.
 
 ## Workflow follow-up
 

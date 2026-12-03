@@ -1225,10 +1225,13 @@ local DB in `~/.chainrecon/`:
   `update-labels` keeps it, `update-labels --bitcoinheist --drop` removes it. Cite
   the paper and UCI if you publish these labels.
 
-**Block rewards.** A Bitcoin coinbase transaction — newly mined coins — has no
-sender. ChainRecon shows one that pays the address as "Block reward (<pool>)",
-naming the pool by the tag in the coinbase script or by its payout address
-("unknown miner" otherwise). Block rewards count as received in `verify` and in
+**Block rewards.** A coinbase transaction — newly mined coins — has no sender.
+On Bitcoin, Litecoin, Dogecoin and Bitcoin Cash ChainRecon shows one that pays
+the address as "Block reward (<pool>)", naming the pool by the tag in the
+coinbase script or, on Bitcoin only, by its payout address ("unknown miner"
+otherwise). The pool list is Bitcoin's; pools that mine other chains too
+(F2Pool, ViaBTC, AntPool, …) write the same tag there, other pools are "unknown
+miner". Block rewards count as received in `verify` and in
 balances but are never a counterparty, a graph node or a funder: `profile` lists
 them per pool, `funder` says "newly mined coins (block reward, <pool>)" and the
 trail starts there.
@@ -1624,8 +1627,10 @@ victim.
   address of the same key is not worked out. On Dogecoin, BlockCypher itself
   shows such a key as that derived address, so it appears as an ordinary
   counterparty there.
-- **Block rewards are named on Bitcoin only.** Litecoin and Dogecoin coinbase
-  transactions are not shown, and a pool missing from mempool's list is an
+- **Pools are named from Bitcoin's list.** On Litecoin, Dogecoin and Bitcoin
+  Cash a block reward is named by its coinbase tag only, and a pool missing from
+  mempool's list is an "unknown miner". Dogecoin is merge-mined with Litecoin:
+  the pool's tag sits in the Litecoin block, so most Dogecoin block rewards are
   "unknown miner".
 - **Recovery depends on others.** ChainRecon can tell you *when* and *where* to
   act; freezing funds depends on exchanges and law enforcement responding.
@@ -1702,7 +1707,6 @@ openspec/          # specs and change history
   the flow-pattern detector; the files are on Kaggle behind a login and are
   downloaded by hand. IBM's `random` shape (a chain of fresh wallets) is not
   named: every trace path already shows it.
-- Block rewards on Litecoin and Dogecoin.
 - CashFusion detection on Bitcoin Cash, if cases need it.
 - More chains: Gnosis (Etherscan wants a paid plan, and its
   Blockscout instance now redirects there — waits for an optional Blockscout

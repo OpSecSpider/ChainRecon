@@ -8,6 +8,7 @@ Branch `feat/utxo-block-rewards` off main 57c308b. One commit per task, not push
 - 1.1 BlockCypher coinbase input marked (`output_index` -1); `coinbase_pool(tx, pools, chain)` matches payout addresses on Bitcoin only; selftest 286.
 - 1.2 coinbase rows on ltc/doge/bch; store v22 drops ltc/bch/doge rows; selftest 287 (2413/0).
 - 2.1 live check (below).
+- 2.2 docs (README block rewards on four chains + Limits, roadmap item removed; architecture v21/v22; ЛОКАЛЬНІ-ЗМІНИ). selftest 2413/0 without keys (reference cases unchanged), validate --strict, specs 32/32. All tasks done; next: archive (Purpose of mining-pools by hand: four chains), merge, push on the owner's word.
 
 ## Live findings, 2026-12-02 (no API keys)
 
