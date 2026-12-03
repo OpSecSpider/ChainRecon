@@ -379,7 +379,8 @@ def trace(
     console.print(
         "\n[dim]Legend: \U0001F7E2 exchange  \U0001F7E3 mixer  \U0001F534 sanctioned/scam"
         "  \U0001F309 bridge  \U0001F504 DEX  \U0001F537 service  ⚪ unknown"
-        "  ↳ CoinJoin = trail obscured (heuristic)  ↳ THORChain/MAYAChain/Chainflip swap = the protocol's own record[/dim]"
+        "  ↳ CoinJoin = trail obscured (heuristic)  ↳ THORChain/MAYAChain/Chainflip swap = the protocol's own record  "
+        "↳ Axelar = the receiver the transfer names[/dim]"
     )
     _swaps_unasked_note()
     if export:

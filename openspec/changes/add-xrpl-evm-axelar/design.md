@@ -30,6 +30,8 @@ Avalanche (add-avalanche-chain) was the first EVM chain read from a keyless Ethe
 
 12. **Cross-chain search.** `crosschain` and `bridges.find_arrivals` include `xrplevm` through `config.CHAINS`, keyless; nothing else changes there.
 
+13. **After the live check (3.1).** (a) The explorer's balance misses Cosmos-side moves (IBC, bank sends): 11.802 XRP shown for an account holding 0.002; `etherscan.get_balance` asks rpc.xrplevm.org `eth_getBalance` for a chain with `balance_rpc`. (b) Those moves are not read; `verify` names the account's `ethm1…` spelling and governance.xrplevm.org (`config.KEYLESS_EVM_APIS[…]["cosmos"]`). Reading IBC transfers is a later change. (c) Legs to the same place are grouped (a bot made 293 ITS calls). (d) The XRPL history entry carries every memo, so `xrpl._row` hands Axelar entries to `axelar.note_xrpl`, which keeps and stores the leg; the `tx` read remains for histories stored before. (e) A Solana receiver given as 32 bytes is written in base58.
+
 ## Risks
 
 - 300 calls a minute per IP on explorer.xrplevm.org; the 0.25 s spacing stays under it. The explorer is run for the chain's foundation and has no published terms for API use; the README names it as the data source.

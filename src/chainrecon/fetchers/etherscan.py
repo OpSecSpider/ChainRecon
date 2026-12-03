@@ -238,7 +238,26 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
     return data
 
 
+def _rpc_balance(url: str, address: str, chain: str) -> float:
+    """eth_getBalance from a chain's own JSON-RPC (not cached: a balance is "now")."""
+    wait = config.KEYLESS_EVM_APIS[chain]["interval"] - (time.time() - _last_keyless.get(url, 0.0))
+    if wait > 0:
+        time.sleep(wait)
+    _last_keyless[url] = time.time()
+    try:
+        resp = requests.post(url, json={"jsonrpc": "2.0", "id": 1, "method": "eth_getBalance",
+                                        "params": [address, "latest"]}, timeout=30)
+        resp.raise_for_status()
+        data = resp.json()
+        return int(str(data["result"]), 16) / config.WEI
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+        raise EtherscanError(config.redact(f"{chain} JSON-RPC ({url}) balance request failed: {e}")) from None
+
+
 def get_balance(address: str, chain: str = "eth") -> float:
+    rpc = (config.KEYLESS_EVM_APIS.get(chain) or {}).get("balance_rpc")
+    if rpc:
+        return _rpc_balance(rpc, address, chain)
     data = _call(chain, {"module": "account", "action": "balance",
                          "address": address, "tag": "latest"})
     try:

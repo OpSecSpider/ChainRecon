@@ -189,10 +189,24 @@ def memos(tx: dict) -> Dict[str, str]:
     return out
 
 
+def _b58(raw: bytes) -> str:
+    from chainrecon.addresses import B58_ALPHABET
+    n, out = int.from_bytes(raw, "big"), ""
+    while n:
+        n, r = divmod(n, 58)
+        out = B58_ALPHABET[r] + out
+    return "1" * (len(raw) - len(raw.lstrip(b"\0"))) + out
+
+
 def _address(text: str, chain: Optional[str]) -> str:
     """An address named in a memo or message, in its chain's spelling: an EVM address
-    without 0x gets it. Untrusted: cut."""
+    without 0x gets it; 32 raw bytes for Solana are written in base58. Untrusted: cut."""
     t = cut(text).strip()
+    if chain == "sol" and t.startswith("0x") and len(t) == 66:
+        try:
+            return _b58(bytes.fromhex(t[2:]))
+        except ValueError:
+            return t
     from chainrecon import chains as _chains
     if chain and _chains.is_evm(chain) and len(t) == 40 and all(c in "0123456789abcdefABCDEF" for c in t):
         t = "0x" + t
@@ -375,7 +389,7 @@ def evm_leg(tx: dict, chain: str, me: str) -> Optional[Dict]:
         return {"chain": chain, "tx_hash": h, "kind": "out", "src_chain": chain, "src_address": me,
                 "dst_chain": dst, "dst_chain_name": t["dst_chain_name"],
                 "dst_address": _address(t["dst_address"], dst),
-                "token": "XRP" if xrp else f"token id {t['token_id'][:18]}…",
+                "token": "XRP" if xrp else f"units of ITS token {t['token_id'][:18]}…",
                 "amount": _amount(t["units"], t["token_id"]) if xrp else t["units"],
                 "fee": t["gas"] / 10 ** 18}
     e = decode_execute(tx.get("input", ""))
@@ -387,7 +401,7 @@ def evm_leg(tx: dict, chain: str, me: str) -> Optional[Dict]:
         return {"chain": chain, "tx_hash": h, "kind": "in", "src_chain": src,
                 "src_chain_name": e["src_chain_name"], "src_address": _address(e["src_address"], src),
                 "dst_chain": chain, "dst_address": me,
-                "token": "XRP" if xrp else f"token id {e['token_id'][:18]}…",
+                "token": "XRP" if xrp else f"units of ITS token {e['token_id'][:18]}…",
                 "amount": _amount(e["units"], e["token_id"]) if xrp else e["units"], "fee": None}
     return {"chain": chain, "tx_hash": h, "kind": "call", "src_chain": chain, "src_address": me,
             "dst_chain": None, "dst_address": "", "token": "", "amount": None, "fee": None}
@@ -403,7 +417,8 @@ def method_of(leg: Dict) -> str:
 
 CHAIN_NAMES = {"xrp": "the XRP Ledger", "xrplevm": "XRPL EVM"}
 NOT_LOOKED_UP = {"offline": "offline, and not read before",
-                 "cap": f"over this command's cap of {DEFAULT_CAP} Axelar reads",
+                 "cap": f"over this command's cap of {DEFAULT_CAP} Axelar reads; legs read are stored, "
+                        f"so running it again reads the next {DEFAULT_CAP}",
                  "failed": "the transaction could not be read"}
 
 
@@ -418,12 +433,38 @@ def _key(address: str, chain: str) -> str:
     return _chains.norm_addr(address, chain)
 
 
+_noted: Dict[tuple, Optional[Dict]] = {}      # (chain, hash, address) -> leg seen in a history read
+
+
+def note_xrpl(entry: dict) -> None:
+    """An XRP Ledger history entry touching Axelar's account: its memos are at hand, so
+    the leg is kept (and stored) without reading the transaction again."""
+    leg = xrpl_leg(entry)
+    if not leg:
+        return
+    me = leg.get("src_address") if leg["kind"] in ("out", "message") else leg.get("dst_address")
+    if not me:
+        return
+    key = ("xrp", leg["tx_hash"], me)
+    if key in _noted:
+        return
+    _noted[key] = leg
+    from chainrecon import chains as _chains, store
+    if _chains.USE_STORE:
+        try:
+            store.axelar_put("xrp", leg["tx_hash"], me, leg)
+        except Exception:
+            pass
+
+
 def leg_for(chain: str, tx_hash: str, address: str):
     """(leg or None, status) for one transaction on an edge with an Axelar address, seen
     from `address`: stored first; else read once (XRPL `tx`, EVM one transaction),
     counted against the cap, and stored. status: found, none, offline, cap, failed."""
     from chainrecon import chains as _chains, store
     me = _key(address, chain)
+    if (chain, tx_hash, me) in _noted:
+        return _noted[(chain, tx_hash, me)], "found"
     if _chains.USE_STORE:
         got = store.axelar_get(chain, tx_hash, me)
         if got is not None:
@@ -471,8 +512,42 @@ def _num(x) -> str:
     return f"{x:.6g}" if isinstance(x, (int, float)) else "?"
 
 
+def group(legs: List[Dict]) -> List[Dict]:
+    """Legs to the same place (kind, other chain, other address, token, type) as one, amounts
+    and fees summed, `count` and `hashes` kept (a bot bridging hundreds of times is one
+    line, not hundreds)."""
+    out: Dict[tuple, Dict] = {}
+    for leg in legs:
+        k = (leg.get("kind"), leg.get("dst_chain") if leg.get("kind") == "out" else leg.get("src_chain"),
+             leg.get("dst_address") if leg.get("kind") == "out" else leg.get("src_address"),
+             leg.get("token"), leg.get("type"), leg.get("dst_chain_name"), leg.get("src_chain_name"))
+        g = out.get(k)
+        if g is None:
+            out[k] = dict(leg, count=1, hashes=[leg.get("tx_hash", "")])
+            continue
+        g["count"] += 1
+        g["hashes"].append(leg.get("tx_hash", ""))
+        for f in ("amount", "fee"):
+            if isinstance(g.get(f), (int, float)) and isinstance(leg.get(f), (int, float)):
+                g[f] += leg[f]
+            else:
+                g[f] = None
+        if leg.get("kind") == "payout":
+            g["message_id"] = ""
+    return list(out.values())
+
+
 def leg_text(leg: Dict) -> str:
-    """One line for a leg, words from the rules; addresses and names already cut."""
+    """One line for a leg (or a group of them), words from the rules; addresses and names
+    already cut."""
+    n = leg.get("count") or 1
+    text = _leg_text(leg)
+    if n > 1 and text.startswith("Axelar: "):
+        return f"Axelar, {n} transfers: " + text[len("Axelar: "):]
+    return f"{n}× {text}" if n > 1 else text
+
+
+def _leg_text(leg: Dict) -> str:
     kind, tok = leg.get("kind"), leg.get("token") or ""
     if kind == "out":
         where = chain_name(leg.get("dst_chain"), leg.get("dst_chain_name", ""))
@@ -481,7 +556,9 @@ def leg_text(leg: Dict) -> str:
             money = (f"{_num(leg['amount'])} {tok} sent, fee {_num(fee)} {tok}, "
                      f"about {_num(leg['amount'] - fee)} {tok} expected there")
         else:
-            money = f"{_num(leg.get('amount'))} {tok}" + (f" (gas paid {_num(fee)})" if fee else "")
+            from chainrecon import chains as _chains
+            money = f"{_num(leg.get('amount'))} {tok}" + \
+                (f" (gas paid {_num(fee)} {_chains.symbol(leg.get('chain', ''))})" if fee else "")
         return (f"Axelar: {money} → {leg.get('dst_address') or '?'} on {where} — receiver named by the "
                 "sender; arrival not checked [link]")
     if kind == "in":
@@ -489,15 +566,19 @@ def leg_text(leg: Dict) -> str:
         return (f"Axelar: {_num(leg.get('amount'))} {tok} sent by {leg.get('src_address') or '?'} on {where} "
                 "— named by Axelar's message that paid it out [link]")
     if kind == "payout":
-        mid = leg.get("message_id") or "?"
-        return (f"Axelar payout (message {mid}) — the XRP Ledger does not name the sender; "
+        mid = leg.get("message_id")
+        what = f"Axelar payout (message {mid})" if mid else f"Axelar payouts, {_num(leg.get('amount'))} {tok}"
+        return (f"{what} — the XRP Ledger does not name the sender; "
                 "the message id can be looked up on axelarscan.io")
     if kind == "message":
         return f"Axelar message ({leg.get('type') or 'no type'}), not a transfer — no receiver to follow"
     return "Axelar ITS call, not a transfer to a named receiver"
 
 
-def not_looked_up_text(status: str, tx_hash: str) -> str:
+def not_looked_up_text(status: str, tx_hash: str, count: int = 1) -> str:
+    if count > 1:
+        return (f"{count} Axelar transfers not looked up: {NOT_LOOKED_UP.get(status, status)} "
+                f"(newest tx {tx_hash[:16]}…)")
     return f"Axelar transfer not looked up: {NOT_LOOKED_UP.get(status, status)} (tx {tx_hash[:16]}…)"
 
 

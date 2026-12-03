@@ -73,7 +73,14 @@ KEYLESS_EVM_APIS = {
                 "interval": 0.25, "daily": None,
                 # Blockscout has no `proxy` module: one transaction is read with
                 # module=transaction&action=gettxinfo (checked live 2026-12-03)
-                "blockscout": True},
+                "blockscout": True,
+                # the explorer's balance misses moves on the chain's Cosmos side (IBC
+                # transfers, bank sends): 11.802 XRP shown for an account the chain says
+                # holds 0.002 (2026-12-03), so the balance is asked from the chain's own
+                # JSON-RPC (cosmos/chain-registry xrplevm/chain.json evm-http-jsonrpc)
+                "balance_rpc": "https://rpc.xrplevm.org",
+                # the Cosmos-side spelling of an account and where to look it up
+                "cosmos": {"hrp": "ethm", "explorer": "https://governance.xrplevm.org/xrplevm/accounts/{}"}},
 }
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
 PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}

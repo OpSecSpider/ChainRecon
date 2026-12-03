@@ -19235,7 +19235,7 @@ try:
 
     t299c = text299(trace299.build(SND299, "xrplevm", 3, 5)[0])
     check("trace on xrplevm: the edge into ITS names 0.001 XRP to rhnu1DRT…gfk on the XRP Ledger, gas paid",
-          "Axelar: 0.001 XRP (gas paid 0.657615) → rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk on the XRP Ledger" in t299c
+          "Axelar: 0.001 XRP (gas paid 0.657615 XRP) → rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk on the XRP Ledger" in t299c
           and "continue there: chainrecon trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp" in t299c, t299c[:1500])
     check("one read for the transaction although two rows share it", GETTX299 == [(H_TR299, "xrplevm")], repr(GETTX299))
 
@@ -19280,6 +19280,93 @@ finally:
     (store299.DB_PATH, ch299.USE_STORE, ch299.OFFLINE, prices299.native_price, xrpl299.rpc, es299.get_tx,
      ax299._offline) = real299
     ax299.reset()
+
+
+section("300. After the live check: XRPL EVM balance from its JSON-RPC, Cosmos-side note, grouped and stored Axelar legs (add-xrpl-evm-axelar 3.1)")
+import tempfile as tempfile300
+from pathlib import Path as P300
+from chainrecon import config as cfg300, addresses as addr300, axelar as ax300, verify as verify300
+from chainrecon import chains as ch300, store as store300
+from chainrecon.fetchers import etherscan as es300, xrpl as xrpl300
+RCV300 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+check("an EVM account's Cosmos spelling on XRPL EVM: 0xd2f6…0e14 is ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz",
+      addr300.cosmos_address(RCV300) == "ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz"
+      and addr300.check_bech32(addr300.cosmos_address(RCV300), "ethm")[0])
+POSTS300 = []
+
+
+class R300:
+    status_code = 200
+    def __init__(self, data): self._d = data
+    def json(self): return self._d
+    def raise_for_status(self): pass
+
+
+def post300(url, json=None, timeout=None, **kw):
+    POSTS300.append((url, json))
+    return R300({"jsonrpc": "2.0", "id": 1, "result": "0x71afd498d0000"})
+def get300(*a, **k):
+    raise AssertionError("the explorer's balance is not asked on XRPL EVM")
+saved300 = (es300.requests.post, es300.requests.get, es300.time.sleep, ch300.transfers, ch300.balance)
+try:
+    es300.requests.post, es300.requests.get, es300.time.sleep = post300, get300, (lambda s: None)
+    bal300 = es300.get_balance(RCV300, "xrplevm")
+    check("XRPL EVM's balance comes from rpc.xrplevm.org eth_getBalance (0.002 XRP), not from the explorer",
+          abs(bal300 - 0.002) < 1e-12 and POSTS300[-1][0] == "https://rpc.xrplevm.org"
+          and POSTS300[-1][1]["method"] == "eth_getBalance" and POSTS300[-1][1]["params"] == [RCV300, "latest"],
+          repr(POSTS300))
+    ch300.transfers = lambda *a, **k: [{"from": ax300.ITS, "to": RCV300, "value": 11.8, "hash": "0x1", "timestamp": 1},
+                                       {"from": ax300.ITS, "to": RCV300, "value": 4.29995, "hash": "0x2", "timestamp": 2}]
+    ch300.balance = lambda a, c: 0.002
+    v300 = verify300.reconcile(RCV300, "xrplevm")
+    check("verify on XRPL EVM: a gap names the chain's Cosmos side and the account to look up there",
+          any("Cosmos side" in n and "ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz" in n
+              and "governance.xrplevm.org/xrplevm/accounts/ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz" in n
+              for n in v300["notes"]), str(v300["notes"]))
+    ch300.transfers = lambda *a, **k: [{"from": "0x" + "11" * 20, "to": "0x" + "22" * 20, "value": 1.0, "hash": "0x3", "timestamp": 1}]
+    ch300.balance = lambda a, c: 7.0
+    check("… and only there", not any("Cosmos side" in n for n in verify300.reconcile("0x" + "22" * 20, "eth")["notes"]))
+finally:
+    es300.requests.post, es300.requests.get, es300.time.sleep, ch300.transfers, ch300.balance = saved300
+
+legs300 = [dict(kind="out", chain="xrplevm", token="XRP", amount=0.001, fee=0.6, dst_chain="xrp",
+                dst_address="rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk", tx_hash=f"0x{i}") for i in range(3)]
+legs300.append(dict(kind="out", chain="xrplevm", token="XRP", amount=0.5, fee=0.1, dst_chain="base",
+                    dst_address="0x" + "33" * 20, tx_hash="0x9"))
+g300 = ax300.group(legs300)
+check("legs to the same receiver are one line: count, summed amount and gas, every hash kept",
+      len(g300) == 2 and g300[0]["count"] == 3 and abs(g300[0]["amount"] - 0.003) < 1e-12
+      and abs(g300[0]["fee"] - 1.8) < 1e-12 and g300[0]["hashes"] == ["0x0", "0x1", "0x2"]
+      and ax300.leg_text(g300[0]).startswith("Axelar, 3 transfers: 0.003 XRP (gas paid 1.8 XRP) → rhnu1DRT"),
+      ax300.leg_text(g300[0]))
+check("a Solana receiver given as 32 raw bytes is written in base58 and can be followed",
+      ax300._address("0x2befd7c0191bc3d3afc4cb8757dbbe74a95c60569fb184f0e1b04a3ecc882582", "sol")
+      == "3xWeeoom7LUpfML89bSVet5TZ8QmTqM6B6uwS2MjYPS9")
+check("the cap note says a new run reads the next 50, since legs read are stored",
+      "running it again reads the next 50" in ax300.not_looked_up_text("cap", "0x" + "ab" * 32, 99)
+      and ax300.not_looked_up_text("cap", "0x" + "ab" * 32, 99).startswith("99 Axelar transfers not looked up"))
+
+F300 = P300(__file__).parent / "tools" / "fixtures" / "axelar"
+OUT300 = json.loads((F300 / "xrpl-out-99FA7EA4.json").read_text(encoding="utf-8"))
+dir300 = P300(tempfile300.mkdtemp())
+real300 = (store300.DB_PATH, ch300.USE_STORE, xrpl300.rpc)
+try:
+    store300.DB_PATH = dir300 / "transfers.sqlite"
+    ch300.USE_STORE = True
+    ax300._noted.clear()
+    xrpl300.rpc = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no tx read"))
+    rows300 = xrpl300.rows_for("rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum", OUT300)
+    ax300.reset(cap=0)
+    leg300, st300 = ax300.leg_for("xrp", OUT300["hash"], "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum")
+    check("an XRP Ledger history read keeps Axelar's memos: the leg is known with no `tx` read, even at cap 0",
+          rows300 and st300 == "found" and leg300["dst_address"] == RCV300 and ax300.unasked() == 0)
+    ax300._noted.clear()
+    leg300b, st300b = ax300.leg_for("xrp", OUT300["hash"], "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum")
+    check("… and stored, so a later run finds it in the store", st300b == "found" and leg300b["amount"] == 12.0)
+finally:
+    store300.DB_PATH, ch300.USE_STORE, xrpl300.rpc = real300
+    ax300._noted.clear()
+    ax300.reset()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

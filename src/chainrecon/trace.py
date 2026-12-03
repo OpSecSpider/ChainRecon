@@ -241,19 +241,24 @@ def _axelar_lines(child, address, to, ctx, findings) -> bool:
     """Under an edge into (out) or from (in) an Axelar address: what each transaction names
     on the other side (spec axelar-bridge). True when the edge is Axelar's."""
     hashes = axelar.edge_hashes(address, to, ctx.chain, ctx.asset, ctx.direction)
+    legs, missed = [], {}
     for h in hashes:
         leg, status = axelar.leg_for(ctx.chain, h, address)
         if leg:
-            child.add(Text(f"↳ {axelar.leg_text(leg)}", style="magenta"))
-            cmd = axelar.follow_command(leg)
-            if cmd:
-                child.add(Text(f"  continue there: {cmd}", style="dim"))
-        else:
-            if status == "none":
-                continue
-            child.add(Text(f"↳ {axelar.not_looked_up_text(status, h)}", style="yellow"))
+            legs.append(dict(leg, tx_hash=leg.get("tx_hash") or h))
+        elif status != "none":
+            missed.setdefault(status, []).append(h)
+    for g in axelar.group(legs):
+        child.add(Text(f"↳ {axelar.leg_text(g)}", style="magenta"))
+        cmd = axelar.follow_command(g)
+        if cmd:
+            child.add(Text(f"  continue there: {cmd}", style="dim"))
         if findings is not None:
-            findings.append(axelar.finding(address, ctx.chain, h, ctx.direction, leg, status, ctx.symbol))
+            findings.append(axelar.finding(address, ctx.chain, g["hashes"][0], ctx.direction, g, "found", ctx.symbol))
+    for status, hs in missed.items():
+        child.add(Text(f"↳ {axelar.not_looked_up_text(status, hs[0], len(hs))}", style="yellow"))
+        if findings is not None:
+            findings.append(axelar.finding(address, ctx.chain, hs[0], ctx.direction, None, status, ctx.symbol))
     return bool(hashes)
 
 

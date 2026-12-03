@@ -55,6 +55,26 @@ def check_bech32(addr: str, expected_hrp: str = "bc") -> Tuple[bool, str]:
     return False, "checksum does not match — the address is mistyped or invented"
 
 
+def bech32_encode(hrp: str, data: bytes) -> str:
+    """Plain bech32 (BIP-173) of raw bytes, e.g. an EVM account's Cosmos spelling
+    (XRPL EVM: `ethm1…`, add-xrpl-evm-axelar 3.1)."""
+    acc, bits, five = 0, 0, []
+    for b in data:
+        acc, bits = (acc << 8) | b, bits + 8
+        while bits >= 5:
+            bits -= 5
+            five.append((acc >> bits) & 31)
+    if bits:
+        five.append((acc << (5 - bits)) & 31)
+    pm = _bech32_polymod(_hrp_expand(hrp) + five + [0] * 6) ^ 1
+    return hrp + "1" + "".join(BECH32_CHARSET[x] for x in five + [(pm >> 5 * (5 - i)) & 31 for i in range(6)])
+
+
+def cosmos_address(evm_address: str, hrp: str = "ethm") -> str:
+    """The same key's address on an EVM chain's Cosmos side."""
+    return bech32_encode(hrp, bytes.fromhex(evm_address.lower().removeprefix("0x")))
+
+
 # ---------------------------------------------------------------- base58check
 
 def _b58_decode(s: str) -> Optional[bytes]:

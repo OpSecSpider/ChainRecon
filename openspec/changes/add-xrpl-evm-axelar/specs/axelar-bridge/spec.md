@@ -12,7 +12,7 @@ ChainRecon SHALL ship Axelar's Gateway, Interchain Token Service and Gas Service
 - **THEN** the counterparty is shown as the Axelar bridge, not as an unknown account
 
 ### Requirement: Receiver named in an XRP Ledger payment to Axelar
-For a Payment from the traced account to Axelar's XRP Ledger account, ChainRecon SHALL read the memos and, when `type` is `interchain_transfer`, show the destination chain and address they name, the amount sent, the `gas_fee_amount` and the amount left for the receiver, as a link named by the sender, and offer a trace command when the chain is supported and the address valid on it.
+For a Payment from the traced account to Axelar's XRP Ledger account, ChainRecon SHALL read the memos (from the history entry when it was read in the run, else from the transaction read once) and, when `type` is `interchain_transfer`, show the destination chain and address they name, the amount sent, the `gas_fee_amount` and the amount left for the receiver, as a link named by the sender, and offer a trace command when the chain is supported and the address valid on it.
 
 #### Scenario: XRP to XRPL EVM
 - **GIVEN** rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum paid 12 XRP to rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw with memos `type=interchain_transfer`, `destination_chain=xrpl-evm`, `destination_address=d2f641d990a132f5c20a0beacdd989c4a7030e14`, `gas_fee_amount=200000`
@@ -55,6 +55,22 @@ For funds that reach the traced address inside an ITS `execute` transaction on a
 - **WHEN** the account is traced with `--direction in`
 - **THEN** the inflow is shown as an Axelar payout with its message id, and the line says the XRP Ledger does not name the sender
 
+### Requirement: Repeated Axelar transfers are one line
+Axelar legs on one edge that go to (or come from) the same address on the same chain in the same token SHALL be shown as one line with their number and summed amounts and fees.
+
+#### Scenario: A bot bridging many times
+- **GIVEN** an XRPL EVM address sent 50 `interchainTransfer` calls of 0.001 XRP each to rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk on the XRP Ledger
+- **WHEN** the address is traced
+- **THEN** one line says Axelar, 50 transfers, 0.05 XRP, with the summed gas, to that account, and one trace command
+
+### Requirement: Cosmos-side moves on XRPL EVM are named
+On XRPL EVM, when `verify` finds that the net of the read transfers differs from the balance, it SHALL say that the account also moves coins on the chain's Cosmos side, which the EVM explorer does not list, and name the account's `ethm1…` address and where to look it up.
+
+#### Scenario: Bridged in, sent on by IBC
+- **GIVEN** 0xD2F641d990A132F5c20a0beaCdD989C4a7030e14 received 16.09995 XRP through Axelar and sent it on by IBC transfers, and the chain reports 0.002 XRP
+- **WHEN** the user runs `chainrecon verify 0xD2F641d990A132F5c20a0beaCdD989C4a7030e14 --chain xrplevm`
+- **THEN** the check fails and a note names ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz and governance.xrplevm.org
+
 ### Requirement: Axelar links are stored, capped and kept apart from heuristics
 Axelar legs SHALL be shown as links named by the sender (or by the protocol's payload for arrivals), never as heuristics or labels; each read SHALL be stored and reused under `--offline`; at most 50 Axelar reads SHALL be made per command, and a leg beyond the cap SHALL be shown as not looked up.
 
@@ -66,7 +82,7 @@ Axelar legs SHALL be shown as links named by the sender (or by the protocol's pa
 #### Scenario: Cap reached
 - **GIVEN** a trace meets 60 Axelar transactions
 - **WHEN** it runs online
-- **THEN** 50 are read and the other 10 are shown as not looked up (cap)
+- **THEN** 50 are read and the other 10 are shown as not looked up (cap), saying that a new run reads the next ones
 
 #### Scenario: Untrusted memo text
 - **GIVEN** a memo's `destination_address` is not a valid address on the named chain

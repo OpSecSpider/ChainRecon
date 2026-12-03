@@ -15,7 +15,7 @@ It catches the two failure modes that matter:
 """
 from typing import Dict, List, Optional
 
-from chainrecon import chains
+from chainrecon import chains, config
 from chainrecon.fetchers import bitcoin
 
 # how far computed and reported totals may drift before we complain
@@ -124,6 +124,13 @@ def reconcile(address: str, chain: str = "btc", asset: Optional[dict] = None,
         if not ok:
             notes.append("net flow differs from the current balance; on account-based "
                          "chains gas costs explain small gaps, large ones do not")
+            cosmos = (config.KEYLESS_EVM_APIS.get(chain) or {}).get("cosmos")
+            if cosmos:
+                from chainrecon import addresses as _addrs
+                alt = _addrs.cosmos_address(me, cosmos["hrp"])
+                notes.append(f"on {chain} the same account also moves coins on the chain's Cosmos side "
+                             f"(IBC transfers, bank sends), which the EVM explorer does not list; look up "
+                             f"{alt} at {cosmos['explorer'].format(alt)}")
 
     failed = [c for c in checks if not c[3]]
     strong = ref_in is not None or ref_out is not None   # gross totals from the chain

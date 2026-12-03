@@ -31,7 +31,7 @@ Not in scope: Axelarscan's API (it links both legs but is a new host; a later ch
 
 Affected: every command with `--chain` (new value), `chains`, web picker, `update-labels` summary, `trace`/`crosschain` (Axelar lines, one more chain searched). No output format changes for other chains.
 
-**New network host:** explorer.xrplevm.org (analysis, XRPL EVM only; receives the address and query parameters, no key). xrplcluster.com and the Etherscan-compatible hosts get one extra read per Axelar transaction met.
+**New network hosts:** explorer.xrplevm.org (analysis, XRPL EVM history; receives the address and query parameters, no key) and rpc.xrplevm.org (XRPL EVM balance by `eth_getBalance`; receives the address). The Etherscan-compatible hosts get one extra read per Axelar transaction met; xrplcluster.com only for XRPL payments to Axelar from histories stored before this change (memos are kept from the history read).
 **No new API key, no new dependency.** Store version +1 (new `axelar_links` table only; no history is read again).
 **Caps:** Axelar reads count against a per-command cap like THORChain's lookups.
 
