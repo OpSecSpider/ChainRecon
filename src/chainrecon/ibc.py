@@ -446,9 +446,80 @@ def status(address: str, chain: str) -> Optional[Dict]:
     if not chains.USE_STORE:
         return None
     try:
-        return store.cosmos_read_get(chain, me)
+        st = store.cosmos_read_get(chain, me)
+        if st is not None:
+            st["blocks"] = store.cosmos_block_read_get(chain, me)
+        return st
     except Exception:
         return None
+
+
+def open_pending(st: Optional[Dict]) -> int:
+    """Moves that settle without a transaction and are not shown as rows: none when the
+    block events were read, since those payouts are rows then (add-xrpl-evm-block-payouts
+    decision 5)."""
+    if not st:
+        return 0
+    if ((st.get("blocks") or {}).get("state")) == "read":
+        return 0
+    return int(st.get("pending") or 0)
+
+
+def _read_blocks(me: str, chain: str) -> Tuple[List[Dict], Dict]:
+    """Every stored block of the account, plus those newly read, and the block read's
+    status {state: read|cut|failed|offline, new, left, unavailable, error}. The search is
+    asked in full each time; only heights not stored are read (decision 4)."""
+    from chainrecon import chains, store
+    from chainrecon.fetchers import cosmos
+    cfg = settings(chain)
+    stored: List[Dict] = []
+    record = None
+    if chains.USE_STORE:
+        try:
+            stored = store.cosmos_blocks_load(chain, me)
+            record = store.cosmos_block_read_get(chain, me)
+        except Exception:
+            stored, record = [], None
+    if chains.OFFLINE or not cosmos.rpc_url(chain):
+        st = dict(record or {}, state=(record or {}).get("state") or "offline", stored=len(stored))
+        return stored, st
+    have = {b["height"] for b in stored}
+    try:
+        found, sinfo = cosmos.account_blocks(chain, addresses.cosmos_address(me, cfg["hrp"]), 0, cosmos.BLOCK_PAGES)
+    except cosmos.CosmosError as e:
+        st = {"state": "failed", "error": str(e)[:300], "stored": len(stored)}
+        if chains.USE_STORE:
+            try:
+                store.cosmos_block_read_put(chain, me, "failed", {"error": st["error"]})
+            except Exception:
+                pass
+        return stored, st
+    todo = [b for b in found if b["height"] not in have]
+    new: List[Dict] = []
+    unavailable, error = 0, None
+    for b in todo[:cosmos.MAX_BLOCKS]:
+        try:
+            evs = cosmos.block_events(chain, b["height"])
+        except cosmos.BlockUnavailable:
+            unavailable += 1
+            continue
+        except cosmos.CosmosError as e:
+            error = str(e)[:300]
+            break
+        new.append(parse_block(evs, b["height"], b.get("time") or "", me, chain))
+    left = len(todo) - len(new) - unavailable
+    state = "failed" if error else ("cut" if left or unavailable or sinfo.get("cut") else "read")
+    st = {"state": state, "new": len(new), "left": left, "unavailable": unavailable,
+          "search_cut": bool(sinfo.get("cut")), "stored": len(stored)}
+    if error:
+        st["error"] = error
+    if chains.USE_STORE:
+        try:
+            store.cosmos_blocks_put(chain, me, new)
+            store.cosmos_block_read_put(chain, me, state, {k: v for k, v in st.items() if k != "stored"})
+        except Exception:
+            pass
+    return sorted(new + stored, key=lambda i: i["height"], reverse=True), st
 
 
 def _flat(infos: List[Dict]) -> List[Dict]:
@@ -472,23 +543,25 @@ def read(address: str, chain: str) -> Tuple[List[Dict], Dict]:
             stored = []
     pending = sum(int(i.get("pending") or 0) for i in stored)
     pending_value = sum(float(i.get("pending_value") or 0) for i in stored)
+    blocks, bst = _read_blocks(me, chain)
     if chains.OFFLINE:
-        st = {"state": "offline", "pending": pending, "pending_value": pending_value, "stored": len(stored)}
+        st = {"state": "offline", "pending": pending, "pending_value": pending_value, "stored": len(stored),
+              "blocks": bst}
         _STATUS[(chain, me)] = st
-        return _flat(stored), st
+        return _flat(stored + blocks), st
     try:
         txs, info = cosmos.account_txs(chain, addresses.cosmos_address(me, cfg["hrp"]),
                                        known={i["hash"] for i in stored}, pages=cosmos.MAX_PAGES)
     except cosmos.CosmosError as e:
         st = {"state": "failed", "error": str(e)[:300], "pending": pending, "pending_value": pending_value,
-              "stored": len(stored)}
+              "stored": len(stored), "blocks": bst}
         _STATUS[(chain, me)] = st
         if chains.USE_STORE:
             try:
                 store.cosmos_read_put(chain, me, "failed", {"error": st["error"]})
             except Exception:
                 pass
-        return _flat(stored), st
+        return _flat(stored + blocks), st
     new = []
     unknown = 0
     for t in txs:
@@ -502,7 +575,7 @@ def read(address: str, chain: str) -> Tuple[List[Dict], Dict]:
     pending_value += sum(i["pending_value"] for i in new)
     state = "cut" if info.get("cut") else "read"
     st = {"state": state, "pending": pending, "pending_value": pending_value, "pages": info.get("pages", 0), "new": len(new),
-          "stored": len(stored), "unknown": unknown}
+          "stored": len(stored), "unknown": unknown, "blocks": bst}
     _STATUS[(chain, me)] = st
     if chains.USE_STORE:
         try:
@@ -512,7 +585,7 @@ def read(address: str, chain: str) -> Tuple[List[Dict], Dict]:
         except Exception:
             pass
     seen = {i["hash"] for i in new}
-    return _flat(new + [i for i in stored if i["hash"] not in seen]), st
+    return _flat(new + [i for i in stored if i["hash"] not in seen] + blocks), st
 
 
 def history_rows(address: str, chain: str, tokens: bool = False) -> List[Dict]:

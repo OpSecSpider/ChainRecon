@@ -19730,7 +19730,7 @@ try:
     tabs303 = {r[0] for r in c303.execute("SELECT name FROM sqlite_master WHERE name LIKE 'cosmos_%'")}
     c303.close()
     check("v25 → v26: Cosmos tables added; XRPL EVM fetch records dropped so the next read takes the Cosmos side in",
-          v303 >= 26 and left303 == ["eth"] and tabs303 == {"cosmos_txs", "cosmos_reads"}, repr((v303, left303, tabs303)))
+          v303 >= 26 and left303 == ["eth"] and {"cosmos_txs", "cosmos_reads"} <= tabs303, repr((v303, left303, tabs303)))
 finally:
     (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, cos301.account_txs, cos301.channel_chain,
      es303.get_txs, es303.get_internal_txs, es303.get_token_txs, ch303._axelar.mark_coin_rows) = real303
@@ -19905,7 +19905,7 @@ try:
               c305.execute("SELECT COUNT(*) FROM fetched").fetchone()[0])
     c305.close()
     check("v26 → v27: Cosmos-side rows, reads and XRPL EVM fetch records dropped; EVM rows kept",
-          got305 == (27, ["0x37e2"], 0, 0, 0), repr(got305))
+          got305[0] >= 27 and got305[1:] == (["0x37e2"], 0, 0, 0), repr(got305))
 finally:
     (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance) = real305
     ibc302._STATUS.clear()
@@ -20015,6 +20015,114 @@ check("the same refund twice in one block stays two rows (block:9, block:9#2); a
 check("block hashes recognised; Cosmos tx hashes and EVM hashes are not block hashes",
       ibc306.is_block_hash("block:9#2") and ibc306.block_height("block:9#2") == 9
       and not ibc306.is_block_hash("3C6F" * 16) and not ibc306.is_block_hash("block:x") and not ibc306.is_block_hash("0xab"))
+
+section("307. XRPL EVM block events stored: full search each run, new heights only, offline; store v28 (add-xrpl-evm-block-payouts 1.2)")
+import sqlite3 as sqlite307
+from chainrecon import store as store307, chains as ch307
+SRCH307 = [{"height": int(b["block"]["header"]["height"]), "time": b["block"]["header"]["time"]}
+           for b in srch306["result"]["blocks"]]
+FOUND307, ASKED307, GONE307 = list(SRCH307), [], set()
+
+
+def blocks307(chain, addr, stop_height=0, pages=5):
+    ASKED307.append(("search", addr, stop_height))
+    return list(FOUND307), {"pages": 1, "cut": False}
+
+
+def events307(chain, height):
+    ASKED307.append(("block", height))
+    if height in GONE307:
+        raise cos301.BlockUnavailable(f"cosmos-rpc.xrplevm.org: height {height} is not available")
+    if height == 8796368:
+        return res306[8796368]["result"]["finalize_block_events"]
+    return [{"type": "transfer", "attributes": [{"key": "recipient", "value": E306}, {"key": "sender", "value": GOV306},
+             {"key": "amount", "value": "500000000000000000000axrp"}]}]
+
+
+real307 = (store307.DB_PATH, ch307.USE_STORE, ch307.OFFLINE, cos301.account_blocks, cos301.block_events, cos301.MAX_BLOCKS)
+dir307 = P301(tempfile301.mkdtemp())
+try:
+    store307.DB_PATH = dir307 / "transfers.sqlite"
+    ch307.USE_STORE, ch307.OFFLINE = True, False
+    cos301.account_blocks, cos301.block_events = blocks307, events307
+    ibc306._STATUS.clear()
+    rows307, st307 = ibc306.read(ME306, "xrplevm")
+    brows307 = [r for r in rows307 if ibc306.is_block_hash(r["hash"])]
+    check("first read: the search is asked in full (no stop height) and all 38 blocks are read",
+          ASKED307[0] == ("search", E306, 0) and len([a for a in ASKED307 if a[0] == "block"]) == 38
+          and st307["blocks"]["state"] == "read" and st307["blocks"]["new"] == 38, repr(st307))
+    check("… each block a gov-deposit row to the account; block 8796368 is 1000 XRP",
+          len(brows307) == 38 and all(r.get("kind") == "gov-deposit" and r["to"] == ME306 for r in brows307)
+          and [r["value"] for r in brows307 if r["hash"] == "block:8796368"] == [1000.0])
+    c307 = sqlite307.connect(store307.DB_PATH)
+    got307 = (c307.execute("SELECT COUNT(*) FROM cosmos_blocks").fetchone()[0],
+              c307.execute("SELECT state FROM cosmos_block_reads").fetchall())
+    c307.close()
+    check("blocks and the read's state are stored", got307 == (38, [("read",)]), repr(got307))
+    ASKED307.clear()
+    FOUND307[:] = [{"height": 8899000, "time": "2026-12-04T00:00:00Z"}] + SRCH307[:20]   # the shorter node
+    ibc306._STATUS.clear()
+    rows307, st307 = ibc306.read(ME306, "xrplevm")
+    check("next run: the search is asked again, only the new block is read, blocks the shorter answer lacks stay",
+          [a for a in ASKED307 if a[0] == "block"] == [("block", 8899000)] and ("search", E306, 0) in ASKED307
+          and len([r for r in rows307 if ibc306.is_block_hash(r["hash"])]) == 39, repr(ASKED307))
+    ASKED307.clear()
+    ch307.OFFLINE = True
+    ibc306._STATUS.clear()
+    rows307, st307 = ibc306.read(ME306, "xrplevm")
+    check("offline: stored blocks used, the RPC not asked, the stored state kept",
+          ASKED307 == [] and len([r for r in rows307 if ibc306.is_block_hash(r["hash"])]) == 39
+          and st307["blocks"]["state"] == "read", repr(st307))
+    ch307.OFFLINE = False
+
+    ME307 = "0x" + "ab" * 20
+    FOUND307[:] = [{"height": 100 + i, "time": ""} for i in range(5)]
+    GONE307.update({101})
+    cos301.MAX_BLOCKS = 3
+    ASKED307.clear()
+    ibc306._STATUS.clear()
+    _, st307 = ibc306.read(ME307, "xrplevm")
+    check("cap and unavailable blocks: 3 asked (one unavailable), 2 left; the read is cut, not stored as read",
+          st307["blocks"]["state"] == "cut" and st307["blocks"]["left"] == 2 and st307["blocks"]["unavailable"] == 1
+          and st307["blocks"]["new"] == 2, repr(st307["blocks"]))
+    c307 = sqlite307.connect(store307.DB_PATH)
+    hs307 = [r[0] for r in c307.execute("SELECT height FROM cosmos_blocks WHERE address=? ORDER BY height DESC", (ME307,))]
+    c307.close()
+    check("… the unavailable block is not stored, so the next run asks it again", 101 not in hs307 and len(hs307) == 2, repr(hs307))
+    GONE307.clear()
+    cos301.MAX_BLOCKS = 100
+    ibc306._STATUS.clear()
+    _, st307 = ibc306.read(ME307, "xrplevm")
+    check("… and the next run reads the rest", st307["blocks"]["state"] == "read" and st307["blocks"]["new"] == 3, repr(st307["blocks"]))
+
+    def fail307(chain, addr, stop_height=0, pages=5):
+        raise cos301.CosmosError("cosmos-rpc.xrplevm.org answered HTTP 502")
+    cos301.account_blocks = fail307
+    ibc306._STATUS.clear()
+    rows307, st307 = ibc306.read(ME306, "xrplevm")
+    check("a failed search: state failed with the host named, stored rows still returned",
+          st307["blocks"]["state"] == "failed" and "cosmos-rpc.xrplevm.org" in st307["blocks"]["error"]
+          and len([r for r in rows307 if ibc306.is_block_hash(r["hash"])]) == 39, repr(st307["blocks"]))
+
+    old307 = dir307 / "old.sqlite"
+    store307.DB_PATH = old307
+    store307._conn().close()
+    c307 = sqlite307.connect(old307)
+    c307.execute("DROP TABLE cosmos_blocks"); c307.execute("DROP TABLE cosmos_block_reads")
+    c307.execute("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value) VALUES ('a','xrplevm','3C6F63CC',?,?,4.9)", ("0x1", ME306))
+    c307.execute("INSERT INTO cosmos_txs(chain,address,tx_hash,height,payload,fetched_at) VALUES ('xrplevm',?,'3C6F63CC',1,'{}',1)", (ME306,))
+    c307.execute("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES ('xrplevm',?,'',1,1,1)", (ME306,))
+    c307.execute("PRAGMA user_version=27"); c307.commit(); c307.close()
+    store307._conn().close()
+    c307 = sqlite307.connect(old307)
+    got307 = (c307.execute("PRAGMA user_version").fetchone()[0], c307.execute("SELECT COUNT(*) FROM transfers").fetchone()[0],
+              c307.execute("SELECT COUNT(*) FROM cosmos_txs").fetchone()[0], c307.execute("SELECT COUNT(*) FROM fetched").fetchone()[0],
+              c307.execute("SELECT COUNT(*) FROM cosmos_blocks").fetchone()[0])
+    c307.close()
+    check("v27 → v28: block tables added, every stored row kept", got307 == (28, 1, 1, 1, 0), repr(got307))
+finally:
+    (store307.DB_PATH, ch307.USE_STORE, ch307.OFFLINE, cos301.account_blocks, cos301.block_events, cos301.MAX_BLOCKS) = real307
+    ibc306._STATUS.clear()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

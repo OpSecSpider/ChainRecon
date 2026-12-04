@@ -176,6 +176,25 @@ def _conn() -> sqlite3.Connection:
             fetched_at INTEGER,
             PRIMARY KEY (chain, address)
         ) WITHOUT ROWID;
+        -- XRPL EVM block events (add-xrpl-evm-block-payouts, version 28): the rows one
+        -- block's end events give one account (JSON, an empty list too, so a block is
+        -- read once); cosmos_block_reads says how the last block read went
+        CREATE TABLE IF NOT EXISTS cosmos_blocks (
+            chain      TEXT NOT NULL,
+            address    TEXT NOT NULL,
+            height     INTEGER NOT NULL,
+            payload    TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, address, height)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS cosmos_block_reads (
+            chain      TEXT NOT NULL,
+            address    TEXT NOT NULL,
+            state      TEXT NOT NULL,          -- read | cut | failed
+            detail     TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, address)
+        ) WITHOUT ROWID;
 
         -- heuristic address clusters (spec address-clusters): never labels, kept so a
         -- cluster is grown from where it stopped instead of recomputed
@@ -451,6 +470,11 @@ def _conn() -> sqlite3.Connection:
         c.execute("DELETE FROM transfers WHERE chain='xrplevm' AND tx_hash NOT LIKE '0x%'")
         c.execute("DELETE FROM fetched WHERE chain='xrplevm'")
         c.execute("PRAGMA user_version=27")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 28:
+        # block events (add-xrpl-evm-block-payouts decision 7): new tables only; an
+        # address without a block read gets one on its next online run
+        c.execute("PRAGMA user_version=28")
         c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
@@ -1471,6 +1495,76 @@ def cosmos_read_put(chain: str, address: str, state: str, detail: Optional[Dict[
         c.commit()
     finally:
         c.close()
+
+
+def cosmos_blocks_put(chain: str, address: str, infos: List[Dict[str, Any]]) -> int:
+    """Store parsed blocks of one account ({height, rows}); a block without rows too."""
+    now = int(time.time())
+    vals = []
+    for i in infos:
+        payload = json.dumps({"rows": i.get("rows") or []}, separators=(",", ":"))
+        if len(payload.encode("utf-8")) <= COSMOS_PAYLOAD_MAX and i.get("height"):
+            vals.append((chain, address, int(i["height"]), payload, now))
+    c = _conn()
+    try:
+        c.executemany("INSERT OR REPLACE INTO cosmos_blocks(chain,address,height,payload,fetched_at) "
+                      "VALUES (?,?,?,?,?)", vals)
+        c.commit()
+    finally:
+        c.close()
+    return len(vals)
+
+
+def cosmos_blocks_load(chain: str, address: str) -> List[Dict[str, Any]]:
+    """Stored blocks of one account, newest first ({hash, height, rows})."""
+    try:
+        c = _conn()
+        try:
+            got = c.execute("SELECT height, payload FROM cosmos_blocks WHERE chain=? AND address=? "
+                            "ORDER BY height DESC", (chain, address)).fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return []
+    out = []
+    for height, payload in got:
+        try:
+            p = json.loads(payload or "{}")
+        except ValueError:
+            continue
+        out.append({"hash": f"block:{height}", "height": height, "rows": p.get("rows") or []})
+    return out
+
+
+def cosmos_block_read_put(chain: str, address: str, state: str, detail: Optional[Dict[str, Any]] = None) -> None:
+    c = _conn()
+    try:
+        c.execute("INSERT OR REPLACE INTO cosmos_block_reads(chain,address,state,detail,fetched_at) "
+                  "VALUES (?,?,?,?,?)",
+                  (chain, address, state, json.dumps(detail or {}, separators=(",", ":")), int(time.time())))
+        c.commit()
+    finally:
+        c.close()
+
+
+def cosmos_block_read_get(chain: str, address: str) -> Optional[Dict[str, Any]]:
+    """How the last block-event read of an account went: {state, fetched_at, …detail}."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT state, detail, fetched_at FROM cosmos_block_reads WHERE chain=? AND address=?",
+                            (chain, address)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        d = json.loads(row[1] or "{}")
+    except ValueError:
+        d = {}
+    return dict(d, state=row[0], fetched_at=row[2])
 
 
 def cosmos_read_get(chain: str, address: str) -> Optional[Dict[str, Any]]:

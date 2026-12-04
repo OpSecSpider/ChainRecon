@@ -3,7 +3,7 @@
 ## 1. Reading block events
 
 - [x] 1.1 `config.py` RPC host; `ibc.py`: `block_search` by recipient and sender (desc, 100 per page, 5 pages), `block_results` for new heights (cap 100, 2 req/s), parse of end-block `transfer` events into rows with kind by module account, row ids and `block:<height>` hashes (decisions 1–3). Verify: selftest with recorded answers — block 8796368 gives a 1000 XRP `gov-deposit` row from the governance module to 0x1552…bf39; block 3611758 gives no row (`poa`); a failing `block_results` gives no row and is not stored.
-- [ ] 1.2 `store.py` v28: `cosmos_blocks`, `cosmos_block_reads`; full search each run, `block_results` only for heights not stored, `--offline` from the store (decision 4, 7). Verify: selftest — second run asks the search again and no `block_results` for stored heights; a block missing from one answer but stored stays; offline does not contact the RPC; upgrade from v27 keeps every row.
+- [x] 1.2 `store.py` v28: `cosmos_blocks`, `cosmos_block_reads`; full search each run, `block_results` only for heights not stored, `--offline` from the store (decision 4, 7). Verify: selftest — second run asks the search again and no `block_results` for stored heights; a block missing from one answer but stored stays; offline does not contact the RPC; upgrade from v27 keeps every row.
 
 ## 2. Into the history
 
