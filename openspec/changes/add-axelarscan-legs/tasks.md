@@ -11,7 +11,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 Live check: `trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp`, `trace 0x16A4E49030E2D07D1D58590533651b761841f316 --chain xrplevm`, `trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp --direction in`; then the same with `--offline`. Verify: lines and request counts in HANDOFF.md.
+- [x] 3.1 Live check: `trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp`, `trace 0x16A4E49030E2D07D1D58590533651b761841f316 --chain xrplevm`, `trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp --direction in`; then the same with `--offline`. Verify: lines and request counts in HANDOFF.md.
 - [ ] 3.2 Docs: `README.md` (Axelar section, roadmap line removed), `openspec/docs/architecture.md` (host, store v29), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: host, what is sent, cap and what stays unread named.
 - [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-axelarscan-legs --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 

@@ -851,9 +851,19 @@ def scan_group(g: Dict, chain: str):
                  "failed": "not looked up (api.axelarscan.io could not be asked)"}
         parts = [f"{count[k]} {words[k]}" for k in words if count.get(k)]
         asked = n - count.get("offline", 0) - count.get("cap", 0) - count.get("failed", 0)
-        lines = [f"Axelarscan: {asked} of {n} looked up — " + ", ".join(parts)
-                 + (f"; {differ} name another address than the chain data" if differ else "")]
+        arrived = [r for _h, r, _s in looked if r and r.get("state") == STATE_ARRIVED]
+        toks = {r.get("token") for r in arrived}
+        if arrived and len(toks) == 1 and all(isinstance(r.get("amount"), (int, float)) for r in arrived):
+            parts[0] += f" ({_num(sum(r['amount'] for r in arrived))} {toks.pop()})" \
+                if parts and parts[0].endswith("arrived") else ""
         senders = {(r.get("src_chain"), r.get("src_address")) for _h, r, _s in looked if r}
+        named = ""
+        if g.get("kind") in ("in", "payout") and senders:
+            shown = sorted(senders, key=str)[:3]
+            named = "; sent by " + ", ".join(f"{a or '?'} on {chain_name(c, '')}" for c, a in shown) + \
+                (f" and {len(senders) - 3} more" if len(senders) > 3 else "")
+        lines = [f"Axelarscan: {asked} of {n} looked up — " + ", ".join(parts) + named
+                 + (f"; {differ} name another address than the chain data" if differ else "")]
         if g.get("kind") == "payout":
             for c, a in sorted(senders, key=str):
                 if valid_on(a or "", c):

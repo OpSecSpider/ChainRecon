@@ -20561,9 +20561,19 @@ try:
     ax311.reset(scan_cap=2)
     lines311, follow311, sum311 = ax311.scan_group(g311, "xrp")
     check("a group of 3 with a cap of 2: newest looked up first, counts per state, the rest at the cap",
-          lines311 == ["Axelarscan: 2 of 3 looked up — 1 arrived, 1 not found, 1 not looked up "
+          lines311 == ["Axelarscan: 2 of 3 looked up — 1 arrived (11.8 XRP), 1 not found, 1 not looked up "
                        "(cap of 50; a new run looks up the next ones)"] and sum311 == {"counts": {"arrived": 1, "notfound": 1, "cap": 1}, "of": 3},
           repr((lines311, sum311)))
+    gp311 = {"kind": "payout", "chain": "xrp", "dst_chain": "xrp", "dst_address": PAYEE299, "token": "XRP",
+             "amount": 0.002, "count": 2, "hashes": [H_PAY309, "DD" * 32]}
+    store311.DB_PATH = dir311 / "sixth.sqlite"
+    ax311.reset()
+    linesp311, followp311, _ = ax311.scan_group(gp311, "xrp")
+    check("a group of payouts: the senders Axelarscan names are in the line and give the command",
+          linesp311 == ["Axelarscan: 2 of 2 looked up — 1 arrived (0.001 XRP), 1 not found; "
+                        "sent by 0x16a4e49030e2d07d1d58590533651b761841f316 on XRPL EVM"]
+          and followp311 == ["chainrecon trace 0x16a4e49030e2d07d1d58590533651b761841f316 --chain xrplevm --direction in"],
+          repr((linesp311, followp311)))
 finally:
     (store311.DB_PATH, ch311.USE_STORE, ch311.OFFLINE, prices311.native_price, xrpl311.rpc, es311.get_tx,
      ax311._offline, as311.search) = real311
