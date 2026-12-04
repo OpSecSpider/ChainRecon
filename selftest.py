@@ -19468,6 +19468,115 @@ try:
 finally:
     http301.requests.get, http301.time.sleep, cfg301.CACHE_DB, http301.FRESH = state301
 
+section("302. XRPL EVM Cosmos side: transactions as history rows (add-xrpl-evm-cosmos-side 1.2)")
+from chainrecon import ibc as ibc302
+F302 = F301
+ME302 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+OSMO302 = "osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pl"
+
+
+def fx302(name):
+    return json301.loads((F302 / name).read_text(encoding="utf-8"))
+
+
+sent302 = [ibc302.parse(t, ME302, "xrplevm") for t in fx302("sent-ethm16tmy.json")["tx_responses"]]
+rows302 = [r for i in sent302 for r in i["rows"]]
+out302 = sorted(r["value"] for r in rows302 if r.get("ibc"))
+fee302 = [r for r in rows302 if r.get("kind") == "fee"]
+check("the two live IBC transfers of ethm16tmy… are 4.23495 and 11.737 XRP to osmo102vq…w7pl over channel-3",
+      out302 == [4.23495, 11.737] and all(r["to"] == OSMO302 and r["from"] == ME302 and r["symbol"] == "XRP"
+                                          and r["ibc"]["channel"] == "channel-3" and r["ibc"]["dst_channel"] == "channel-104325"
+                                          and r["ibc"]["dir"] == "out" for r in rows302 if r.get("ibc")), repr(rows302))
+check("… each with a fee of 0.063 XRP to the fee collector, kind fee",
+      len(fee302) == 2 and all(abs(r["value"] - 0.063) < 1e-12 and r["to"] == ibc302.FEE_COLLECTOR for r in fee302)
+      and addr301.cosmos_address(ibc302.FEE_COLLECTOR) == "ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl")
+check("rows carry the Cosmos hash, block height and time",
+      {r["hash"] for r in rows302} == {"E87BE63C6615BD09" + sent302[1]["hash"][16:], sent302[0]["hash"]}
+      and all(ibc302.is_cosmos_hash(r["hash"]) and r["block"] > 8_800_000 and r["timestamp"] > 1_790_000_000 for r in rows302))
+check("the two Axelar arrivals (4.29995 + 11.8 XRP) less the two transfers and two fees leave 0.002 XRP — the chain's balance",
+      abs(4.29995 + 11.8 - sum(r["value"] for r in rows302) - 0.002) < 1e-9)
+recv302 = [ibc302.parse(t, ME302, "xrplevm") for t in fx302("recv-ethm16tmy.json")["tx_responses"]]
+check("transactions made only of MsgEthereumTx give no row (the explorer has them)",
+      recv302 and all(i["skipped"] == "evm" and not i["rows"] for i in recv302))
+check("the escrow of channel-3 is derived from its name (ICS-20) and matches the chain's",
+      addr301.cosmos_address(ibc302.escrow("channel-3")) == "ethm1krtrt5dvhnw5j46ljgah7q5f9pm3vvakcd053p")
+ME302b = addr301.evm_from_cosmos("ethm1zkw5y8uycwp8w0hfgcpqxtq36q6tslhxq6ld28")
+in302 = ibc302.parse(fx302("ibc-in-9F59204A.json"), ME302b, "xrplevm")["rows"]
+check("an incoming transfer (tx 9F59204A…): 20.015… XRP coming home from an osmo1 sender, no fee row (the relayer paid it)",
+      len(in302) == 1 and in302[0]["from"] == "osmo1m8wg4vxkefhs374qxmmqpyusgz289wmulex5qdwpfx7jnrxzer5s9cv83q"
+      and in302[0]["to"] == ME302b and abs(in302[0]["value"] - 20.015055058183797) < 1e-9 and "contract" not in in302[0]
+      and in302[0]["ibc"]["dir"] == "in" and in302[0]["ibc"]["channel"] == "channel-3", repr(in302))
+check("… and nothing for an account the packet does not pay",
+      ibc302.parse(fx302("ibc-in-9F59204A.json"), ME302, "xrplevm")["rows"] == [])
+ME302c = addr301.evm_from_cosmos("ethm1jrdepstppxs75np3v22kjjuzywwsuql3wts2ga")
+ref302 = ibc302.parse(fx302("ibc-timeout-83774D57.json"), ME302c, "xrplevm")["rows"]
+check("a timed-out transfer's refund comes back from the channel's escrow, marked as a refund",
+      len(ref302) == 1 and ref302[0]["from"] == ibc302.escrow("channel-3") and ref302[0]["to"] == ME302c
+      and abs(ref302[0]["value"] - 0.411025588872876084) < 1e-12 and ref302[0]["ibc"]["dir"] == "refund"
+      and ref302[0]["ibc"]["why"] == "timeout" and ref302[0]["ibc"]["sequence"] == "853", repr(ref302))
+snd302 = fx302("send-latest.json")
+A302 = addr301.evm_from_cosmos("ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l")
+B302 = addr301.evm_from_cosmos("ethm1u0f7l86ecrwgfxkwnhhygm6s282ejsfsnylnuz")
+s302 = ibc302.parse(snd302, A302, "xrplevm")["rows"]
+r302 = ibc302.parse(snd302, B302, "xrplevm")["rows"]
+check("a bank send is a plain row between two 0x spellings; the sender also pays the fee",
+      [(r["from"], r["to"], r.get("kind")) for r in s302] == [(A302, ibc302.FEE_COLLECTOR, "fee"), (A302, B302, None)]
+      and abs(s302[1]["value"] - 12.772254669295795) < 1e-9 and not s302[1].get("ibc")
+      and [(r["from"], r["to"]) for r in r302] == [(A302, B302)], repr(s302))
+
+
+def tx302(msg_types, events, code=0):
+    return {"txhash": "AB" * 32, "height": "100", "timestamp": "2026-12-03T00:00:00Z", "code": code,
+            "tx": {"body": {"messages": [{"@type": t} for t in msg_types]}}, "events": events}
+
+
+def ev302(typ, idx=None, **kv):
+    attrs = [{"key": k, "value": v} for k, v in kv.items()]
+    if idx is not None:
+        attrs.append({"key": "msg_index", "value": str(idx)})
+    return {"type": typ, "attributes": attrs}
+
+
+C302 = "ethm1u0f7l86ecrwgfxkwnhhygm6s282ejsfsnylnuz"
+ME302e = "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l"
+multi302 = tx302(["/cosmos.bank.v1beta1.MsgMultiSend"], [
+    ev302("message", 0, action="/cosmos.bank.v1beta1.MsgMultiSend", sender=ME302e),
+    ev302("transfer", 0, recipient=C302, sender=ME302e, amount="1000000000000000000axrp"),
+    ev302("transfer", 0, recipient=ME301, sender=ME302e, amount="2000000000000000000axrp,5ibc/" + "CD" * 32)])
+m302 = ibc302.parse(multi302, A302, "xrplevm")["rows"]
+check("a multi-send gives one row per receiver; another denom is a token row under its denom, unpriced (raw units)",
+      [(r["to"], r["value"], r.get("contract")) for r in m302]
+      == [(B302, 1.0, None), (ME302, 2.0, None), (ME302, 5.0, "ibc/" + "CD" * 32)]
+      and m302[2]["symbol"] == "IBC", repr(m302))
+stake302 = tx302(["/cosmos.staking.v1beta1.MsgDelegate"], [
+    ev302("message", 0, action="/cosmos.staking.v1beta1.MsgDelegate", sender=ME302e),
+    ev302("delegate", 0, delegator=ME302e, amount="1000axrp")])
+st302 = ibc302.parse(stake302, A302, "xrplevm")
+check("a delegation gives no row and is counted as a staking move", st302["rows"] == [] and st302["staking"] == 1)
+fail302 = tx302(["/cosmos.bank.v1beta1.MsgSend"], [
+    ev302("transfer", None, recipient="ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl", sender=ME302e, amount="5axrp")], code=5)
+f302 = ibc302.parse(fail302, A302, "xrplevm")["rows"]
+check("a failed transaction keeps only its fee", [r.get("kind") for r in f302] == ["fee"])
+bad302 = tx302(["/ibc.applications.transfer.v1.MsgTransfer"], [
+    ev302("message", 0, action="/ibc.applications.transfer.v1.MsgTransfer", sender=ME302e),
+    ev302("ibc_transfer", 0, sender=ME302e, receiver="<script>osmo1", denom="axrp", amount="1000000000000000000"),
+    ev302("send_packet", 0, packet_src_channel="channel-3", packet_dst_channel="channel-104325", packet_sequence="9")])
+b302 = ibc302.parse(bad302, A302, "xrplevm")["rows"]
+check("an IBC receiver that is not a bech32 address is not shown", len(b302) == 1 and b302[0]["to"] == ibc302.UNREADABLE)
+check("a foreign token's voucher denom is SHA-256 of its path (IBC); this chain's XRP stays axrp",
+      ibc302.local_denom("transfer/channel-2/uatom") == "ibc/" + __import__("hashlib").sha256(b"transfer/channel-2/uatom").hexdigest().upper()
+      and ibc302.local_denom("axrp") == "axrp")
+QUEUE301[:] = []
+saved302 = (cos301.channel_chain,)
+try:
+    cos301.channel_chain = lambda chain, ch: {"channel-3": "osmosis-1"}.get(ch)
+    ann302 = ibc302.annotate({"rows": [dict(r, ibc=dict(r["ibc"])) for r in rows302 if r.get("ibc")]}, "xrplevm")
+    check("the counterparty chain id is filled from the channel and named in words",
+          all(r["ibc"]["chain_id"] == "osmosis-1" for r in ann302["rows"])
+          and ibc302.chain_name("osmosis-1") == "Osmosis (osmosis-1)" and ibc302.chain_name("foo-1") == "foo-1")
+finally:
+    (cos301.channel_chain,) = saved302
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

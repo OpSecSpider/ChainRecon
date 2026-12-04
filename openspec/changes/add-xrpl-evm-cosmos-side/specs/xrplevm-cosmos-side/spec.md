@@ -5,7 +5,7 @@ For an XRPL EVM address ChainRecon SHALL read the Cosmos transactions sent by or
 
 #### Scenario: Balance explained
 - **WHEN** the user runs `chainrecon verify 0xD2F641d990a132f5c20a0beacdd989c4a7030e14 --chain xrplevm`
-- **THEN** the history holds the 11.8 XRP Axelar arrival, two IBC transfers out of 4.23495 and 11.737 XRP and two fees of 0.063 XRP, and the sum matches the chain's balance without the note to look up the `ethm1…` account
+- **THEN** the history holds the two Axelar arrivals of 4.29995 and 11.8 XRP, two IBC transfers out of 4.23495 and 11.737 XRP and two fees of 0.063 XRP, and the sum matches the chain's balance without the note to look up the `ethm1…` account
 
 #### Scenario: EVM transactions not doubled
 - **WHEN** the Cosmos query returns a transaction whose only message is `MsgEthereumTx`

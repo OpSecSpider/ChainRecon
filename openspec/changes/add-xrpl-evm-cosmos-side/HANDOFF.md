@@ -11,3 +11,7 @@ Owner said "Так, починай" 2026-12-03.
 ## 1.1 (2026-12-03)
 
 `fetchers/cosmos.py`: tx search (two queries, `limit=100`, `page`, `total`, stop at a stored hash, 10-page cap), channel client state, open transfer channels, denom traces (30-day cache); errors name the host, never cached. `config.KEYLESS_EVM_APIS["xrplevm"]["cosmos"]` gains `rest`, `tx_explorer`, `denom` (axrp), `decimals`. `addresses.bech32_decode`, `evm_from_cosmos`. Fixtures recorded live in `tools/fixtures/cosmos/` (both queries of ethm16tmy…, IBC in 9F59204A…, timeout refund 83774D57…, a MsgSend, channels, channel-3 client state). Selftest 301, 2571/0.
+
+## 1.2 (2026-12-03)
+
+New `ibc.py`: `parse(tx, me, chain)` turns one Cosmos transaction into rows — fee (ante `transfer` to the fee collector, kind `fee`), IBC out (`ibc_transfer` + `send_packet`), IBC in (`fungible_token_packet` on `recv_packet`, denom coming home unescrowed, else its voucher), refund (`timeout_packet`/`acknowledge_packet` + `transfer` from the escrow), any other `transfer` touching the account (bank sends, multi-send); MsgEthereumTx-only txs skipped, staking/distribution/gov counted, failed txs keep only the fee; `escrow`, `module_address`, `local_denom`, `annotate` (chain id per channel), `chain_name`. Live correction: the account received two Axelar mints (4.29995 + 11.8), proposal and spec fixed. Selftest 302, 2587/0.
