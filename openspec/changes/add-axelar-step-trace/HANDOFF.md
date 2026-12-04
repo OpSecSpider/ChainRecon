@@ -35,3 +35,5 @@ Live: `/api/trace` on 0x16A4…f316, depth 2, with the CLI caps took 142 s stand
 README (Web UI: "Axelar legs on the page" paragraph; Axelar section points to it), `openspec/docs/architecture.md` (route, store-only arrows, caps per request), `ЛОКАЛЬНІ-ЗМІНИ.md`.
 
 ## 3.3 Full checks
+
+Selftest without keys 2734/0 (sections 312–315 new; 100, 102 updated), `openspec validate add-axelar-step-trace --strict` ok, `openspec validate --specs --strict` 34/34. Next: archive, merge, push on the owner's word.
