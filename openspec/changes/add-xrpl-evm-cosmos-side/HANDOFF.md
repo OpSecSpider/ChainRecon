@@ -23,3 +23,11 @@ New `ibc.py`: `parse(tx, me, chain)` turns one Cosmos transaction into rows — 
 ## 2.2 (2026-12-03)
 
 Trace: `_ibc_lines` before Axelar — IBC legs grouped per (direction, chain id, channel, token) with fees, a `link` finding (protocol `ibc`, method `ibc-event`, no follow command), the edge not followed; a node line when the Cosmos read was cut, failed or offline without rows, or staking moves were left out. Step trace: IBC rows and fee rows have no node and carry `ibc_leg` / `fee_text`, shown in the page. `verify`: the ethm1 note stays only when the Cosmos read was not complete (with the reason) or left staking out. Escrow labels from the shipped `ibc.CHANNELS` (13 channels, chain ids read 2026-12-03; design decision 5 updated), `ethm1…` spellings found by `label_key`. IBC denoms named from their trace, never priced. Reports and guidance name IBC links. Selftest 304, 2612/0.
+
+## 3.1 live check (2026-12-03)
+
+Owner store upgraded to v26.
+- 0xD2F6…0e14 (`ethm16tmy…`): `verify` CONSISTENT, computed 0.002 = chain 0.002 XRP, 6 transfers (2 Axelar mints 4.29995 + 11.8, 2 IBC out, 2 fees), no Cosmos note. `trace`: "IBC: 2 transfers: 15.9719 XRP → osmo102vq…w7pl on Osmosis (osmosis-1) over channel-3; fee 0.126 XRP", not followed. `profile`: Axelar ITS in 16.0999, osmo102vq… out 15.9719. `tokens`: no token transfers. `--offline trace` same lines from the store.
+- 0x159d…7ee6 (`ethm1zkw5y8…d28`): `trace --direction in`: "IBC: 20.0151 XRP from osmo1m8wg4…9cv83q on Osmosis (osmosis-1) over channel-3"; `verify` CONSISTENT 20.01505506 = chain.
+- 0xd255…f3af (`ethm16f2ll6…`, a staker): bank sends 177.77 XRP in 5 tx to 0xe3d3…4130, followed; trace and verify say "33 staking move(s) on the Cosmos side not counted"; verify mismatch (computed −173.18, chain 9.96) explained by those (rewards and undelegations not read — design scope). Possible follow-up: count staking rewards and unbonding as rows.
+Fix after the check: the in-direction edge says "funds came to XRPL EVM's Cosmos side from another chain"; the legend names IBC. Selftest 2612/0.

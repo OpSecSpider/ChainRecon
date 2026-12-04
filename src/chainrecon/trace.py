@@ -466,8 +466,9 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
             child.add(Text(f"↳ {what}", style="cyan"))
             continue
         if _ibc_lines(child, address, to, ctx, findings):
-            child.add(Text("↳ IBC — funds left XRPL EVM's Cosmos side for another chain; not followed "
-                           "(ChainRecon does not read that chain)", style="cyan"))
+            what = ("funds left XRPL EVM's Cosmos side for another chain" if ctx.direction == "out"
+                    else "funds came to XRPL EVM's Cosmos side from another chain")
+            child.add(Text(f"↳ IBC — {what}; not followed (ChainRecon does not read that chain)", style="cyan"))
             continue
         if _axelar_lines(child, address, to, ctx, findings):
             child.add(Text("↳ Axelar — funds cross chains here; the line above names the other side; "

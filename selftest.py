@@ -19729,7 +19729,8 @@ try:
           report304._link_lines(l304[0])[0].startswith("IBC: 2 transfers: 15.9719 XRP") and "IBC" in report304._LINKS_INTRO)
     t304b = text299(trace299.build(ME302b, "xrplevm", 2, 5, direction="in")[0])
     check("trace --direction in: the IBC arrival names its osmo1 sender on Osmosis",
-          "IBC: 20.0151 XRP from osmo1m8wg4vxkefhs374qxmmqpyusgz289wmulex5qdwpfx7jnrxzer5s9cv83q on Osmosis (osmosis-1) over channel-3" in t304b,
+          "IBC: 20.0151 XRP from osmo1m8wg4vxkefhs374qxmmqpyusgz289wmulex5qdwpfx7jnrxzer5s9cv83q on Osmosis (osmosis-1) over channel-3" in t304b
+          and "funds came to XRPL EVM's Cosmos side from another chain" in t304b and "funds left" not in t304b,
           t304b[:1200])
     store303.cosmos_read_put("xrplevm", ME304, "cut", {"staking": 2})
     ibc302._STATUS.clear()
