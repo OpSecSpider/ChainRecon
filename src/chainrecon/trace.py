@@ -7,6 +7,7 @@ from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
 from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin, deadend, thorchain, chainflip, patterns
 from chainrecon import axelar
+from chainrecon import ibc
 
 
 def _outflows(address, chain, top, asset, direction="out", rest=False):
@@ -262,6 +263,18 @@ def _axelar_lines(child, address, to, ctx, findings) -> bool:
     return bool(hashes)
 
 
+def _ibc_lines(child, address, to, ctx, findings) -> bool:
+    """Under an edge to (out) or from (in) an account on another chain reached by IBC from
+    XRPL EVM's Cosmos side: the transfer's chain, channel, amount and fee (spec
+    xrplevm-cosmos-side). True when the edge is IBC's; the other chain is not read."""
+    legs = ibc.edge_legs(address, to, ctx.chain, ctx.asset, ctx.direction)
+    for g in legs:
+        child.add(Text(f"↳ {ibc.leg_text(g)}", style="magenta"))
+        if findings is not None:
+            findings.append(ibc.finding(address, ctx.chain, g, ctx.symbol))
+    return bool(legs)
+
+
 # label types whose node the trace never expands: a channel check would read their history for nothing
 _STOP_TYPES = ("exchange", "mixer", "sanctioned", "dex", "bridge")
 
@@ -435,6 +448,9 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
     cut = history_cut(address, ctx.chain, ctx.asset)
     if cut:
         node.add(Text(f"↳ {cut['note']}", style="yellow"))
+    cosmos_note = ibc.status_note(address, ctx.chain) if ctx.asset is None else None
+    if cosmos_note:
+        node.add(Text(f"↳ {cosmos_note}", style="yellow"))
     labels.enrich([to for to, _, _ in outs], ctx.chain)
     for to, val, cnt in outs:
         memos = _deposit_memos(address, to, ctx)
@@ -448,6 +464,10 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
                     "where the funds went") if cf == "channel" else \
                    "swept together with the Chainflip vault's payout — not followed"
             child.add(Text(f"↳ {what}", style="cyan"))
+            continue
+        if _ibc_lines(child, address, to, ctx, findings):
+            child.add(Text("↳ IBC — funds left XRPL EVM's Cosmos side for another chain; not followed "
+                           "(ChainRecon does not read that chain)", style="cyan"))
             continue
         if _axelar_lines(child, address, to, ctx, findings):
             child.add(Text("↳ Axelar — funds cross chains here; the line above names the other side; "

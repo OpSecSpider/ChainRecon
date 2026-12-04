@@ -19,3 +19,7 @@ New `ibc.py`: `parse(tx, me, chain)` turns one Cosmos transaction into rows — 
 ## 2.1 (2026-12-03)
 
 `store.py` v26: `cosmos_txs` (parsed rows per tx and account) and `cosmos_reads` (last read: read/cut/failed); the upgrade drops `fetched` records of `xrplevm` so the next read takes the Cosmos side in (design decision 9 updated). `ibc.read` (stored hashes stop the read, annotate, store; offline/failed keep stored rows), `history_rows`, `status`, `status_note`. `chains._evm_native` adds native Cosmos rows for a chain with a Cosmos side, `_evm_token` ("*") adds IBC denom rows. Selftest stubs `cosmos.account_txs` globally (no network); section 303; 2600/0.
+
+## 2.2 (2026-12-03)
+
+Trace: `_ibc_lines` before Axelar — IBC legs grouped per (direction, chain id, channel, token) with fees, a `link` finding (protocol `ibc`, method `ibc-event`, no follow command), the edge not followed; a node line when the Cosmos read was cut, failed or offline without rows, or staking moves were left out. Step trace: IBC rows and fee rows have no node and carry `ibc_leg` / `fee_text`, shown in the page. `verify`: the ethm1 note stays only when the Cosmos read was not complete (with the reason) or left staking out. Escrow labels from the shipped `ibc.CHANNELS` (13 channels, chain ids read 2026-12-03; design decision 5 updated), `ethm1…` spellings found by `label_key`. IBC denoms named from their trace, never priced. Reports and guidance name IBC links. Selftest 304, 2612/0.

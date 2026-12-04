@@ -514,6 +514,8 @@ def canonical(address: str, chain: str) -> str:
         return bch_cashaddr(a) or a
     if chain == "xrp":
         return xrp_split(a)[0]
+    if chain == "xrplevm" and a.lower().startswith("ethm1"):
+        return evm_from_cosmos(a) or a                 # the Cosmos spelling of the same account
     return a
 
 
@@ -527,6 +529,8 @@ def label_key(address: str) -> str:
         return ton_friendly(a) or a
     if len(a) == 47 and a.startswith("X"):            # an XRP X-address
         return xrp_split(a)[0]
+    if a.lower().startswith("ethm1"):                  # XRPL EVM's Cosmos spelling
+        return evm_from_cosmos(a) or a
     return a
 
 

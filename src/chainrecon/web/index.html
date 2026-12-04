@@ -1513,6 +1513,8 @@ function cpCell(x){
   if(!x.counterparty) return x.kind==='coinbase'?`<span class="muted">${esc(x.block_reward||'Block reward')}</span>`
     :x.kind==='dex'?`<span class="muted">${esc(x.dex_trade||'DEX trade')}</span>`
     :x.kind==='script'?`<span class="muted">${esc(x.script_output||'Output without an address')}</span>`
+    :x.kind==='fee'?`<span class="muted">${esc(x.fee_text||'Fee')}</span>`
+    :x.ibc_leg?`<span class="muted">${esc(x.ibc_leg)}</span>`
     :'<span class="muted">CoinJoin round</span>';
   const tag=x.cp_label?pill(x.cp_type,x.cp_label):(x.cp_type&&x.cp_type!=='unknown'?pill(x.cp_type):'');
   // XRP Ledger: the destination tag names one customer at a shared deposit account

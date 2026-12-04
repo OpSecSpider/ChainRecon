@@ -231,6 +231,12 @@ def token_prices(items: Iterable[dict], chain: str = "eth") -> Dict[str, Optiona
         low = contract.lower()
         if low in out:
             continue
+        if low.startswith("ibc/"):
+            # an IBC denom on XRPL EVM's Cosmos side: not a contract, never sent to a price
+            # API (add-xrpl-evm-cosmos-side decision 6)
+            out[low] = None
+            _note(_token_key(chain, low), NO_PRICE)
+            continue
         s = _stable(contract, chain, it.get("symbol", ""))
         if s is _NOT_STABLE:
             todo.append(low)

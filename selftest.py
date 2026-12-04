@@ -19324,6 +19324,8 @@ try:
     ch300.transfers = lambda *a, **k: [{"from": ax300.ITS, "to": RCV300, "value": 11.8, "hash": "0x1", "timestamp": 1},
                                        {"from": ax300.ITS, "to": RCV300, "value": 4.29995, "hash": "0x2", "timestamp": 2}]
     ch300.balance = lambda a, c: 0.002
+    from chainrecon import ibc as ibc300
+    ibc300._STATUS.clear()          # never read here: the Cosmos side is not in the history
     v300 = verify300.reconcile(RCV300, "xrplevm")
     check("verify on XRPL EVM: a gap names the chain's Cosmos side and the account to look up there",
           any("Cosmos side" in n and "ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz" in n
@@ -19685,6 +19687,100 @@ finally:
     (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, cos301.account_txs, cos301.channel_chain,
      es303.get_txs, es303.get_internal_txs, es303.get_token_txs, ch303._axelar.mark_coin_rows) = real303
     ibc303._STATUS.clear()
+
+section("304. XRPL EVM Cosmos side in trace, step trace, verify, labels and tokens (add-xrpl-evm-cosmos-side 2.2)")
+from chainrecon import trace as trace304, steptrace as step304, verify as verify304, prices as prices304
+from chainrecon import report as report304
+from chainrecon.labels import labels as labels304
+ME304 = ME303
+EVM304 = [{"from": "0x" + "00" * 20, "to": ME304, "value": 4.29995, "hash": "0xa3dcef4d8e", "timestamp": 1796244000, "symbol": "XRP"},
+          {"from": "0x" + "00" * 20, "to": ME304, "value": 11.8, "hash": "0x589ca535ba", "timestamp": 1796245000, "symbol": "XRP"}]
+P304 = [ibc302.annotate(ibc302.parse(t, ME304, "xrplevm"), "xrplevm") for t in SENT303]
+IN304 = ibc302.parse(fx302("ibc-in-9F59204A.json"), ME302b, "xrplevm")
+dir304 = P301(tempfile301.mkdtemp())
+real304 = (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, cos301.channel_chain, ch303.balance)
+try:
+    store303.DB_PATH = dir304 / "transfers.sqlite"
+    ch303.USE_STORE, ch303.OFFLINE = True, True
+    prices304.native_price = lambda chain: None
+    cos301.channel_chain = lambda chain, ch: {"channel-3": "osmosis-1"}.get(ch)
+    P304 = [ibc302.annotate(i, "xrplevm") for i in P304]
+    strip304 = lambda rows: [{k: v for k, v in r.items() if k not in ("ibc", "block")} for r in rows]
+    store303.save("xrplevm", ME304, EVM304 + strip304([r for i in P304 for r in i["rows"]]))
+    store303.cosmos_put("xrplevm", ME304, P304)
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"staking": 0})
+    store303.save("xrplevm", ME302b, strip304(IN304["rows"]))
+    store303.cosmos_put("xrplevm", ME302b, [ibc302.annotate(IN304, "xrplevm")])
+    store303.cosmos_read_put("xrplevm", ME302b, "read", {})
+    ibc302._STATUS.clear()
+    tree304, find304 = trace299.build(ME304, "xrplevm", 3, 5)
+    t304 = text299(tree304)
+    check("trace on xrplevm: the IBC transfers are one line — 15.972 XRP to osmo102vq…w7pl on Osmosis over channel-3, fees 0.126",
+          "IBC: 2 transfers: 15.9719 XRP → osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pl on Osmosis (osmosis-1) over channel-3; "
+          "fee 0.126 XRP — receiver named by the transfer; Osmosis is not read by ChainRecon [link]" in t304, t304[:1500])
+    check("… not followed, no trace command offered, the fee collector never an edge",
+          "not followed (ChainRecon does not read that chain)" in t304 and "continue there" not in t304
+          and ibc302.FEE_COLLECTOR not in t304)
+    l304 = [f for f in find304 if f.get("kind") == "link"]
+    check("one link finding: protocol ibc, method ibc-event, no risk, no follow command",
+          len(l304) == 1 and l304[0]["protocol"] == "ibc" and l304[0]["method"] == "ibc-event" and l304[0]["risk"] == 0
+          and l304[0]["follow"] == [] and l304[0]["tx_count"] == 2 and abs(l304[0]["value_reached"] - 15.97195) < 1e-9, repr(l304))
+    check("reports list it under cross-chain links as named by the transfer",
+          report304._link_lines(l304[0])[0].startswith("IBC: 2 transfers: 15.9719 XRP") and "IBC" in report304._LINKS_INTRO)
+    t304b = text299(trace299.build(ME302b, "xrplevm", 2, 5, direction="in")[0])
+    check("trace --direction in: the IBC arrival names its osmo1 sender on Osmosis",
+          "IBC: 20.0151 XRP from osmo1m8wg4vxkefhs374qxmmqpyusgz289wmulex5qdwpfx7jnrxzer5s9cv83q on Osmosis (osmosis-1) over channel-3" in t304b,
+          t304b[:1200])
+    store303.cosmos_read_put("xrplevm", ME304, "cut", {"staking": 2})
+    ibc302._STATUS.clear()
+    t304c = text299(trace299.build(ME304, "xrplevm", 1, 5)[0])
+    check("a capped Cosmos read and staking moves are said under the node",
+          "older Cosmos-side moves not read (cap" in t304c and "2 staking move(s) on the Cosmos side not counted" in t304c, t304c[:1000])
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"staking": 0})
+    ibc302._STATUS.clear()
+
+    ch303.balance = lambda a, c: 0.002
+    v304 = verify304.reconcile(ME304, "xrplevm")
+    check("verify: EVM arrivals, IBC transfers and fees add up to the balance, without the Cosmos-side note",
+          v304["checks"] and v304["checks"][0]["ok"] and not any("Cosmos side" in n for n in v304["notes"]), repr(v304))
+    store303.cosmos_read_put("xrplevm", ME304, "failed", {"error": "cosmos-api.xrplevm.org answered HTTP 503"})
+    ibc302._STATUS.clear()
+    ch303.balance = lambda a, c: 9.0
+    v304b = verify304.reconcile(ME304, "xrplevm")
+    check("… the note stays when the Cosmos read failed, saying why and naming the ethm1 account",
+          any("Cosmos side not read: cosmos-api.xrplevm.org answered HTTP 503" in n and ME301 in n for n in v304b["notes"]),
+          repr(v304b["notes"]))
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"staking": 0})
+    ibc302._STATUS.clear()
+
+    lst304 = step304.annotate(ch303.transfers(ME304, "xrplevm"), ME304, "xrplevm")
+    ibcl304 = [r for r in lst304 if r.get("ibc_leg")]
+    feel304 = [r for r in lst304 if r.get("kind") == "fee"]
+    check("step trace: IBC rows have no node to add and say where they went; fee rows say they are fees",
+          len(ibcl304) == 2 and all(r["counterparty"] == "" and "on Osmosis (osmosis-1) over channel-3" in r["ibc_leg"]
+                                    for r in ibcl304)
+          and len(feel304) == 2 and all(r["counterparty"] == "" and r["fee_text"] for r in feel304), repr(ibcl304[:1]))
+    html304 = (P301(__file__).parent / "src" / "chainrecon" / "web" / "index.html").read_text(encoding="utf-8")
+    check("… and the page shows those texts", "x.ibc_leg?" in html304 and "x.kind==='fee'?" in html304)
+
+    labels304._KNOWN = {}
+    check("IBC escrows labelled as bridges by channel and chain, also under their ethm1 spelling",
+          labels304.label_of(ibc302.escrow("channel-3")) == "IBC escrow (channel-3 → osmosis-1)"
+          and labels304.type_of(ibc302.escrow("channel-3")) == "bridge"
+          and labels304.label_of(addr301.label_key("ethm1krtrt5dvhnw5j46ljgah7q5f9pm3vvakcd053p")) == "IBC escrow (channel-3 → osmosis-1)"
+          and labels304.label_of(ibc302.escrow("channel-0")) == "IBC escrow (channel-0 → injective-1)")
+    asked304 = []
+    saved304b = prices304._ask_batch
+    prices304._ask_batch = lambda *a, **k: asked304.append(a)
+    ch303.OFFLINE = False
+    pr304 = prices304.token_prices([{"contract": "ibc/" + "CD" * 32, "symbol": "uatom"}], "xrplevm")
+    ch303.OFFLINE = True
+    prices304._ask_batch = saved304b
+    check("an IBC denom is never sent to a price API and has no price", pr304 == {"ibc/" + "cd" * 32: None} and asked304 == [])
+finally:
+    (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, cos301.channel_chain, ch303.balance) = real304
+    ibc302._STATUS.clear()
+    labels304._KNOWN = {}
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

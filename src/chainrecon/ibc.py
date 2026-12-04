@@ -285,6 +285,15 @@ def annotate(info: Dict, chain: str) -> Dict:
     says (decision 4)."""
     from chainrecon.fetchers import cosmos
     for r in info.get("rows") or []:
+        con = r.get("contract") or ""
+        if con.startswith("ibc/") and r.get("symbol") == "IBC":
+            try:
+                tr = cosmos.denom_trace(chain, con)
+            except cosmos.CosmosError:
+                tr = None
+            if tr:
+                r["symbol"] = cut(tr["base"].rsplit("/", 1)[-1], 32)
+                r["name"] = cut(f"{tr['base']} (IBC, {tr['path']})")
         d = detail(r)
         if not d or d.get("chain_id"):
             continue
@@ -404,3 +413,122 @@ def status_note(address: str, chain: str) -> Optional[str]:
 
 
 _PAGES_TEXT = "10 pages of 100 transactions per query"
+
+
+# ---------------------------------------------------------------- trace lines and findings
+KIND_LINK = "link"
+METHOD = "ibc-event"
+SOURCE = ("named by the IBC transfer event on XRPL EVM's Cosmos side; the other chain is not "
+          "read by ChainRecon, so the arrival there is not checked")
+
+
+def detail_for(chain: str, address: str, row: Dict) -> Dict:
+    """A row's IBC details: carried by the row (a read in this process), else found in the
+    stored transaction by the same ends and amount; {} when none is known."""
+    d = detail(row)
+    if d:
+        return d
+    from chainrecon import chains, store
+    if not chains.USE_STORE or not is_cosmos_hash(row.get("hash") or ""):
+        return {}
+    try:
+        got = store.cosmos_tx(chain, row["hash"], address.lower())
+    except Exception:
+        got = None
+    for r in (got or {}).get("rows") or []:
+        if r.get("from") == row.get("from") and r.get("to") == row.get("to") \
+                and abs(float(r.get("value") or 0) - float(row.get("value") or 0)) < 1e-9 and detail(r):
+            return detail(r)
+    return {}
+
+
+def edge_legs(address: str, to: str, chain: str, asset=None, direction: str = "out",
+              rows: Optional[List[Dict]] = None) -> List[Dict]:
+    """IBC legs on the edge address→to (out) or to→address (in) when `to` is an account
+    on another chain, grouped by (direction, chain id, channel, token): amount, fees of
+    those transactions, count and hashes."""
+    if not has_cosmos_side(chain) or not is_foreign(to):
+        return []
+    from chainrecon import chains
+    me = address.lower()
+    if rows is None:
+        rows = chains.transfers(address, chain, asset=asset)
+    near, far = ("from", "to") if direction == "out" else ("to", "from")
+    fees: Dict[str, float] = {}
+    for r in rows:
+        if r.get("kind") == "fee" and r.get("from") == me:
+            fees[r.get("hash", "")] = fees.get(r.get("hash", ""), 0.0) + float(r.get("value") or 0)
+    out: Dict[tuple, Dict] = {}
+    for r in sorted(rows, key=lambda r: r.get("timestamp") or 0, reverse=True):
+        if r.get(near) != me or r.get(far) != to or r.get("kind"):
+            continue
+        d = detail_for(chain, me, r)
+        k = (direction, d.get("chain_id") or "", d.get("channel") or "", r.get("contract") or "")
+        g = out.get(k)
+        if g is None:
+            g = out[k] = {"dir": direction, "chain": chain, "chain_id": d.get("chain_id") or "",
+                          "channel": d.get("channel") or "", "other": to, "token": r.get("symbol") or "",
+                          "contract": r.get("contract") or "", "amount": 0.0, "fee": 0.0, "count": 0,
+                          "hashes": []}
+        g["amount"] += float(r.get("value") or 0)
+        g["count"] += 1
+        if r.get("hash") not in g["hashes"]:
+            g["hashes"].append(r.get("hash"))
+            g["fee"] += fees.get(r.get("hash"), 0.0) if direction == "out" else 0.0
+    return list(out.values())
+
+
+def _n(x) -> str:
+    return f"{x:.6g}" if isinstance(x, (int, float)) else "?"
+
+
+def leg_text(g: Dict) -> str:
+    """One line for a group of IBC legs; words from the rules, addresses already checked."""
+    from chainrecon import chains
+    many = f"{g['count']} transfers: " if g.get("count", 1) > 1 else ""
+    tok = g.get("token") or ""
+    if g.get("contract"):
+        tok = f"units of {g['contract'][:24]}… (another IBC token, not priced)"
+    where = chain_name(g.get("chain_id"))
+    over = f" over {g['channel']}" if g.get("channel") else ""
+    who = g.get("other") if g.get("other") != UNREADABLE else "an unreadable receiver"
+    if g.get("dir") == "out":
+        fee = f"; fee {_n(g['fee'])} {chains.symbol(g.get('chain', ''))}" if g.get("fee") else ""
+        return (f"IBC: {many}{_n(g['amount'])} {tok} → {who} on {where}{over}{fee} — receiver named by the "
+                f"transfer; {where.split(' (')[0]} is not read by ChainRecon [link]")
+    who = g.get("other") if g.get("other") != UNREADABLE else "an unreadable sender"
+    return (f"IBC: {many}{_n(g['amount'])} {tok} from {who} on {where}{over} — named by the transfer; "
+            f"{where.split(' (')[0]} is not read by ChainRecon [link]")
+
+
+def finding(address: str, chain: str, g: Dict, symbol: str) -> Dict:
+    """A finding of kind `link`: no label, no risk, no follow command (no Cosmos chain is read)."""
+    text = leg_text(g)
+    return {"kind": KIND_LINK, "method": METHOD, "type": "ibc-transfer", "protocol": "ibc",
+            "address": address, "chain": chain, "tx": (g.get("hashes") or [""])[0], "direction": g.get("dir"),
+            "label": text, "lines": [text], "status": "found", "leg": {k: v for k, v in g.items() if k != "hashes"},
+            "follow": [], "source": SOURCE, "looked_up": "found", "reason": "", "risk": 0,
+            "value_reached": round(g.get("amount") or 0, 8) if not g.get("contract") else 0,
+            "symbol": symbol, "usd_reached": None, "tx_count": g.get("count", 1)}
+
+
+# XRPL EVM's open transfer channels and their counterparty chains, read from each
+# channel's client state on 2026-12-03 (cosmos-api.xrplevm.org). The escrow labels are
+# made from this list, so labels load without the network; a newer channel is still
+# read in a trace (its chain id from its client state), only its escrow is unlabelled.
+CHANNELS = {"xrplevm": {"channel-0": "injective-1", "channel-1": "elys-1", "channel-2": "cosmoshub-4",
+                        "channel-3": "osmosis-1", "channel-4": "noble-1", "channel-5": "sunrise-1",
+                        "channel-6": "celestia", "channel-7": "celestia", "channel-8": "cosmoshub-4",
+                        "channel-9": "injective-1", "channel-10": "celestia", "channel-11": "cosmoshub-4",
+                        "channel-12": "injective-1"}}
+CHANNELS_READ = "2026-12-03"
+
+
+def escrow_labels(chain: str) -> List[Dict]:
+    """`bridge` labels for the escrow account of each listed transfer channel, named by the
+    counterparty chain id (decision 5)."""
+    out = []
+    for ch, cid in (CHANNELS.get(chain) or {}).items():
+        out.append({"address": escrow(ch), "chain": chain, "channel": ch, "chain_id": cid,
+                    "label": f"IBC escrow ({ch} → {cid})"})
+    return out
