@@ -425,7 +425,10 @@ const TX_EXPLORER={eth:'https://etherscan.io/tx/',bsc:'https://bscscan.com/tx/',
   xrp:'https://xrpscan.com/tx/',linea:'https://lineascan.build/tx/',mantle:'https://mantlescan.xyz/tx/',
   sonic:'https://sonicscan.org/tx/',unichain:'https://uniscan.xyz/tx/',celo:'https://celoscan.io/tx/',
   abstract:'https://abscan.org/tx/',berachain:'https://berascan.com/tx/',worldchain:'https://worldscan.org/tx/',sei:'https://seiscan.io/tx/',hyperevm:'https://hyperevmscan.io/tx/',monad:'https://monadscan.com/tx/',plasma:'https://plasmascan.to/tx/',stable:'https://stablescan.xyz/tx/',avalanche:'https://snowtrace.io/tx/',xrplevm:'https://explorer.xrplevm.org/tx/'};
-const txUrl=(h,c)=>(TX_EXPLORER[c]||TX_EXPLORER.eth)+encodeURIComponent(String(h??''));
+const txUrl=(h,c)=>{const b=TX_EXPLORER[c]||TX_EXPLORER.eth,t=String(h??'');
+  // a payout in a block's end events has no transaction: link the block (add-xrpl-evm-block-payouts)
+  if(/^block:\d+(#\d+)?$/.test(t)&&b.endsWith('/tx/')) return b.slice(0,-3)+'block/'+t.slice(6).split('#')[0];
+  return b+encodeURIComponent(t);};
 
 function setStatus(t,err,busy){
   const s=$('#status');

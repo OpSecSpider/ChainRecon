@@ -6,7 +6,7 @@ XRPL EVM is a Cosmos EVM chain: one key also moves XRP through Cosmos messages (
 ## Requirements
 
 ### Requirement: Cosmos-side moves join the XRPL EVM history
-For an XRPL EVM address ChainRecon SHALL read the Cosmos transactions sent by or paying its `ethm1…` spelling and SHALL add its bank sends, IBC transfers and refunds, fees, and staking, distribution and governance coin transfers to its history as Cosmos-side rows. Transactions made only of `MsgEthereumTx` messages of any version SHALL be skipped. Moves paid out without a transaction (native undelegations, governance deposits) SHALL be named in a note with their count and amount.
+For an XRPL EVM address ChainRecon SHALL read the Cosmos transactions sent by or paying its `ethm1…` spelling and SHALL add its bank sends, IBC transfers and refunds, fees, and staking, distribution and governance coin transfers to its history as Cosmos-side rows. Transactions made only of `MsgEthereumTx` messages of any version SHALL be skipped. Moves paid out without a transaction SHALL be named in a note with their count and amount only when the block events could not be read.
 
 #### Scenario: Balance explained
 - **WHEN** the user runs `chainrecon verify 0xD2F641d990a132f5c20a0beacdd989c4a7030e14 --chain xrplevm`
@@ -29,8 +29,8 @@ For an XRPL EVM address ChainRecon SHALL read the Cosmos transactions sent by or
 - **THEN** only its fee is a row and no staking note is given
 
 #### Scenario: Staking not counted
-- **WHEN** the address delegated XRP to a validator and later undelegated it
-- **THEN** the delegation is a row to the bonded pool, and the history says the payout at maturity is not counted, with the number of such undelegations and their amount
+- **WHEN** the address undelegated XRP or made a governance deposit and cosmos-rpc.xrplevm.org could not be read
+- **THEN** the deposit or delegation is a row, and the history says payouts without a transaction are not counted, with the number of such moves, their amount and the host that failed
 
 ### Requirement: IBC transfers shown as cross-chain legs
 ChainRecon SHALL show an IBC transfer out or in as a cross-chain leg naming the amount, the fee, the channel, the counterparty chain id read from the channel's client state, and the receiver or sender as written in the transfer event, marked as a link named by the transfer event. It SHALL say that the other chain is not read by ChainRecon and SHALL NOT offer a follow command for it. Event text SHALL be shown only when it has the form of a bech32 address, cut to 120 characters.
@@ -62,7 +62,7 @@ ChainRecon SHALL list IBC denoms other than XRP that the address received or sen
 - **THEN** `tokens` lists it as `uatom` (IBC, channel-2) with the raw amount and no USD value
 
 ### Requirement: Cosmos-side reads stored and used offline
-ChainRecon SHALL store the parsed Cosmos-side transactions per address, read only newer pages on a later run, use the stored rows under `--offline`, and read at most 10 pages of 100 transactions per query per address and command, saying when older moves were not read.
+ChainRecon SHALL store the parsed Cosmos-side transactions per address, read only newer pages on a later run while the stored read is complete, use the stored rows under `--offline`, and read at most 10 pages of 100 transactions per query per address and command, saying when older moves were not read. Where the host's nodes give different totals, the largest SHALL be read.
 
 #### Scenario: Offline
 - **WHEN** an XRPL EVM address was traced before and the user runs the same trace with `--offline`
@@ -71,3 +71,30 @@ ChainRecon SHALL store the parsed Cosmos-side transactions per address, read onl
 #### Scenario: Cap
 - **WHEN** an address has more than 1,000 Cosmos transactions sent by it
 - **THEN** the newest 1,000 are read and the output says older Cosmos-side moves were not read (cap)
+
+#### Scenario: A shorter node answered before
+- **WHEN** an earlier read stored 42 transactions sent by the account and the host now reports 55
+- **THEN** the query is read in full and the 13 older transactions are added
+
+### Requirement: Payouts without a transaction read from block events
+ChainRecon SHALL find the blocks whose end events transfer coins to or from an XRPL EVM address's `ethm1…` spelling, read those events, and add each transfer touching the account in a money denom as a Cosmos-side row, kind by the module account on the other end. It SHALL store what it read, read only blocks not read before, use the store under `--offline`, and read at most 100 blocks per address and command, saying when blocks were left unread.
+
+#### Scenario: Deposit refunds
+- **WHEN** the user runs `chainrecon verify 0x1552ff9a8b8edc6017c52cff94845e63e0f5bf39 --chain xrplevm`
+- **THEN** the history holds governance deposit refunds from the governance module of 1000 XRP at height 8796368 and 500 XRP at heights 6359612 and 4644560, and no note on payouts without a transaction
+
+#### Scenario: Not money
+- **WHEN** a block's end events give the account 1000000 `poa`
+- **THEN** no row is added
+
+#### Scenario: Next run
+- **WHEN** the address's block events were read before and the user runs the command again
+- **THEN** the search is asked again and only blocks not stored are read with `block_results`, so blocks one RPC node did not index are added when another node answers
+
+#### Scenario: Offline
+- **WHEN** the user runs the same command with `--offline`
+- **THEN** the block rows come from the store and cosmos-rpc.xrplevm.org is not contacted
+
+#### Scenario: Cap
+- **WHEN** more than 100 new blocks are found for one address in one command
+- **THEN** 100 are read, the output says how many were not read, and the next run continues

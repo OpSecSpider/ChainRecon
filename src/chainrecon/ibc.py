@@ -17,7 +17,11 @@ account (fetchers/cosmos.py) into rows of the same native history:
     to or from the module account, kind `reward` (distribution), `stake` (staking
     pools) or `gov-deposit` (governance); moves whose payout comes without a
     transaction (undelegations, governance deposits) are counted as `pending`
-    (add-xrpl-evm-staking-rows).
+    (add-xrpl-evm-staking-rows);
+  * a coin transfer in a block's end events (a deposit refund, a matured
+    undelegation, a community-pool spend) — a row of the same kinds, hash
+    `block:<height>`, read through the chain's CometBFT RPC; when those reads went
+    through, `pending` is no longer a note (add-xrpl-evm-block-payouts).
 
 Rows carry the Cosmos tx hash (upper-case hex, no 0x). The IBC details of each row
 (channel, counterparty chain, sequence) are kept per transaction in the store
@@ -85,13 +89,18 @@ CHAIN_LABELS = {"xrplevm": "XRPL EVM"}
 # what the step trace says in place of a counterparty for a module row
 MODULE_TEXT = {"reward": "Staking reward from the distribution module",
                "stake": "Moved {dir} the staking pool",
-               "gov-deposit": "Governance deposit"}
+               "gov-deposit": "Governance deposit{back}"}
 
 
 def module_text(row: Dict, me: str) -> str:
-    """The step trace's text for a reward, stake or governance-deposit row."""
+    """The step trace's text for a reward, stake or governance-deposit row; a row paid in
+    a block's end events says so (add-xrpl-evm-block-payouts)."""
     t = MODULE_TEXT.get(row.get("kind") or "", "")
-    return t.format(dir="out of" if (row.get("to") or "").lower() == me.lower() else "into")
+    inc = (row.get("to") or "").lower() == me.lower()
+    t = t.format(dir="out of" if inc else "into", back=" refunded" if inc else "")
+    if is_block_hash(row.get("hash") or ""):
+        t += f" (paid in block {block_height(row['hash'])}, no transaction)"
+    return t
 
 
 def module_labels(chain: str) -> List[Dict]:
@@ -356,6 +365,47 @@ def _staking(cfg: Dict, chain: str, info: Dict, me: str, action: str, evs: List[
                     info["pending_value"] += units / 10 ** cfg["decimals"]
 
 
+BLOCK_PREFIX = "block:"
+
+
+def is_block_hash(h: str) -> bool:
+    """A row paid in a block's end events, not by a transaction."""
+    return isinstance(h, str) and h.startswith(BLOCK_PREFIX) and h[len(BLOCK_PREFIX):].split("#")[0].isdigit()
+
+
+def block_height(h: str) -> Optional[int]:
+    return int(h[len(BLOCK_PREFIX):].split("#")[0]) if is_block_hash(h) else None
+
+
+def parse_block(events: List[Dict], height: int, time_text: str, me: str, chain: str) -> Dict:
+    """Rows of one block's finalize events for the account `me` (0x): each `transfer`
+    whose sender or recipient is the account, in money denoms, kind by the module
+    account on the other end (`MODULE_KINDS`; any other end is a plain row). Hash
+    `block:<height>`, a repeat of the same move in the block `block:<height>#n`
+    (add-xrpl-evm-block-payouts decisions 2, 3)."""
+    cfg = settings(chain)
+    hrp = cfg["hrp"]
+    me = me.lower()
+    info = {"hash": f"{BLOCK_PREFIX}{int(height)}", "height": int(height), "ts": _ts(time_text), "rows": []}
+    seen: Dict[Tuple, int] = {}
+    for e in events:
+        if not isinstance(e, dict) or e.get("type") != "transfer":
+            continue
+        a = _attrs(e)
+        frm, to = local(a.get("sender", ""), hrp), local(a.get("recipient", ""), hrp)
+        if me not in (frm, to) or not frm or not to or frm == to:
+            continue
+        kind = MODULE_KINDS.get(to if frm == me else frm)
+        for units, denom in _coins(a.get("amount", "")):
+            if not is_money(denom, cfg):
+                continue
+            key = (frm, to, units, denom)
+            n = seen[key] = seen.get(key, 0) + 1
+            tx = dict(info, hash=info["hash"] if n == 1 else f"{info['hash']}#{n}")
+            info["rows"].append(_row(cfg, chain, tx, frm, to, units, denom, kind=kind))
+    return info
+
+
 def detail(row: Dict) -> Optional[Dict]:
     return row.get("ibc") if isinstance(row.get("ibc"), dict) else None
 
@@ -401,9 +451,80 @@ def status(address: str, chain: str) -> Optional[Dict]:
     if not chains.USE_STORE:
         return None
     try:
-        return store.cosmos_read_get(chain, me)
+        st = store.cosmos_read_get(chain, me)
+        if st is not None:
+            st["blocks"] = store.cosmos_block_read_get(chain, me)
+        return st
     except Exception:
         return None
+
+
+def open_pending(st: Optional[Dict]) -> int:
+    """Moves that settle without a transaction and are not shown as rows: none when the
+    block events were read, since those payouts are rows then, nor when they were partly
+    read, which the block note says (add-xrpl-evm-block-payouts decision 5)."""
+    if not st:
+        return 0
+    if ((st.get("blocks") or {}).get("state")) in ("read", "cut"):
+        return 0        # read, or partly read and said so by the block note
+    return int(st.get("pending") or 0)
+
+
+def _read_blocks(me: str, chain: str) -> Tuple[List[Dict], Dict]:
+    """Every stored block of the account, plus those newly read, and the block read's
+    status {state: read|cut|failed|offline, new, left, unavailable, error}. The search is
+    asked in full each time; only heights not stored are read (decision 4)."""
+    from chainrecon import chains, store
+    from chainrecon.fetchers import cosmos
+    cfg = settings(chain)
+    stored: List[Dict] = []
+    record = None
+    if chains.USE_STORE:
+        try:
+            stored = store.cosmos_blocks_load(chain, me)
+            record = store.cosmos_block_read_get(chain, me)
+        except Exception:
+            stored, record = [], None
+    if chains.OFFLINE or not cosmos.rpc_url(chain):
+        st = dict(record or {}, state=(record or {}).get("state") or "offline", stored=len(stored))
+        return stored, st
+    have = {b["height"] for b in stored}
+    try:
+        found, sinfo = cosmos.account_blocks(chain, addresses.cosmos_address(me, cfg["hrp"]), 0, cosmos.BLOCK_PAGES)
+    except cosmos.CosmosError as e:
+        st = {"state": "failed", "error": str(e)[:300], "stored": len(stored)}
+        if chains.USE_STORE:
+            try:
+                store.cosmos_block_read_put(chain, me, "failed", {"error": st["error"]})
+            except Exception:
+                pass
+        return stored, st
+    todo = [b for b in found if b["height"] not in have]
+    new: List[Dict] = []
+    unavailable, error = 0, None
+    for b in todo[:cosmos.MAX_BLOCKS]:
+        try:
+            evs = cosmos.block_events(chain, b["height"])
+        except cosmos.BlockUnavailable:
+            unavailable += 1
+            continue
+        except cosmos.CosmosError as e:
+            error = str(e)[:300]
+            break
+        new.append(parse_block(evs, b["height"], b.get("time") or "", me, chain))
+    left = len(todo) - len(new) - unavailable
+    state = "failed" if error else ("cut" if left or unavailable or sinfo.get("cut") else "read")
+    st = {"state": state, "new": len(new), "left": left, "unavailable": unavailable,
+          "search_cut": bool(sinfo.get("cut")), "stored": len(stored)}
+    if error:
+        st["error"] = error
+    if chains.USE_STORE:
+        try:
+            store.cosmos_blocks_put(chain, me, new)
+            store.cosmos_block_read_put(chain, me, state, {k: v for k, v in st.items() if k != "stored"})
+        except Exception:
+            pass
+    return sorted(new + stored, key=lambda i: i["height"], reverse=True), st
 
 
 def _flat(infos: List[Dict]) -> List[Dict]:
@@ -427,23 +548,32 @@ def read(address: str, chain: str) -> Tuple[List[Dict], Dict]:
             stored = []
     pending = sum(int(i.get("pending") or 0) for i in stored)
     pending_value = sum(float(i.get("pending_value") or 0) for i in stored)
+    blocks, bst = _read_blocks(me, chain)
     if chains.OFFLINE:
-        st = {"state": "offline", "pending": pending, "pending_value": pending_value, "stored": len(stored)}
+        st = {"state": "offline", "pending": pending, "pending_value": pending_value, "stored": len(stored),
+              "blocks": bst}
         _STATUS[(chain, me)] = st
-        return _flat(stored), st
+        return _flat(stored + blocks), st
     try:
+        prev = {}
+        if chains.USE_STORE:
+            try:
+                prev = (store.cosmos_read_get(chain, me) or {}).get("totals") or {}
+            except Exception:
+                prev = {}
         txs, info = cosmos.account_txs(chain, addresses.cosmos_address(me, cfg["hrp"]),
-                                       known={i["hash"] for i in stored}, pages=cosmos.MAX_PAGES)
+                                       known={i["hash"] for i in stored}, pages=cosmos.MAX_PAGES,
+                                       totals=prev if isinstance(prev, dict) else {})
     except cosmos.CosmosError as e:
         st = {"state": "failed", "error": str(e)[:300], "pending": pending, "pending_value": pending_value,
-              "stored": len(stored)}
+              "stored": len(stored), "blocks": bst}
         _STATUS[(chain, me)] = st
         if chains.USE_STORE:
             try:
                 store.cosmos_read_put(chain, me, "failed", {"error": st["error"]})
             except Exception:
                 pass
-        return _flat(stored), st
+        return _flat(stored + blocks), st
     new = []
     unknown = 0
     for t in txs:
@@ -457,17 +587,17 @@ def read(address: str, chain: str) -> Tuple[List[Dict], Dict]:
     pending_value += sum(i["pending_value"] for i in new)
     state = "cut" if info.get("cut") else "read"
     st = {"state": state, "pending": pending, "pending_value": pending_value, "pages": info.get("pages", 0), "new": len(new),
-          "stored": len(stored), "unknown": unknown}
+          "stored": len(stored), "unknown": unknown, "blocks": bst}
     _STATUS[(chain, me)] = st
     if chains.USE_STORE:
         try:
             store.cosmos_put(chain, me, new)
             store.cosmos_read_put(chain, me, state, {"pending": pending, "pending_value": pending_value,
-                                                     "pages": st["pages"]})
+                                                     "pages": st["pages"], "totals": info.get("totals") or {}})
         except Exception:
             pass
     seen = {i["hash"] for i in new}
-    return _flat(new + [i for i in stored if i["hash"] not in seen]), st
+    return _flat(new + [i for i in stored if i["hash"] not in seen] + blocks), st
 
 
 def history_rows(address: str, chain: str, tokens: bool = False) -> List[Dict]:
@@ -493,8 +623,30 @@ def status_note(address: str, chain: str) -> Optional[str]:
         parts.append(f"Cosmos side not read: {st.get('error') or 'request failed'}")
     elif st.get("state") == "offline" and not st.get("stored"):
         parts.append("Cosmos side not read (offline, nothing stored)")
-    if st.get("pending"):
-        parts.append(f"{st['pending']} staking/governance move(s) settle outside transactions "
+    b = st.get("blocks") or {}
+    host = "cosmos-rpc.xrplevm.org"
+    try:
+        from chainrecon.fetchers import cosmos
+        host = cosmos.rpc_host(chain) or host
+    except Exception:
+        pass
+    if b.get("state") == "cut":
+        n = int(b.get("left") or 0) + int(b.get("unavailable") or 0)
+        why = []
+        if b.get("left"):
+            why.append(f"{b['left']} over the cap of 100 blocks a command")
+        if b.get("unavailable"):
+            why.append(f"{b['unavailable']} not held by the node that answered")
+        if b.get("search_cut"):
+            why.append("block search incomplete: page cap, or the RPC's node answered short")
+        parts.append((f"{n} block(s) with payouts without a transaction not read yet" if n
+                      else "payouts without a transaction partly read")
+                     + (f" ({'; '.join(why)})" if why else "") + "; `chainrecon --fresh` (or a run after 24 h) reads them")
+    elif b.get("state") == "failed":
+        parts.append(f"payouts without a transaction not read from {host}: {b.get('error') or 'request failed'}")
+    pending = open_pending(st)
+    if pending:
+        parts.append(f"{pending} staking/governance move(s) settle outside transactions "
                      f"({_n(float(st.get('pending_value') or 0))} {chains.symbol(chain)}); not counted")
     return "; ".join(parts) or None
 

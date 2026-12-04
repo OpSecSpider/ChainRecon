@@ -85,7 +85,12 @@ KEYLESS_EVM_APIS = {
                 # keyless, checked live 2026-12-03; add-xrpl-evm-cosmos-side)
                 "cosmos": {"hrp": "ethm", "explorer": "https://governance.xrplevm.org/xrplevm/accounts/{}",
                            "tx_explorer": "https://governance.xrplevm.org/xrplevm/tx/{}",
-                           "rest": "https://cosmos-api.xrplevm.org", "denom": "axrp", "decimals": 18}},
+                           "rest": "https://cosmos-api.xrplevm.org", "denom": "axrp", "decimals": 18,
+                           # the chain's CometBFT RPC (cosmos/chain-registry xrplevm/chain.json
+                           # apis.rpc; keyless, checked live 2026-12-04): block events, where
+                           # deposit refunds and matured undelegations are paid without a
+                           # transaction (add-xrpl-evm-block-payouts)
+                           "rpc": "https://cosmos-rpc.xrplevm.org"}},
 }
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
 PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}

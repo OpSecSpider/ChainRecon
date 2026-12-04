@@ -127,10 +127,11 @@ def reconcile(address: str, chain: str = "btc", asset: Optional[dict] = None,
             cosmos = (config.KEYLESS_EVM_APIS.get(chain) or {}).get("cosmos")
             from chainrecon import ibc as _ibc
             st = _ibc.status(me, chain) if cosmos else None
-            if cosmos and (st is None or st.get("state") not in ("read",) or st.get("pending")):
+            if cosmos and (st is None or st.get("state") not in ("read",) or _ibc.open_pending(st)
+                           or (st.get("blocks") or {}).get("state") in ("cut", "failed")):
                 # the Cosmos side is read with the history (spec xrplevm-cosmos-side); the note
                 # stays only when that read was cut, failed, not made, or left moves that settle
-                # outside transactions (undelegations, governance deposits)
+                # outside transactions unread (block events cut or failed; add-xrpl-evm-block-payouts)
                 from chainrecon import addresses as _addrs
                 alt = _addrs.cosmos_address(me, cosmos["hrp"])
                 why = _ibc.status_note(me, chain) or "the Cosmos side was not read"
