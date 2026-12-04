@@ -312,8 +312,35 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   `etherscan.get_tx` uses `transaction gettxinfo` there (`blockscout: True`) and
   `proxy eth_getTransactionByHash` elsewhere, cached 30 days. The explorer's balance
   misses moves on the chain's Cosmos side (IBC, bank sends), so `get_balance` asks
-  `balance_rpc` (rpc.xrplevm.org `eth_getBalance`, not cached); `verify` names the
-  account's `ethm1…` spelling (`addresses.cosmos_address`) and governance.xrplevm.org.
+  `balance_rpc` (rpc.xrplevm.org `eth_getBalance`, not cached).
+
+- **XRPL EVM's Cosmos side** (`add-xrpl-evm-cosmos-side`). `fetchers/cosmos.py` asks
+  `KEYLESS_EVM_APIS["xrplevm"]["cosmos"]["rest"]` (cosmos-api.xrplevm.org, chain-registry
+  REST, keyless, 0.5 s apart through `http.request_json`) for
+  `/cosmos/tx/v1beta1/txs?query=message.sender='ethm1…'` and `transfer.recipient=…`
+  (`limit=100`, `page`, `ORDER_BY_DESC`, to `total`, stop at a stored hash, 10 pages a
+  query), channel client states, transfer channels and denom traces (HTTP cache 30
+  days); errors name the host and are not cached. `ibc.parse` turns one transaction
+  into rows for one account by its events (grouped by `msg_index`): the ante
+  `transfer` to the fee collector (SHA-256("fee_collector")[:20]) is a `kind fee`
+  row; `ibc_transfer` + `send_packet` an IBC out row to the event's receiver;
+  `fungible_token_packet` on `recv_packet` an IBC in row (denom coming home is
+  unescrowed, else `ibc/` + SHA-256 of its path); `timeout_packet` /
+  `acknowledge_packet` with a `transfer` from the escrow (SHA-256("ics20-1\0transfer/
+  channel-N")[:20]) a refund; any other `transfer` touching the account a plain row
+  (bank sends). MsgEthereumTx-only transactions are skipped; staking, distribution
+  and gov messages are counted, not rows. Rows carry the Cosmos hash (64 hex, no 0x);
+  the IBC details (`ibc`: dir, channel, dst_channel, sequence, chain_id) live in the
+  stored transaction. `chains._evm_native` adds the native rows, `_evm_token("*")`
+  the IBC denom rows (unpriced: `prices.token_prices` never asks for `ibc/…`).
+  `ibc.status` / `status_note` say how the last read went (read, cut, failed,
+  offline) and the staking count; `verify` keeps the `ethm1…` note only when the read
+  was not complete or left staking out. `trace._ibc_lines` groups legs per
+  (direction, chain id, channel, token) with fees and stops there (link findings,
+  protocol `ibc`, method `ibc-event`, no follow command); `steptrace.annotate` gives
+  IBC and fee rows no counterparty. Escrow labels come from the shipped
+  `ibc.CHANNELS` (13 channels, chain ids read 2026-12-03); `addresses.label_key`
+  turns an `ethm1…` spelling into 0x.
   Native XRP is also the token 0xEeee…EEeE (`chains.NATIVE_TOKEN`), whose rows appear
   only for bank mints and burns; `axelar.mark_coin_rows` shows a mint inside ITS
   `execute` from ITS and a burn of bridged XRP to ITS (by a send to ITS in the same
@@ -497,6 +524,11 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   tx_hash, address, kind, payload, fetched_at)` `WITHOUT ROWID` — one decoded Axelar
   leg per transaction and traced address as JSON (≤ 4 KB), kind `none` for a
   transaction that is no Axelar transfer; nothing is read again (`add-xrpl-evm-axelar`).
+  Store v26 adds `cosmos_txs (chain, address, tx_hash, height, payload, fetched_at)`
+  `WITHOUT ROWID` — the parsed rows of one Cosmos transaction for one account (JSON,
+  ≤ 20 KB) — and `cosmos_reads (chain, address, state, detail, fetched_at)`; it drops
+  the `fetched` records of `xrplevm` so the next read takes the Cosmos side in
+  (`add-xrpl-evm-cosmos-side`).
 
 - **Where a Bitcoin trail leaves the chain.** `bitcoin.transfers` (btc only, not
   Litecoin or Dogecoin) asks `bitcoin.dead_end(address, txs)` once per address and
@@ -556,7 +588,7 @@ and filters still read the type).
 | Chain | Fetcher | Host | Key |
 |---|---|---|---|
 | avalanche | `etherscan.py` (`config.KEYLESS_EVM_APIS`) | api.routescan.io (`/v2/network/mainnet/evm/43114/etherscan/api`, Etherscan params without `chainid`) | none; 0.5 s apart, 10,000 calls/day per IP; no key is sent |
-| xrplevm | `etherscan.py` (`config.KEYLESS_EVM_APIS`) | explorer.xrplevm.org (`/api`, Blockscout, Etherscan params without `chainid`); balance from rpc.xrplevm.org (`eth_getBalance`) | none; 0.25 s apart per host, ~300 calls/min per IP; no key is sent |
+| xrplevm | `etherscan.py` (`config.KEYLESS_EVM_APIS`) | explorer.xrplevm.org (`/api`, Blockscout, Etherscan params without `chainid`); balance from rpc.xrplevm.org (`eth_getBalance`); Cosmos side from cosmos-api.xrplevm.org (`cosmos.py`: tx search, IBC channels, denom traces) | none; explorer 0.25 s apart, ~300 calls/min per IP; Cosmos REST 0.5 s apart; no key is sent |
 | eth, bsc, polygon, arbitrum, optimism, base, linea, mantle, sonic, unichain, celo, abstract, berachain, worldchain, sei, hyperevm, monad, plasma, stable | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan; linea/celo share a daily free quota |
 | btc, ltc | `bitcoin.py` (Esplora) | mempool.space, litecoinspace.org | none |
 | doge | `bitcoin.py` (BlockCypher) | api.blockcypher.com | none, ~100 calls/hour |

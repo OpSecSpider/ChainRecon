@@ -31,3 +31,7 @@ Owner store upgraded to v26.
 - 0x159d…7ee6 (`ethm1zkw5y8…d28`): `trace --direction in`: "IBC: 20.0151 XRP from osmo1m8wg4…9cv83q on Osmosis (osmosis-1) over channel-3"; `verify` CONSISTENT 20.01505506 = chain.
 - 0xd255…f3af (`ethm16f2ll6…`, a staker): bank sends 177.77 XRP in 5 tx to 0xe3d3…4130, followed; trace and verify say "33 staking move(s) on the Cosmos side not counted"; verify mismatch (computed −173.18, chain 9.96) explained by those (rewards and undelegations not read — design scope). Possible follow-up: count staking rewards and unbonding as rows.
 Fix after the check: the in-direction edge says "funds came to XRPL EVM's Cosmos side from another chain"; the legend names IBC. Selftest 2612/0.
+
+## 3.2 (2026-12-03)
+
+README: XRPL EVM key-table and chain-table rows name cosmos-api.xrplevm.org; new section "XRPL EVM's Cosmos side"; limitations note rewritten (other Cosmos chains not read, staking counted not read); roadmap line replaced by Axelarscan + staking rows; layout lists `ibc.py`, `fetchers/cosmos.py`. architecture.md: Cosmos-side paragraph, store v26, chains table host. ЛОКАЛЬНІ-ЗМІНИ.md: new section.

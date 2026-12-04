@@ -13,7 +13,7 @@
 ## 3. Checks and docs
 
 - [x] 3.1 Live check: `profile`, `trace`, `tokens`, `verify` on 0xD2F6…0e14 (`xrplevm`) — balance 0.002 XRP explained by the two IBC transfers; one account with incoming IBC (e.g. `ethm1zkw5y8…d28`) and one with bank sends. Verify: numbers in HANDOFF.md.
-- [ ] 3.2 Docs: `README.md` (XRPL EVM rows in the key and chain tables, Cosmos-side section, roadmap line removed, host list), `openspec/docs/architecture.md` (host, store v26, `ibc.py`), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: host, rules and limits named.
+- [x] 3.2 Docs: `README.md` (XRPL EVM rows in the key and chain tables, Cosmos-side section, roadmap line removed, host list), `openspec/docs/architecture.md` (host, store v26, `ibc.py`), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: host, rules and limits named.
 - [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-xrpl-evm-cosmos-side --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
