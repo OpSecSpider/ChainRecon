@@ -55,6 +55,14 @@ try:
     BLOCKS_REAL, BLOCK_EVENTS_REAL = _cos_guard.account_blocks, _cos_guard.block_events
     _cos_guard.account_blocks = lambda chain, addr, stop_height=0, pages=5: ([], {"pages": 0, "cut": False})
     _cos_guard.block_events = lambda chain, height: []
+    # Axelarscan (add-axelarscan-legs) likewise: every lookup fails unless a section stubs its
+    # own; section 309 tests the real search through a stubbed HTTP layer
+    from chainrecon.fetchers import axelarscan as _axs_guard
+    AXELARSCAN_REAL = _axs_guard.search
+
+    def _no_axelarscan(**body):
+        raise _axs_guard.AxelarscanError("selftest: api.axelarscan.io is not asked")
+    _axs_guard.search = _no_axelarscan
 except Exception as e:  # pragma: no cover
     print(f"  FAIL  import error: {type(e).__name__}: {e}")
     import traceback
@@ -20184,7 +20192,7 @@ try:
               c307.execute("SELECT COUNT(*) FROM cosmos_blocks").fetchone()[0])
     c307.close()
     check("v27 → v28: block tables added, every stored row kept, XRPL EVM fetch records dropped so the next read takes the block events in",
-          got307 == (28, 1, 1, 0, 0), repr(got307))
+          got307[0] >= 28 and got307[1:] == (1, 1, 0, 0), repr(got307))
 finally:
     (store307.DB_PATH, ch307.USE_STORE, ch307.OFFLINE, cos301.account_blocks, cos301.block_events, cos301.MAX_BLOCKS) = real307
     ibc306._STATUS.clear()
@@ -20258,6 +20266,319 @@ try:
 finally:
     (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance) = real308
     ibc302._STATUS.clear()
+
+section("309. Axelarscan's record of both legs: hub hop, state, amounts, errors (add-axelarscan-legs 1.1)")
+from pathlib import Path as P309
+from chainrecon import axelar as ax309
+from chainrecon.fetchers import axelarscan as as309, http as http309
+import requests as requests309
+F309 = P309(__file__).parent / "tools" / "fixtures" / "axelarscan"
+IDX309 = {("txHash", "99fa7ea43b40be50597b6aa2cc022047c48a39e71bb96efe4f7bf69cdf6b1e24"): "tx-99FA7EA4",
+          ("txHash", "8c9c7b65b3337a2bcee98e35eff72eefc0bd4c66795fd9a9eb984f461a37d7bb"): "tx-99FA7EA4-hub",
+          ("txHash", "94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6"): "tx-94f452bd",
+          ("txHash", "a8b3282b1c2c520543265706f299d68b2f3698e9a06d5b0f0229c32a458a07c3"): "tx-94f452bd-hub",
+          ("txHash", "589ca535ba3bdcffb34c6911ca83563240095af7461516f22b16c7ebc2302430"): "tx-589ca535",
+          ("messageId", "0x99fa7ea43b40be50597b6aa2cc022047c48a39e71bb96efe4f7bf69cdf6b1e24"): "msg-589ca535-parent",
+          ("txHash", "9257cebfbc8681ff6995859144bc2ab25dafdda11a18a7ee0c9415a4d738783f"): "tx-9257CEBF",
+          ("messageId", "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6-3"): "msg-9257CEBF-parent"}
+ASKED309 = []
+
+
+def fx309(name):
+    return json.loads((F309 / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def search309(**body):
+    (k, v), = body.items()
+    ASKED309.append((k, v))
+    key = (k, v.lower().removeprefix("0x")) if k == "txHash" else (k, v)
+    return fx309(IDX309[key])["data"] if key in IDX309 else []
+
+
+H_XRP309 = "99FA7EA43B40BE50597B6AA2CC022047C48A39E71BB96EFE4F7BF69CDF6B1E24"
+H_ITS309 = "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6"
+H_EXE309 = "0x589ca535ba3bdcffb34c6911ca83563240095af7461516f22b16c7ebc2302430"
+H_PAY309 = "9257CEBFBC8681FF6995859144BC2AB25DAFDDA11A18A7EE0C9415A4D738783F"
+r309 = ax309.record_from("xrp", H_XRP309, search309)
+check("XRP Ledger payment 99FA7EA4…: arrived on XRPL EVM in 0x589ca535…, 11.8 XRP to 0xd2f6…0e14, two requests",
+      r309 and r309["direction"] == "out" and r309["state"] == "arrived" and r309["dst_chain"] == "xrplevm"
+      and r309["dst_tx"] == H_EXE309 and r309["amount"] == 11.8 and r309["token"] == "XRP"
+      and r309["dst_address"] == "0xd2f641d990a132f5c20a0beacdd989c4a7030e14" and len(ASKED309) == 2, repr(r309))
+ASKED309.clear()
+r309 = ax309.record_from("xrp", H_PAY309, search309)
+check("payout 9257CEBF… on the XRP Ledger: sent by 0x16a4…f316 on XRPL EVM in 0x94f452bd…, 0.001 XRP",
+      r309 and r309["direction"] == "in" and r309["state"] == "arrived" and r309["src_chain"] == "xrplevm"
+      and r309["src_address"] == "0x16a4e49030e2d07d1d58590533651b761841f316" and r309["src_tx"] == H_ITS309
+      and r309["amount"] == 0.001 and ASKED309[1] == ("messageId", "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6-3"),
+      repr(r309))
+ASKED309.clear()
+r309 = ax309.record_from("xrplevm", H_ITS309, search309)
+check("ITS call 0x94f452bd… on XRPL EVM: arrived on the XRP Ledger in 9257CEBF…, 0.001 XRP to rhnu1…gfk",
+      r309 and r309["direction"] == "out" and r309["dst_chain"] == "xrp" and r309["dst_tx"] == H_PAY309
+      and r309["dst_address"] == "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk" and r309["amount"] == 0.001, repr(r309))
+r309 = ax309.record_from("xrplevm", H_EXE309, search309)
+check("ITS execute 0x589ca535…: sent by rfFc99…WBum on the XRP Ledger in 99FA7EA4…",
+      r309 and r309["direction"] == "in" and r309["src_chain"] == "xrp" and r309["src_address"] == "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum"
+      and r309["src_tx"].upper() == H_XRP309, repr(r309))
+check("no message for a transaction: no record", ax309.record_from("xrp", "AB" * 32, search309) is None)
+
+called309 = fx309("tx-99FA7EA4")["data"]
+called309 = [dict(called309[0], status="called", simplified_status="called", executed=None)]
+r309 = ax309.record_from("xrp", H_XRP309, lambda **b: called309)
+check("a message not yet past the hub: on its way, raw status kept, destination from the transfer",
+      r309["state"] == "pending" and r309["status"] == "called" and r309["dst_chain"] == "xrplevm" and r309["dst_tx"] == "",
+      repr(r309))
+hub309 = [dict(m, simplified_status="failed", status="error") if m.get("call", {}).get("parentMessageID") else m
+          for m in fx309("tx-99FA7EA4-hub")["data"]]
+r309 = ax309.record_from("xrp", H_XRP309, lambda **b: fx309("tx-99FA7EA4")["data"] if b.get("txHash") == H_XRP309 else hub309)
+check("a failed last message: failed", r309["state"] == "failed" and r309["status"] == "error", repr(r309))
+odd309 = [dict(fx309("tx-99FA7EA4-hub")["data"][0])]
+odd309[0]["interchain_transfer"] = dict(odd309[0]["interchain_transfer"], destinationAddress="x" * 500, decimals="18")
+r309 = ax309.record_from("xrplevm", H_EXE309, lambda **b: odd309 if "txHash" in b else [])
+check("untrusted text is cut; an odd decimals field gives no amount on an EVM chain",
+      len(r309["dst_address"]) <= ax309.TEXT_CAP and r309["amount"] is None, repr(r309))
+
+real309 = http309.request_json
+try:
+    seen309 = []
+    def ok309(url, params=None, **k):
+        seen309.append((url, k.get("body"), k.get("cache")))
+        return {"data": [{"message_id": "m"}, "junk"], "total": 1}
+    http309.request_json = ok309
+    got309 = AXELARSCAN_REAL(txHash=H_XRP309)
+    check("search: one POST to api.axelarscan.io with the hash only, not cached, junk entries dropped",
+          got309 == [{"message_id": "m"}] and seen309 == [("https://api.axelarscan.io/gmp/searchGMP",
+                                                           {"txHash": H_XRP309, "size": 10}, False)]
+          and http309.MIN_INTERVAL.get("api.axelarscan.io") == 0.5, repr(seen309))
+    for name309, answer309, want309 in (
+            ("an HTTP 400", {"__status__": 400}, "api.axelarscan.io answered HTTP 400"),
+            ("an error body", {"error": "bad request"}, "api.axelarscan.io answered without a message list: bad request"),
+            ("no list", {"data": None}, "api.axelarscan.io answered without a message list")):
+        http309.request_json = lambda url, params=None, _a=answer309, **k: _a
+        try:
+            AXELARSCAN_REAL(messageId="m")
+            msg309 = None
+        except as309.AxelarscanError as e:
+            msg309 = str(e)
+        check(f"search: {name309} raises naming the host", msg309 == want309, repr(msg309))
+    def down309(url, params=None, **k):
+        raise requests309.ConnectionError("down")
+    http309.request_json = down309
+    try:
+        AXELARSCAN_REAL(txHash="x")
+        msg309 = None
+    except as309.AxelarscanError as e:
+        msg309 = str(e)
+    check("search: no connection raises naming the host", msg309 == "api.axelarscan.io request failed: ConnectionError")
+    try:
+        AXELARSCAN_REAL(senderAddress="0x16a4e49030e2d07d1d58590533651b761841f316")
+        bad309 = False
+    except ValueError:
+        bad309 = True
+    check("search: no address search is possible", bad309)
+finally:
+    http309.request_json = real309
+
+
+section("310. Axelarscan records stored, reused, capped and offline; store v29 (add-axelarscan-legs 1.2)")
+import tempfile as tempfile310, sqlite3 as sqlite310, time as time310
+from pathlib import Path as P310
+from chainrecon import store as store310, chains as ch310, axelar as ax310
+from chainrecon.fetchers import axelarscan as as310
+dir310 = P310(tempfile310.mkdtemp())
+real310 = (store310.DB_PATH, ch310.USE_STORE, ch310.OFFLINE, as310.search)
+ASKED310 = []
+
+
+def fake310(**body):
+    ASKED310.append(body)
+    return search309(**body)
+
+
+try:
+    store310.DB_PATH = dir310 / "transfers.sqlite"
+    ch310.USE_STORE, ch310.OFFLINE = True, False
+    as310.search = fake310
+    ax310.reset()
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    check("first lookup: two requests, the record stored as arrived",
+          s310 == "found" and r310["state"] == "arrived" and len(ASKED310) == 2
+          and store310.axelarscan_get("xrp", H_XRP309)["dst_tx"] == H_EXE309, repr((r310, s310)))
+    ASKED310.clear()
+    ax310.reset()
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    check("second run: an arrived record is reused, no request", s310 == "found" and r310["amount"] == 11.8 and ASKED310 == [])
+
+    pend310 = fx309("tx-99FA7EA4")["data"]
+    pend310 = [dict(pend310[0], status="called", simplified_status="called", executed=None)]
+    as310.search = lambda **b: ASKED310.append(b) or pend310
+    H_P310 = "CD" * 32
+    pend310[0]["call"] = dict(pend310[0]["call"], transactionHash=H_P310.lower())
+    r310, s310 = ax310.scan("xrp", H_P310)
+    ASKED310.clear()
+    r310b, s310b = ax310.scan("xrp", H_P310)
+    check("a pending record is reused within the hour", r310["state"] == "pending" and r310b["state"] == "pending"
+          and ASKED310 == [])
+    c310 = sqlite310.connect(store310.DB_PATH)
+    c310.execute("UPDATE axelarscan_messages SET fetched_at=? WHERE tx_hash=?", (int(time310.time()) - 3700, H_P310))
+    c310.commit(); c310.close()
+    ax310.scan("xrp", H_P310)
+    check("… and asked again when older than an hour", len(ASKED310) == 1, repr(ASKED310))
+
+    as310.search = lambda **b: []
+    r310, s310 = ax310.scan("xrp", "EF" * 32)
+    check("no message: not found, stored as notfound", r310 is None and s310 == "notfound"
+          and store310.axelarscan_get("xrp", "EF" * 32)["state"] == "notfound")
+
+    def boom310(**b):
+        raise as310.AxelarscanError("api.axelarscan.io answered HTTP 503")
+    as310.search = boom310
+    r310, s310 = ax310.scan("xrp", "AA" * 32)
+    check("an error: failed, nothing stored, the error kept for the note",
+          r310 is None and s310 == "failed" and store310.axelarscan_get("xrp", "AA" * 32) is None
+          and ax310.scan_error() == "api.axelarscan.io answered HTTP 503")
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    check("… an arrived record is still served from the store", s310 == "found" and r310["state"] == "arrived")
+
+    ch310.OFFLINE = True
+    as310.search = lambda **b: (_ for _ in ()).throw(AssertionError("no network offline"))
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    r310b, s310b = ax310.scan("xrp", "BB" * 32)
+    check("--offline: stored records, nothing asked; an unknown leg is offline",
+          s310 == "found" and r310b is None and s310b == "offline")
+    ch310.OFFLINE = False
+
+    as310.search = lambda **b: ASKED310.append(b) or []
+    ASKED310.clear()
+    ax310.reset()
+    st310 = [ax310.scan("xrplevm", "0x%064x" % i)[1] for i in range(60)]
+    check("60 legs: 50 looked up, 10 at the cap and counted", st310.count("notfound") == 50 and st310.count("cap") == 10
+          and ax310.scan_unasked() == 10 and len(ASKED310) == 50, repr(st310[48:52]))
+    ax310.reset(cap=0)
+    check("the Axelarscan cap does not touch the chain-read cap", ax310._state["cap"] == 0 and ax310._scan["cap"] == 50)
+    ax310.reset()
+
+    old310 = dir310 / "old.sqlite"
+    c310 = sqlite310.connect(old310); c310.execute("PRAGMA user_version=28"); c310.commit(); c310.close()
+    store310.DB_PATH = old310
+    store310._conn().close()
+    c310 = sqlite310.connect(old310)
+    v310 = c310.execute("PRAGMA user_version").fetchone()[0]
+    has310 = c310.execute("SELECT name FROM sqlite_master WHERE name='axelarscan_messages'").fetchone()
+    c310.close()
+    check("v28 → v29: the axelarscan_messages table is added", v310 == 29 and has310)
+finally:
+    store310.DB_PATH, ch310.USE_STORE, ch310.OFFLINE, as310.search = real310
+    ax310.reset()
+
+
+section("311. Axelarscan's record in trace, findings and reports; payout sender followed; mismatch kept apart (add-axelarscan-legs 2.1)")
+import tempfile as tempfile311
+from pathlib import Path as P311
+from chainrecon import store as store311, chains as ch311, axelar as ax311, trace as trace311, prices as prices311
+from chainrecon import report as report311
+from chainrecon.fetchers import xrpl as xrpl311, etherscan as es311, axelarscan as as311
+dir311 = P311(tempfile311.mkdtemp())
+real311 = (store311.DB_PATH, ch311.USE_STORE, ch311.OFFLINE, prices311.native_price, xrpl311.rpc, es311.get_tx,
+           ax311._offline, as311.search)
+ASK311 = []
+try:
+    store311.DB_PATH = dir311 / "transfers.sqlite"
+    ch311.USE_STORE, ch311.OFFLINE = True, True
+    prices311.native_price = lambda chain: None
+    xrpl311.rpc, es311.get_tx = rpc299, gettx299
+    as311.search = lambda **b: ASK311.append(b) or search309(**b)
+    xr = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store311.save("xrp", SRC299, [xr(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    store311.save("xrp", PAYEE299, [xr(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000)])
+    store311.save("xrplevm", SND299, [xr(SND299, ITS299, 0.001, H_TR299, 1795500000)])
+    ax311._offline = lambda: False
+    ax311.reset()
+
+    tree311, find311 = trace311.build(SRC299, "xrp", 3, 5)
+    t311 = text299(tree311)
+    check("trace on xrp: under the leg, Axelarscan says it arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP; no mismatch",
+          "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP" in t311 and "differs" not in t311
+          and f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t311, t311[:1500])
+    link311 = [f for f in find311 if f.get("kind") == "link"][0]
+    check("the finding carries the Axelarscan line, its state, still no risk",
+          link311["lines"][-1].startswith("Axelarscan: arrived") and link311["axelarscan"]["state"] == "arrived"
+          and link311["risk"] == 0 and link311["follow"] == [f"chainrecon trace {RCV299} --chain xrplevm"], repr(link311))
+    check("reports list the Axelarscan line under the leg",
+          any(x.startswith("Axelarscan: arrived on XRPL EVM") for x in report311._link_lines(link311)))
+
+    t311b = text299(trace311.build(PAYEE299, "xrp", 2, 5, direction="in")[0])
+    check("trace --direction in on xrp: the payout's sender named by Axelarscan, and the command to follow it",
+          "Axelarscan: sent by 0x16a4e49030e2d07d1d58590533651b761841f316 on XRPL EVM in 0x94f452…dc87e6, 0.001 XRP" in t311b
+          and "continue there: chainrecon trace 0x16a4e49030e2d07d1d58590533651b761841f316 --chain xrplevm --direction in" in t311b,
+          t311b[:1500])
+    t311c = text299(trace311.build(SND299, "xrplevm", 3, 5)[0])
+    check("trace on xrplevm: the ITS call arrived on the XRP Ledger in 9257CEBF…, 0.001 XRP",
+          "Axelarscan: arrived on the XRP Ledger in 9257CEBF…38783F, 0.001 XRP" in t311c, t311c[:1500])
+
+    ASK311.clear()
+    ax311.reset()
+    trace311.build(SRC299, "xrp", 3, 5)
+    check("a second run asks Axelarscan nothing: the arrived record is stored", ASK311 == [], repr(ASK311))
+
+    other311 = json.loads(json.dumps(fx309("tx-99FA7EA4-hub")["data"]))
+    for m311 in other311:
+        if m311["call"].get("parentMessageID"):
+            m311["interchain_transfer"]["destinationAddress"] = "0x" + "ab" * 20
+    store311.DB_PATH = dir311 / "second.sqlite"
+    store311.save("xrp", SRC299, [xr(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    as311.search = lambda **b: other311 if b.get("txHash", "").startswith("8c9c") else search309(**b)
+    ax311.reset()
+    t311d = text299(trace311.build(SRC299, "xrp", 3, 5)[0])
+    check("Axelarscan names another receiver: both shown, the mismatch named, the command from the memos",
+          "differs from chain data: receiver 0x" + "ab" * 20 + " (the sender named " + RCV299 + ")" in t311d
+          and f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t311d
+          and "trace 0x" + "ab" * 20 not in t311d, t311d[:1500])
+
+    store311.DB_PATH = dir311 / "third.sqlite"
+    store311.save("xrp", SRC299, [xr(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    as311.search = lambda **b: []
+    ax311.reset()
+    t311e = text299(trace311.build(SRC299, "xrp", 3, 5)[0])
+    check("no message on Axelarscan: said so, never 'did not arrive'; the chain-data leg and command stay",
+          "Axelarscan: not found on Axelarscan (not a sign that it did not arrive)" in t311e
+          and f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t311e, t311e[:1500])
+
+    store311.DB_PATH = dir311 / "fourth.sqlite"
+    store311.save("xrp", PAYEE299, [xr(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000)])
+    as311.search = real311[7]                      # the selftest guard: every lookup fails
+    ax311.reset()
+    t311f = text299(trace311.build(PAYEE299, "xrp", 2, 5, direction="in")[0])
+    check("Axelarscan cannot be asked: the payout line as before, a line naming api.axelarscan.io, no command",
+          "the XRP Ledger does not name the sender" in t311f
+          and "Axelarscan: not looked up — api.axelarscan.io could not be asked" in t311f
+          and "continue there" not in t311f, t311f[:1500])
+
+    g311 = {"kind": "out", "chain": "xrp", "dst_chain": "xrplevm", "dst_address": RCV299, "token": "XRP",
+            "amount": 36.0, "fee": 0.6, "count": 3, "hashes": [H_OUT299, "EE" * 32, "FF" * 32]}
+    as311.search = lambda **b: search309(**b)
+    store311.DB_PATH = dir311 / "fifth.sqlite"
+    ax311.reset(scan_cap=2)
+    lines311, follow311, sum311 = ax311.scan_group(g311, "xrp")
+    check("a group of 3 with a cap of 2: newest looked up first, counts per state, the rest at the cap",
+          lines311 == ["Axelarscan: 2 of 3 looked up — 1 arrived (11.8 XRP), 1 not found, 1 not looked up "
+                       "(cap of 50; a new run looks up the next ones)"] and sum311 == {"counts": {"arrived": 1, "notfound": 1, "cap": 1}, "of": 3},
+          repr((lines311, sum311)))
+    gp311 = {"kind": "payout", "chain": "xrp", "dst_chain": "xrp", "dst_address": PAYEE299, "token": "XRP",
+             "amount": 0.002, "count": 2, "hashes": [H_PAY309, "DD" * 32]}
+    store311.DB_PATH = dir311 / "sixth.sqlite"
+    ax311.reset()
+    linesp311, followp311, _ = ax311.scan_group(gp311, "xrp")
+    check("a group of payouts: the senders Axelarscan names are in the line and give the command",
+          linesp311 == ["Axelarscan: 2 of 2 looked up — 1 arrived (0.001 XRP), 1 not found; "
+                        "sent by 0x16a4e49030e2d07d1d58590533651b761841f316 on XRPL EVM"]
+          and followp311 == ["chainrecon trace 0x16a4e49030e2d07d1d58590533651b761841f316 --chain xrplevm --direction in"],
+          repr((linesp311, followp311)))
+finally:
+    (store311.DB_PATH, ch311.USE_STORE, ch311.OFFLINE, prices311.native_price, xrpl311.rpc, es311.get_tx,
+     ax311._offline, as311.search) = real311
+    ax311.reset()
+
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

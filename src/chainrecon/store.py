@@ -196,6 +196,19 @@ def _conn() -> sqlite3.Connection:
             PRIMARY KEY (chain, address)
         ) WITHOUT ROWID;
 
+        -- Axelarscan's record of an Axelar leg (spec axelar-bridge, version 29): one row
+        -- per looked-up transaction (JSON record, untrusted text already cut, or {} when
+        -- Axelarscan holds no message); arrived and failed are final, pending and
+        -- notfound are asked again after an hour
+        CREATE TABLE IF NOT EXISTS axelarscan_messages (
+            chain      TEXT NOT NULL,
+            tx_hash    TEXT NOT NULL,
+            state      TEXT NOT NULL,          -- arrived | failed | pending | notfound
+            payload    TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, tx_hash)
+        ) WITHOUT ROWID;
+
         -- heuristic address clusters (spec address-clusters): never labels, kept so a
         -- cluster is grown from where it stopped instead of recomputed
         CREATE TABLE IF NOT EXISTS clusters (
@@ -478,6 +491,10 @@ def _conn() -> sqlite3.Connection:
         # takes the block events in
         c.execute("DELETE FROM fetched WHERE chain='xrplevm'")
         c.execute("PRAGMA user_version=28")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 29:
+        # Axelarscan's record (add-axelarscan-legs decision 6): a new table only
+        c.execute("PRAGMA user_version=29")
         c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
@@ -1416,6 +1433,47 @@ def axelar_put(chain: str, tx_hash: str, address: str, leg: Optional[Dict[str, A
     try:
         c.execute("INSERT OR REPLACE INTO axelar_links(chain,tx_hash,address,kind,payload,fetched_at) "
                   "VALUES (?,?,?,?,?,?)", (chain, tx_hash, address, kind, payload, int(time.time())))
+        c.commit()
+    finally:
+        c.close()
+    return True
+
+
+def axelarscan_get(chain: str, tx_hash: str) -> Optional[Dict[str, Any]]:
+    """The stored Axelarscan record of a leg's transaction ({"state", "fetched_at", …};
+    state `notfound` with no other fields when Axelarscan held no message), or None."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT state, payload, fetched_at FROM axelarscan_messages WHERE chain=? AND tx_hash=?",
+                            (chain, tx_hash)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        rec = json.loads(row[1] or "{}")
+    except ValueError:
+        return None
+    if not isinstance(rec, dict):
+        return None
+    rec.update(state=row[0], fetched_at=row[2] or 0)
+    return rec
+
+
+def axelarscan_put(chain: str, tx_hash: str, record: Optional[Dict[str, Any]]) -> bool:
+    """Store Axelarscan's record of a leg (None: Axelarscan held no message)."""
+    state = (record or {}).get("state") or "notfound"
+    payload = json.dumps({k: v for k, v in (record or {}).items() if k not in ("state", "fetched_at")},
+                         separators=(",", ":"))
+    if len(payload.encode("utf-8")) > AXELAR_PAYLOAD_MAX:
+        return False
+    c = _conn()
+    try:
+        c.execute("INSERT OR REPLACE INTO axelarscan_messages(chain,tx_hash,state,payload,fetched_at) "
+                  "VALUES (?,?,?,?,?)", (chain, tx_hash, state, payload, int(time.time())))
         c.commit()
     finally:
         c.close()

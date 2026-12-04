@@ -251,11 +251,20 @@ def _axelar_lines(child, address, to, ctx, findings) -> bool:
             missed.setdefault(status, []).append(h)
     for g in axelar.group(legs):
         child.add(Text(f"↳ {axelar.leg_text(g)}", style="magenta"))
-        cmd = axelar.follow_command(g)
-        if cmd:
+        scan_lines, scan_follow, scan_summary = axelar.scan_group(g, ctx.chain)   # add-axelarscan-legs
+        for line in scan_lines:
+            child.add(Text(f"  {line}", style="cyan"))
+        cmds = [c for c in [axelar.follow_command(g)] + scan_follow if c]
+        for cmd in cmds:
             child.add(Text(f"  continue there: {cmd}", style="dim"))
         if findings is not None:
-            findings.append(axelar.finding(address, ctx.chain, g["hashes"][0], ctx.direction, g, "found", ctx.symbol))
+            f = axelar.finding(address, ctx.chain, g["hashes"][0], ctx.direction, g, "found", ctx.symbol)
+            f["lines"] = f["lines"] + scan_lines
+            f["follow"] = list(dict.fromkeys(f["follow"] + scan_follow))
+            f["axelarscan"] = scan_summary
+            if scan_follow and not f["follow"][:1] == [axelar.follow_command(g)]:
+                f["axelarscan_source"] = axelar.SCAN_SOURCE
+            findings.append(f)
     for status, hs in missed.items():
         child.add(Text(f"↳ {axelar.not_looked_up_text(status, hs[0], len(hs))}", style="yellow"))
         if findings is not None:

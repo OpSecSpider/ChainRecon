@@ -1138,20 +1138,44 @@ ChainRecon reads the other side from chain data, with no indexer:
 - **Arrivals.** With `--direction in`, ITS `execute` on an EVM chain carries
   Axelar's message, which names the source chain and the sender; the trace offers
   `trace <sender> --chain <chain> --direction in`. On the XRP Ledger a payout from
-  Axelar's account names only Axelar's hub message (`message_id`), not the sender.
+  Axelar's account names only Axelar's hub message (`message_id`), not the sender;
+  Axelarscan names it (below).
 
 These are links named by the sender, not heuristics and not labels: no address
-gets risk points from them, and the arrival is not checked unless you trace the
-receiver. Only transactions to or from an Axelar address are read again (one
+gets risk points from them.
+
+**Axelarscan's record of both legs.** For every leg the trace shows, ChainRecon
+also asks Axelarscan (api.axelarscan.io, Axelar's own indexer, keyless) for the
+messages of that transaction and follows the hop through the Axelar hub, at most
+3 requests a leg. A second line under the leg says what Axelar's record shows:
+
+```
+   ↳ Axelar: 12 XRP sent, fee 0.2 XRP, about 11.8 XRP expected there → 0xd2f6…0e14 on XRPL EVM …
+     Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP
+   ↳ 103× Axelar payouts, 0.602 XRP — the XRP Ledger does not name the sender …
+     Axelarscan: 50 of 103 looked up — 50 arrived (0.3 XRP), 53 not looked up (cap of 50; …);
+     sent by 0x16a4e49030e2d07d1d58590533651b761841f316 on XRPL EVM
+     continue there: chainrecon trace 0x16a4e49030e2d07d1d58590533651b761841f316 --chain xrplevm --direction in
+```
+
+The line says arrived (where, in which transaction, how much), failed, still on its
+way (with Axelar's status), or "not found on Axelarscan", which is not a sign that
+the transfer did not arrive. For a payout on the XRP Ledger, the sender Axelarscan
+names gives the `--direction in` command. Where Axelarscan names another receiver,
+sender or amount than the chain data, both are shown and the trace keeps the chain
+data. Only transaction hashes and Axelar message ids the trace already found are
+sent, never an address search. Answers that are final (arrived, failed) are stored
+for good; "on its way" and "not found" are asked again after an hour; `--offline`
+uses only what is stored. At most 50 legs are looked up per command, apart from the
+50 transaction reads; a new run looks up the next ones. Only transactions to or from an Axelar address are read again (one
 transaction each, from the chain's own history host); XRP Ledger memos come with
 the history read itself. At most 50 such reads per command; the rest are said to be
 not looked up, and since every leg read is stored, running the command again
 reads the next 50. Many transfers to the same receiver are shown as one line
 with their count and sums. Axelar's addresses come from its own deployment list
 (axelar-contract-deployments `mainnet.json`, MIT), refreshed by
-`tools/refresh_axelar.py`. Other Axelar messages (contract calls), transfers
-made through a token contract instead of ITS, and Axelarscan's record of both
-legs are not read.
+`tools/refresh_axelar.py`. Other Axelar messages (contract calls) and transfers
+made through a token contract instead of ITS are not read.
 
 ### XRPL EVM's Cosmos side (IBC transfers, bank sends)
 
@@ -1848,7 +1872,6 @@ openspec/          # specs and change history
 - More chains: Gnosis (Etherscan wants a paid plan, and its
   Blockscout instance now redirects there — waits for an optional Blockscout
   key).
-- Axelar's own record of both legs of a transfer (Axelarscan).
 - An optional Routescan key for Avalanche (100,000 calls a day instead of
   10,000).
 

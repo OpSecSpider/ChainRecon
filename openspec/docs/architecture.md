@@ -542,6 +542,9 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   height, payload, fetched_at)` and `cosmos_block_reads (chain, address, state, detail,
   fetched_at)` and drops the `fetched` records of `xrplevm`, so stored addresses get
   their block read (`add-xrpl-evm-block-payouts`).
+  Store v29 adds `axelarscan_messages (chain, tx_hash, state, payload, fetched_at)`
+  `WITHOUT ROWID` — Axelarscan's record of one Axelar leg's transaction; nothing is
+  dropped (`add-axelarscan-legs`).
 
 - **XRPL EVM payouts without a transaction** (`add-xrpl-evm-block-payouts`).
   `fetchers/cosmos.py` asks `KEYLESS_EVM_APIS["xrplevm"]["cosmos"]["rpc"]`
@@ -694,7 +697,18 @@ waits 30, 60, 90… s after a 429, and keeps each paged address in
 `tools/.chainflip_vaults.partial*.json` (git-ignored) so `--resume` goes on after a failure.
 ChainRecon never contacts mempool.space for that at runtime beyond ordinary Bitcoin history reads.
 
-Axelar (`axelar.py`, spec axelar-bridge) adds no host. A transaction is read again
+Axelarscan (`fetchers/axelarscan.py`, `add-axelarscan-legs`): one POST to
+api.axelarscan.io/gmp/searchGMP with `{"txHash": …}` or `{"messageId": …}` only
+(never an address), keyless, 0.5 s apart, not cached by `http`. `axelar.record_from`
+follows the hub hop (source → `executed` on `axelar` → the hub tx's message whose
+`parentMessageID` is the first; arrival → `parentMessageID` → `messageId`), at most 3
+requests a leg; `axelar.scan` stores the record in `axelarscan_messages` (arrived,
+failed for good; pending, notfound asked again after an hour), caps lookups at 50 per
+command apart from the chain-read cap, and keeps a failure unstored. `trace` adds the
+record as a line under each leg group and on the link finding (`lines`, `follow`,
+`axelarscan`); chain data stays the trace command when the two differ.
+
+Axelar (`axelar.py`, spec axelar-bridge) adds no other host. A transaction is read again
 only when the history shows it to or from an address in `labels/axelar.json`
 (Gateway, ITS, Gas Service per chain and the XRP Ledger multisig account
 rfmS3zqr…Yhw, built by the maintainer tool `tools/refresh_axelar.py` from Axelar's
