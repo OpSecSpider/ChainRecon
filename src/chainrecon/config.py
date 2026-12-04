@@ -79,8 +79,13 @@ KEYLESS_EVM_APIS = {
                 # holds 0.002 (2026-12-03), so the balance is asked from the chain's own
                 # JSON-RPC (cosmos/chain-registry xrplevm/chain.json evm-http-jsonrpc)
                 "balance_rpc": "https://rpc.xrplevm.org",
-                # the Cosmos-side spelling of an account and where to look it up
-                "cosmos": {"hrp": "ethm", "explorer": "https://governance.xrplevm.org/xrplevm/accounts/{}"}},
+                # the Cosmos-side spelling of an account and where to look it up; its
+                # bank sends, IBC transfers and fees are read from the chain's Cosmos REST
+                # API (cosmos/chain-registry xrplevm/chain.json apis.rest, Peersyst;
+                # keyless, checked live 2026-12-03; add-xrpl-evm-cosmos-side)
+                "cosmos": {"hrp": "ethm", "explorer": "https://governance.xrplevm.org/xrplevm/accounts/{}",
+                           "tx_explorer": "https://governance.xrplevm.org/xrplevm/tx/{}",
+                           "rest": "https://cosmos-api.xrplevm.org", "denom": "axrp", "decimals": 18}},
 }
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
 PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}

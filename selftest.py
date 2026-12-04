@@ -19368,6 +19368,106 @@ finally:
     ax300._noted.clear()
     ax300.reset()
 
+section("301. XRPL EVM Cosmos side: the chain's REST API, paged, keyless (add-xrpl-evm-cosmos-side 1.1)")
+import json as json301, os as os301, tempfile as tempfile301
+from pathlib import Path as P301
+from chainrecon import config as cfg301, addresses as addr301
+from chainrecon.fetchers import cosmos as cos301, http as http301
+F301 = P301(__file__).parent / "tools" / "fixtures" / "cosmos"
+ME301 = "ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz"
+
+
+class Resp301:
+    def __init__(self, data=None, code=200):
+        self._data, self.status_code, self.headers, self.text = data, code, {}, ""
+
+    def json(self):
+        if self._data is None:
+            raise ValueError("no json")
+        return self._data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise http301.requests.HTTPError(f"{self.status_code} error", response=self)
+
+
+check("the Cosmos side of XRPL EVM is read from cosmos-api.xrplevm.org (chain-registry REST), keyless",
+      cfg301.KEYLESS_EVM_APIS["xrplevm"]["cosmos"]["rest"] == "https://cosmos-api.xrplevm.org"
+      and cos301.api("xrplevm") and cos301.api("eth") is None and cos301.api("avalanche") is None)
+check("an account's ethm1 spelling decodes back to its 0x address; another prefix does not",
+      addr301.evm_from_cosmos(ME301) == "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+      and addr301.evm_from_cosmos("osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pl") is None
+      and addr301.bech32_decode("osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pl")[0] == "osmo"
+      and addr301.bech32_decode("osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pm") is None)
+
+CALLS301, QUEUE301 = [], []
+def get301(url, params=None, timeout=None, **kw):
+    CALLS301.append((url, dict(params or {})))
+    return QUEUE301.pop(0) if QUEUE301 else Resp301({"tx_responses": [], "total": "0"})
+state301 = (http301.requests.get, http301.time.sleep, cfg301.CACHE_DB, http301.FRESH)
+tmp301 = tempfile301.mkdtemp()
+http301.requests.get, http301.time.sleep = get301, (lambda s: None)
+try:
+    cfg301.CACHE_DB = os301.path.join(tmp301, "cache.sqlite")
+    sent301 = json301.loads((F301 / "sent-ethm16tmy.json").read_text(encoding="utf-8"))
+    recv301 = json301.loads((F301 / "recv-ethm16tmy.json").read_text(encoding="utf-8"))
+    QUEUE301[:] = [Resp301(sent301), Resp301(recv301)]
+    txs301, info301 = cos301.account_txs("xrplevm", ME301)
+    urls301 = {u for u, _ in CALLS301}
+    check("two queries: sent by the account and coins received by it, newest first, 100 a page, no key",
+          urls301 == {"https://cosmos-api.xrplevm.org/cosmos/tx/v1beta1/txs"}
+          and [q["query"] for _, q in CALLS301] == [f"message.sender='{ME301}'", f"transfer.recipient='{ME301}'"]
+          and all(q["limit"] == 100 and q["page"] == 1 and q["order_by"] == "ORDER_BY_DESC" for _, q in CALLS301)
+          and not any("key" in k.lower() for _, q in CALLS301 for k in q), repr(CALLS301))
+    check("both answers merged by hash, newest first (the two IBC transfers and the two EVM mints)",
+          len(txs301) == 4 and [int(t["height"]) for t in txs301] == sorted((int(t["height"]) for t in txs301), reverse=True)
+          and info301 == {"pages": 2, "cut": False}, repr(info301))
+
+    def page301(n, start):
+        return {"tx_responses": [{"txhash": f"{start + i:064X}", "height": str(10_000 - start - i)} for i in range(n)],
+                "total": "250"}
+    CALLS301.clear()
+    QUEUE301[:] = [Resp301(page301(100, 0)), Resp301(page301(100, 100)), Resp301(page301(50, 200)),
+                   Resp301({"tx_responses": [], "total": "0"})]
+    txs301, info301 = cos301.account_txs("xrplevm", ME301)
+    check("pages follow `page` until the answer's total; the second query is asked too",
+          len(txs301) == 250 and [q["page"] for _, q in CALLS301] == [1, 2, 3, 1] and not info301["cut"],
+          repr([q["page"] for _, q in CALLS301]))
+    CALLS301.clear()
+    QUEUE301[:] = [Resp301(page301(100, 0)), Resp301(page301(100, 100)), Resp301({"tx_responses": [], "total": "0"})]
+    txs301, info301 = cos301.account_txs("xrplevm", ME301, known={f"{150:064X}"})
+    check("an incremental read stops at a hash already stored",
+          len(txs301) == 150 and [q["page"] for _, q in CALLS301] == [1, 2, 1], repr([q["page"] for _, q in CALLS301]))
+    CALLS301.clear()
+    QUEUE301[:] = [Resp301(page301(100, 0)), Resp301(page301(100, 100)), Resp301({"tx_responses": [], "total": "0"})]
+    txs301, info301 = cos301.account_txs("xrplevm", ME301, pages=2)
+    check("the page cap cuts the read and says so", len(txs301) == 200 and info301["cut"], repr(info301))
+
+    CALLS301.clear()
+    QUEUE301[:] = [Resp301({"code": 13, "message": "query cannot be empty", "details": []}, code=500)]
+    try:
+        cos301.account_txs("xrplevm", ME301)
+        err301 = ""
+    except cos301.CosmosError as e:
+        err301 = str(e)
+    check("a gRPC error body is an error naming cosmos-api.xrplevm.org, not an empty account",
+          "cosmos-api.xrplevm.org" in err301 and "500" in err301 and "query cannot be empty" in err301, err301)
+    QUEUE301[:] = [Resp301(json301.loads((F301 / "client-state-channel-3.json").read_text(encoding="utf-8")))]
+    check("a channel's counterparty chain id comes from its client state", cos301.channel_chain("xrplevm", "channel-3") == "osmosis-1")
+    n301 = len(CALLS301)
+    check("… cached: asked once", cos301.channel_chain("xrplevm", "channel-3") == "osmosis-1" and len(CALLS301) == n301)
+    check("a channel id that is not channel-N is not asked", cos301.channel_chain("xrplevm", "../x") is None and len(CALLS301) == n301)
+    QUEUE301[:] = [Resp301(json301.loads((F301 / "channels.json").read_text(encoding="utf-8")))]
+    ch301 = cos301.transfer_channels("xrplevm")
+    check("open transfer channels listed (13 on 2026-12-03)",
+          len(ch301) == 13 and {"channel": "channel-3", "counterparty_channel": "channel-104325"} in ch301)
+    QUEUE301[:] = [Resp301({"denom": {"base": "uatom", "trace": [{"port_id": "transfer", "channel_id": "channel-2"}]}})]
+    check("an ibc/ denom resolves to its base denom and path",
+          cos301.denom_trace("xrplevm", "ibc/" + "AB" * 32) == {"base": "uatom", "path": "transfer/channel-2"}
+          and cos301.denom_trace("xrplevm", "ibc/../../x") is None)
+finally:
+    http301.requests.get, http301.time.sleep, cfg301.CACHE_DB, http301.FRESH = state301
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

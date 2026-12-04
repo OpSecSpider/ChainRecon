@@ -2,7 +2,7 @@
 
 ## 1. Reading the Cosmos side
 
-- [ ] 1.1 `config.py`, new `fetchers/cosmos.py`: REST host, tx search with paging, total, page cap, merge of both queries, pacing, errors naming the host, not cached on error (decisions 1, 10). Verify: selftest with recorded answers — two pages merged, `total` stops paging, cap note, gRPC error body raised and not cached.
+- [x] 1.1 `config.py`, new `fetchers/cosmos.py`: REST host, tx search with paging, total, page cap, merge of both queries, pacing, errors naming the host, not cached on error (decisions 1, 10). Verify: selftest with recorded answers — two pages merged, `total` stops paging, cap note, gRPC error body raised and not cached.
 - [ ] 1.2 New `ibc.py`: row parsing for `MsgSend`, `MsgMultiSend`, IBC out/in/refund, fees, skipped `MsgEthereumTx`, staking note, bech32 ↔ 0x (decisions 2, 3); channel client state, escrow derivation, denom traces (decisions 4–6). Verify: selftest — the two live transfers of `ethm16tmy…` give 4.23495 and 11.737 XRP to osmo102vq…w7pl on osmosis-1, fees 0.063; escrow of channel-3 = `ethm1krtrt…053p`; incoming transfer parsed from the recorded tx 9F59204A…; MsgEthereumTx dropped; unknown denom unpriced.
 
 ## 2. Into the history

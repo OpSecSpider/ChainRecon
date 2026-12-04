@@ -1,0 +1,121 @@
+{
+ "channels": [
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-0",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-436"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-1",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-27"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-10",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-710"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-11",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-1943"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-12",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-507"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-2",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-1377"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-3",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-104325"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-4",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-152"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-5",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-2"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-6",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-280"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-7",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-372"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-8",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-1909"
+   }
+  },
+  {
+   "state": "STATE_OPEN",
+   "port_id": "transfer",
+   "channel_id": "channel-9",
+   "counterparty": {
+    "port_id": "transfer",
+    "channel_id": "channel-466"
+   }
+  }
+ ]
+}
