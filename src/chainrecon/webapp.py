@@ -83,6 +83,8 @@ def history_pages_arg():
     return n, None
 
 
+# chains with Axelar legs on the page, and the shape of a transaction hash there
+AXELAR_CHAINS = {"xrp": r"[0-9A-Fa-f]{64}", "xrplevm": r"0x[0-9A-Fa-f]{64}"}
 PER_PAGE = (1, 200)       # rows or groups per page of /api/transfers
 CLUSTER_PAGE = 200        # members per page of /api/cluster
 WEB_CLUSTER_READS = 5     # member histories per /api/cluster?grow=1: a busy member takes about a minute
@@ -121,6 +123,11 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
     @app.before_request
     def _same_origin_only():
         prices.reset_status()      # why a price is unknown is said per request
+        # lookup caps are per command in the CLI; in `serve` every API request is one
+        # (add-axelar-step-trace decision 4), not the server's whole life
+        from chainrecon import axelar as _axelar, thorchain as _thorchain
+        _thorchain.reset()
+        _axelar.reset()
         # Any web page in the browser can send requests to 127.0.0.1. Each API call
         # spends the user's API-key quota and is logged by the upstream services, so
         # only the page this server itself serves may make them.
@@ -394,6 +401,39 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         if chains.OFFLINE and not rows:
             res["note"] = "offline: nothing stored for this address"
         return jsonify(res)
+
+    @app.route("/api/axelar")
+    def api_axelar():
+        """One Axelar leg of a listed row, looked up on request (add-axelar-step-trace
+        decision 3): the transaction must be in the address's stored history with an
+        Axelar counterparty; one chain read and at most three Axelarscan requests."""
+        import re
+        from chainrecon import axelar, store as store_mod
+        args = request.args
+        chain = args.get("chain", "")
+        if chain not in AXELAR_CHAINS:
+            return jsonify({"error": "Axelar legs are looked up on xrp and xrplevm only"}), 400
+        addr = canon(args.get("address", ""), chain)
+        bad = validate(addr, chain)
+        if bad:
+            return jsonify({"error": bad}), 400
+        tx = (args.get("tx") or "").strip()
+        if not re.fullmatch(AXELAR_CHAINS[chain], tx, flags=re.ASCII):
+            return jsonify({"error": f"tx is not a {chain} transaction hash"}), 400
+        me = chains.norm_addr(addr, chain)
+        row = None
+        for r in store_mod.load(chain, me) if chains.USE_STORE else []:
+            if (r.get("hash") or "").lower() != tx.lower():
+                continue
+            frm, to = chains.norm_addr(r.get("from") or "", chain), chains.norm_addr(r.get("to") or "", chain)
+            other = to if frm == me else frm if to == me else ""
+            if other and axelar.is_axelar(other, chain):
+                row = r
+                break
+        if row is None:
+            return jsonify({"error": "that transaction is not in this address's stored history "
+                                     "with an Axelar address; list its transfers first"}), 400
+        return jsonify(axelar.row_info(chain, me, row["hash"], lookup=True))
 
     def _mixer_address(addr, chain):
         """A custodial mixer's seed or a member of its stored cluster (local lookups only)."""

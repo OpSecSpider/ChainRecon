@@ -20652,6 +20652,68 @@ finally:
      as312.search) = real312
     ax312.reset()
 
+section("313. /api/axelar: one leg looked up on request, input checked first; caps per web request (add-axelar-step-trace 1.2)")
+import tempfile as tempfile313
+from pathlib import Path as P313
+from chainrecon import store as store313, chains as ch313, axelar as ax313, webapp as wa313
+from chainrecon.fetchers import xrpl as xrpl313, etherscan as es313, axelarscan as as313
+dir313 = P313(tempfile313.mkdtemp())
+real313 = (store313.DB_PATH, ch313.USE_STORE, ch313.OFFLINE, xrpl313.rpc, es313.get_tx, as313.search)
+NET313 = []
+try:
+    store313.DB_PATH = dir313 / "transfers.sqlite"
+    ch313.USE_STORE, ch313.OFFLINE = True, False
+    xr313 = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store313.save("xrp", PAYEE299, [xr313(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000),
+                                    xr313("rPlain" + "1" * 27, PAYEE299, 5.0, "AB" * 32, 1795500000)])
+    xrpl313.rpc = lambda m, p, **k: NET313.append(("xrpl", m)) or rpc299(m, p)
+    es313.get_tx = lambda h, chain="eth": NET313.append(("evm", h)) or gettx299(h, chain)
+    as313.search = lambda **b: NET313.append(("axelarscan", b)) or search309(**b)
+    c313 = wa313.create_app().test_client()
+    get313 = lambda q: c313.get("/api/axelar?" + q)
+
+    bad313 = [get313(f"address={PAYEE299}&chain=eth&tx={H_PAY299}"),
+              get313(f"address={PAYEE299}&chain=xrp&tx=0x{H_PAY299}"),
+              get313(f"address={PAYEE299}&chain=xrp&tx={'EE' * 32}"),
+              get313(f"address={PAYEE299}&chain=xrp&tx={'AB' * 32}"),
+              get313(f"address=0x123&chain=xrplevm&tx=0x{'ab' * 32}")]
+    check("another chain, a malformed hash, a hash not in the history, a non-Axelar row, a bad address: 400, nothing asked",
+          [r.status_code for r in bad313] == [400] * 5 and NET313 == []
+          and "not in this address's stored history" in bad313[2].get_json()["error"],
+          repr([(r.status_code, r.get_json()) for r in bad313]))
+
+    ax313.reset(cap=0, scan_cap=0)              # spent by an earlier request …
+    r313 = get313(f"address={PAYEE299}&chain=xrp&tx={H_PAY299}")
+    j313 = r313.get_json()
+    check("… a new request gets fresh caps: one XRP Ledger read and at most 3 Axelarscan requests; the sender named",
+          r313.status_code == 200 and j313["state"] == "found"
+          and j313["follow"] == [{"chain": "xrplevm", "address": SND299, "direction": "in", "source": ax313.SCAN_SOURCE}]
+          and sum(1 for n in NET313 if n[0] == "xrpl") == 1 and 1 <= sum(1 for n in NET313 if n[0] == "axelarscan") <= 3,
+          repr((j313, NET313)))
+    check("… and stored: leg and record", store313.axelar_get("xrp", H_PAY299, PAYEE299) is not None
+          and store313.axelarscan_get("xrp", H_PAY299)["state"] == "arrived")
+    NET313.clear()
+    j313b = get313(f"address={PAYEE299}&chain=xrp&tx={H_PAY299.lower()}").get_json()
+    check("asked again (hash in any case): the same answer from the store, no request", j313b == j313 and NET313 == [],
+          repr(NET313))
+
+    store313.save("xrp", SRC299, [xr313(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    ch313.OFFLINE = True
+    j313c = get313(f"address={SRC299}&chain=xrp&tx={H_OUT299}").get_json()
+    check("offline and never read: state unread with the reason, nothing asked",
+          j313c["state"] == "unread" and j313c["reason"] == ax313.NOT_LOOKED_UP["offline"] and NET313 == [], repr(j313c))
+    j313d = get313(f"address={PAYEE299}&chain=xrp&tx={H_PAY299}").get_json()
+    check("offline and stored: the stored answer", j313d == j313, repr(j313d))
+    ch313.OFFLINE = False
+
+    ax313._state["asked"] = ax313._state["cap"]
+    c313.get(f"/api/transfers?address={PAYEE299}&chain=xrp")
+    check("every API request starts with the Axelar caps at zero", ax313._state["asked"] == 0 and ax313._scan["asked"] == 0,
+          repr((ax313._state, ax313._scan)))
+finally:
+    store313.DB_PATH, ch313.USE_STORE, ch313.OFFLINE, xrpl313.rpc, es313.get_tx, as313.search = real313
+    ax313.reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
