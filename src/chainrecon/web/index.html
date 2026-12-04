@@ -53,6 +53,8 @@
   input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(77,157,255,.16);transform:translateY(-1px)}
   input#addr{flex:1;min-width:340px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.2px}
   select{cursor:pointer}
+  .axline{font-size:11.5px;line-height:1.4;margin-top:2px;overflow-wrap:anywhere}
+  .axarrow{margin:6px 0;padding:6px 8px;border-left:2px solid #4dd0e1}
   textarea.note{width:100%;box-sizing:border-box;min-height:74px;resize:vertical;color:var(--text);font:13px/1.45 -apple-system,Segoe UI,sans-serif;
     border-radius:10px;padding:8px 10px;background:var(--glass-2);border:1px solid var(--stroke);outline:none}
   textarea.note:focus{border-color:var(--accent)}
@@ -538,9 +540,10 @@ function renderGraph(g,raw){
   const edges=g.edges.map((e,i)=>({
     id:'e'+i, from:e.from,to:e.to,arrows:{to:{enabled:true,scaleFactor:.7}},
     label:e.heuristic?heurLabel(e):arrowLabel(e,g.symbol),
-    title:e.heuristic?heurTitle(e):`${e.value} ${e.symbol||g.symbol} in ${arrowCount(e)} tx${e.memo?' · deposit memo '+e.memo:''} — `+
+    title:e.heuristic?heurTitle(e):`${e.value} ${e.symbol||g.symbol} in ${arrowCount(e)} tx${e.memo?' · deposit memo '+e.memo:''}`+
+          (e.axelar&&e.axelar.length?`\n${e.axelar[0].lines[0]}\n`:' ')+'— '+
           (e.summary?'click to list the addresses':
-           arrowCount(e)>1&&!cjNode(e.to)&&!cjNode(e.from)?'click to list the transactions':'click to open on explorer'),
+           (arrowCount(e)>1||e.axelar)&&!cjNode(e.to)&&!cjNode(e.from)?'click to list the transactions':'click to open on explorer'),
     dashes:e.heuristic?[6,6]:!!e.summary,
     font:{color:'#93a1b5',size:10.5,strokeWidth:4,strokeColor:'rgba(8,11,18,.85)',align:'horizontal'},
     color:e.heuristic?{color:'#c084fc',highlight:'#c084fc',hover:'#c084fc'}:{color:'rgba(255,255,255,.18)',highlight:'#4d9dff',hover:'#4d9dff'},
@@ -586,7 +589,7 @@ function renderGraph(g,raw){
       if(sm){ inspectSummary(sm); return; }
       const cj=cjNode(e.to)||cjNode(e.from);
       if(cj){ window.open(btcTx(cj.txids[0]),'_blank','noopener'); return; }
-      if(arrowCount(e)>1){ inspectArrow(e); return; }
+      if(arrowCount(e)>1||e.axelar){ inspectArrow(e); return; }     // Axelar: the other side is in the panel
       const h=(e.rows||[]).map(r=>r.hash).find(Boolean);
       window.open(h?txUrl(h,journal?journal.chain:chain()):edgeUrl(e.from,e.to),'_blank','noopener');
     }
@@ -620,7 +623,7 @@ async function inspectArrow(e){
   const c=journal?journal.chain:chain(), sym=e.symbol||(lastGraph&&lastGraph.symbol)||'';
   // an untouched auto trace is drawn as /api/trace returned it: its arrows have no rows
   const auto=!!e.auto||!e.rows;
-  const show=(rows,extra)=>{ if(seq===arrowSeq) $('#side').innerHTML=arrowHtml({...e,auto,symbol:sym},rows,c,extra); };
+  const show=(rows,extra)=>{ if(seq===arrowSeq) $('#side').innerHTML=arrowHtml({...e,auto,symbol:sym},rows,c,{...extra,offered:offeredChains()}); };
   if(!auto){ show(e.rows); return; }
   const fromHeavy=heavyNode(e.from), toHeavy=heavyNode(e.to);
   const s=fromHeavy&&!toHeavy?{addr:e.to,direction:'in',counterparty:e.from}
@@ -653,6 +656,8 @@ function arrowHtml(e,rows,c,x){
   let h=`<div class="muted"><span class="mono" title="${esc(e.from)}">${esc(shortCp(e.from))}</span> → `+
         `<span class="mono" title="${esc(e.to)}">${esc(shortCp(e.to))}</span></div>`+
         kv('total',`${esc(fmtVal(e.value))} ${sym}`)+kv('transactions',esc(n));
+  if(e.axelar&&e.axelar.length) h+=`<div class="axarrow"><b>Axelar</b> — funds cross chains here`+
+    e.axelar.map(a=>axelarHtml({lines:a.lines,follow:a.follow},x.offered||[])).join('')+'</div>';
   if(x.busy) h+=`<div class="muted"><span class="spin"></span>${esc(x.busy)}</div>`;
   if(x.error) h+=`<div class="err">${esc(x.error)}</div>`;
   if(x.note) h+=`<div class="warn">${esc(x.note)}</div>`;
@@ -1461,6 +1466,29 @@ async function loadTransfers(){
   el.innerHTML=txControls(s)+transfersHtml(r,s,pickState());
   bindTransfers();
 }
+// Look the given transactions up one at a time, putting each answer on its rows in the
+// cached listing; stop at the first error. The listing state is replaced, never mutated.
+async function lookUpAxelar(s,hashes){
+  const url=transfersUrl(s);
+  for(let i=0;i<hashes.length;i++){
+    if(txs!==s) return;
+    txMsg(`looking up Axelar leg ${i+1} of ${hashes.length}…`,false,true);
+    let a;
+    try{
+      a=await api('/api/axelar?'+new URLSearchParams({address:s.addr,chain:chain(),tx:hashes[i]}));
+    }catch(e){ txMsg(e.message,true); return; }
+    const r=txCache.get(url)||txShown;
+    if(!r) return;
+    const r2={...r,rows:(r.rows||[]).map(x=>x.axelar&&x.axelar.tx===hashes[i]?{...x,axelar:a}:x)};
+    cacheTx(url,r2);
+    if(txs!==s) return;
+    txShown=r2;
+    $('#sideTransfers').innerHTML=txControls(s)+transfersHtml(r2,s,pickState());
+    bindTransfers();
+    if(i+1<hashes.length) await new Promise(ok=>setTimeout(ok,AX_LOOK_MS));
+  }
+  txMsg(hashes.length>1?`${hashes.length} Axelar legs looked up`:'');
+}
 function cacheTx(url,r){
   txCache.set(url,r);
   if(txCache.size>TX_CACHE_MAX) txCache.delete(txCache.keys().next().value);
@@ -1487,6 +1515,9 @@ function bindTransfers(){
     if(b.checked&&g) picks.groups.set(id,g); else picks.groups.delete(id);
     syncAddButton();
   });
+  document.querySelectorAll('#sideTransfers a.axlook').forEach(a=>a.onclick=e=>{
+    e.preventDefault(); lookUpAxelar(s,[a.dataset.tx]); });
+  on('axLookPage','click',()=>lookUpAxelar(s,axUnread(txShown&&txShown.rows).slice(0,AX_LOOK_MAX)));
   on('txAdd','click',addPicked);
   on('txAllOut','click',()=>addAll('out'));
   on('txAllIn','click',()=>addAll('in'));
@@ -1524,7 +1555,34 @@ function cpCell(x){
   // XRP Ledger: the destination tag names one customer at a shared deposit account
   const dtag=(x.dest_tag!=null?` <span class="muted">tag ${esc(x.dest_tag)}</span>`:'')+
     (x.partial?' <span class="muted">partial payment</span>':'');
-  return `<a href="#" class="txcp mono" data-cp="${esc(x.counterparty)}" title="${esc(x.counterparty)}">${esc(shortCp(x.counterparty))}</a> ${tag}${dtag}`;
+  return `<a href="#" class="txcp mono" data-cp="${esc(x.counterparty)}" title="${esc(x.counterparty)}">${esc(shortCp(x.counterparty))}</a> ${tag}${dtag}`+
+    (x.axelar?axelarHtml(x.axelar,offeredChains()):'');
+}
+// ---------- Axelar legs (add-axelar-step-trace) ----------
+// A row with an Axelar counterparty carries `axelar` from the store: the leg, Axelarscan's
+// line and where to continue. Unread ones are looked up on request through /api/axelar.
+const offeredChains=()=>[...document.querySelectorAll('#chain option')].map(o=>o.value);
+const AX_LOOK_MAX=50, AX_LOOK_MS=700;       // rows per "Look up this page"; at most ~2 Axelarscan requests a second
+// A link that fills in a step-by-step investigation of the other side; it does not start it
+function continueUrl(f){
+  return '/?'+new URLSearchParams({address:f.address,chain:f.chain,direction:f.direction==='in'?'in':'out',mode:'step'});
+}
+// The lines of one row's (or arrow group's) Axelar leg as HTML. Pure: a the `axelar` field
+// ({state, leg, scan, scan_state, follow, reason, tx}) or {lines, follow}; offered the chains the page reads.
+function axelarHtml(a,offered){
+  if(!a) return '';
+  const lines=a.lines||[a.leg,a.scan].filter(Boolean);
+  let h=lines.map(l=>`<div class="muted axline">${esc(l)}</div>`).join('');
+  if(a.reason) h+=`<div class="muted axline">Axelar leg not looked up: ${esc(a.reason)}</div>`;
+  for(const f of (a.follow||[])){
+    const where=`${esc(f.address)} on ${esc(f.chain)}${f.direction==='in'?' (where it came from)':''}`;
+    h+=(offered||[]).includes(f.chain)
+      ?`<div class="axline">continue there: <a class="mono" href="${esc(continueUrl(f))}" target="_blank" rel="noopener" title="${esc(f.source||'')}">${where} ↗</a></div>`
+      :`<div class="muted axline">continue there: ${where} (not read here)</div>`;
+  }
+  if(a.tx&&(a.state==='unread'||a.scan_state==='unread'))
+    h+=`<div class="axline"><a href="#" class="axlook" data-tx="${esc(a.tx)}">Look up the Axelar leg</a></div>`;
+  return h;
 }
 // One page of the listing as HTML. Pure: r is the /api/transfers response, s the state,
 // pk the ticks ({on, rows, groups}: keys on the graph, ticked keys, ticked group ids).
@@ -1556,6 +1614,8 @@ function transfersHtml(r,s,pk){
         box('txpick','data-k',x.key,on.has(x.key),tickedRows.has(x.key)):''}</td><td>${esc(fmtTs(x.timestamp).slice(2,10))}</td>
         <td>${dir(x.direction)} ${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
         <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b>${esc(fmtVal(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td></tr>`).join('')+'</table>';
+  const unread=axUnread(items);
+  if(unread.length) h+=`<div class="txadd"><button class="ghost" id="axLookPage" title="one request to this server per transaction; it reads the transaction and asks Axelarscan">Look up this page's Axelar legs (${unread.length>AX_LOOK_MAX?AX_LOOK_MAX+' of ':''}${unread.length}, about ${Math.ceil(Math.min(unread.length,AX_LOOK_MAX)*2)} s)</button></div>`;
   const n=Number(r.pages_total)||1, p=Number(r.page)||1;
   if(n>1) h+=`<div class="txpager"><button class="ghost" id="txPrev"${p<=1?' disabled':''}>← ${groups?'Previous':'Newer'}</button>
     <span>page ${p} of ${n}</span><button class="ghost" id="txNext"${p>=n?' disabled':''}>${groups?'Next':'Older'} →</button></div>`;
@@ -1566,6 +1626,9 @@ function transfersHtml(r,s,pk){
     <div id="txMsg" class="muted"></div>`;
   return card('Transfers',h);
 }
+// the transactions of a page whose Axelar leg or record is not stored yet, once each
+const axUnread=items=>[...new Set((items||[]).filter(x=>x.axelar&&x.axelar.tx&&(x.axelar.state==='unread'||x.axelar.scan_state==='unread'))
+  .map(x=>x.axelar.tx))];
 const addLabel=n=>'Add to graph'+(n?` (${n})`:'');
 const groupId=g=>`${g.direction}|${g.counterparty}`;
 
@@ -2065,7 +2128,8 @@ function investigationFile(J){
           saved:new Date().toISOString().replace(/\.\d+Z$/,'Z'),
           // flow patterns are derived, like facts: not written into the file (spec flow-patterns)
           steps:J.steps.map(s=>s.auto?{auto:true,address:s.address,graph:{...s.graph,patterns:undefined,
-                                     nodes:s.graph.nodes.map(n=>({...n,patterns:undefined}))}}
+                                     nodes:s.graph.nodes.map(n=>({...n,patterns:undefined})),
+                                     edges:(s.graph.edges||[]).map(e=>({...e,axelar:undefined}))}}   // from the store, not the file
                               :s.expand?{expand:s.expand,addresses:s.addresses}
                               :s.heuristic?{heuristic:{...s.heuristic}}
                                      :{address:s.address,keys:s.keys,edges:s.edges}),

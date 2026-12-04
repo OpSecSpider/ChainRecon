@@ -274,6 +274,19 @@ whole). Add a note to any address, then **Save investigation** to download
 fetching anything (a file that is malformed or over the limits is refused). The page
 warns before you close it with unsaved steps or notes.
 
+**Axelar legs on the page.** A transfer to or from an Axelar address (XRP Ledger
+multisig, ITS) shows under its counterparty where the funds went or came from on the
+other chain and what Axelarscan says about it — as far as `chainrecon trace` or an
+earlier lookup stored it; listing transfers makes no Axelar request. A row not read
+yet offers *Look up the Axelar leg*, and *Look up this page's Axelar legs* does up to
+50 rows at a time (about 2 s each: one transaction read and up to three Axelarscan
+requests, all stored). *continue there* opens the other side (another chain ChainRecon
+reads) as a filled-in step-by-step investigation in a new tab; press Investigate to
+start it. In *Auto trace*, an arrow into or from Axelar lists the same lines in the
+panel, from the store only, so the trace stays fast; legs not read yet are named
+with where to look them up. Lookup caps (Axelar, THORChain, Chainflip) count per
+request in `serve`, as per command on the command line.
+
 **Summary nodes.** When one step adds more than 20 new counterparties in one
 direction, the 20 largest are drawn and the rest become one dashed node,
 "+N addresses". Click it to see them, tick some and **Expand chosen** (or **Expand
@@ -1175,7 +1188,9 @@ reads the next 50. Many transfers to the same receiver are shown as one line
 with their count and sums. Axelar's addresses come from its own deployment list
 (axelar-contract-deployments `mainnet.json`, MIT), refreshed by
 `tools/refresh_axelar.py`. Other Axelar messages (contract calls) and transfers
-made through a token contract instead of ITS are not read.
+made through a token contract instead of ITS are not read. The web page shows the
+same legs in its step-by-step listing and on auto-trace arrows (see
+[Step by step](#web-ui)).
 
 ### XRPL EVM's Cosmos side (IBC transfers, bank sends)
 

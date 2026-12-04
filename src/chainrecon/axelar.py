@@ -16,6 +16,7 @@ transactions, decodes them, and counts the extra reads against a per-command cap
 Everything decoded is untrusted text: cut, and an address is followed only when it is
 valid on its chain.
 """
+import contextlib
 import json
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -93,6 +94,19 @@ def reset(cap: Optional[int] = None, scan_cap: Optional[int] = None) -> None:
     """Start a new command: reads and Axelarscan lookups counted from zero."""
     _state.update(asked=0, unasked=0, cap=DEFAULT_CAP if cap is None else max(0, int(cap)))
     _scan.update(asked=0, unasked=0, error="", cap=SCAN_CAP if scan_cap is None else max(0, int(scan_cap)))
+
+
+@contextlib.contextmanager
+def stored_only():
+    """Inside: legs and Axelarscan records come from the store only; anything not stored
+    is `unread` (add-axelar-step-trace decision 6: the page's auto trace stays fast and
+    the Transfers tab looks legs up on request)."""
+    old = _state.get("store_only", False)
+    _state["store_only"] = True
+    try:
+        yield
+    finally:
+        _state["store_only"] = old
 
 
 def unasked() -> int:
@@ -424,7 +438,8 @@ CHAIN_NAMES = {"xrp": "the XRP Ledger", "xrplevm": "XRPL EVM"}
 NOT_LOOKED_UP = {"offline": "offline, and not read before",
                  "cap": f"over this command's cap of {DEFAULT_CAP} Axelar reads; legs read are stored, "
                         f"so running it again reads the next {DEFAULT_CAP}",
-                 "failed": "the transaction could not be read"}
+                 "failed": "the transaction could not be read",
+                 "unread": "not read yet; Look up in the address's Transfers tab, or `chainrecon trace`, reads it"}
 
 
 def chain_name(chain: Optional[str], axelar_name: str = "") -> str:
@@ -474,6 +489,8 @@ def leg_for(chain: str, tx_hash: str, address: str):
         got = store.axelar_get(chain, tx_hash, me)
         if got is not None:
             return (None, "none") if got.get("kind") == "none" else (got, "found")
+    if _state.get("store_only"):
+        return None, "unread"
     if _offline():
         return None, "offline"
     if not _budget():
@@ -728,6 +745,8 @@ def scan(chain: str, tx_hash: str):
     if stored is not None and (stored.get("state") in FINAL or _offline()
                                or _time.time() - (stored.get("fetched_at") or 0) < SCAN_TTL):
         return answer(stored)
+    if _state.get("store_only"):
+        return answer(stored) if stored is not None else (None, "unread")
     if _offline():
         return None, "offline"
     if _scan["asked"] >= _scan["cap"]:
@@ -752,7 +771,8 @@ def scan(chain: str, tx_hash: str):
 
 SCAN_NOT_ASKED = {"offline": "offline, and not looked up before",
                   "cap": f"over this command's cap of {SCAN_CAP} Axelarscan lookups; running it again looks up the next ones",
-                  "failed": "api.axelarscan.io could not be asked"}
+                  "failed": "api.axelarscan.io could not be asked",
+                  "unread": "not asked yet; Look up in the Transfers tab, or `chainrecon trace`, asks it"}
 
 
 def _short(h: str) -> str:
@@ -848,9 +868,10 @@ def scan_group(g: Dict, chain: str):
         words = {STATE_ARRIVED: "arrived", STATE_FAILED: "failed", STATE_PENDING: "on its way",
                  "notfound": "not found", "offline": "not looked up (offline)",
                  "cap": f"not looked up (cap of {SCAN_CAP}; a new run looks up the next ones)",
-                 "failed": "not looked up (api.axelarscan.io could not be asked)"}
+                 "failed": "not looked up (api.axelarscan.io could not be asked)",
+                 "unread": "not asked yet (Look up in the Transfers tab)"}
         parts = [f"{count[k]} {words[k]}" for k in words if count.get(k)]
-        asked = n - count.get("offline", 0) - count.get("cap", 0) - count.get("failed", 0)
+        asked = n - sum(count.get(k, 0) for k in ("offline", "cap", "failed", "unread"))
         arrived = [r for _h, r, _s in looked if r and r.get("state") == STATE_ARRIVED]
         toks = {r.get("token") for r in arrived}
         if arrived and len(toks) == 1 and all(isinstance(r.get("amount"), (int, float)) for r in arrived):
@@ -870,3 +891,124 @@ def scan_group(g: Dict, chain: str):
                     follow.append(f"chainrecon trace {a} --chain {c} --direction in")
         summary = {"counts": count, "of": n}
     return lines, follow, summary
+
+
+# ---------------------------------------------------------------- legs on the web page
+# (add-axelar-step-trace). The step listing shows what the store already holds and
+# never reads (decision 2); `/api/axelar` looks one transaction up on request. Both go
+# through `row_info`, so the two cannot drift.
+
+ROW_FOUND, ROW_NONE, ROW_UNREAD = "found", "none", "unread"
+
+
+def follow_entries(leg: Dict, rec: Optional[Dict] = None) -> List[Dict]:
+    """Where to continue on the other side, as data: the address chain data names (as
+    `follow_command`), and for an XRP Ledger payout the sender Axelarscan names. Only
+    addresses valid on a chain ChainRecon reads."""
+    out: List[Dict] = []
+    kind = leg.get("kind")
+    if kind == "out" and valid_on(leg.get("dst_address", ""), leg.get("dst_chain")):
+        out.append({"chain": leg["dst_chain"], "address": leg["dst_address"], "direction": "out",
+                    "source": SOURCE})
+    elif kind == "in" and valid_on(leg.get("src_address", ""), leg.get("src_chain")):
+        out.append({"chain": leg["src_chain"], "address": leg["src_address"], "direction": "in",
+                    "source": SOURCE_PAYLOAD})
+    elif kind == "payout" and rec and valid_on(rec.get("src_address", ""), rec.get("src_chain")):
+        out.append({"chain": rec["src_chain"], "address": rec["src_address"], "direction": "in",
+                    "source": SCAN_SOURCE})
+    return out
+
+
+def _stored_leg(chain: str, tx_hash: str, address: str):
+    """(leg or None, status) from what this process noted or the store holds; no read."""
+    from chainrecon import chains as _chains, store
+    me = _key(address, chain)
+    if (chain, tx_hash, me) in _noted:
+        leg = _noted[(chain, tx_hash, me)]
+        return (leg, "found") if leg else (None, "none")
+    if _chains.USE_STORE:
+        got = store.axelar_get(chain, tx_hash, me)
+        if got is not None:
+            return (None, "none") if got.get("kind") == "none" else (got, "found")
+    return None, "unread"
+
+
+def _stored_scan(chain: str, tx_hash: str):
+    """(record or None, status) of a stored Axelarscan answer; no request."""
+    from chainrecon import chains as _chains, store
+    rec = store.axelarscan_get(chain, tx_hash) if _chains.USE_STORE else None
+    if rec is None:
+        return None, "unread"
+    return (None, "notfound") if rec.get("state") == "notfound" else (rec, "found")
+
+
+def row_info(chain: str, address: str, tx_hash: str, lookup: bool = False) -> Dict:
+    """The `axelar` field of one listed row (decision 1): `state` (found, none, unread),
+    the leg line, Axelarscan's line, `scan_state` (found, notfound, unread, offline, cap,
+    failed) and `follow` entries. `lookup` reads the transaction and asks Axelarscan as
+    `trace` does (stored, capped); without it only the store is used."""
+    if lookup:
+        leg, status = leg_for(chain, tx_hash, address)
+    else:
+        leg, status = _stored_leg(chain, tx_hash, address)
+    out: Dict = {"tx": tx_hash, "state": ROW_FOUND if leg else ROW_NONE if status == "none" else ROW_UNREAD,
+                 "leg": "", "scan": "", "scan_state": "", "follow": [], "reason": ""}
+    if not leg:
+        if status not in ("none", "unread"):
+            out["reason"] = NOT_LOOKED_UP.get(status, status)
+        return out
+    leg = dict(leg, tx_hash=leg.get("tx_hash") or tx_hash)
+    out["leg"] = leg_text(leg)
+    if leg.get("kind") in ("out", "in", "payout"):
+        rec, sstatus = scan(chain, tx_hash) if lookup else _stored_scan(chain, tx_hash)
+        out["scan_state"] = sstatus
+        if sstatus != "unread":
+            out["scan"] = scan_text(leg, rec, sstatus)
+        out["follow"] = follow_entries(leg, rec)
+    return out
+
+
+def _command_entry(cmd: str, source: str) -> Dict:
+    """`chainrecon trace <address> --chain <chain> [--direction in]` as a follow entry. The
+    commands are built here from addresses `valid_on` their chain, so they split cleanly."""
+    parts = cmd.split()
+    return {"chain": parts[4], "address": parts[2], "direction": "in" if "--direction" in parts else "out",
+            "source": source}
+
+
+def edge_lines(address: str, to: str, chain: str, asset=None, direction: str = "out",
+               symbol: str = "") -> Optional[Dict]:
+    """What `trace` prints under an edge into (out) or from (in) an Axelar address, as
+    data (add-axelar-step-trace decision 6), so the CLI tree and the page's arrows say the
+    same: per group of legs its line, Axelarscan's lines, follow commands and entries, and
+    the finding; per status of legs not looked up its line and finding. None when `to`
+    is no Axelar address or the edge holds no transaction."""
+    hashes = edge_hashes(address, to, chain, asset, direction)
+    if not hashes:
+        return None
+    legs, missed = [], {}
+    for h in hashes:
+        leg, status = leg_for(chain, h, address)
+        if leg:
+            legs.append(dict(leg, tx_hash=leg.get("tx_hash") or h))
+        elif status != "none":
+            missed.setdefault(status, []).append(h)
+    groups = []
+    for g in group(legs):
+        scan_lines, scan_follow, scan_summary = scan_group(g, chain)       # add-axelarscan-legs
+        cmds = [c for c in [follow_command(g)] + scan_follow if c]
+        own = follow_command(g)
+        entries_ = [_command_entry(c, SOURCE_PAYLOAD if g.get("kind") == "in" else SOURCE if c == own else SCAN_SOURCE)
+                    for c in dict.fromkeys(cmds)]
+        f = finding(address, chain, g["hashes"][0], direction, g, "found", symbol)
+        f["lines"] = f["lines"] + scan_lines
+        f["follow"] = list(dict.fromkeys(f["follow"] + scan_follow))
+        f["axelarscan"] = scan_summary
+        if scan_follow and not f["follow"][:1] == [follow_command(g)]:
+            f["axelarscan_source"] = SCAN_SOURCE
+        groups.append({"leg": leg_text(g), "scan_lines": scan_lines, "commands": cmds, "follow": entries_,
+                       "finding": f})
+    not_read = [{"line": not_looked_up_text(status, hs[0], len(hs)),
+                 "finding": finding(address, chain, hs[0], direction, None, status, symbol)}
+                for status, hs in missed.items()]
+    return {"groups": groups, "missed": not_read}

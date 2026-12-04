@@ -6622,7 +6622,7 @@ check("the listing asks /api/transfers with view, direction, noise, page and cou
 
 defs100 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
-    "shortCp", "hiddenText", "cpCell", "addLabel", "groupId", "transfersHtml"))
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "transfersHtml"))
 EVIL100 = "<img src=x onerror=alert(1)>"
 listing100 = {"chain": "eth", "symbol": EVIL100, "total": 2, "page": 1, "pages_total": 3,
               "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0}, "note": None,
@@ -6780,9 +6780,9 @@ else:
 
 render102, insp102 = js_fn99("renderGraph"), js_fn99("inspectArrow")
 check("an arrow of one transaction opens it on the explorer; of several, lists them in the panel; CoinJoin keeps its own",
-      "if(arrowCount(e)>1){ inspectArrow(e); return; }" in render102 and "txUrl(h," in render102
+      "if(arrowCount(e)>1||e.axelar){ inspectArrow(e); return; }" in render102 and "txUrl(h," in render102
       and "edgeUrl(e.from,e.to)" in render102 and "btcTx(cj.txids[0])" in render102
-      and render102.find("if(cj)") < render102.find("arrowCount(e)>1){"))
+      and render102.find("if(cj)") < render102.find("arrowCount(e)>1||e.axelar){"))
 check("an auto-trace arrow reads its transactions from the lighter end, once, filtered to the other end; journal arrows ask nothing",
       "const auto=!!e.auto||!e.rows;" in insp102 and "if(!auto){ show(e.rows); return; }" in insp102 and "counterparty:e.from" in insp102
       and "counterparty:e.to" in insp102 and "txCache.get(url)" in insp102 and "fromHeavy&&toHeavy" in insp102
@@ -20579,6 +20579,271 @@ finally:
      ax311._offline, as311.search) = real311
     ax311.reset()
 
+
+section("312. Axelar legs in the step listing, from the store only (add-axelar-step-trace 1.1)")
+import tempfile as tempfile312
+from pathlib import Path as P312
+from chainrecon import store as store312, chains as ch312, axelar as ax312, steptrace as st312
+from chainrecon.fetchers import xrpl as xrpl312, etherscan as es312, axelarscan as as312
+dir312 = P312(tempfile312.mkdtemp())
+real312 = (store312.DB_PATH, ch312.USE_STORE, ch312.OFFLINE, xrpl312.rpc, es312.get_tx, ax312._offline, as312.search)
+GAS312 = "0x2d5d7d31f671f86c782533cc367f14109a082712"
+H_GAS312 = "0x" + "77" * 32
+try:
+    store312.DB_PATH = dir312 / "transfers.sqlite"
+    ch312.USE_STORE, ch312.OFFLINE = True, True       # history from the store; Axelar reads stay "online"
+    xrpl312.rpc, es312.get_tx = rpc299, gettx299
+    as312.search = lambda **b: search309(**b)
+    ax312._offline = lambda: False
+    xr312 = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store312.save("xrp", SRC299, [xr312(SRC299, ACC299, 12.0, H_OUT299, 1795700000),
+                                  xr312(SRC299, "rUnread" + "1" * 26, 1.0, "AB" * 32, 1795600000)])
+    store312.save("xrp", PAYEE299, [xr312(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000),
+                                    xr312(ACC299, PAYEE299, 0.002, "DC" * 32, 1795500000)])
+    store312.save("xrplevm", SND299, [xr312(SND299, ITS299, 0.001, H_TR299, 1795500000),
+                                      xr312(SND299, ITS299, 0.6566, H_TR299, 1795500000),
+                                      xr312(GAS312, SND299, 0.48, H_GAS312, 1795400000)])
+    ax312.reset()
+    trace299_312 = __import__("chainrecon.trace", fromlist=["build"])
+    trace299_312.build(SRC299, "xrp", 3, 5)                       # the CLI stores legs and records
+    trace299_312.build(PAYEE299, "xrp", 2, 5, direction="in")
+    trace299_312.build(SND299, "xrplevm", 3, 5)
+    store312.axelar_put("xrplevm", H_GAS312, SND299, None)       # a gas refund: no leg
+
+    NET312 = []
+
+    def no_net312(*a, **k):
+        NET312.append((a, k))
+        raise AssertionError("the listing must not read")
+    xrpl312.rpc = es312.get_tx = as312.search = no_net312
+    ax312.reset()
+
+    def ax_rows312(addr, chain):
+        res = st312.listing(ch312.transfers(addr, chain, limit=1000), addr, chain, per_page=200, noise="show")
+        return [r for r in res["rows"] if "axelar" in r]
+
+    src312 = {r["hash"]: r for r in ax_rows312(SRC299, "xrp")}
+    a312 = src312[H_OUT299]["axelar"]
+    check("rfFc99's 12 XRP row: the leg, Axelarscan's arrival, the follow entry to XRPL EVM; counterparty unchanged",
+          a312["state"] == "found" and a312["leg"].startswith("Axelar: 12 XRP sent")
+          and a312["scan"] == "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP"
+          and a312["follow"] == [{"chain": "xrplevm", "address": RCV299, "direction": "out", "source": ax312.SOURCE}]
+          and src312[H_OUT299]["counterparty"] == ACC299 and src312[H_OUT299]["cp_type"] == "bridge", repr(a312))
+    check("a row to a non-Axelar address has no axelar field", "AB" * 32 not in src312)
+
+    pay312 = {r["hash"]: r["axelar"] for r in ax_rows312(PAYEE299, "xrp")}
+    check("a payout of rhnu1: the sender Axelarscan names, followed --direction in, source Axelarscan",
+          pay312[H_PAY299]["follow"] == [{"chain": "xrplevm", "address": SND299, "direction": "in",
+                                          "source": ax312.SCAN_SOURCE}]
+          and pay312[H_PAY299]["scan"].startswith("Axelarscan: sent by " + SND299), repr(pay312[H_PAY299]))
+    check("a payout never read: state unread, no lines", pay312["DC" * 32]["state"] == "unread"
+          and pay312["DC" * 32]["leg"] == "" and pay312["DC" * 32]["follow"] == [], repr(pay312["DC" * 32]))
+
+    snd312 = ax_rows312(SND299, "xrplevm")
+    tr312 = [r["axelar"] for r in snd312 if r["hash"] == H_TR299]
+    gas312 = [r["axelar"] for r in snd312 if r["hash"] == H_GAS312]
+    check("both rows of one ITS call (transfer and gas) carry the same leg",
+          len(tr312) == 2 and tr312[0] == tr312[1] and tr312[0]["state"] == "found"
+          and tr312[0]["follow"][0]["address"] == PAYEE299, repr(tr312))
+    check("a Gas Service refund: state none", gas312 and gas312[0]["state"] == "none", repr(gas312))
+    check("the listing made no request to the XRP Ledger, the explorer or Axelarscan", NET312 == [], repr(NET312[:3]))
+finally:
+    (store312.DB_PATH, ch312.USE_STORE, ch312.OFFLINE, xrpl312.rpc, es312.get_tx, ax312._offline,
+     as312.search) = real312
+    ax312.reset()
+
+section("313. /api/axelar: one leg looked up on request, input checked first; caps per web request (add-axelar-step-trace 1.2)")
+import tempfile as tempfile313
+from pathlib import Path as P313
+from chainrecon import store as store313, chains as ch313, axelar as ax313, webapp as wa313
+from chainrecon.fetchers import xrpl as xrpl313, etherscan as es313, axelarscan as as313
+dir313 = P313(tempfile313.mkdtemp())
+real313 = (store313.DB_PATH, ch313.USE_STORE, ch313.OFFLINE, xrpl313.rpc, es313.get_tx, as313.search)
+NET313 = []
+try:
+    store313.DB_PATH = dir313 / "transfers.sqlite"
+    ch313.USE_STORE, ch313.OFFLINE = True, False
+    xr313 = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store313.save("xrp", PAYEE299, [xr313(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000),
+                                    xr313("rPlain" + "1" * 27, PAYEE299, 5.0, "AB" * 32, 1795500000)])
+    xrpl313.rpc = lambda m, p, **k: NET313.append(("xrpl", m)) or rpc299(m, p)
+    es313.get_tx = lambda h, chain="eth": NET313.append(("evm", h)) or gettx299(h, chain)
+    as313.search = lambda **b: NET313.append(("axelarscan", b)) or search309(**b)
+    c313 = wa313.create_app().test_client()
+    get313 = lambda q: c313.get("/api/axelar?" + q)
+
+    bad313 = [get313(f"address={PAYEE299}&chain=eth&tx={H_PAY299}"),
+              get313(f"address={PAYEE299}&chain=xrp&tx=0x{H_PAY299}"),
+              get313(f"address={PAYEE299}&chain=xrp&tx={'EE' * 32}"),
+              get313(f"address={PAYEE299}&chain=xrp&tx={'AB' * 32}"),
+              get313(f"address=0x123&chain=xrplevm&tx=0x{'ab' * 32}")]
+    check("another chain, a malformed hash, a hash not in the history, a non-Axelar row, a bad address: 400, nothing asked",
+          [r.status_code for r in bad313] == [400] * 5 and NET313 == []
+          and "not in this address's stored history" in bad313[2].get_json()["error"],
+          repr([(r.status_code, r.get_json()) for r in bad313]))
+
+    ax313.reset(cap=0, scan_cap=0)              # spent by an earlier request …
+    r313 = get313(f"address={PAYEE299}&chain=xrp&tx={H_PAY299}")
+    j313 = r313.get_json()
+    check("… a new request gets fresh caps: one XRP Ledger read and at most 3 Axelarscan requests; the sender named",
+          r313.status_code == 200 and j313["state"] == "found"
+          and j313["follow"] == [{"chain": "xrplevm", "address": SND299, "direction": "in", "source": ax313.SCAN_SOURCE}]
+          and sum(1 for n in NET313 if n[0] == "xrpl") == 1 and 1 <= sum(1 for n in NET313 if n[0] == "axelarscan") <= 3,
+          repr((j313, NET313)))
+    check("… and stored: leg and record", store313.axelar_get("xrp", H_PAY299, PAYEE299) is not None
+          and store313.axelarscan_get("xrp", H_PAY299)["state"] == "arrived")
+    NET313.clear()
+    j313b = get313(f"address={PAYEE299}&chain=xrp&tx={H_PAY299.lower()}").get_json()
+    check("asked again (hash in any case): the same answer from the store, no request", j313b == j313 and NET313 == [],
+          repr(NET313))
+
+    store313.save("xrp", SRC299, [xr313(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    ch313.OFFLINE = True
+    j313c = get313(f"address={SRC299}&chain=xrp&tx={H_OUT299}").get_json()
+    check("offline and never read: state unread with the reason, nothing asked",
+          j313c["state"] == "unread" and j313c["reason"] == ax313.NOT_LOOKED_UP["offline"] and NET313 == [], repr(j313c))
+    j313d = get313(f"address={PAYEE299}&chain=xrp&tx={H_PAY299}").get_json()
+    check("offline and stored: the stored answer", j313d == j313, repr(j313d))
+    ch313.OFFLINE = False
+
+    ax313._state["asked"] = ax313._state["cap"]
+    c313.get(f"/api/transfers?address={PAYEE299}&chain=xrp")
+    check("every API request starts with the Axelar caps at zero", ax313._state["asked"] == 0 and ax313._scan["asked"] == 0,
+          repr((ax313._state, ax313._scan)))
+finally:
+    store313.DB_PATH, ch313.USE_STORE, ch313.OFFLINE, xrpl313.rpc, es313.get_tx, as313.search = real313
+    ax313.reset()
+
+section("314. Axelar lines on the page's arrows, the same as under the CLI edge (add-axelar-step-trace 1.3)")
+import tempfile as tempfile314
+from pathlib import Path as P314
+from chainrecon import store as store314, chains as ch314, axelar as ax314, trace as trace314, prices as prices314
+from chainrecon.fetchers import xrpl as xrpl314, etherscan as es314, axelarscan as as314
+dir314 = P314(tempfile314.mkdtemp())
+real314 = (store314.DB_PATH, ch314.USE_STORE, ch314.OFFLINE, prices314.native_price, xrpl314.rpc, es314.get_tx,
+           ax314._offline, as314.search)
+try:
+    store314.DB_PATH = dir314 / "transfers.sqlite"
+    ch314.USE_STORE, ch314.OFFLINE = True, True
+    prices314.native_price = lambda chain: None
+    xrpl314.rpc, es314.get_tx = rpc299, gettx299
+    as314.search = lambda **b: search309(**b)
+    ax314._offline = lambda: False
+    xr314 = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store314.save("xrp", SRC299, [xr314(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    store314.save("xrp", PAYEE299, [xr314(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000)])
+    ax314.reset()
+    t314 = text299(trace314.build(SRC299, "xrp", 3, 5)[0])
+    ax314.reset()
+    g314 = trace314.build_graph(SRC299, "xrp", 3, 5)
+    e314 = [e for e in g314["edges"] if e["to"] == ACC299][0]
+    check("the CLI tree is unchanged: leg, Axelarscan line, continue command",
+          "Axelar: 12 XRP sent" in t314 and "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP" in t314
+          and f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t314, t314[:1200])
+    check("/api/trace's arrow to Axelar carries the same lines the CLI stored, and the follow entry",
+          len(e314.get("axelar", [])) == 1 and e314["axelar"][0]["lines"][0].startswith("Axelar: 12 XRP sent")
+          and e314["axelar"][0]["lines"][1] == "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP"
+          and all(l in t314 for l in e314["axelar"][0]["lines"])
+          and e314["axelar"][0]["follow"] == [{"chain": "xrplevm", "address": RCV299, "direction": "out",
+                                              "source": ax314.SOURCE}], repr(e314))
+    ax314.reset()
+    trace314.build(PAYEE299, "xrp", 2, 5, direction="in")      # the CLI reads and stores the payout
+    ax314.reset()
+    gp314 = trace314.build_graph(PAYEE299, "xrp", 2, 5, direction="in")
+    ep314 = [e for e in gp314["edges"] if e["from"] == ACC299][0]
+    check("an incoming payout arrow: the sender Axelarscan names, followed --direction in, source Axelarscan",
+          ep314["axelar"][0]["follow"] == [{"chain": "xrplevm", "address": SND299, "direction": "in",
+                                           "source": ax314.SCAN_SOURCE}], repr(ep314))
+    check("an arrow to a plain address has no axelar field",
+          all("axelar" not in e for e in g314["edges"] if e["to"] != ACC299))
+    store314.DB_PATH = dir314 / "unread.sqlite"
+    store314.save("xrp", SRC299, [xr314(SRC299, ACC299, 12.0, H_OUT299, 1795700000),
+                                  xr314(SRC299, ACC299, 3.0, "AC" * 32, 1795600000)])
+    NET314 = []
+    xrpl314.rpc = lambda *a, **k: NET314.append(a) or rpc299(*a, **k)
+    as314.search = lambda **b: NET314.append(b) or search309(**b)
+    ax314.reset()
+    gu314 = trace314.build_graph(SRC299, "xrp", 3, 5)
+    eu314 = [e for e in gu314["edges"] if e["to"] == ACC299][0]
+    check("the page's auto trace reads no Axelar leg and asks Axelarscan nothing: unread legs are named, with where to look them up",
+          NET314 == [] and eu314["axelar"] == [{"lines": ["2 Axelar transfers not looked up: not read yet; Look up in the "
+                                                          "address's Transfers tab, or `chainrecon trace`, reads it "
+                                                          "(newest tx " + H_OUT299[:16] + "…)"], "follow": []}],
+          repr((NET314, eu314.get("axelar"))))
+    ax314.reset()
+    tu314 = text299(trace314.build(SRC299, "xrp", 3, 5)[0])
+    check("… while the CLI trace on the same store reads them as before",
+          "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP" in tu314 and NET314, tu314[:600])
+finally:
+    (store314.DB_PATH, ch314.USE_STORE, ch314.OFFLINE, prices314.native_price, xrpl314.rpc, es314.get_tx,
+     ax314._offline, as314.search) = real314
+    ax314.reset()
+
+section("315. The page: Axelar lines in the listing, Look up, continue links, arrow panel, saved files (add-axelar-step-trace 2.1)")
+html315 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html315
+defs315 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "pill", "card", "kv", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "continueUrl", "axelarHtml", "axUnread", "addLabel", "groupId",
+    "transfersHtml", "arrowCount", "arrowHtml"))
+EVIL315 = "<img src=x onerror=alert(1)>"
+ax315 = {"tx": "99FA", "state": "found", "leg": "Axelar: 12 XRP sent " + EVIL315, "scan": "Axelarscan: arrived " + EVIL315,
+         "scan_state": "found", "reason": "",
+         "follow": [{"chain": "xrplevm", "address": RCV299, "direction": "out", "source": "named by the sender"},
+                    {"chain": "osmosis", "address": "osmo1x", "direction": "out", "source": "x"}]}
+row315 = lambda k, a: {"key": k, "hash": k, "from": SRC299, "to": ACC299, "direction": "out", "counterparty": ACC299,
+                       "value": 12, "symbol": "XRP", "timestamp": 1795700000, "noise": None, "cp_label": "Axelar",
+                       "cp_type": "bridge", "axelar": a}
+listing315 = {"chain": "xrp", "symbol": "XRP", "total": 3, "page": 1, "pages_total": 1, "hidden": {}, "note": None,
+              "history_cut": None,
+              "rows": [row315("a", ax315), row315("b", {"tx": "DC", "state": "unread", "leg": "", "scan": "",
+                                                        "scan_state": "", "follow": [], "reason": ""}),
+                       row315("c", {"tx": "DC", "state": "unread", "leg": "", "scan": "", "scan_state": "",
+                                    "follow": [], "reason": ""})]}
+arrow315 = {"from": SRC299, "to": ACC299, "value": 12, "tx": 1, "symbol": "XRP", "auto": True,
+            "axelar": [{"lines": ["Axelar: 12 XRP sent → " + RCV299, "Axelarscan: arrived " + EVIL315],
+                        "follow": [{"chain": "xrplevm", "address": RCV299, "direction": "out", "source": "s"}]}]}
+state315 = {"view": "chronology", "direction": "both", "counterparty": "", "noise": "hide", "page": 1}
+node315 = shutil100.which("node")
+if node315 and "function axelarHtml(" in defs315:
+    script315 = ("const document={querySelectorAll:()=>['xrp','xrplevm'].map(value=>({value}))};\n" + defs315
+                 + "\nconst offeredChains=()=>['xrp','xrplevm'];\nconst r=" + json100.dumps(listing315)
+                 + ", s=" + json100.dumps(state315) + ", e=" + json100.dumps(arrow315) + ";\n"
+                 "process.stdout.write(JSON.stringify([transfersHtml(r,s), arrowHtml(e,[],'xrp',{offered:['xrp','xrplevm']}),"
+                 " continueUrl({address:'rhnu1',chain:'xrp',direction:'in'}), axUnread(r.rows)]));")
+    out315 = sp100.run([node315, "-"], input=script315, capture_output=True, text=True, timeout=30)
+    lst315, arr315, url315, unread315 = (json100.loads(out315.stdout) if out315.returncode == 0 else ["", "", "", []])
+    check("the listing shows the leg and Axelarscan's line under the counterparty, hostile text as text",
+          "Axelar: 12 XRP sent &lt;img" in lst315 and "Axelarscan: arrived &lt;img" in lst315 and "<img" not in lst315,
+          out315.stderr[:300] or lst315[:500])
+    check("a continue link on a chain the page reads fills in a step-by-step investigation in a new tab",
+          f'href="/?address={RCV299}&amp;chain=xrplevm&amp;direction=out&amp;mode=step" target="_blank" rel="noopener"'
+          in lst315, lst315[:1500])
+    check("a follow entry on a chain not read here is named without a link",
+          "osmo1x on osmosis (not read here)" in lst315 and "chain=osmosis" not in lst315)
+    check("unread rows offer Look up; the page button names the count once per transaction and the time",
+          lst315.count('class="axlook" data-tx="DC"') == 2 and unread315 == ["DC"]
+          and "Look up this page&#39;s Axelar legs" not in lst315 and "Look up this page's Axelar legs (1, about 2 s)" in lst315,
+          lst315[-900:])
+    check("the continue URL carries mode=step and the direction", url315 == "/?address=rhnu1&chain=xrp&direction=in&mode=step",
+          url315)
+    check("an auto-trace arrow into Axelar lists its lines and continue link in the panel, escaped",
+          "Axelar</b> — funds cross chains here" in arr315 and "Axelarscan: arrived &lt;img" in arr315
+          and "<img" not in arr315 and "mode=step" in arr315, arr315[:800])
+else:
+    check("the Axelar lines are escaped (node not found: source check only)",
+          "esc(l)" in js_decl100("axelarHtml") and "esc(continueUrl(f))" in js_decl100("axelarHtml"))
+look315 = js_fn99("lookUpAxelar")
+check("Look up asks /api/axelar one transaction at a time, paced, and stops at the first error",
+      "'/api/axelar?'" in look315 and "await new Promise(ok=>setTimeout(ok,AX_LOOK_MS))" in look315
+      and "catch(e){ txMsg(e.message,true); return; }" in look315 and "AX_LOOK_MAX=50" in html315
+      and "axUnread(txShown&&txShown.rows).slice(0,AX_LOOK_MAX)" in html315)
+check("clicking an Axelar arrow opens the panel instead of the explorer",
+      "if(arrowCount(e)>1||e.axelar){ inspectArrow(e); return; }" in html315)
+check("saved investigation files leave the Axelar lines out (they come from the store)",
+      "edges:(s.graph.edges||[]).map(e=>({...e,axelar:undefined}))" in js_fn99("investigationFile")
+      and "axelar" not in str(__import__("chainrecon.steptrace", fromlist=["ARROW_FIELDS"]).ARROW_FIELDS))
+check("a link fills in step mode too (mode read from the link)", "set('#mode',p.get('mode'));" in html315)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
