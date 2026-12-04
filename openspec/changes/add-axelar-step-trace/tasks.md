@@ -14,7 +14,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 Live check in the browser pane: step by step on rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum (xrp) → continue link → 0xd2f6…0e14 (xrplevm); rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk *Look up* on an unread payout; auto trace of 0x16A4E49030E2D07D1D58590533651b761841f316 arrow panel; then `--offline`. Verify: lines, request counts and screenshots noted in HANDOFF.md.
+- [x] 3.1 Live check in the browser pane: step by step on rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum (xrp) → continue link → 0xd2f6…0e14 (xrplevm); rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk *Look up* on an unread payout; auto trace of 0x16A4E49030E2D07D1D58590533651b761841f316 arrow panel; then `--offline`. Verify: lines, request counts and screenshots noted in HANDOFF.md.
 - [ ] 3.2 Docs: `README.md` (web UI and Axelar sections), `openspec/docs/architecture.md` (route), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: route, what it sends, caps per request named.
 - [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-axelar-step-trace --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
