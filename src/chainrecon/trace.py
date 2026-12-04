@@ -241,35 +241,22 @@ def _thorchain_lines(child, address, to, ctx, findings):
 def _axelar_lines(child, address, to, ctx, findings) -> bool:
     """Under an edge into (out) or from (in) an Axelar address: what each transaction names
     on the other side (spec axelar-bridge). True when the edge is Axelar's."""
-    hashes = axelar.edge_hashes(address, to, ctx.chain, ctx.asset, ctx.direction)
-    legs, missed = [], {}
-    for h in hashes:
-        leg, status = axelar.leg_for(ctx.chain, h, address)
-        if leg:
-            legs.append(dict(leg, tx_hash=leg.get("tx_hash") or h))
-        elif status != "none":
-            missed.setdefault(status, []).append(h)
-    for g in axelar.group(legs):
-        child.add(Text(f"↳ {axelar.leg_text(g)}", style="magenta"))
-        scan_lines, scan_follow, scan_summary = axelar.scan_group(g, ctx.chain)   # add-axelarscan-legs
-        for line in scan_lines:
+    got = axelar.edge_lines(address, to, ctx.chain, ctx.asset, ctx.direction, ctx.symbol)
+    if got is None:
+        return False
+    for g in got["groups"]:
+        child.add(Text(f"↳ {g['leg']}", style="magenta"))
+        for line in g["scan_lines"]:
             child.add(Text(f"  {line}", style="cyan"))
-        cmds = [c for c in [axelar.follow_command(g)] + scan_follow if c]
-        for cmd in cmds:
+        for cmd in g["commands"]:
             child.add(Text(f"  continue there: {cmd}", style="dim"))
         if findings is not None:
-            f = axelar.finding(address, ctx.chain, g["hashes"][0], ctx.direction, g, "found", ctx.symbol)
-            f["lines"] = f["lines"] + scan_lines
-            f["follow"] = list(dict.fromkeys(f["follow"] + scan_follow))
-            f["axelarscan"] = scan_summary
-            if scan_follow and not f["follow"][:1] == [axelar.follow_command(g)]:
-                f["axelarscan_source"] = axelar.SCAN_SOURCE
-            findings.append(f)
-    for status, hs in missed.items():
-        child.add(Text(f"↳ {axelar.not_looked_up_text(status, hs[0], len(hs))}", style="yellow"))
+            findings.append(g["finding"])
+    for m in got["missed"]:
+        child.add(Text(f"↳ {m['line']}", style="yellow"))
         if findings is not None:
-            findings.append(axelar.finding(address, ctx.chain, hs[0], ctx.direction, None, status, ctx.symbol))
-    return bool(hashes)
+            findings.append(m["finding"])
+    return True
 
 
 def _ibc_lines(child, address, to, ctx, findings) -> bool:
@@ -692,6 +679,10 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
                                                      [t for t, _, _ in outs], lambda a: gflows(a)[0])
             if cf_dep or cf_pay:
                 edge["chainflip"] = list(dict.fromkeys(r["hash"] for r in cf_dep + cf_pay if r.get("hash")))[:20]
+            ax = axelar.edge_lines(addr, to, chain, asset, direction, symbol)     # add-axelar-step-trace
+            if ax:
+                edge["axelar"] = [{"lines": [g["leg"]] + g["scan_lines"], "follow": g["follow"]} for g in ax["groups"]] + \
+                    [{"lines": [m["line"]], "follow": []} for m in ax["missed"]]
             edges.append(edge)
             if cf_kind in ("channel", "payout"):
                 nodes[_norm(to)].update(terminal=True, note="Chainflip deposit address — not followed"

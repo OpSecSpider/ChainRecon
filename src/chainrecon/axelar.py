@@ -945,3 +945,49 @@ def row_info(chain: str, address: str, tx_hash: str, lookup: bool = False) -> Di
             out["scan"] = scan_text(leg, rec, sstatus)
         out["follow"] = follow_entries(leg, rec)
     return out
+
+
+def _command_entry(cmd: str, source: str) -> Dict:
+    """`chainrecon trace <address> --chain <chain> [--direction in]` as a follow entry. The
+    commands are built here from addresses `valid_on` their chain, so they split cleanly."""
+    parts = cmd.split()
+    return {"chain": parts[4], "address": parts[2], "direction": "in" if "--direction" in parts else "out",
+            "source": source}
+
+
+def edge_lines(address: str, to: str, chain: str, asset=None, direction: str = "out",
+               symbol: str = "") -> Optional[Dict]:
+    """What `trace` prints under an edge into (out) or from (in) an Axelar address, as
+    data (add-axelar-step-trace decision 6), so the CLI tree and the page's arrows say the
+    same: per group of legs its line, Axelarscan's lines, follow commands and entries, and
+    the finding; per status of legs not looked up its line and finding. None when `to`
+    is no Axelar address or the edge holds no transaction."""
+    hashes = edge_hashes(address, to, chain, asset, direction)
+    if not hashes:
+        return None
+    legs, missed = [], {}
+    for h in hashes:
+        leg, status = leg_for(chain, h, address)
+        if leg:
+            legs.append(dict(leg, tx_hash=leg.get("tx_hash") or h))
+        elif status != "none":
+            missed.setdefault(status, []).append(h)
+    groups = []
+    for g in group(legs):
+        scan_lines, scan_follow, scan_summary = scan_group(g, chain)       # add-axelarscan-legs
+        cmds = [c for c in [follow_command(g)] + scan_follow if c]
+        own = follow_command(g)
+        entries_ = [_command_entry(c, SOURCE_PAYLOAD if g.get("kind") == "in" else SOURCE if c == own else SCAN_SOURCE)
+                    for c in dict.fromkeys(cmds)]
+        f = finding(address, chain, g["hashes"][0], direction, g, "found", symbol)
+        f["lines"] = f["lines"] + scan_lines
+        f["follow"] = list(dict.fromkeys(f["follow"] + scan_follow))
+        f["axelarscan"] = scan_summary
+        if scan_follow and not f["follow"][:1] == [follow_command(g)]:
+            f["axelarscan_source"] = SCAN_SOURCE
+        groups.append({"leg": leg_text(g), "scan_lines": scan_lines, "commands": cmds, "follow": entries_,
+                       "finding": f})
+    not_read = [{"line": not_looked_up_text(status, hs[0], len(hs)),
+                 "finding": finding(address, chain, hs[0], direction, None, status, symbol)}
+                for status, hs in missed.items()]
+    return {"groups": groups, "missed": not_read}

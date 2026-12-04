@@ -4,7 +4,7 @@
 
 - [x] 1.1 `axelar.row_info` (decision 2) and `steptrace.annotate` adds `axelar` to Axelar rows from the store only (decision 1). Verify: selftest with stored legs — rfFc99's 99FA7EA4…1E24 row has the 12 XRP leg, "arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP" and follow `{xrplevm, 0xd2f6…0e14, out}`; a payout row of rhnu1 has follow `{xrplevm, 0x16a4…f316, in}` named by Axelarscan; both rows of 0x030250e8…61b2 carry the same leg; a Gas Service refund row has state `none`; an unread row has state `unread`; the listing makes no request.
 - [x] 1.2 `GET /api/axelar` with its checks, and caps reset per request (decisions 3, 4). Verify: selftest — a hash not in the address's history, a non-Axelar row, a bad hash and another chain give 400 before any request; a stored leg answers without a request; an unread one makes one read and ≤3 Axelarscan requests and is stored; offline answers from the store; two `/api/trace` calls each get the full 50-read cap.
-- [ ] 1.3 `axelar.edge_lines`, `trace` prints from it unchanged, `build_graph` edge `axelar` (decision 6). Verify: selftest — CLI trace text of rfFc99 and rhnu1 (in) unchanged; `/api/trace` for rfFc99 gives the Axelar arrow the same lines and continue entries.
+- [x] 1.3 `axelar.edge_lines`, `trace` prints from it unchanged, `build_graph` edge `axelar` (decision 6). Verify: selftest — CLI trace text of rfFc99 and rhnu1 (in) unchanged; `/api/trace` for rfFc99 gives the Axelar arrow the same lines and continue entries.
 
 ## 2. Page
 

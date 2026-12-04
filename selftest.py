@@ -20714,6 +20714,51 @@ finally:
     store313.DB_PATH, ch313.USE_STORE, ch313.OFFLINE, xrpl313.rpc, es313.get_tx, as313.search = real313
     ax313.reset()
 
+section("314. Axelar lines on the page's arrows, the same as under the CLI edge (add-axelar-step-trace 1.3)")
+import tempfile as tempfile314
+from pathlib import Path as P314
+from chainrecon import store as store314, chains as ch314, axelar as ax314, trace as trace314, prices as prices314
+from chainrecon.fetchers import xrpl as xrpl314, etherscan as es314, axelarscan as as314
+dir314 = P314(tempfile314.mkdtemp())
+real314 = (store314.DB_PATH, ch314.USE_STORE, ch314.OFFLINE, prices314.native_price, xrpl314.rpc, es314.get_tx,
+           ax314._offline, as314.search)
+try:
+    store314.DB_PATH = dir314 / "transfers.sqlite"
+    ch314.USE_STORE, ch314.OFFLINE = True, True
+    prices314.native_price = lambda chain: None
+    xrpl314.rpc, es314.get_tx = rpc299, gettx299
+    as314.search = lambda **b: search309(**b)
+    ax314._offline = lambda: False
+    xr314 = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store314.save("xrp", SRC299, [xr314(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    store314.save("xrp", PAYEE299, [xr314(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000)])
+    ax314.reset()
+    t314 = text299(trace314.build(SRC299, "xrp", 3, 5)[0])
+    ax314.reset()
+    g314 = trace314.build_graph(SRC299, "xrp", 3, 5)
+    e314 = [e for e in g314["edges"] if e["to"] == ACC299][0]
+    check("the CLI tree is unchanged: leg, Axelarscan line, continue command",
+          "Axelar: 12 XRP sent" in t314 and "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP" in t314
+          and f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t314, t314[:1200])
+    check("/api/trace's arrow to Axelar carries the same lines and the follow entry",
+          len(e314.get("axelar", [])) == 1 and e314["axelar"][0]["lines"][0].startswith("Axelar: 12 XRP sent")
+          and e314["axelar"][0]["lines"][1] == "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP"
+          and all(l in t314 for l in e314["axelar"][0]["lines"])
+          and e314["axelar"][0]["follow"] == [{"chain": "xrplevm", "address": RCV299, "direction": "out",
+                                              "source": ax314.SOURCE}], repr(e314))
+    ax314.reset()
+    gp314 = trace314.build_graph(PAYEE299, "xrp", 2, 5, direction="in")
+    ep314 = [e for e in gp314["edges"] if e["from"] == ACC299][0]
+    check("an incoming payout arrow: the sender Axelarscan names, followed --direction in, source Axelarscan",
+          ep314["axelar"][0]["follow"] == [{"chain": "xrplevm", "address": SND299, "direction": "in",
+                                           "source": ax314.SCAN_SOURCE}], repr(ep314))
+    check("an arrow to a plain address has no axelar field",
+          all("axelar" not in e for e in g314["edges"] if e["to"] != ACC299))
+finally:
+    (store314.DB_PATH, ch314.USE_STORE, ch314.OFFLINE, prices314.native_price, xrpl314.rpc, es314.get_tx,
+     ax314._offline, as314.search) = real314
+    ax314.reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
