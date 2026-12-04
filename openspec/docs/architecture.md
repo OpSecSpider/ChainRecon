@@ -328,14 +328,20 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   unescrowed, else `ibc/` + SHA-256 of its path); `timeout_packet` /
   `acknowledge_packet` with a `transfer` from the escrow (SHA-256("ics20-1\0transfer/
   channel-N")[:20]) a refund; any other `transfer` touching the account a plain row
-  (bank sends). MsgEthereumTx-only transactions are skipped; staking, distribution
-  and gov messages are counted, not rows. Rows carry the Cosmos hash (64 hex, no 0x);
+  (bank sends). Transactions made only of messages whose type ends in
+  `.MsgEthereumTx` (also the older `/ethermint.evm.v1.`) are skipped; in staking,
+  distribution and gov messages each `transfer` with the account in a money denom
+  (native or `ibc/`, never `poa`) is a row of kind `reward` / `stake` /
+  `gov-deposit` by the module account on the other end (`ibc.MODULE_KINDS`, labelled
+  as services; kinds in `heuristics.NOT_PAYMENTS`); native undelegations (`unbond`)
+  and gov deposits are `pending` (payout without a transaction)
+  (`add-xrpl-evm-staking-rows`). Rows carry the Cosmos hash (64 hex, no 0x);
   the IBC details (`ibc`: dir, channel, dst_channel, sequence, chain_id) live in the
   stored transaction. `chains._evm_native` adds the native rows, `_evm_token("*")`
   the IBC denom rows (unpriced: `prices.token_prices` never asks for `ibc/…`).
   `ibc.status` / `status_note` say how the last read went (read, cut, failed,
-  offline) and the staking count; `verify` keeps the `ethm1…` note only when the read
-  was not complete or left staking out. `trace._ibc_lines` groups legs per
+  offline) and the pending count and amount; `verify` keeps the `ethm1…` note only
+  when the read was not complete or left pending moves. `trace._ibc_lines` groups legs per
   (direction, chain id, channel, token) with fees and stops there (link findings,
   protocol `ibc`, method `ibc-event`, no follow command); `steptrace.annotate` gives
   IBC and fee rows no counterparty. Escrow labels come from the shipped
@@ -528,7 +534,10 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   `WITHOUT ROWID` — the parsed rows of one Cosmos transaction for one account (JSON,
   ≤ 20 KB) — and `cosmos_reads (chain, address, state, detail, fetched_at)`; it drops
   the `fetched` records of `xrplevm` so the next read takes the Cosmos side in
-  (`add-xrpl-evm-cosmos-side`).
+  (`add-xrpl-evm-cosmos-side`). Store v27 deletes the `xrplevm` rows of
+  `cosmos_txs`, `cosmos_reads`, the Cosmos-side `transfers` (hash without `0x`) and
+  `fetched`, so the Cosmos side is read again with reward rows
+  (`add-xrpl-evm-staking-rows`).
 
 - **Where a Bitcoin trail leaves the chain.** `bitcoin.transfers` (btc only, not
   Litecoin or Dogecoin) asks `bitcoin.dead_end(address, txs)` once per address and

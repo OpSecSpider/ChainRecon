@@ -13,4 +13,7 @@ Live facts (2026-12-04) in proposal.md: staker 0xD255…f3af verify gap 183.1394
 ## 3.1 done (live, 2026-12-04)
 Owner store upgraded to v27 on first run. `verify 0xD255…f3af --chain xrplevm`: CONSISTENT, computed 9.96000000 = chain 9.96000000 (was MISMATCH −173.17949117), 51 transfers, no Cosmos-side note; 5 reward rows 188.09751842 XRP (the sixth withdrawal paid nothing), tx 3C6F63CC… no longer a row. `verify 0xD2F6…0e14`: CONSISTENT 0.002 = 0.002, 9 transfers. `trace 0xD255… --depth 1`: only the 177.7723 XRP (5 tx) to 0xe3d3…4130, the distribution module not shown. CONSISTENT is the top verdict here (no gross totals on xrplevm); the task text said VERIFIED.
 
-Next: task 3.2 (docs).
+## 3.2 done
+README: Cosmos-side section (rewards, stakes, deposits as rows; payouts without a transaction counted), limitations line, roadmap line now names block events, layout line. architecture.md: parse rules, pending note, store v27. ЛОКАЛЬНІ-ЗМІНИ.md: new section.
+
+Next: task 3.3.

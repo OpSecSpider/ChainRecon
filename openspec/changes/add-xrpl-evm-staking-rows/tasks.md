@@ -11,7 +11,7 @@
 ## 3. Checks and docs
 
 - [x] 3.1 Live check: `verify` on 0xD255…f3af gives CONSISTENT (the top verdict on a chain without gross totals) (9.96 XRP: −173.17949117 − 4.95802725 + 188.09751842), no "not counted" note; `verify` on 0xD2F6…0e14 still consistent (0.002). Verify: numbers in HANDOFF.md.
-- [ ] 3.2 Docs: `README.md` (Cosmos-side section: rewards counted, what is still not read; roadmap line), `openspec/docs/architecture.md` (store v27), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: rules and limits named.
+- [x] 3.2 Docs: `README.md` (Cosmos-side section: rewards counted, what is still not read; roadmap line), `openspec/docs/architecture.md` (store v27), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: rules and limits named.
 - [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-xrpl-evm-staking-rows --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
