@@ -27,7 +27,7 @@ add-xrpl-evm-axelar reads XRPL EVM from its Blockscout explorer and the balance 
 
 8. **verify.** The Cosmos-side rows count in the sum. The note naming the `ethm1…` account stays only when the Cosmos read hit the page cap, failed, or was not made under `--offline`; it then says which.
 
-9. **Storage.** New table `cosmos_txs(chain, address, tx_hash, height, payload, fetched_at, PRIMARY KEY(chain, address, tx_hash)) WITHOUT ROWID` (store v26): the parsed rows of one transaction as JSON, so a later run reads only newer pages and `--offline` rebuilds the rows. Channel client states and denom traces go to the HTTP cache (30 days).
+9. **Storage.** New tables (store v26): `cosmos_txs(chain, address, tx_hash, height, payload, fetched_at, PRIMARY KEY(chain, address, tx_hash)) WITHOUT ROWID` holds the parsed rows of one transaction for one account as JSON (with their IBC details and staking count), so a later run reads only newer pages and the trace finds a leg's channel and chain by hash; `cosmos_reads(chain, address, state, detail, fetched_at)` keeps how the last read went (read, cut, failed), so `verify` and the trace say it under `--offline`. The rows themselves also go to `transfers` with the rest of the history, so `--offline` needs nothing else. The upgrade drops the `fetched` records of `xrplevm` (stored EVM rows stay), so the next read takes the Cosmos side in. Channel client states and denom traces go to the HTTP cache (30 days).
 
 10. **Pacing and caps.** 0.5 s between requests; 10 pages × 100 per query per address per command (2,000 transactions); a capped read says "older Cosmos-side moves not read (cap)". Per-command reads of channels and denoms are not capped (13 channels, a handful of denoms).
 

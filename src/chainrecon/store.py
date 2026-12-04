@@ -155,6 +155,28 @@ def _conn() -> sqlite3.Connection:
             PRIMARY KEY (chain, tx_hash, address)
         ) WITHOUT ROWID;
 
+        -- XRPL EVM's Cosmos side (spec xrplevm-cosmos-side, version 26): the rows one
+        -- Cosmos transaction gives one account (JSON: rows with their IBC details, staking
+        -- count), so a later read asks only newer pages and the trace finds a leg's
+        -- channel and chain again; cosmos_reads says how the last read of an account went
+        CREATE TABLE IF NOT EXISTS cosmos_txs (
+            chain      TEXT NOT NULL,
+            address    TEXT NOT NULL,
+            tx_hash    TEXT NOT NULL,
+            height     INTEGER,
+            payload    TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, address, tx_hash)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS cosmos_reads (
+            chain      TEXT NOT NULL,
+            address    TEXT NOT NULL,
+            state      TEXT NOT NULL,          -- read | cut | failed
+            detail     TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, address)
+        ) WITHOUT ROWID;
+
         -- heuristic address clusters (spec address-clusters): never labels, kept so a
         -- cluster is grown from where it stopped instead of recomputed
         CREATE TABLE IF NOT EXISTS clusters (
@@ -411,6 +433,13 @@ def _conn() -> sqlite3.Connection:
         # Axelar legs (add-xrpl-evm-axelar decision 11): a new table only, no history is
         # read again
         c.execute("PRAGMA user_version=25")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 26:
+        # XRPL EVM's Cosmos side (add-xrpl-evm-cosmos-side decision 9): new tables only;
+        # stored XRPL EVM histories lack the Cosmos-side rows, so their fetch records are
+        # dropped and the next read takes them in (the EVM rows stay stored)
+        c.execute("DELETE FROM fetched WHERE chain='xrplevm'")
+        c.execute("PRAGMA user_version=26")
         c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
@@ -1353,3 +1382,99 @@ def axelar_put(chain: str, tx_hash: str, address: str, leg: Optional[Dict[str, A
     finally:
         c.close()
     return True
+
+
+# ---------------------------------------------------------------- Cosmos side
+# XRPL EVM's bank sends, IBC transfers and fees (spec xrplevm-cosmos-side).
+
+COSMOS_PAYLOAD_MAX = 20_000
+
+
+def cosmos_put(chain: str, address: str, infos: List[Dict[str, Any]]) -> int:
+    """Store parsed Cosmos transactions of one account ({hash, height, rows, staking})."""
+    now = int(time.time())
+    vals = []
+    for i in infos:
+        payload = json.dumps({"rows": i.get("rows") or [], "staking": int(i.get("staking") or 0)},
+                             separators=(",", ":"))
+        if len(payload.encode("utf-8")) <= COSMOS_PAYLOAD_MAX and i.get("hash"):
+            vals.append((chain, address, i["hash"], int(i.get("height") or 0), payload, now))
+    c = _conn()
+    try:
+        c.executemany("INSERT OR REPLACE INTO cosmos_txs(chain,address,tx_hash,height,payload,fetched_at) "
+                      "VALUES (?,?,?,?,?,?)", vals)
+        c.commit()
+    finally:
+        c.close()
+    return len(vals)
+
+
+def cosmos_load(chain: str, address: str) -> List[Dict[str, Any]]:
+    """Stored Cosmos transactions of one account, newest first ({hash, height, rows, staking})."""
+    try:
+        c = _conn()
+        try:
+            got = c.execute("SELECT tx_hash, height, payload FROM cosmos_txs WHERE chain=? AND address=? "
+                            "ORDER BY height DESC", (chain, address)).fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return []
+    out = []
+    for h, height, payload in got:
+        try:
+            p = json.loads(payload or "{}")
+        except ValueError:
+            continue
+        out.append({"hash": h, "height": height, "rows": p.get("rows") or [], "staking": p.get("staking") or 0})
+    return out
+
+
+def cosmos_tx(chain: str, tx_hash: str, address: str) -> Optional[Dict[str, Any]]:
+    """One stored Cosmos transaction of one account, or None."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT height, payload FROM cosmos_txs WHERE chain=? AND address=? AND tx_hash=?",
+                            (chain, address, tx_hash)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        p = json.loads(row[1] or "{}")
+    except ValueError:
+        return None
+    return {"hash": tx_hash, "height": row[0], "rows": p.get("rows") or [], "staking": p.get("staking") or 0}
+
+
+def cosmos_read_put(chain: str, address: str, state: str, detail: Optional[Dict[str, Any]] = None) -> None:
+    c = _conn()
+    try:
+        c.execute("INSERT OR REPLACE INTO cosmos_reads(chain,address,state,detail,fetched_at) VALUES (?,?,?,?,?)",
+                  (chain, address, state, json.dumps(detail or {}, separators=(",", ":")), int(time.time())))
+        c.commit()
+    finally:
+        c.close()
+
+
+def cosmos_read_get(chain: str, address: str) -> Optional[Dict[str, Any]]:
+    """How the last Cosmos-side read of an account went: {state, fetched_at, …detail}."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT state, detail, fetched_at FROM cosmos_reads WHERE chain=? AND address=?",
+                            (chain, address)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        d = json.loads(row[1] or "{}")
+    except ValueError:
+        d = {}
+    return dict(d, state=row[0], fetched_at=row[2])

@@ -22,6 +22,7 @@ from chainrecon import addresses as _addresses
 from chainrecon import assets
 from chainrecon import spam as _spam
 from chainrecon import axelar as _axelar
+from chainrecon import ibc as _ibc
 from chainrecon.labels import labels as _labels
 from chainrecon.fetchers import etherscan, bitcoin, http as _http, tron, solana, ton, xrpl
 
@@ -496,6 +497,11 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
         hist.oldest_block = min(blocks) if blocks else None
         blocks = [i["newest_block"] for i in infos if i["newest_block"] is not None]
         hist.newest_block = max(blocks) if blocks else None
+    # XRPL EVM's Cosmos side: bank sends, IBC transfers, fees (spec xrplevm-cosmos-side)
+    if _ibc.has_cosmos_side(chain):
+        have = {(r.get("hash"), r.get("from"), r.get("to")) for r in rows}
+        rows = rows + [r for r in _ibc.history_rows(address, chain)
+                       if (r.get("hash"), r.get("from"), r.get("to")) not in have]
     hist.rows = len(rows)
     stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
     hist.oldest_ts = min(stamps) if stamps else None
@@ -568,6 +574,8 @@ def _evm_token(address: str, chain: str, contract: Optional[str], limit: int,
     rows, info = _evm_list(etherscan.get_token_txs, address, chain, limit, history_pages(), since,
                            build=build, key=_token_key,
                            counts=_token_counter(address, chain), contract=want or None)
+    if not want and _ibc.has_cosmos_side(chain):
+        rows = rows + _ibc.history_rows(address, chain, tokens=True)     # IBC denoms (unpriced)
     stamps = [r["timestamp"] for r in rows if r.get("timestamp")]
     hist = History(pages=info["pages"], rows=len(rows), dust=info["dust"],
                    oldest_ts=min(stamps) if stamps else None,

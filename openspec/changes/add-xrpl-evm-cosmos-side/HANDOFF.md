@@ -15,3 +15,7 @@ Owner said "Так, починай" 2026-12-03.
 ## 1.2 (2026-12-03)
 
 New `ibc.py`: `parse(tx, me, chain)` turns one Cosmos transaction into rows — fee (ante `transfer` to the fee collector, kind `fee`), IBC out (`ibc_transfer` + `send_packet`), IBC in (`fungible_token_packet` on `recv_packet`, denom coming home unescrowed, else its voucher), refund (`timeout_packet`/`acknowledge_packet` + `transfer` from the escrow), any other `transfer` touching the account (bank sends, multi-send); MsgEthereumTx-only txs skipped, staking/distribution/gov counted, failed txs keep only the fee; `escrow`, `module_address`, `local_denom`, `annotate` (chain id per channel), `chain_name`. Live correction: the account received two Axelar mints (4.29995 + 11.8), proposal and spec fixed. Selftest 302, 2587/0.
+
+## 2.1 (2026-12-03)
+
+`store.py` v26: `cosmos_txs` (parsed rows per tx and account) and `cosmos_reads` (last read: read/cut/failed); the upgrade drops `fetched` records of `xrplevm` so the next read takes the Cosmos side in (design decision 9 updated). `ibc.read` (stored hashes stop the read, annotate, store; offline/failed keep stored rows), `history_rows`, `status`, `status_note`. `chains._evm_native` adds native Cosmos rows for a chain with a Cosmos side, `_evm_token` ("*") adds IBC denom rows. Selftest stubs `cosmos.account_txs` globally (no network); section 303; 2600/0.

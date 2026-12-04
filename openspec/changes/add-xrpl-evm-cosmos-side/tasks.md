@@ -7,7 +7,7 @@
 
 ## 2. Into the history
 
-- [ ] 2.1 History assembly for `xrplevm`, `store.py` table `cosmos_txs` (store v26), incremental reads, `--offline` (decisions 3, 9). Verify: selftest — rows merged before dedupe and pricing, second run reads only newer pages, offline rebuild, upgrade from v25.
+- [x] 2.1 History assembly for `xrplevm`, `store.py` table `cosmos_txs` (store v26), incremental reads, `--offline` (decisions 3, 9). Verify: selftest — rows merged before dedupe and pricing, second run reads only newer pages, offline rebuild, upgrade from v25.
 - [ ] 2.2 `trace.py`, `steptrace.py`, `crosschain`, `verify.py`, `labels.py` escrow labels, `tokens` (decisions 5–8). Verify: selftest — IBC line both directions with chain name, no follow command, bank send followed, escrow labelled, verify sum without the note, note kept when capped or offline.
 
 ## 3. Checks and docs

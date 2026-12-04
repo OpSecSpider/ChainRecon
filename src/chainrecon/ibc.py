@@ -293,3 +293,114 @@ def annotate(info: Dict, chain: str) -> Dict:
         except cosmos.CosmosError:
             d["chain_id"] = ""
     return info
+
+
+# How this process's Cosmos-side reads went, by (chain, 0x address): {state, …}. state:
+# read (all newer pages read), cut (page cap), failed (error, with its text), offline
+# (not asked; stored rows used), stored (the store answered without a read).
+_STATUS: Dict[Tuple[str, str], Dict] = {}
+
+
+def status(address: str, chain: str) -> Optional[Dict]:
+    """How the last Cosmos-side read of the account went: this process's read first,
+    then the store's record; None when it was never read."""
+    me = address.lower()
+    if (chain, me) in _STATUS:
+        return _STATUS[(chain, me)]
+    from chainrecon import chains, store
+    if not chains.USE_STORE:
+        return None
+    try:
+        return store.cosmos_read_get(chain, me)
+    except Exception:
+        return None
+
+
+def _flat(infos: List[Dict]) -> List[Dict]:
+    return [dict(r) for i in infos for r in i.get("rows") or []]
+
+
+def read(address: str, chain: str) -> Tuple[List[Dict], Dict]:
+    """Every Cosmos-side row of the account known after this call (stored ones and those
+    newly read), and the read's status. Online: newer pages are asked (stopping at a
+    stored hash), parsed, given their chain ids and stored. Offline, or when the read
+    fails, the stored rows are returned and the status says why no read was made."""
+    from chainrecon import chains, store
+    from chainrecon.fetchers import cosmos
+    cfg = settings(chain)
+    me = address.lower()
+    stored: List[Dict] = []
+    if chains.USE_STORE:
+        try:
+            stored = store.cosmos_load(chain, me)
+        except Exception:
+            stored = []
+    staking = sum(int(i.get("staking") or 0) for i in stored)
+    if chains.OFFLINE:
+        st = {"state": "offline", "staking": staking, "stored": len(stored)}
+        _STATUS[(chain, me)] = st
+        return _flat(stored), st
+    try:
+        txs, info = cosmos.account_txs(chain, addresses.cosmos_address(me, cfg["hrp"]),
+                                       known={i["hash"] for i in stored}, pages=cosmos.MAX_PAGES)
+    except cosmos.CosmosError as e:
+        st = {"state": "failed", "error": str(e)[:300], "staking": staking, "stored": len(stored)}
+        _STATUS[(chain, me)] = st
+        if chains.USE_STORE:
+            try:
+                store.cosmos_read_put(chain, me, "failed", {"error": st["error"]})
+            except Exception:
+                pass
+        return _flat(stored), st
+    new = []
+    unknown = 0
+    for t in txs:
+        p = parse(t, me, chain)
+        if p.get("skipped"):
+            continue
+        unknown += p.get("unknown") or 0
+        if p["rows"] or p["staking"]:
+            new.append(annotate(p, chain))
+    staking += sum(i["staking"] for i in new)
+    state = "cut" if info.get("cut") else "read"
+    st = {"state": state, "staking": staking, "pages": info.get("pages", 0), "new": len(new),
+          "stored": len(stored), "unknown": unknown}
+    _STATUS[(chain, me)] = st
+    if chains.USE_STORE:
+        try:
+            store.cosmos_put(chain, me, new)
+            store.cosmos_read_put(chain, me, state, {"staking": staking, "pages": st["pages"]})
+        except Exception:
+            pass
+    seen = {i["hash"] for i in new}
+    return _flat(new + [i for i in stored if i["hash"] not in seen]), st
+
+
+def history_rows(address: str, chain: str, tokens: bool = False) -> List[Dict]:
+    """The Cosmos-side rows of an account for its history: native XRP rows (tokens=False)
+    or IBC token rows (tokens=True). Empty for a chain without a Cosmos side."""
+    if not has_cosmos_side(chain):
+        return []
+    rows, _ = read(address, chain)
+    return [r for r in rows if bool(r.get("contract")) == tokens]
+
+
+def status_note(address: str, chain: str) -> Optional[str]:
+    """A line when the Cosmos side was not fully read, or staking moves were left out."""
+    st = status(address, chain)
+    if not has_cosmos_side(chain) or st is None:
+        return None
+    from chainrecon import chains
+    parts = []
+    if st.get("state") == "cut":
+        parts.append(f"older Cosmos-side moves not read (cap: {_PAGES_TEXT})")
+    elif st.get("state") == "failed":
+        parts.append(f"Cosmos side not read: {st.get('error') or 'request failed'}")
+    elif st.get("state") == "offline" and not st.get("stored"):
+        parts.append("Cosmos side not read (offline, nothing stored)")
+    if st.get("staking"):
+        parts.append(f"{st['staking']} staking move(s) on the Cosmos side not counted")
+    return "; ".join(parts) or None
+
+
+_PAGES_TEXT = "10 pages of 100 transactions per query"

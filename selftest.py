@@ -45,6 +45,12 @@ try:
     # explorer-tag sources reach the network (and use a key if one is set): not in a selftest
     from chainrecon.labels import tonapi as _tonapi, tronscan as _tronscan
     _tonapi.enrich = _tronscan.enrich = lambda addrs: None
+    # XRPL EVM's Cosmos side (add-xrpl-evm-cosmos-side) reaches the network: sections that
+    # read an XRPL EVM history see no Cosmos-side transactions unless they stub their own;
+    # section 301 tests the real reader through a stubbed HTTP layer
+    from chainrecon.fetchers import cosmos as _cos_guard
+    COSMOS_REAL = _cos_guard.account_txs
+    _cos_guard.account_txs = lambda chain, addr, known=None, pages=10: ([], {"pages": 0, "cut": False})
 except Exception as e:  # pragma: no cover
     print(f"  FAIL  import error: {type(e).__name__}: {e}")
     import traceback
@@ -19275,7 +19281,7 @@ try:
     v299 = c299.execute("PRAGMA user_version").fetchone()[0]
     has299 = c299.execute("SELECT name FROM sqlite_master WHERE name='axelar_links'").fetchone()
     c299.close()
-    check("v24 → v25: the axelar_links table is added, nothing else read again", v299 == 25 and has299)
+    check("v24 → v25: the axelar_links table is added, nothing else read again", v299 >= 25 and has299)
 finally:
     (store299.DB_PATH, ch299.USE_STORE, ch299.OFFLINE, prices299.native_price, xrpl299.rpc, es299.get_tx,
      ax299._offline) = real299
@@ -19412,7 +19418,7 @@ try:
     sent301 = json301.loads((F301 / "sent-ethm16tmy.json").read_text(encoding="utf-8"))
     recv301 = json301.loads((F301 / "recv-ethm16tmy.json").read_text(encoding="utf-8"))
     QUEUE301[:] = [Resp301(sent301), Resp301(recv301)]
-    txs301, info301 = cos301.account_txs("xrplevm", ME301)
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301)
     urls301 = {u for u, _ in CALLS301}
     check("two queries: sent by the account and coins received by it, newest first, 100 a page, no key",
           urls301 == {"https://cosmos-api.xrplevm.org/cosmos/tx/v1beta1/txs"}
@@ -19429,24 +19435,24 @@ try:
     CALLS301.clear()
     QUEUE301[:] = [Resp301(page301(100, 0)), Resp301(page301(100, 100)), Resp301(page301(50, 200)),
                    Resp301({"tx_responses": [], "total": "0"})]
-    txs301, info301 = cos301.account_txs("xrplevm", ME301)
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301)
     check("pages follow `page` until the answer's total; the second query is asked too",
           len(txs301) == 250 and [q["page"] for _, q in CALLS301] == [1, 2, 3, 1] and not info301["cut"],
           repr([q["page"] for _, q in CALLS301]))
     CALLS301.clear()
     QUEUE301[:] = [Resp301(page301(100, 0)), Resp301(page301(100, 100)), Resp301({"tx_responses": [], "total": "0"})]
-    txs301, info301 = cos301.account_txs("xrplevm", ME301, known={f"{150:064X}"})
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301, known={f"{150:064X}"})
     check("an incremental read stops at a hash already stored",
           len(txs301) == 150 and [q["page"] for _, q in CALLS301] == [1, 2, 1], repr([q["page"] for _, q in CALLS301]))
     CALLS301.clear()
     QUEUE301[:] = [Resp301(page301(100, 0)), Resp301(page301(100, 100)), Resp301({"tx_responses": [], "total": "0"})]
-    txs301, info301 = cos301.account_txs("xrplevm", ME301, pages=2)
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301, pages=2)
     check("the page cap cuts the read and says so", len(txs301) == 200 and info301["cut"], repr(info301))
 
     CALLS301.clear()
     QUEUE301[:] = [Resp301({"code": 13, "message": "query cannot be empty", "details": []}, code=500)]
     try:
-        cos301.account_txs("xrplevm", ME301)
+        COSMOS_REAL("xrplevm", ME301)
         err301 = ""
     except cos301.CosmosError as e:
         err301 = str(e)
@@ -19576,6 +19582,109 @@ try:
           and ibc302.chain_name("osmosis-1") == "Osmosis (osmosis-1)" and ibc302.chain_name("foo-1") == "foo-1")
 finally:
     (cos301.channel_chain,) = saved302
+
+section("303. XRPL EVM Cosmos side in the history: merged, stored, incremental, offline; store v26 (add-xrpl-evm-cosmos-side 2.1)")
+import sqlite3 as sqlite303
+from chainrecon import store as store303, chains as ch303, ibc as ibc303
+from chainrecon.fetchers import etherscan as es303
+ME303 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+SENT303 = fx302("sent-ethm16tmy.json")["tx_responses"]
+RECV303 = fx302("recv-ethm16tmy.json")["tx_responses"]
+ASKED303 = []
+
+
+def acct303(chain, addr, known=None, pages=10):
+    ASKED303.append((addr, set(known or ())))
+    txs = [t for t in SENT303 + RECV303 if t["txhash"] not in (known or set())]
+    return txs, {"pages": 2, "cut": False}
+
+
+def evm303(kind):
+    def f(address, chain, limit=1000, sort="desc", **kw):
+        if kind == "tokentx":
+            return [{"hash": "0xa3dcef4d8e", "from": "0x" + "00" * 20, "to": ME303, "value": str(int(4.29995e18)),
+                     "contractAddress": "0x" + "ee" * 20, "tokenDecimal": "18", "tokenSymbol": "XRP",
+                     "timeStamp": "1796244000", "blockNumber": "8877926"},
+                    {"hash": "0x589ca535ba", "from": "0x" + "00" * 20, "to": ME303, "value": str(int(11.8e18)),
+                     "contractAddress": "0x" + "ee" * 20, "tokenDecimal": "18", "tokenSymbol": "XRP",
+                     "timeStamp": "1796245000", "blockNumber": "8878079"}]
+        return []
+    return f
+
+
+real303 = (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, cos301.account_txs, cos301.channel_chain,
+           es303.get_txs, es303.get_internal_txs, es303.get_token_txs, ax300.mark_coin_rows if False else ch303._axelar.mark_coin_rows)
+dir303 = P301(tempfile301.mkdtemp())
+try:
+    store303.DB_PATH = dir303 / "transfers.sqlite"
+    ch303.USE_STORE, ch303.OFFLINE = True, False
+    cos301.account_txs, cos301.channel_chain = acct303, (lambda chain, ch: "osmosis-1")
+    es303.get_txs, es303.get_internal_txs, es303.get_token_txs = evm303("txlist"), evm303("internal"), evm303("tokentx")
+    ch303._axelar.mark_coin_rows = lambda rows, chain: rows
+    ibc303._STATUS.clear()
+    rows303 = ch303.transfers(ME303, "xrplevm")
+    ibcrows303 = [r for r in rows303 if ibc303.is_cosmos_hash(r.get("hash", ""))]
+    net303 = sum(r["value"] for r in rows303 if r["to"] == ME303) - sum(r["value"] for r in rows303 if r["from"] == ME303)
+    check("an XRPL EVM history holds the EVM rows and the Cosmos side's: 2 IBC transfers and 2 fees",
+          len(rows303) == 6 and len(ibcrows303) == 4 and sorted(r.get("kind") or "" for r in ibcrows303) == ["", "", "fee", "fee"],
+          repr(rows303))
+    check("… so in and out add up to the chain's balance of 0.002 XRP", abs(net303 - 0.002) < 1e-9, net303)
+    check("… the Cosmos account asked is the address's ethm1 spelling", ASKED303[-1] == (ME301, set()))
+    check("the IBC rows carry their counterparty chain", all(r["ibc"]["chain_id"] == "osmosis-1" for r in ibcrows303 if r.get("ibc")))
+    check("parsed transactions are stored per account; the read is recorded as complete",
+          len(store303.cosmos_load("xrplevm", ME303)) == 2 and store303.cosmos_read_get("xrplevm", ME303)["state"] == "read"
+          and ibc303.status_note(ME303, "xrplevm") is None)
+    flows303 = ch303.flows(ME303, "xrplevm", 5)
+    check("flows show the IBC receiver and never the fee collector",
+          [f[0] for f in flows303] == ["osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pl"] and abs(flows303[0][1] - 15.97195) < 1e-9,
+          repr(flows303))
+    ibc303._STATUS.clear()
+    ch303.transfers(ME303, "xrplevm", fresh=True)
+    check("a later read passes the stored hashes, so only newer pages are asked",
+          ASKED303[-1][1] == {t["txhash"] for t in SENT303}, repr(ASKED303[-1]))
+    ch303.OFFLINE = True
+    n303 = len(ASKED303)
+    ibc303._STATUS.clear()
+    off303 = ch303.transfers(ME303, "xrplevm")
+    check("--offline: the Cosmos-side rows come from the store and nothing is asked",
+          len(ASKED303) == n303 and sorted(r["value"] for r in off303) == sorted(r["value"] for r in rows303))
+    check("… and the stored IBC details are found again by hash",
+          store303.cosmos_tx("xrplevm", SENT303[0]["txhash"], ME303)["rows"][1]["ibc"]["channel"] == "channel-3")
+    ch303.OFFLINE = False
+
+    def boom303(*a, **k):
+        raise cos301.CosmosError("cosmos-api.xrplevm.org answered HTTP 503")
+    cos301.account_txs = boom303
+    ibc303._STATUS.clear()
+    got303, st303 = ibc303.read(ME303, "xrplevm")
+    check("a failed read keeps the stored rows and says why, naming the host",
+          len(got303) == 4 and st303["state"] == "failed"
+          and "cosmos-api.xrplevm.org" in ibc303.status_note(ME303, "xrplevm"), repr(st303))
+    cos301.account_txs = lambda chain, addr, known=None, pages=10: ([], {"pages": 10, "cut": True})
+    ibc303._STATUS.clear()
+    ibc303.read(ME303, "xrplevm")
+    check("a capped read says older Cosmos-side moves were not read", "not read (cap" in ibc303.status_note(ME303, "xrplevm"))
+    check("other chains have no Cosmos side", ibc303.history_rows(ME303, "eth") == [] and ibc303.status_note(ME303, "eth") is None)
+
+    old303 = dir303 / "old.sqlite"
+    store303.DB_PATH = old303
+    store303._conn().close()
+    c303 = sqlite303.connect(old303)
+    c303.execute("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES ('xrplevm',?,'',1,1,1)", (ME303,))
+    c303.execute("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES ('eth',?,'',1,1,1)", (ME303,))
+    c303.execute("PRAGMA user_version=25"); c303.commit(); c303.close()
+    store303._conn().close()
+    c303 = sqlite303.connect(old303)
+    v303 = c303.execute("PRAGMA user_version").fetchone()[0]
+    left303 = [r[0] for r in c303.execute("SELECT chain FROM fetched")]
+    tabs303 = {r[0] for r in c303.execute("SELECT name FROM sqlite_master WHERE name LIKE 'cosmos_%'")}
+    c303.close()
+    check("v25 → v26: Cosmos tables added; XRPL EVM fetch records dropped so the next read takes the Cosmos side in",
+          v303 == 26 and left303 == ["eth"] and tabs303 == {"cosmos_txs", "cosmos_reads"}, repr((v303, left303, tabs303)))
+finally:
+    (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, cos301.account_txs, cos301.channel_chain,
+     es303.get_txs, es303.get_internal_txs, es303.get_token_txs, ch303._axelar.mark_coin_rows) = real303
+    ibc303._STATUS.clear()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
