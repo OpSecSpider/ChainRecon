@@ -35,3 +35,7 @@ Fix after the check: the in-direction edge says "funds came to XRPL EVM's Cosmos
 ## 3.2 (2026-12-03)
 
 README: XRPL EVM key-table and chain-table rows name cosmos-api.xrplevm.org; new section "XRPL EVM's Cosmos side"; limitations note rewritten (other Cosmos chains not read, staking counted not read); roadmap line replaced by Axelarscan + staking rows; layout lists `ibc.py`, `fetchers/cosmos.py`. architecture.md: Cosmos-side paragraph, store v26, chains table host. ЛОКАЛЬНІ-ЗМІНИ.md: new section.
+
+## 3.3 (2026-12-03)
+
+Selftest without keys 2612/0 (sections 301–304), `openspec validate add-xrpl-evm-cosmos-side --strict` valid, specs 33/33. All tasks done, nothing pushed. Next on the owner's word: archive (new spec `xrplevm-cosmos-side`, network-access delta), merge into main, push. Possible follow-up: XRPL EVM staking rewards and undelegations as history rows (a staker's verify gap).
