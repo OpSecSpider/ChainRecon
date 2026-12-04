@@ -20580,6 +20580,78 @@ finally:
     ax311.reset()
 
 
+section("312. Axelar legs in the step listing, from the store only (add-axelar-step-trace 1.1)")
+import tempfile as tempfile312
+from pathlib import Path as P312
+from chainrecon import store as store312, chains as ch312, axelar as ax312, steptrace as st312
+from chainrecon.fetchers import xrpl as xrpl312, etherscan as es312, axelarscan as as312
+dir312 = P312(tempfile312.mkdtemp())
+real312 = (store312.DB_PATH, ch312.USE_STORE, ch312.OFFLINE, xrpl312.rpc, es312.get_tx, ax312._offline, as312.search)
+GAS312 = "0x2d5d7d31f671f86c782533cc367f14109a082712"
+H_GAS312 = "0x" + "77" * 32
+try:
+    store312.DB_PATH = dir312 / "transfers.sqlite"
+    ch312.USE_STORE, ch312.OFFLINE = True, True       # history from the store; Axelar reads stay "online"
+    xrpl312.rpc, es312.get_tx = rpc299, gettx299
+    as312.search = lambda **b: search309(**b)
+    ax312._offline = lambda: False
+    xr312 = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store312.save("xrp", SRC299, [xr312(SRC299, ACC299, 12.0, H_OUT299, 1795700000),
+                                  xr312(SRC299, "rUnread" + "1" * 26, 1.0, "AB" * 32, 1795600000)])
+    store312.save("xrp", PAYEE299, [xr312(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000),
+                                    xr312(ACC299, PAYEE299, 0.002, "DC" * 32, 1795500000)])
+    store312.save("xrplevm", SND299, [xr312(SND299, ITS299, 0.001, H_TR299, 1795500000),
+                                      xr312(SND299, ITS299, 0.6566, H_TR299, 1795500000),
+                                      xr312(GAS312, SND299, 0.48, H_GAS312, 1795400000)])
+    ax312.reset()
+    trace299_312 = __import__("chainrecon.trace", fromlist=["build"])
+    trace299_312.build(SRC299, "xrp", 3, 5)                       # the CLI stores legs and records
+    trace299_312.build(PAYEE299, "xrp", 2, 5, direction="in")
+    trace299_312.build(SND299, "xrplevm", 3, 5)
+    store312.axelar_put("xrplevm", H_GAS312, SND299, None)       # a gas refund: no leg
+
+    NET312 = []
+
+    def no_net312(*a, **k):
+        NET312.append((a, k))
+        raise AssertionError("the listing must not read")
+    xrpl312.rpc = es312.get_tx = as312.search = no_net312
+    ax312.reset()
+
+    def ax_rows312(addr, chain):
+        res = st312.listing(ch312.transfers(addr, chain, limit=1000), addr, chain, per_page=200, noise="show")
+        return [r for r in res["rows"] if "axelar" in r]
+
+    src312 = {r["hash"]: r for r in ax_rows312(SRC299, "xrp")}
+    a312 = src312[H_OUT299]["axelar"]
+    check("rfFc99's 12 XRP row: the leg, Axelarscan's arrival, the follow entry to XRPL EVM; counterparty unchanged",
+          a312["state"] == "found" and a312["leg"].startswith("Axelar: 12 XRP sent")
+          and a312["scan"] == "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP"
+          and a312["follow"] == [{"chain": "xrplevm", "address": RCV299, "direction": "out", "source": ax312.SOURCE}]
+          and src312[H_OUT299]["counterparty"] == ACC299 and src312[H_OUT299]["cp_type"] == "bridge", repr(a312))
+    check("a row to a non-Axelar address has no axelar field", "AB" * 32 not in src312)
+
+    pay312 = {r["hash"]: r["axelar"] for r in ax_rows312(PAYEE299, "xrp")}
+    check("a payout of rhnu1: the sender Axelarscan names, followed --direction in, source Axelarscan",
+          pay312[H_PAY299]["follow"] == [{"chain": "xrplevm", "address": SND299, "direction": "in",
+                                          "source": ax312.SCAN_SOURCE}]
+          and pay312[H_PAY299]["scan"].startswith("Axelarscan: sent by " + SND299), repr(pay312[H_PAY299]))
+    check("a payout never read: state unread, no lines", pay312["DC" * 32]["state"] == "unread"
+          and pay312["DC" * 32]["leg"] == "" and pay312["DC" * 32]["follow"] == [], repr(pay312["DC" * 32]))
+
+    snd312 = ax_rows312(SND299, "xrplevm")
+    tr312 = [r["axelar"] for r in snd312 if r["hash"] == H_TR299]
+    gas312 = [r["axelar"] for r in snd312 if r["hash"] == H_GAS312]
+    check("both rows of one ITS call (transfer and gas) carry the same leg",
+          len(tr312) == 2 and tr312[0] == tr312[1] and tr312[0]["state"] == "found"
+          and tr312[0]["follow"][0]["address"] == PAYEE299, repr(tr312))
+    check("a Gas Service refund: state none", gas312 and gas312[0]["state"] == "none", repr(gas312))
+    check("the listing made no request to the XRP Ledger, the explorer or Axelarscan", NET312 == [], repr(NET312[:3]))
+finally:
+    (store312.DB_PATH, ch312.USE_STORE, ch312.OFFLINE, xrpl312.rpc, es312.get_tx, ax312._offline,
+     as312.search) = real312
+    ax312.reset()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

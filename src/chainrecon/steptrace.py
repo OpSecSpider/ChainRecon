@@ -13,7 +13,7 @@ reads them.
 import math
 from typing import Dict, Iterable, List, Optional
 
-from chainrecon import ibc
+from chainrecon import axelar, ibc
 from chainrecon import chains, heuristics, poisoning, render, spam
 from chainrecon.labels import labels as _labels
 
@@ -137,6 +137,9 @@ def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
         r["cp_label"] = _labels.label_of(cp) or None if cp else None
         r["cp_type"] = _labels.type_of(cp) if cp else "unknown"
         r["cp_entity"] = _labels.entity_of(cp) if cp else None
+        if cp and r.get("hash") and axelar.is_axelar(cp, chain):
+            # the other side of an Axelar transfer, from the store only (add-axelar-step-trace)
+            r["axelar"] = axelar.row_info(chain, address, r["hash"])
         r.setdefault("noise", None)
     return out
 

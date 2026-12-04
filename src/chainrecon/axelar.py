@@ -870,3 +870,78 @@ def scan_group(g: Dict, chain: str):
                     follow.append(f"chainrecon trace {a} --chain {c} --direction in")
         summary = {"counts": count, "of": n}
     return lines, follow, summary
+
+
+# ---------------------------------------------------------------- legs on the web page
+# (add-axelar-step-trace). The step listing shows what the store already holds and
+# never reads (decision 2); `/api/axelar` looks one transaction up on request. Both go
+# through `row_info`, so the two cannot drift.
+
+ROW_FOUND, ROW_NONE, ROW_UNREAD = "found", "none", "unread"
+
+
+def follow_entries(leg: Dict, rec: Optional[Dict] = None) -> List[Dict]:
+    """Where to continue on the other side, as data: the address chain data names (as
+    `follow_command`), and for an XRP Ledger payout the sender Axelarscan names. Only
+    addresses valid on a chain ChainRecon reads."""
+    out: List[Dict] = []
+    kind = leg.get("kind")
+    if kind == "out" and valid_on(leg.get("dst_address", ""), leg.get("dst_chain")):
+        out.append({"chain": leg["dst_chain"], "address": leg["dst_address"], "direction": "out",
+                    "source": SOURCE})
+    elif kind == "in" and valid_on(leg.get("src_address", ""), leg.get("src_chain")):
+        out.append({"chain": leg["src_chain"], "address": leg["src_address"], "direction": "in",
+                    "source": SOURCE_PAYLOAD})
+    elif kind == "payout" and rec and valid_on(rec.get("src_address", ""), rec.get("src_chain")):
+        out.append({"chain": rec["src_chain"], "address": rec["src_address"], "direction": "in",
+                    "source": SCAN_SOURCE})
+    return out
+
+
+def _stored_leg(chain: str, tx_hash: str, address: str):
+    """(leg or None, status) from what this process noted or the store holds; no read."""
+    from chainrecon import chains as _chains, store
+    me = _key(address, chain)
+    if (chain, tx_hash, me) in _noted:
+        leg = _noted[(chain, tx_hash, me)]
+        return (leg, "found") if leg else (None, "none")
+    if _chains.USE_STORE:
+        got = store.axelar_get(chain, tx_hash, me)
+        if got is not None:
+            return (None, "none") if got.get("kind") == "none" else (got, "found")
+    return None, "unread"
+
+
+def _stored_scan(chain: str, tx_hash: str):
+    """(record or None, status) of a stored Axelarscan answer; no request."""
+    from chainrecon import chains as _chains, store
+    rec = store.axelarscan_get(chain, tx_hash) if _chains.USE_STORE else None
+    if rec is None:
+        return None, "unread"
+    return (None, "notfound") if rec.get("state") == "notfound" else (rec, "found")
+
+
+def row_info(chain: str, address: str, tx_hash: str, lookup: bool = False) -> Dict:
+    """The `axelar` field of one listed row (decision 1): `state` (found, none, unread),
+    the leg line, Axelarscan's line, `scan_state` (found, notfound, unread, offline, cap,
+    failed) and `follow` entries. `lookup` reads the transaction and asks Axelarscan as
+    `trace` does (stored, capped); without it only the store is used."""
+    if lookup:
+        leg, status = leg_for(chain, tx_hash, address)
+    else:
+        leg, status = _stored_leg(chain, tx_hash, address)
+    out: Dict = {"tx": tx_hash, "state": ROW_FOUND if leg else ROW_NONE if status == "none" else ROW_UNREAD,
+                 "leg": "", "scan": "", "scan_state": "", "follow": [], "reason": ""}
+    if not leg:
+        if status not in ("none", "unread"):
+            out["reason"] = NOT_LOOKED_UP.get(status, status)
+        return out
+    leg = dict(leg, tx_hash=leg.get("tx_hash") or tx_hash)
+    out["leg"] = leg_text(leg)
+    if leg.get("kind") in ("out", "in", "payout"):
+        rec, sstatus = scan(chain, tx_hash) if lookup else _stored_scan(chain, tx_hash)
+        out["scan_state"] = sstatus
+        if sstatus != "unread":
+            out["scan"] = scan_text(leg, rec, sstatus)
+        out["follow"] = follow_entries(leg, rec)
+    return out
