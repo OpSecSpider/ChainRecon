@@ -20124,6 +20124,71 @@ finally:
     (store307.DB_PATH, ch307.USE_STORE, ch307.OFFLINE, cos301.account_blocks, cos301.block_events, cos301.MAX_BLOCKS) = real307
     ibc306._STATUS.clear()
 
+section("308. XRPL EVM block payouts in verify, notes, step trace and links (add-xrpl-evm-block-payouts 2.1)")
+GOVX308 = ibc306.GOV
+DEP308 = {"hash": "D" * 64, "height": 6000000, "ts": 1790000000, "pending": 1, "pending_value": 500.0,
+          "rows": [{"from": ME306, "to": GOVX308, "value": 500.0, "timestamp": 1790000000, "hash": "D" * 64,
+                    "symbol": "XRP", "block": 6000000, "kind": "gov-deposit"}]}
+REF308 = ibc306.parse_block([{"type": "transfer", "attributes": [
+    {"key": "recipient", "value": E306}, {"key": "sender", "value": GOV306},
+    {"key": "amount", "value": "500000000000000000000axrp"}, {"key": "mode", "value": "EndBlock"}]}],
+    6359612, "2026-06-01T00:00:00Z", ME306, "xrplevm")
+dir308 = P301(tempfile301.mkdtemp())
+real308 = (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance)
+try:
+    store303.DB_PATH = dir308 / "transfers.sqlite"
+    ch303.USE_STORE, ch303.OFFLINE = True, True
+    prices304.native_price = lambda chain: None
+    store303.save("xrplevm", ME306, [{"from": "0x" + "11" * 20, "to": ME306, "value": 510.0, "hash": "0xfeed",
+                                     "timestamp": 1780000000, "symbol": "XRP"}])
+    store303.cosmos_put("xrplevm", ME306, [DEP308])
+    store303.cosmos_read_put("xrplevm", ME306, "read", {"pending": 1, "pending_value": 500.0})
+    store303.cosmos_blocks_put("xrplevm", ME306, [REF308])
+    store303.cosmos_block_read_put("xrplevm", ME306, "read", {"new": 1, "left": 0, "unavailable": 0})
+    ibc302._STATUS.clear()
+    ch303.balance = lambda a, c: 510.0
+    v308 = verify304.reconcile(ME306, "xrplevm")
+    check("verify counts the refund paid in a block: 510 in, 500 deposit out, 500 back = 510, no note",
+          v308["checks"] and v308["checks"][0]["ok"] and not any("Cosmos side" in n for n in v308["notes"])
+          and ibc306.status_note(ME306, "xrplevm") is None, repr(v308))
+    check("the refund row is not a payment (kind gov-deposit)",
+          not heur305.is_payment(REF308["rows"][0]) if hasattr(heur305, "is_payment") else "gov-deposit" in heur305.NOT_PAYMENTS)
+
+    store303.cosmos_block_read_put("xrplevm", ME306, "failed", {"error": "cosmos-rpc.xrplevm.org answered HTTP 502"})
+    ibc302._STATUS.clear()
+    n308 = ibc306.status_note(ME306, "xrplevm")
+    check("block read failed: the note names the host and keeps the pending count and amount",
+          "payouts without a transaction not read from cosmos-rpc.xrplevm.org: cosmos-rpc.xrplevm.org answered HTTP 502" in n308
+          and "1 staking/governance move(s) settle outside transactions (500 XRP); not counted" in n308, n308)
+    ch303.balance = lambda a, c: 1010.0
+    ibc302._STATUS.clear()
+    v308 = verify304.reconcile(ME306, "xrplevm")
+    check("… and verify gives it on a mismatch", any("cosmos-rpc.xrplevm.org" in n for n in v308["notes"]), repr(v308["notes"]))
+    store303.cosmos_block_read_put("xrplevm", ME306, "cut", {"new": 100, "left": 7, "unavailable": 2, "search_cut": False})
+    ibc302._STATUS.clear()
+    n308 = ibc306.status_note(ME306, "xrplevm")
+    check("block read cut: the note names the unread blocks and why, and keeps the pending count",
+          n308.startswith("9 block(s) with payouts without a transaction not read yet (7 over the cap of 100 blocks a command; "
+                          "2 not held by the node that answered); run again to read them") and "settle outside" in n308, n308)
+    ibc302._STATUS.clear()
+    store303.cosmos_block_read_put("xrplevm", ME306, "read", {})
+    check("block read done: no note even with a pending deposit stored", ibc306.status_note(ME306, "xrplevm") is None
+          and ibc306.open_pending(ibc306.status(ME306, "xrplevm")) == 0)
+
+    r308 = dict(REF308["rows"][0])
+    check("step trace text: the refund is named and says it was paid in a block",
+          ibc306.module_text(r308, ME306) == "Governance deposit refunded (paid in block 6359612, no transaction)"
+          and ibc306.module_text(DEP308["rows"][0], ME306) == "Governance deposit", ibc306.module_text(r308, ME306))
+    check("a block row links to the explorer's block page; a transaction still links to its tx page",
+          ch303.tx_url("block:6359612", "xrplevm") == "https://explorer.xrplevm.org/block/6359612"
+          and ch303.tx_url("block:6359612#2", "xrplevm") == "https://explorer.xrplevm.org/block/6359612"
+          and ch303.tx_url("D" * 64, "xrplevm") == "https://explorer.xrplevm.org/tx/" + "D" * 64)
+    html308 = (P301(__file__).parent / "src" / "chainrecon" / "web" / "index.html").read_text(encoding="utf-8")
+    check("the page links block rows to the block page too", "/^block:\\d+(#\\d+)?$/" in html308 and "'block/'" in html308)
+finally:
+    (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance) = real308
+    ibc302._STATUS.clear()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

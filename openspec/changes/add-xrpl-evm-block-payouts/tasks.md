@@ -7,7 +7,7 @@
 
 ## 2. Into the history
 
-- [ ] 2.1 Note by block read state in `verify` and trace, `NOT_PAYMENTS` for block rows with a module kind, block link in step trace and page (decisions 3, 5, 6). Verify: selftest — `read` gives no pending note, `cut` names the unread blocks, `failed` keeps the pending count and names cosmos-rpc.xrplevm.org.
+- [x] 2.1 Note by block read state in `verify` and trace, `NOT_PAYMENTS` for block rows with a module kind, block link in step trace and page (decisions 3, 5, 6). Verify: selftest — `read` gives no pending note, `cut` names the unread blocks, `failed` keeps the pending count and names cosmos-rpc.xrplevm.org.
 
 ## 3. Checks and docs
 

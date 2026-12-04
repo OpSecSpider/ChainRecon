@@ -127,7 +127,11 @@ def explorer_url(address: str, chain: str) -> str:
 
 
 def tx_url(tx_hash: str, chain: str) -> str:
-    return TX_EXPLORER.get(chain, TX_EXPLORER["eth"]).format(tx_hash)
+    base = TX_EXPLORER.get(chain, TX_EXPLORER["eth"])
+    if isinstance(tx_hash, str) and tx_hash.startswith("block:") and base.endswith("/tx/{}"):
+        # paid in a block's end events, no transaction (add-xrpl-evm-block-payouts decision 3)
+        return base[:-len("tx/{}")] + "block/" + tx_hash[len("block:"):].split("#")[0]
+    return base.format(tx_hash)
 
 
 def check(chain: str) -> None:

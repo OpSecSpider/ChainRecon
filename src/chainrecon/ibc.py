@@ -89,13 +89,18 @@ CHAIN_LABELS = {"xrplevm": "XRPL EVM"}
 # what the step trace says in place of a counterparty for a module row
 MODULE_TEXT = {"reward": "Staking reward from the distribution module",
                "stake": "Moved {dir} the staking pool",
-               "gov-deposit": "Governance deposit"}
+               "gov-deposit": "Governance deposit{back}"}
 
 
 def module_text(row: Dict, me: str) -> str:
-    """The step trace's text for a reward, stake or governance-deposit row."""
+    """The step trace's text for a reward, stake or governance-deposit row; a row paid in
+    a block's end events says so (add-xrpl-evm-block-payouts)."""
     t = MODULE_TEXT.get(row.get("kind") or "", "")
-    return t.format(dir="out of" if (row.get("to") or "").lower() == me.lower() else "into")
+    inc = (row.get("to") or "").lower() == me.lower()
+    t = t.format(dir="out of" if inc else "into", back=" refunded" if inc else "")
+    if is_block_hash(row.get("hash") or ""):
+        t += f" (paid in block {block_height(row['hash'])}, no transaction)"
+    return t
 
 
 def module_labels(chain: str) -> List[Dict]:
@@ -611,8 +616,30 @@ def status_note(address: str, chain: str) -> Optional[str]:
         parts.append(f"Cosmos side not read: {st.get('error') or 'request failed'}")
     elif st.get("state") == "offline" and not st.get("stored"):
         parts.append("Cosmos side not read (offline, nothing stored)")
-    if st.get("pending"):
-        parts.append(f"{st['pending']} staking/governance move(s) settle outside transactions "
+    b = st.get("blocks") or {}
+    host = "cosmos-rpc.xrplevm.org"
+    try:
+        from chainrecon.fetchers import cosmos
+        host = cosmos.rpc_host(chain) or host
+    except Exception:
+        pass
+    if b.get("state") == "cut":
+        n = int(b.get("left") or 0) + int(b.get("unavailable") or 0)
+        why = []
+        if b.get("left"):
+            why.append(f"{b['left']} over the cap of 100 blocks a command")
+        if b.get("unavailable"):
+            why.append(f"{b['unavailable']} not held by the node that answered")
+        if b.get("search_cut"):
+            why.append("block search stopped at its page cap")
+        parts.append((f"{n} block(s) with payouts without a transaction not read yet" if n
+                      else "payouts without a transaction partly read")
+                     + (f" ({'; '.join(why)})" if why else "") + "; run again to read them")
+    elif b.get("state") == "failed":
+        parts.append(f"payouts without a transaction not read from {host}: {b.get('error') or 'request failed'}")
+    pending = open_pending(st)
+    if pending:
+        parts.append(f"{pending} staking/governance move(s) settle outside transactions "
                      f"({_n(float(st.get('pending_value') or 0))} {chains.symbol(chain)}); not counted")
     return "; ".join(parts) or None
 
