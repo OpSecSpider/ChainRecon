@@ -160,7 +160,11 @@ def build_guidance(r: dict) -> dict:
         names = " and ".join(dict.fromkeys(thorchain_mod.pname(f.get("protocol")) for f in r["links"]
                                            if f.get("looked_up") == "found"))
         found = [f for f in r["links"] if f.get("looked_up") == "found"]
-        if all(f.get("protocol") == "axelar" for f in found):
+        if all(f.get("protocol") == "ibc" for f in found):
+            headline = ("Some of the funds left XRPL EVM by IBC for a Cosmos chain (named in the report). The "
+                        "transfer itself names the account there, but ChainRecon does not read that chain: look "
+                        "the account up in that chain's explorer — a link named by the transfer, not a guess.")
+        elif all(f.get("protocol") in ("axelar", "ibc") for f in found):
             headline = ("Some of the funds crossed to another blockchain through Axelar. The transfer itself names "
                         "the address on the other chain (in the XRP Ledger memo or the contract call), so the "
                         "trail continues there — a link named by the sender, not a guess; check that it arrived.")

@@ -414,7 +414,8 @@ def _md_cuts(d: dict) -> List[str]:
 
 
 _LINKS_INTRO = ("THORChain's, MAYAChain's or Chainflip's own record of each swap, read from its Midgard or "
-                "Chainflip's status API, or the receiver an Axelar transfer names in its own transaction: "
+                "Chainflip's status API, or the receiver an Axelar transfer names in its own transaction (an IBC "
+                "transfer in its event): "
                 "where the funds went on the "
                 "other chain. A link, not a heuristic and not a label; no address gets risk points from it. "
                 "Check the payout transaction on the destination chain before relying on it.")
@@ -423,7 +424,7 @@ _LINKS_INTRO = ("THORChain's, MAYAChain's or Chainflip's own record of each swap
 def _link_lines(f: dict) -> List[str]:
     """Plain text of a link finding: its swap lines (or why it was not looked up) and commands."""
     from chainrecon import thorchain
-    if f.get("protocol") == "axelar":       # named by the sender, not a protocol record
+    if f.get("protocol") in ("axelar", "ibc"):     # named by the transfer itself, not a protocol record
         return list(f.get("lines") or [f.get("label", "")]) + [f"continue there: {c}" for c in f.get("follow") or []]
     direction = "in" if f.get("direction") == thorchain.PAYOUT else "out"
     if f.get("looked_up") == "found":

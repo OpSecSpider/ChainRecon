@@ -75,6 +75,35 @@ def cosmos_address(evm_address: str, hrp: str = "ethm") -> str:
     return bech32_encode(hrp, bytes.fromhex(evm_address.lower().removeprefix("0x")))
 
 
+def bech32_decode(addr: str) -> Optional[Tuple[str, bytes]]:
+    """(hrp, raw bytes) of a plain bech32 address with a valid checksum, else None
+    (a Cosmos account `osmo1…`, `ethm1…`; add-xrpl-evm-cosmos-side)."""
+    if not isinstance(addr, str) or not 8 <= len(addr) <= 90:
+        return None
+    if addr.lower() != addr and addr.upper() != addr:
+        return None
+    a = addr.lower()
+    pos = a.rfind("1")
+    if pos < 1 or pos + 7 > len(a):
+        return None
+    hrp, data = a[:pos], a[pos + 1:]
+    if any(not 33 <= ord(c) <= 126 for c in hrp) or any(c not in BECH32_CHARSET for c in data):
+        return None
+    five = [BECH32_CHARSET.find(c) for c in data]
+    if _bech32_polymod(_hrp_expand(hrp) + five) != 1:
+        return None
+    raw = _convertbits(five[:-6], 5, 8, pad=False)
+    return None if raw is None else (hrp, bytes(raw))
+
+
+def evm_from_cosmos(addr: str, hrp: str = "ethm") -> Optional[str]:
+    """The 0x spelling of a 20-byte Cosmos account with prefix `hrp`, else None."""
+    got = bech32_decode(addr)
+    if not got or got[0] != hrp or len(got[1]) != 20:
+        return None
+    return "0x" + got[1].hex()
+
+
 # ---------------------------------------------------------------- base58check
 
 def _b58_decode(s: str) -> Optional[bytes]:
@@ -485,6 +514,8 @@ def canonical(address: str, chain: str) -> str:
         return bch_cashaddr(a) or a
     if chain == "xrp":
         return xrp_split(a)[0]
+    if chain == "xrplevm" and a.lower().startswith("ethm1"):
+        return evm_from_cosmos(a) or a                 # the Cosmos spelling of the same account
     return a
 
 
@@ -498,6 +529,8 @@ def label_key(address: str) -> str:
         return ton_friendly(a) or a
     if len(a) == 47 and a.startswith("X"):            # an XRP X-address
         return xrp_split(a)[0]
+    if a.lower().startswith("ethm1"):                  # XRPL EVM's Cosmos spelling
+        return evm_from_cosmos(a) or a
     return a
 
 

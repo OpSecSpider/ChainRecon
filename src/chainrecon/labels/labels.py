@@ -489,6 +489,18 @@ def _load() -> None:
                          "source": f"{axelar.source()}; {', '.join(e.get('contracts', []))} on "
                                    f"{', '.join(chains)}; fetched {axelar.fetched()}",
                          "added": axelar.fetched()}
+    # IBC escrow accounts on XRPL EVM (add-xrpl-evm-cosmos-side decision 5): derived from
+    # each channel's name as ICS-20 defines it, named by the counterparty chain id
+    from chainrecon import ibc
+    for e in ibc.escrow_labels("xrplevm"):
+        a = e["address"]
+        if a not in merged:
+            merged[a] = {"name": e["label"], "type": "bridge", "chain": "xrplevm",
+                         "source_kind": "research",
+                         "source": f"derived from the channel name (ICS-20): escrow of {e['channel']}; "
+                                   f"counterparty chain {e['chain_id']} read from the channel's client "
+                                   f"state on cosmos-api.xrplevm.org, {ibc.CHANNELS_READ}",
+                         "added": ibc.CHANNELS_READ}
     _KNOWN = merged
     _PARTIAL = _load_partials()
 

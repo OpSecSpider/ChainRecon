@@ -125,11 +125,16 @@ def reconcile(address: str, chain: str = "btc", asset: Optional[dict] = None,
             notes.append("net flow differs from the current balance; on account-based "
                          "chains gas costs explain small gaps, large ones do not")
             cosmos = (config.KEYLESS_EVM_APIS.get(chain) or {}).get("cosmos")
-            if cosmos:
+            from chainrecon import ibc as _ibc
+            st = _ibc.status(me, chain) if cosmos else None
+            if cosmos and (st is None or st.get("state") not in ("read",) or st.get("staking")):
+                # the Cosmos side is read with the history (spec xrplevm-cosmos-side); the note
+                # stays only when that read was cut, failed, not made, or left staking out
                 from chainrecon import addresses as _addrs
                 alt = _addrs.cosmos_address(me, cosmos["hrp"])
+                why = _ibc.status_note(me, chain) or "the Cosmos side was not read"
                 notes.append(f"on {chain} the same account also moves coins on the chain's Cosmos side "
-                             f"(IBC transfers, bank sends), which the EVM explorer does not list; look up "
+                             f"(IBC transfers, bank sends, staking) — {why}; look up "
                              f"{alt} at {cosmos['explorer'].format(alt)}")
 
     failed = [c for c in checks if not c[3]]

@@ -92,7 +92,7 @@ chainrecon serve                               # web UI at http://127.0.0.1:8000
 |---|---|---|
 | **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base, Linea, Mantle, Sonic, Unichain, Celo, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma, Stable) | **Required** | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon, Arbitrum, Mantle, Sonic, Unichain, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma and Stable. Linea and Celo are free too, but every free key shares one daily allowance per chain there, and it is often spent within hours of Etherscan's 00:00 UTC reset. BSC, Optimism and Base need a paid Etherscan plan. In both cases ChainRecon says so instead of showing an empty wallet. |
 | **Avalanche C-Chain** | **Not required** | Read from Routescan's keyless Etherscan-compatible API (Etherscan serves Avalanche on paid plans only). Routescan allows 2 requests a second and 10,000 a day per IP without a key; when the day's allowance is spent ChainRecon says so instead of showing an empty wallet. |
-| **XRPL EVM** | **Not required** | History from the chain's own Blockscout explorer (explorer.xrplevm.org), keyless, about 300 requests a minute per IP; ChainRecon sends 4 a second at most. The balance comes from the chain's JSON-RPC (rpc.xrplevm.org), because the explorer misses moves made on the chain's Cosmos side. |
+| **XRPL EVM** | **Not required** | History from the chain's own Blockscout explorer (explorer.xrplevm.org), keyless, about 300 requests a minute per IP; ChainRecon sends 4 a second at most. The balance comes from the chain's JSON-RPC (rpc.xrplevm.org), and moves on the chain's Cosmos side (IBC transfers, bank sends, fees) from its Cosmos REST API (cosmos-api.xrplevm.org), both keyless; ChainRecon sends 2 Cosmos requests a second at most. |
 | **Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Tron, Solana, TON, XRP** | **Not required** | Work out of the box via public endpoints. Bitcoin Cash reads Haskoin's public server, which publishes no rate (too fast gets 429, which ChainRecon waits out) and is also Haskoin's test bench, so it may be restarting now and then. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. XRP reads xrplcluster.com, whose quota allows about 1,400 transactions a minute: ChainRecon reads 200 a page, 9 seconds apart. |
 
 ```bash
@@ -139,7 +139,7 @@ the number either way.
 | Linea (ETH), Mantle (MNT), Sonic (S), Unichain (ETH), Celo (CELO) | `linea` `mantle` `sonic` `unichain` `celo` | Etherscan v2 (Linea, Celo: shared daily free quota) | account |
 | Abstract (ETH), Berachain (BERA), World Chain (ETH), Sei (SEI), HyperEVM (HYPE), Monad (MON), Plasma (XPL), Stable (USDT0) | `abstract` `berachain` `worldchain` `sei` `hyperevm` `monad` `plasma` `stable` | Etherscan v2 (EVM side only: no Sei `sei1…` or HyperCore balances) | account |
 | Avalanche C-Chain (AVAX) | `avalanche` | Routescan, Etherscan-compatible API, no key (powered by [Routescan.io](https://routescan.io) APIs; C-Chain only, not the X- or P-Chain) | account |
-| XRPL EVM (XRP) | `xrplevm` | the chain's Blockscout explorer (explorer.xrplevm.org, Etherscan-compatible API, no key); balance from rpc.xrplevm.org; EVM side only, not the Cosmos side (`ethm1…`) | account |
+| XRPL EVM (XRP) | `xrplevm` | the chain's Blockscout explorer (explorer.xrplevm.org, Etherscan-compatible API, no key); balance from rpc.xrplevm.org; the Cosmos side (`ethm1…`: IBC transfers, bank sends, fees) from cosmos-api.xrplevm.org, no key | account |
 | Bitcoin | `btc` | mempool.space | UTXO |
 | Litecoin | `ltc` | litecoinspace.org | UTXO |
 | Dogecoin | `doge` | BlockCypher | UTXO |
@@ -1153,6 +1153,33 @@ with their count and sums. Axelar's addresses come from its own deployment list
 made through a token contract instead of ITS, and Axelarscan's record of both
 legs are not read.
 
+### XRPL EVM's Cosmos side (IBC transfers, bank sends)
+
+XRPL EVM is a Cosmos EVM chain: the same key is a 0x account and an `ethm1…`
+account, and coins also move as Cosmos messages that the EVM explorer does not
+list. For every XRPL EVM address ChainRecon also reads the Cosmos transactions of
+its `ethm1…` spelling from the chain's Cosmos REST API (cosmos-api.xrplevm.org,
+keyless) and puts them into the same history:
+
+- **bank sends** between two accounts are ordinary transfers between their 0x
+  spellings, and a trace follows them;
+- **IBC transfers out and in** are transfers to or from the account on the other
+  chain as the transfer event names it (`osmo1…`), with the channel and the other
+  chain's id read from the channel itself. The trace shows them as a link
+  (`IBC: 11.737 XRP → osmo102vq…w7pl on Osmosis (osmosis-1) over channel-3; fee
+  0.063 XRP`) and stops there: ChainRecon does not read Osmosis or any other
+  Cosmos chain. A refund of a timed-out transfer comes back from the channel's
+  escrow account, which is labelled `IBC escrow (channel-N → chain id)`;
+- **fees** of transactions the account signed count in `verify` but are no
+  counterparty.
+
+Transactions made only of EVM messages are skipped (the explorer has them).
+Staking, rewards and governance moves are not read: the trace and `verify` say how
+many there were, since they explain a balance gap. Other IBC tokens (ATOM, INJ…)
+are listed by `tokens` under their base denom, without a price. Each address reads
+at most 10 pages of 100 transactions per query and command; the reads are stored,
+so a later run asks only for newer ones, and `--offline` uses what is stored.
+
 ### Assets & USD values
 
 The tracer follows the chain's native coin by default. `--asset` switches to a
@@ -1693,11 +1720,10 @@ victim.
   day per IP; a deep trace or a wide `crosschain` search can spend it, and
   Avalanche cannot be read again until it refills. Gnosis is not supported yet:
   it has no free history API.
-- **XRPL EVM is read on its EVM side only.** The same account also exists on the
-  chain's Cosmos side (`ethm1…`), where coins move by IBC transfers and bank sends
-  that the EVM explorer does not list. ChainRecon reads the balance from the chain
-  itself, so `verify` shows the gap and names the `ethm1…` account to look up on
-  governance.xrplevm.org; it does not follow those moves.
+- **XRPL EVM's Cosmos side is read, other Cosmos chains are not.** IBC transfers
+  to Osmosis, the Cosmos Hub or Injective are shown with the receiver there, but
+  the trail is not followed on that chain. Staking moves are counted, not read, so a
+  staker's `verify` names them as the likely gap.
 - **Bitcoin Cash depends on one public server.** Haskoin's api.haskoin.com is
   also its developers' test bench: when it is down ChainRecon says so (the
   address is not shown as empty); `CHAINRECON_HASKOIN_URL` points at your own.
@@ -1728,6 +1754,7 @@ src/chainrecon/
     solana.py      # Solana JSON-RPC
     ton.py         # TON + jettons (toncenter v3)
     xrpl.py        # XRP Ledger JSON-RPC
+    cosmos.py      # XRPL EVM Cosmos REST (tx search, IBC channels, denoms)
     http.py        # shared cache, throttling, 429 backoff
   labels/
     known.json     # curated label DB, one source per claim
@@ -1757,6 +1784,7 @@ src/chainrecon/
   freeze.py        # USDT/USDC freeze status
   bridges.py       # cross-chain matching
   axelar.py        # Axelar transfers: receivers named by memos, calldata and messages
+  ibc.py           # XRPL EVM's Cosmos side: bank sends, IBC transfers, fees as history rows
   watch.py         # watchlist + alerts
   case.py          # investigations as files: addresses, roles, notes, snapshots
   report.py        # HTML, Markdown + JSON reports
@@ -1794,9 +1822,8 @@ openspec/          # specs and change history
 - More chains: Gnosis (Etherscan wants a paid plan, and its
   Blockscout instance now redirects there — waits for an optional Blockscout
   key).
-- XRPL EVM's Cosmos side: IBC transfers and bank sends of an `ethm1…` account
-  (seen live: XRP bridged in by Axelar sent on to Osmosis by IBC), and Axelar's
-  own record of both legs (Axelarscan).
+- Axelar's own record of both legs of a transfer (Axelarscan), and XRPL EVM
+  staking rewards and undelegations as history rows.
 - An optional Routescan key for Avalanche (100,000 calls a day instead of
   10,000).
 

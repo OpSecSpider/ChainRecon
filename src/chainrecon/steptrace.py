@@ -13,6 +13,7 @@ reads them.
 import math
 from typing import Dict, Iterable, List, Optional
 
+from chainrecon import ibc
 from chainrecon import chains, heuristics, poisoning, render, spam
 from chainrecon.labels import labels as _labels
 
@@ -101,6 +102,24 @@ def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
             inc = to == me
             r.update(direction="in" if inc else "out", counterparty="", cp_label=None, cp_type="unknown",
                      cp_entity=None, script_output=render.script_text(r.get("script_type") or "", inc))
+            r.setdefault("noise", None)
+            continue
+        if r.get("kind") == "fee":
+            # a fee paid on XRPL EVM's Cosmos side: no counterparty to follow (spec xrplevm-cosmos-side)
+            r.update(direction="out", counterparty="", cp_label=None, cp_type="unknown", cp_entity=None,
+                     fee_text="Fee paid on the chain's Cosmos side")
+            r.setdefault("noise", None)
+            continue
+        other = to if frm == me else frm
+        if ibc.has_cosmos_side(chain) and ibc.is_foreign(other):
+            # an IBC transfer: the other end is on a chain ChainRecon does not read, so no node
+            d = ibc.detail_for(chain, me, r)
+            out_ = frm == me
+            g = {"dir": "out" if out_ else "in", "chain": chain, "chain_id": d.get("chain_id") or "",
+                 "channel": d.get("channel") or "", "other": other, "token": r.get("symbol") or "",
+                 "contract": r.get("contract") or "", "amount": r.get("value") or 0, "fee": 0, "count": 1}
+            r.update(direction="out" if out_ else "in", counterparty="", cp_label=None, cp_type="unknown",
+                     cp_entity=None, ibc_leg=ibc.leg_text(g), ibc_other=other)
             r.setdefault("noise", None)
             continue
         if frm == me:
