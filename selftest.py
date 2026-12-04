@@ -20234,12 +20234,12 @@ try:
     n308 = ibc306.status_note(ME306, "xrplevm")
     check("block read cut: the note names the unread blocks and why; the pending count is not repeated",
           n308 == "9 block(s) with payouts without a transaction not read yet (7 over the cap of 100 blocks a command; "
-                  "2 not held by the node that answered); run again to read them", n308)
+                  "2 not held by the node that answered); `chainrecon --fresh` (or a run after 24 h) reads them", n308)
     store303.cosmos_block_read_put("xrplevm", ME306, "cut", {"new": 0, "left": 0, "unavailable": 0, "search_cut": True})
     ibc302._STATUS.clear()
     n308 = ibc306.status_note(ME306, "xrplevm")
     check("… a short search alone says so", n308 == "payouts without a transaction partly read (block search incomplete: "
-          "page cap, or the RPC's node answered short); run again to read them", n308)
+          "page cap, or the RPC's node answered short); `chainrecon --fresh` (or a run after 24 h) reads them", n308)
     ibc302._STATUS.clear()
     store303.cosmos_block_read_put("xrplevm", ME306, "read", {})
     check("block read done: no note even with a pending deposit stored", ibc306.status_note(ME306, "xrplevm") is None

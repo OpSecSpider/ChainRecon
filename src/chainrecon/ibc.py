@@ -641,7 +641,7 @@ def status_note(address: str, chain: str) -> Optional[str]:
             why.append("block search incomplete: page cap, or the RPC's node answered short")
         parts.append((f"{n} block(s) with payouts without a transaction not read yet" if n
                       else "payouts without a transaction partly read")
-                     + (f" ({'; '.join(why)})" if why else "") + "; run again to read them")
+                     + (f" ({'; '.join(why)})" if why else "") + "; `chainrecon --fresh` (or a run after 24 h) reads them")
     elif b.get("state") == "failed":
         parts.append(f"payouts without a transaction not read from {host}: {b.get('error') or 'request failed'}")
     pending = open_pending(st)
