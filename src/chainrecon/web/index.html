@@ -1615,7 +1615,7 @@ function transfersHtml(r,s,pk){
         <td>${dir(x.direction)} ${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
         <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b>${esc(fmtVal(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td></tr>`).join('')+'</table>';
   const unread=axUnread(items);
-  if(unread.length) h+=`<div class="txadd"><button class="ghost" id="axLookPage" title="one request to this server per transaction; it reads the transaction and asks Axelarscan">Look up this page's Axelar legs (${unread.length>AX_LOOK_MAX?AX_LOOK_MAX+' of ':''}${unread.length}, about ${Math.ceil(Math.min(unread.length,AX_LOOK_MAX)*1.5)} s)</button></div>`;
+  if(unread.length) h+=`<div class="txadd"><button class="ghost" id="axLookPage" title="one request to this server per transaction; it reads the transaction and asks Axelarscan">Look up this page's Axelar legs (${unread.length>AX_LOOK_MAX?AX_LOOK_MAX+' of ':''}${unread.length}, about ${Math.ceil(Math.min(unread.length,AX_LOOK_MAX)*2)} s)</button></div>`;
   const n=Number(r.pages_total)||1, p=Number(r.page)||1;
   if(n>1) h+=`<div class="txpager"><button class="ghost" id="txPrev"${p<=1?' disabled':''}>← ${groups?'Previous':'Newer'}</button>
     <span>page ${p} of ${n}</span><button class="ghost" id="txNext"${p>=n?' disabled':''}>${groups?'Next':'Older'} →</button></div>`;

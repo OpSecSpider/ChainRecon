@@ -20740,12 +20740,14 @@ try:
     check("the CLI tree is unchanged: leg, Axelarscan line, continue command",
           "Axelar: 12 XRP sent" in t314 and "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP" in t314
           and f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t314, t314[:1200])
-    check("/api/trace's arrow to Axelar carries the same lines and the follow entry",
+    check("/api/trace's arrow to Axelar carries the same lines the CLI stored, and the follow entry",
           len(e314.get("axelar", [])) == 1 and e314["axelar"][0]["lines"][0].startswith("Axelar: 12 XRP sent")
           and e314["axelar"][0]["lines"][1] == "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP"
           and all(l in t314 for l in e314["axelar"][0]["lines"])
           and e314["axelar"][0]["follow"] == [{"chain": "xrplevm", "address": RCV299, "direction": "out",
                                               "source": ax314.SOURCE}], repr(e314))
+    ax314.reset()
+    trace314.build(PAYEE299, "xrp", 2, 5, direction="in")      # the CLI reads and stores the payout
     ax314.reset()
     gp314 = trace314.build_graph(PAYEE299, "xrp", 2, 5, direction="in")
     ep314 = [e for e in gp314["edges"] if e["from"] == ACC299][0]
@@ -20754,6 +20756,24 @@ try:
                                            "source": ax314.SCAN_SOURCE}], repr(ep314))
     check("an arrow to a plain address has no axelar field",
           all("axelar" not in e for e in g314["edges"] if e["to"] != ACC299))
+    store314.DB_PATH = dir314 / "unread.sqlite"
+    store314.save("xrp", SRC299, [xr314(SRC299, ACC299, 12.0, H_OUT299, 1795700000),
+                                  xr314(SRC299, ACC299, 3.0, "AC" * 32, 1795600000)])
+    NET314 = []
+    xrpl314.rpc = lambda *a, **k: NET314.append(a) or rpc299(*a, **k)
+    as314.search = lambda **b: NET314.append(b) or search309(**b)
+    ax314.reset()
+    gu314 = trace314.build_graph(SRC299, "xrp", 3, 5)
+    eu314 = [e for e in gu314["edges"] if e["to"] == ACC299][0]
+    check("the page's auto trace reads no Axelar leg and asks Axelarscan nothing: unread legs are named, with where to look them up",
+          NET314 == [] and eu314["axelar"] == [{"lines": ["2 Axelar transfers not looked up: not read yet; Look up in the "
+                                                          "address's Transfers tab, or `chainrecon trace`, reads it "
+                                                          "(newest tx " + H_OUT299[:16] + "…)"], "follow": []}],
+          repr((NET314, eu314.get("axelar"))))
+    ax314.reset()
+    tu314 = text299(trace314.build(SRC299, "xrp", 3, 5)[0])
+    check("… while the CLI trace on the same store reads them as before",
+          "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP" in tu314 and NET314, tu314[:600])
 finally:
     (store314.DB_PATH, ch314.USE_STORE, ch314.OFFLINE, prices314.native_price, xrpl314.rpc, es314.get_tx,
      ax314._offline, as314.search) = real314

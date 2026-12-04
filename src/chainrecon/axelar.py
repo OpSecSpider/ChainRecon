@@ -16,6 +16,7 @@ transactions, decodes them, and counts the extra reads against a per-command cap
 Everything decoded is untrusted text: cut, and an address is followed only when it is
 valid on its chain.
 """
+import contextlib
 import json
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -93,6 +94,19 @@ def reset(cap: Optional[int] = None, scan_cap: Optional[int] = None) -> None:
     """Start a new command: reads and Axelarscan lookups counted from zero."""
     _state.update(asked=0, unasked=0, cap=DEFAULT_CAP if cap is None else max(0, int(cap)))
     _scan.update(asked=0, unasked=0, error="", cap=SCAN_CAP if scan_cap is None else max(0, int(scan_cap)))
+
+
+@contextlib.contextmanager
+def stored_only():
+    """Inside: legs and Axelarscan records come from the store only; anything not stored
+    is `unread` (add-axelar-step-trace decision 6: the page's auto trace stays fast and
+    the Transfers tab looks legs up on request)."""
+    old = _state.get("store_only", False)
+    _state["store_only"] = True
+    try:
+        yield
+    finally:
+        _state["store_only"] = old
 
 
 def unasked() -> int:
@@ -424,7 +438,8 @@ CHAIN_NAMES = {"xrp": "the XRP Ledger", "xrplevm": "XRPL EVM"}
 NOT_LOOKED_UP = {"offline": "offline, and not read before",
                  "cap": f"over this command's cap of {DEFAULT_CAP} Axelar reads; legs read are stored, "
                         f"so running it again reads the next {DEFAULT_CAP}",
-                 "failed": "the transaction could not be read"}
+                 "failed": "the transaction could not be read",
+                 "unread": "not read yet; Look up in the address's Transfers tab, or `chainrecon trace`, reads it"}
 
 
 def chain_name(chain: Optional[str], axelar_name: str = "") -> str:
@@ -474,6 +489,8 @@ def leg_for(chain: str, tx_hash: str, address: str):
         got = store.axelar_get(chain, tx_hash, me)
         if got is not None:
             return (None, "none") if got.get("kind") == "none" else (got, "found")
+    if _state.get("store_only"):
+        return None, "unread"
     if _offline():
         return None, "offline"
     if not _budget():
@@ -728,6 +745,8 @@ def scan(chain: str, tx_hash: str):
     if stored is not None and (stored.get("state") in FINAL or _offline()
                                or _time.time() - (stored.get("fetched_at") or 0) < SCAN_TTL):
         return answer(stored)
+    if _state.get("store_only"):
+        return answer(stored) if stored is not None else (None, "unread")
     if _offline():
         return None, "offline"
     if _scan["asked"] >= _scan["cap"]:
@@ -752,7 +771,8 @@ def scan(chain: str, tx_hash: str):
 
 SCAN_NOT_ASKED = {"offline": "offline, and not looked up before",
                   "cap": f"over this command's cap of {SCAN_CAP} Axelarscan lookups; running it again looks up the next ones",
-                  "failed": "api.axelarscan.io could not be asked"}
+                  "failed": "api.axelarscan.io could not be asked",
+                  "unread": "not asked yet; Look up in the Transfers tab, or `chainrecon trace`, asks it"}
 
 
 def _short(h: str) -> str:
@@ -848,9 +868,10 @@ def scan_group(g: Dict, chain: str):
         words = {STATE_ARRIVED: "arrived", STATE_FAILED: "failed", STATE_PENDING: "on its way",
                  "notfound": "not found", "offline": "not looked up (offline)",
                  "cap": f"not looked up (cap of {SCAN_CAP}; a new run looks up the next ones)",
-                 "failed": "not looked up (api.axelarscan.io could not be asked)"}
+                 "failed": "not looked up (api.axelarscan.io could not be asked)",
+                 "unread": "not asked yet (Look up in the Transfers tab)"}
         parts = [f"{count[k]} {words[k]}" for k in words if count.get(k)]
-        asked = n - count.get("offline", 0) - count.get("cap", 0) - count.get("failed", 0)
+        asked = n - sum(count.get(k, 0) for k in ("offline", "cap", "failed", "unread"))
         arrived = [r for _h, r, _s in looked if r and r.get("state") == STATE_ARRIVED]
         toks = {r.get("token") for r in arrived}
         if arrived and len(toks) == 1 and all(isinstance(r.get("amount"), (int, float)) for r in arrived):

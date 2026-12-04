@@ -679,7 +679,8 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
                                                      [t for t, _, _ in outs], lambda a: gflows(a)[0])
             if cf_dep or cf_pay:
                 edge["chainflip"] = list(dict.fromkeys(r["hash"] for r in cf_dep + cf_pay if r.get("hash")))[:20]
-            ax = axelar.edge_lines(addr, to, chain, asset, direction, symbol)     # add-axelar-step-trace
+            with axelar.stored_only():        # the page stays fast: stored legs only (add-axelar-step-trace)
+                ax = axelar.edge_lines(addr, to, chain, asset, direction, symbol)
             if ax:
                 edge["axelar"] = [{"lines": [g["leg"]] + g["scan_lines"], "follow": g["follow"]} for g in ax["groups"]] + \
                     [{"lines": [m["line"]], "follow": []} for m in ax["missed"]]
