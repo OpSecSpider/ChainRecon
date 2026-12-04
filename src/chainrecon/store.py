@@ -156,7 +156,7 @@ def _conn() -> sqlite3.Connection:
         ) WITHOUT ROWID;
 
         -- XRPL EVM's Cosmos side (spec xrplevm-cosmos-side, version 26): the rows one
-        -- Cosmos transaction gives one account (JSON: rows with their IBC details, staking
+        -- Cosmos transaction gives one account (JSON: rows with their IBC details, pending
         -- count), so a later read asks only newer pages and the trace finds a leg's
         -- channel and chain again; cosmos_reads says how the last read of an account went
         CREATE TABLE IF NOT EXISTS cosmos_txs (
@@ -440,6 +440,17 @@ def _conn() -> sqlite3.Connection:
         # dropped and the next read takes them in (the EVM rows stay stored)
         c.execute("DELETE FROM fetched WHERE chain='xrplevm'")
         c.execute("PRAGMA user_version=26")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 27:
+        # staking rows (add-xrpl-evm-staking-rows decision 7): stored Cosmos-side reads
+        # lack reward rows and may hold older-type EVM transactions as rows, so they are
+        # dropped with their rows in `transfers` (hashes without 0x) and the next read
+        # takes the Cosmos side in again; EVM rows stay
+        c.execute("DELETE FROM cosmos_txs WHERE chain='xrplevm'")
+        c.execute("DELETE FROM cosmos_reads WHERE chain='xrplevm'")
+        c.execute("DELETE FROM transfers WHERE chain='xrplevm' AND tx_hash NOT LIKE '0x%'")
+        c.execute("DELETE FROM fetched WHERE chain='xrplevm'")
+        c.execute("PRAGMA user_version=27")
         c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
@@ -1391,12 +1402,12 @@ COSMOS_PAYLOAD_MAX = 20_000
 
 
 def cosmos_put(chain: str, address: str, infos: List[Dict[str, Any]]) -> int:
-    """Store parsed Cosmos transactions of one account ({hash, height, rows, staking})."""
+    """Store parsed Cosmos transactions of one account ({hash, height, rows, pending, pending_value})."""
     now = int(time.time())
     vals = []
     for i in infos:
-        payload = json.dumps({"rows": i.get("rows") or [], "staking": int(i.get("staking") or 0)},
-                             separators=(",", ":"))
+        payload = json.dumps({"rows": i.get("rows") or [], "pending": int(i.get("pending") or 0),
+                              "pending_value": float(i.get("pending_value") or 0)}, separators=(",", ":"))
         if len(payload.encode("utf-8")) <= COSMOS_PAYLOAD_MAX and i.get("hash"):
             vals.append((chain, address, i["hash"], int(i.get("height") or 0), payload, now))
     c = _conn()
@@ -1410,7 +1421,7 @@ def cosmos_put(chain: str, address: str, infos: List[Dict[str, Any]]) -> int:
 
 
 def cosmos_load(chain: str, address: str) -> List[Dict[str, Any]]:
-    """Stored Cosmos transactions of one account, newest first ({hash, height, rows, staking})."""
+    """Stored Cosmos transactions of one account, newest first ({hash, height, rows, pending, pending_value})."""
     try:
         c = _conn()
         try:
@@ -1426,7 +1437,8 @@ def cosmos_load(chain: str, address: str) -> List[Dict[str, Any]]:
             p = json.loads(payload or "{}")
         except ValueError:
             continue
-        out.append({"hash": h, "height": height, "rows": p.get("rows") or [], "staking": p.get("staking") or 0})
+        out.append({"hash": h, "height": height, "rows": p.get("rows") or [], "pending": p.get("pending") or 0,
+                "pending_value": p.get("pending_value") or 0.0})
     return out
 
 
@@ -1447,7 +1459,8 @@ def cosmos_tx(chain: str, tx_hash: str, address: str) -> Optional[Dict[str, Any]
         p = json.loads(row[1] or "{}")
     except ValueError:
         return None
-    return {"hash": tx_hash, "height": row[0], "rows": p.get("rows") or [], "staking": p.get("staking") or 0}
+    return {"hash": tx_hash, "height": row[0], "rows": p.get("rows") or [], "pending": p.get("pending") or 0,
+                "pending_value": p.get("pending_value") or 0.0}
 
 
 def cosmos_read_put(chain: str, address: str, state: str, detail: Optional[Dict[str, Any]] = None) -> None:

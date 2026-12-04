@@ -12,7 +12,12 @@ account (fetchers/cosmos.py) into rows of the same native history:
     sender on the other chain;
   * a refund of a timed-out or failed transfer — a row from the channel's escrow;
   * the fee of a transaction the account signed — a row to the fee collector, kind
-    `fee` (counted by `verify`, never a counterparty in flows).
+    `fee` (counted by `verify`, never a counterparty in flows);
+  * a coin transfer made by a staking, distribution or governance message — a row
+    to or from the module account, kind `reward` (distribution), `stake` (staking
+    pools) or `gov-deposit` (governance); moves whose payout comes without a
+    transaction (undelegations, governance deposits) are counted as `pending`
+    (add-xrpl-evm-staking-rows).
 
 Rows carry the Cosmos tx hash (upper-case hex, no 0x). The IBC details of each row
 (channel, counterparty chain, sequence) are kept per transaction in the store
@@ -27,8 +32,10 @@ from chainrecon import addresses, config
 
 TEXT_CAP = 120
 EVM_MSG = "/cosmos.evm.vm.v1.MsgEthereumTx"
-# messages that move coins into or out of staking, rewards or governance: no rows,
-# one note with their count (decision 2)
+EVM_SUFFIX = ".MsgEthereumTx"       # also the older /ethermint.evm.v1.MsgEthereumTx
+# messages that move coins into or out of staking, rewards or governance: their
+# transfer events with a module account give rows of a kind by module
+# (add-xrpl-evm-staking-rows decision 1)
 STAKING_PREFIXES = ("/cosmos.staking.", "/cosmos.distribution.", "/cosmos.gov.")
 UNREADABLE = "ibc:unreadable"
 
@@ -61,6 +68,49 @@ def module_address(name: str) -> str:
 
 
 FEE_COLLECTOR = module_address("fee_collector")
+DISTRIBUTION = module_address("distribution")
+BONDED_POOL = module_address("bonded_tokens_pool")
+NOT_BONDED_POOL = module_address("not_bonded_tokens_pool")
+GOV = module_address("gov")
+# row kind of a transfer with a module account in a staking, distribution or
+# governance message (add-xrpl-evm-staking-rows decision 1)
+MODULE_KINDS = {DISTRIBUTION: "reward", BONDED_POOL: "stake", NOT_BONDED_POOL: "stake",
+                GOV: "gov-deposit"}
+MODULE_NAMES = {FEE_COLLECTOR: "fee collector", DISTRIBUTION: "distribution module (staking rewards)",
+                BONDED_POOL: "staking bonded pool", NOT_BONDED_POOL: "staking unbonding pool",
+                GOV: "governance module (deposits)"}
+
+
+CHAIN_LABELS = {"xrplevm": "XRPL EVM"}
+# what the step trace says in place of a counterparty for a module row
+MODULE_TEXT = {"reward": "Staking reward from the distribution module",
+               "stake": "Moved {dir} the staking pool",
+               "gov-deposit": "Governance deposit"}
+
+
+def module_text(row: Dict, me: str) -> str:
+    """The step trace's text for a reward, stake or governance-deposit row."""
+    t = MODULE_TEXT.get(row.get("kind") or "", "")
+    return t.format(dir="out of" if (row.get("to") or "").lower() == me.lower() else "into")
+
+
+def module_labels(chain: str) -> List[Dict]:
+    """`service` labels for the module accounts staking, distribution and governance
+    rows go to or come from, and the fee collector (decision 4)."""
+    if not has_cosmos_side(chain):
+        return []
+    return [{"address": a, "chain": chain, "label": f"{CHAIN_LABELS.get(chain, chain)} {n}"}
+            for a, n in MODULE_NAMES.items()]
+
+
+def is_evm_msg(msg_type: str) -> bool:
+    """An EVM transaction message of any Cosmos EVM version (decision 6)."""
+    return isinstance(msg_type, str) and msg_type.endswith(EVM_SUFFIX)
+
+
+def is_money(denom: str, cfg: Dict) -> bool:
+    """The chain's coin or an IBC token; a staking-only denom (`poa`) is not money."""
+    return denom == cfg["denom"] or denom.startswith("ibc/")
 
 
 def escrow(channel: str, port: str = "transfer") -> str:
@@ -156,7 +206,9 @@ def _ts(text: str) -> int:
 
 def parse(tx: Dict, me: str, chain: str) -> Dict:
     """Rows of one Cosmos transaction for the account `me` (0x) on `chain`:
-    {"hash", "height", "rows": [...], "staking": n, "skipped": "evm"|None, "unknown": n}.
+    {"hash", "height", "rows": [...], "pending": n, "pending_value": XRP,
+    "skipped": "evm"|None, "unknown": n}; `pending` counts moves whose payout comes
+    without a transaction (native undelegations, governance deposits).
     Each row keeps its IBC details under `ibc` (channel, counterparty channel, sequence,
     direction, memo) for the store; `chain_id` is filled in later from the channel."""
     cfg = settings(chain)
@@ -164,10 +216,10 @@ def parse(tx: Dict, me: str, chain: str) -> Dict:
     me = me.lower()
     h = str(tx.get("txhash") or "").upper()
     info = {"hash": h, "height": int(tx.get("height") or 0), "ts": _ts(tx.get("timestamp")),
-            "rows": [], "staking": 0, "skipped": None, "unknown": 0}
+            "rows": [], "pending": 0, "pending_value": 0.0, "skipped": None, "unknown": 0}
     msgs = [m.get("@type", "") for m in ((tx.get("tx") or {}).get("body") or {}).get("messages") or []
             if isinstance(m, dict)]
-    if msgs and all(t == EVM_MSG for t in msgs):
+    if msgs and all(is_evm_msg(t) for t in msgs):
         info["skipped"] = "evm"
         return info
     if not is_cosmos_hash(h):
@@ -197,12 +249,10 @@ def parse(tx: Dict, me: str, chain: str) -> Dict:
     for idx in sorted(i for i in groups if i is not None):
         evs = groups[idx]
         action = next((a.get("action", "") for t, a in evs if t == "message" and a.get("action")), "")
-        if action == EVM_MSG:
+        if is_evm_msg(action):
             continue
         if action.startswith(STAKING_PREFIXES):
-            if any(local(a.get(k, ""), hrp) == me for t, a in evs for k in ("sender", "recipient", "delegator",
-                                                                           "receiver", "spender")):
-                info["staking"] += 1
+            _staking(cfg, chain, info, me, action, evs)
             continue
         kinds = {t for t, _ in evs}
         if "ibc_transfer" in kinds:                         # a transfer out
@@ -275,6 +325,37 @@ def parse(tx: Dict, me: str, chain: str) -> Dict:
     return info
 
 
+def _staking(cfg: Dict, chain: str, info: Dict, me: str, action: str, evs: List[Tuple[str, Dict]]) -> None:
+    """Rows of one staking, distribution or governance message: its transfer events
+    touching the account in money denoms, kind by the module account on the other end
+    (decisions 1, 2); a native undelegation or a governance deposit is also counted as
+    pending, since its payout or refund comes without a transaction (decision 5)."""
+    hrp = cfg["hrp"]
+    for t, a in evs:
+        if t != "transfer":
+            continue
+        frm, to = local(a.get("sender", ""), hrp), local(a.get("recipient", ""), hrp)
+        if me not in (frm, to) or not frm or not to:
+            continue
+        kind = MODULE_KINDS.get(to if frm == me else frm)
+        for units, denom in _coins(a.get("amount", "")):
+            if not is_money(denom, cfg):
+                continue
+            r = _row(cfg, chain, info, frm, to, units, denom, kind=kind)
+            info["rows"].append(r)
+            if kind == "gov-deposit" and frm == me and denom == cfg["denom"]:
+                info["pending"] += 1
+                info["pending_value"] += r["value"]
+    if action.endswith(".MsgUndelegate"):
+        for t, a in evs:
+            if t != "unbond" or local(a.get("delegator", ""), hrp) not in (me, None):
+                continue
+            for units, denom in _coins(a.get("amount", "")):
+                if denom == cfg["denom"]:
+                    info["pending"] += 1
+                    info["pending_value"] += units / 10 ** cfg["decimals"]
+
+
 def detail(row: Dict) -> Optional[Dict]:
     return row.get("ibc") if isinstance(row.get("ibc"), dict) else None
 
@@ -344,16 +425,18 @@ def read(address: str, chain: str) -> Tuple[List[Dict], Dict]:
             stored = store.cosmos_load(chain, me)
         except Exception:
             stored = []
-    staking = sum(int(i.get("staking") or 0) for i in stored)
+    pending = sum(int(i.get("pending") or 0) for i in stored)
+    pending_value = sum(float(i.get("pending_value") or 0) for i in stored)
     if chains.OFFLINE:
-        st = {"state": "offline", "staking": staking, "stored": len(stored)}
+        st = {"state": "offline", "pending": pending, "pending_value": pending_value, "stored": len(stored)}
         _STATUS[(chain, me)] = st
         return _flat(stored), st
     try:
         txs, info = cosmos.account_txs(chain, addresses.cosmos_address(me, cfg["hrp"]),
                                        known={i["hash"] for i in stored}, pages=cosmos.MAX_PAGES)
     except cosmos.CosmosError as e:
-        st = {"state": "failed", "error": str(e)[:300], "staking": staking, "stored": len(stored)}
+        st = {"state": "failed", "error": str(e)[:300], "pending": pending, "pending_value": pending_value,
+              "stored": len(stored)}
         _STATUS[(chain, me)] = st
         if chains.USE_STORE:
             try:
@@ -368,17 +451,19 @@ def read(address: str, chain: str) -> Tuple[List[Dict], Dict]:
         if p.get("skipped"):
             continue
         unknown += p.get("unknown") or 0
-        if p["rows"] or p["staking"]:
+        if p["rows"] or p["pending"]:
             new.append(annotate(p, chain))
-    staking += sum(i["staking"] for i in new)
+    pending += sum(i["pending"] for i in new)
+    pending_value += sum(i["pending_value"] for i in new)
     state = "cut" if info.get("cut") else "read"
-    st = {"state": state, "staking": staking, "pages": info.get("pages", 0), "new": len(new),
+    st = {"state": state, "pending": pending, "pending_value": pending_value, "pages": info.get("pages", 0), "new": len(new),
           "stored": len(stored), "unknown": unknown}
     _STATUS[(chain, me)] = st
     if chains.USE_STORE:
         try:
             store.cosmos_put(chain, me, new)
-            store.cosmos_read_put(chain, me, state, {"staking": staking, "pages": st["pages"]})
+            store.cosmos_read_put(chain, me, state, {"pending": pending, "pending_value": pending_value,
+                                                     "pages": st["pages"]})
         except Exception:
             pass
     seen = {i["hash"] for i in new}
@@ -395,7 +480,8 @@ def history_rows(address: str, chain: str, tokens: bool = False) -> List[Dict]:
 
 
 def status_note(address: str, chain: str) -> Optional[str]:
-    """A line when the Cosmos side was not fully read, or staking moves were left out."""
+    """A line when the Cosmos side was not fully read, or moves settle outside
+    transactions (undelegations, governance deposits)."""
     st = status(address, chain)
     if not has_cosmos_side(chain) or st is None:
         return None
@@ -407,8 +493,9 @@ def status_note(address: str, chain: str) -> Optional[str]:
         parts.append(f"Cosmos side not read: {st.get('error') or 'request failed'}")
     elif st.get("state") == "offline" and not st.get("stored"):
         parts.append("Cosmos side not read (offline, nothing stored)")
-    if st.get("staking"):
-        parts.append(f"{st['staking']} staking move(s) on the Cosmos side not counted")
+    if st.get("pending"):
+        parts.append(f"{st['pending']} staking/governance move(s) settle outside transactions "
+                     f"({_n(float(st.get('pending_value') or 0))} {chains.symbol(chain)}); not counted")
     return "; ".join(parts) or None
 
 

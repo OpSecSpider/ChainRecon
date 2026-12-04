@@ -1171,11 +1171,19 @@ keyless) and puts them into the same history:
   Cosmos chain. A refund of a timed-out transfer comes back from the channel's
   escrow account, which is labelled `IBC escrow (channel-N → chain id)`;
 - **fees** of transactions the account signed count in `verify` but are no
-  counterparty.
+  counterparty;
+- **staking rewards, stakes and governance deposits** — the coins a staking,
+  distribution or governance message moves between the account and a module
+  account — count in `verify` and are listed, but the module (labelled, e.g.
+  `XRPL EVM distribution module (staking rewards)`) is no counterparty to follow.
+  Votes and validator edits move nothing but their fee. On XRPL EVM validators
+  stake the `poa` token, so delegations move no XRP; rewards are paid in XRP.
 
-Transactions made only of EVM messages are skipped (the explorer has them).
-Staking, rewards and governance moves are not read: the trace and `verify` say how
-many there were, since they explain a balance gap. Other IBC tokens (ATOM, INJ…)
+Transactions made only of EVM messages (`MsgEthereumTx`, any version) are skipped
+(the explorer has them). Two kinds of payout come without a transaction and are not
+read: an undelegation's coins at maturity and a governance deposit's refund. The
+trace and `verify` say how many such moves there were and their amount, since they
+explain a balance gap. Other IBC tokens (ATOM, INJ…)
 are listed by `tokens` under their base denom, without a price. Each address reads
 at most 10 pages of 100 transactions per query and command; the reads are stored,
 so a later run asks only for newer ones, and `--offline` uses what is stored.
@@ -1722,8 +1730,9 @@ victim.
   it has no free history API.
 - **XRPL EVM's Cosmos side is read, other Cosmos chains are not.** IBC transfers
   to Osmosis, the Cosmos Hub or Injective are shown with the receiver there, but
-  the trail is not followed on that chain. Staking moves are counted, not read, so a
-  staker's `verify` names them as the likely gap.
+  the trail is not followed on that chain. Staking rewards are read; payouts that
+  come without a transaction (matured undelegations, deposit refunds) are counted,
+  not read, so `verify` names them as the likely gap.
 - **Bitcoin Cash depends on one public server.** Haskoin's api.haskoin.com is
   also its developers' test bench: when it is down ChainRecon says so (the
   address is not shown as empty); `CHAINRECON_HASKOIN_URL` points at your own.
@@ -1784,7 +1793,7 @@ src/chainrecon/
   freeze.py        # USDT/USDC freeze status
   bridges.py       # cross-chain matching
   axelar.py        # Axelar transfers: receivers named by memos, calldata and messages
-  ibc.py           # XRPL EVM's Cosmos side: bank sends, IBC transfers, fees as history rows
+  ibc.py           # XRPL EVM's Cosmos side: bank sends, IBC transfers, fees, staking rewards as history rows
   watch.py         # watchlist + alerts
   case.py          # investigations as files: addresses, roles, notes, snapshots
   report.py        # HTML, Markdown + JSON reports
@@ -1823,7 +1832,8 @@ openspec/          # specs and change history
   Blockscout instance now redirects there — waits for an optional Blockscout
   key).
 - Axelar's own record of both legs of a transfer (Axelarscan), and XRPL EVM
-  staking rewards and undelegations as history rows.
+  payouts without a transaction (matured undelegations, deposit refunds) from the
+  chain's block events.
 - An optional Routescan key for Avalanche (100,000 calls a day instead of
   10,000).
 

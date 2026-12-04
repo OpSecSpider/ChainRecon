@@ -19560,7 +19560,51 @@ stake302 = tx302(["/cosmos.staking.v1beta1.MsgDelegate"], [
     ev302("message", 0, action="/cosmos.staking.v1beta1.MsgDelegate", sender=ME302e),
     ev302("delegate", 0, delegator=ME302e, amount="1000axrp")])
 st302 = ibc302.parse(stake302, A302, "xrplevm")
-check("a delegation gives no row and is counted as a staking move", st302["rows"] == [] and st302["staking"] == 1)
+check("a delegation without a transfer of money gives no row and nothing pending", st302["rows"] == [] and st302["pending"] == 0)
+# add-xrpl-evm-staking-rows 1.1
+rew302 = ibc302.parse(fx302("reward-E58B95AB.json"), A302, "xrplevm")
+check("a live reward withdrawal (tx E58B95AB…): 14.12144518 XRP from the distribution module, kind reward, plus its 0.16 fee",
+      [(r["from"], r["to"], r.get("kind")) for r in rew302["rows"]]
+      == [(A302, ibc302.FEE_COLLECTOR, "fee"), (ibc302.DISTRIBUTION, A302, "reward")]
+      and abs(rew302["rows"][1]["value"] - 14.121445175936940276) < 1e-9 and abs(rew302["rows"][0]["value"] - 0.16) < 1e-12
+      and rew302["pending"] == 0
+      and addr301.cosmos_address(ibc302.DISTRIBUTION) == "ethm1jv65s3grqf6v6jl3dp4t6c9t9rk99cd8u3272a", repr(rew302["rows"]))
+vote302 = ibc302.parse(fx302("vote-F98B5B31.json"), A302, "xrplevm")
+check("a live governance vote gives only its fee and nothing pending",
+      [r.get("kind") for r in vote302["rows"]] == ["fee"] and vote302["pending"] == 0 and vote302["unknown"] == 0)
+eth302 = ibc302.parse(fx302("ethermint-3C6F63CC.json"), A302, "xrplevm")
+check("a live /ethermint.evm.v1.MsgEthereumTx transaction (3C6F63CC…) gives no row: the explorer lists it",
+      eth302["skipped"] == "evm" and eth302["rows"] == [] and ibc302.is_evm_msg("/cosmos.evm.vm.v1.MsgEthereumTx")
+      and not ibc302.is_evm_msg("/cosmos.bank.v1beta1.MsgSend"))
+poa302 = tx302(["/cosmos.staking.v1beta1.MsgDelegate"], [
+    ev302("message", 0, action="/cosmos.staking.v1beta1.MsgDelegate", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.BONDED_POOL), sender=ME302e, amount="1000000poa")])
+check("a poa delegation (XRPL EVM's bond denom) gives no row", ibc302.parse(poa302, A302, "xrplevm")["rows"] == [])
+del302 = tx302(["/cosmos.staking.v1beta1.MsgDelegate"], [
+    ev302("message", 0, action="/cosmos.staking.v1beta1.MsgDelegate", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.BONDED_POOL), sender=ME302e,
+          amount="3000000000000000000axrp")])
+d302 = ibc302.parse(del302, A302, "xrplevm")
+check("a native delegation is a row to the bonded pool, kind stake, nothing pending",
+      [(r["to"], r["value"], r.get("kind")) for r in d302["rows"]] == [(ibc302.BONDED_POOL, 3.0, "stake")]
+      and d302["pending"] == 0, repr(d302["rows"]))
+und302 = tx302(["/cosmos.staking.v1beta1.MsgUndelegate"], [
+    ev302("message", 0, action="/cosmos.staking.v1beta1.MsgUndelegate", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.NOT_BONDED_POOL),
+          sender=addr301.cosmos_address(ibc302.BONDED_POOL), amount="2000000000000000000axrp"),
+    ev302("transfer", 0, recipient=ME302e, sender=addr301.cosmos_address(ibc302.DISTRIBUTION), amount="500000000000000000axrp"),
+    ev302("unbond", 0, delegator=ME302e, validator="ethmvaloper1x", amount="2000000000000000000axrp")])
+u302 = ibc302.parse(und302, A302, "xrplevm")
+check("a native undelegation: the rewards paid with it are a row, the payout at maturity is pending (2 XRP)",
+      [(r["from"], r["value"], r.get("kind")) for r in u302["rows"]] == [(ibc302.DISTRIBUTION, 0.5, "reward")]
+      and u302["pending"] == 1 and abs(u302["pending_value"] - 2.0) < 1e-12, repr(u302))
+dep302 = tx302(["/cosmos.gov.v1.MsgDeposit"], [
+    ev302("message", 0, action="/cosmos.gov.v1.MsgDeposit", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.GOV), sender=ME302e, amount="500000000000000000000axrp")])
+g302 = ibc302.parse(dep302, A302, "xrplevm")
+check("a governance deposit is a row to the gov module, kind gov-deposit, and pending (its refund has no transaction)",
+      [(r["to"], r["value"], r.get("kind")) for r in g302["rows"]] == [(ibc302.GOV, 500.0, "gov-deposit")]
+      and g302["pending"] == 1 and abs(g302["pending_value"] - 500.0) < 1e-9, repr(g302))
 fail302 = tx302(["/cosmos.bank.v1beta1.MsgSend"], [
     ev302("transfer", None, recipient="ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl", sender=ME302e, amount="5axrp")], code=5)
 f302 = ibc302.parse(fail302, A302, "xrplevm")["rows"]
@@ -19682,7 +19726,7 @@ try:
     tabs303 = {r[0] for r in c303.execute("SELECT name FROM sqlite_master WHERE name LIKE 'cosmos_%'")}
     c303.close()
     check("v25 → v26: Cosmos tables added; XRPL EVM fetch records dropped so the next read takes the Cosmos side in",
-          v303 == 26 and left303 == ["eth"] and tabs303 == {"cosmos_txs", "cosmos_reads"}, repr((v303, left303, tabs303)))
+          v303 >= 26 and left303 == ["eth"] and tabs303 == {"cosmos_txs", "cosmos_reads"}, repr((v303, left303, tabs303)))
 finally:
     (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, cos301.account_txs, cos301.channel_chain,
      es303.get_txs, es303.get_internal_txs, es303.get_token_txs, ch303._axelar.mark_coin_rows) = real303
@@ -19708,7 +19752,7 @@ try:
     strip304 = lambda rows: [{k: v for k, v in r.items() if k not in ("ibc", "block")} for r in rows]
     store303.save("xrplevm", ME304, EVM304 + strip304([r for i in P304 for r in i["rows"]]))
     store303.cosmos_put("xrplevm", ME304, P304)
-    store303.cosmos_read_put("xrplevm", ME304, "read", {"staking": 0})
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"pending": 0})
     store303.save("xrplevm", ME302b, strip304(IN304["rows"]))
     store303.cosmos_put("xrplevm", ME302b, [ibc302.annotate(IN304, "xrplevm")])
     store303.cosmos_read_put("xrplevm", ME302b, "read", {})
@@ -19732,12 +19776,13 @@ try:
           "IBC: 20.0151 XRP from osmo1m8wg4vxkefhs374qxmmqpyusgz289wmulex5qdwpfx7jnrxzer5s9cv83q on Osmosis (osmosis-1) over channel-3" in t304b
           and "funds came to XRPL EVM's Cosmos side from another chain" in t304b and "funds left" not in t304b,
           t304b[:1200])
-    store303.cosmos_read_put("xrplevm", ME304, "cut", {"staking": 2})
+    store303.cosmos_read_put("xrplevm", ME304, "cut", {"pending": 2, "pending_value": 7.5})
     ibc302._STATUS.clear()
     t304c = text299(trace299.build(ME304, "xrplevm", 1, 5)[0])
-    check("a capped Cosmos read and staking moves are said under the node",
-          "older Cosmos-side moves not read (cap" in t304c and "2 staking move(s) on the Cosmos side not counted" in t304c, t304c[:1000])
-    store303.cosmos_read_put("xrplevm", ME304, "read", {"staking": 0})
+    check("a capped Cosmos read and moves settling outside transactions are said under the node",
+          "older Cosmos-side moves not read (cap" in t304c
+          and "2 staking/governance move(s) settle outside transactions (7.5 XRP); not counted" in t304c, t304c[:1000])
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"pending": 0})
     ibc302._STATUS.clear()
 
     ch303.balance = lambda a, c: 0.002
@@ -19751,7 +19796,7 @@ try:
     check("… the note stays when the Cosmos read failed, saying why and naming the ethm1 account",
           any("Cosmos side not read: cosmos-api.xrplevm.org answered HTTP 503" in n and ME301 in n for n in v304b["notes"]),
           repr(v304b["notes"]))
-    store303.cosmos_read_put("xrplevm", ME304, "read", {"staking": 0})
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"pending": 0})
     ibc302._STATUS.clear()
 
     lst304 = step304.annotate(ch303.transfers(ME304, "xrplevm"), ME304, "xrplevm")
@@ -19780,6 +19825,85 @@ try:
     check("an IBC denom is never sent to a price API and has no price", pr304 == {"ibc/" + "cd" * 32: None} and asked304 == [])
 finally:
     (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, cos301.channel_chain, ch303.balance) = real304
+    ibc302._STATUS.clear()
+    labels304._KNOWN = {}
+
+section("305. XRPL EVM staking rows in verify, trace, step trace, labels; store v27 (add-xrpl-evm-staking-rows 2.1)")
+from chainrecon import heuristics as heur305
+ME305 = A302
+EVM305 = [{"from": "0xe3d3ef9f00000000000000000000000000004130", "to": ME305, "value": 4.95802725,
+           "hash": "0x37e212e6ef", "timestamp": 1765964515, "symbol": "XRP"}]
+P305 = [ibc302.parse(fx302("reward-E58B95AB.json"), ME305, "xrplevm"),
+        ibc302.parse(fx302("vote-F98B5B31.json"), ME305, "xrplevm"),
+        ibc302.parse(fx302("ethermint-3C6F63CC.json"), ME305, "xrplevm"),
+        ibc302.parse(fx302("send-latest.json"), ME305, "xrplevm")]
+P305 = [i for i in P305 if not i.get("skipped")]
+dir305 = P301(tempfile301.mkdtemp())
+real305 = (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance)
+try:
+    store303.DB_PATH = dir305 / "transfers.sqlite"
+    ch303.USE_STORE, ch303.OFFLINE = True, True
+    prices304.native_price = lambda chain: None
+    rows305 = [r for i in P305 for r in i["rows"]]
+    store303.save("xrplevm", ME305, EVM305 + strip304(rows305))
+    store303.cosmos_put("xrplevm", ME305, P305)
+    store303.cosmos_read_put("xrplevm", ME305, "read", {"pending": 0})
+    ibc302._STATUS.clear()
+    net305 = 4.95802725 + 14.121445175936940276 - 0.16 - 0.04 - 12.772254669295795 - 0.12
+    ch303.balance = lambda a, c: net305
+    v305 = verify304.reconcile(ME305, "xrplevm")
+    check("verify counts the reward row (EVM arrival once, reward, send, fees add up to the balance), no staking note",
+          v305["checks"] and v305["checks"][0]["ok"] and not any("Cosmos side" in n for n in v305["notes"]),
+          repr((v305["checks"], v305["notes"], [(r["value"], r.get("kind")) for r in rows305])))
+    check("reward, stake and governance-deposit rows are not payments (flows, clusters, patterns)",
+          all(not heur305.is_payment({"kind": k}) for k in ("reward", "stake", "gov-deposit")))
+    t305 = text299(trace299.build(ME305, "xrplevm", 2, 5, direction="in")[0])
+    check("the trace never follows the distribution module",
+          ibc302.DISTRIBUTION not in t305 and "jv65s3" not in t305, t305[:1200])
+    lst305 = step304.annotate(ch303.transfers(ME305, "xrplevm"), ME305, "xrplevm")
+    rw305 = [r for r in lst305 if r.get("kind") == "reward"]
+    check("step trace: the reward row has no node to add and says it is a staking reward",
+          len(rw305) == 1 and rw305[0]["counterparty"] == "" and rw305[0]["direction"] == "in"
+          and rw305[0]["module_text"] == "Staking reward from the distribution module", repr(rw305))
+    check("… stake rows say which way they moved", ibc302.module_text({"kind": "stake", "to": ibc302.BONDED_POOL}, ME305)
+          == "Moved into the staking pool" and "x.module_text?" in html304)
+    labels304._KNOWN = {}
+    check("module accounts labelled as services, also under their ethm1 spelling",
+          labels304.label_of(ibc302.DISTRIBUTION) == "XRPL EVM distribution module (staking rewards)"
+          and labels304.type_of(ibc302.DISTRIBUTION) == "service"
+          and labels304.label_of(addr301.label_key("ethm1jv65s3grqf6v6jl3dp4t6c9t9rk99cd8u3272a"))
+          == "XRPL EVM distribution module (staking rewards)"
+          and labels304.label_of(ibc302.GOV) == "XRPL EVM governance module (deposits)")
+    store303.cosmos_read_put("xrplevm", ME305, "read", {"pending": 1, "pending_value": 500.0})
+    ibc302._STATUS.clear()
+    ch303.balance = lambda a, c: net305 + 500
+    v305b = verify304.reconcile(ME305, "xrplevm")
+    check("a pending deposit keeps the note on a mismatch, with its count and amount",
+          any("1 staking/governance move(s) settle outside transactions (500 XRP); not counted" in n for n in v305b["notes"]),
+          repr(v305b["notes"]))
+
+    old305 = dir305 / "old.sqlite"
+    store303.DB_PATH = old305
+    store303._conn().close()
+    c305 = sqlite303.connect(old305)
+    c305.execute("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value) VALUES ('a','xrplevm','3C6F63CC',?,?,4.9)", ("0x1", ME305))
+    c305.execute("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value) VALUES ('b','xrplevm','0x37e2',?,?,4.9)", ("0x1", ME305))
+    c305.execute("INSERT INTO cosmos_txs(chain,address,tx_hash,height,payload,fetched_at) VALUES ('xrplevm',?,'3C6F63CC',1,'{}',1)", (ME305,))
+    c305.execute("INSERT INTO cosmos_reads(chain,address,state,detail,fetched_at) VALUES ('xrplevm',?,'read','{}',1)", (ME305,))
+    c305.execute("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES ('xrplevm',?,'',1,1,1)", (ME305,))
+    c305.execute("PRAGMA user_version=26"); c305.commit(); c305.close()
+    store303._conn().close()
+    c305 = sqlite303.connect(old305)
+    got305 = (c305.execute("PRAGMA user_version").fetchone()[0],
+              [r[0] for r in c305.execute("SELECT tx_hash FROM transfers")],
+              c305.execute("SELECT COUNT(*) FROM cosmos_txs").fetchone()[0],
+              c305.execute("SELECT COUNT(*) FROM cosmos_reads").fetchone()[0],
+              c305.execute("SELECT COUNT(*) FROM fetched").fetchone()[0])
+    c305.close()
+    check("v26 → v27: Cosmos-side rows, reads and XRPL EVM fetch records dropped; EVM rows kept",
+          got305 == (27, ["0x37e2"], 0, 0, 0), repr(got305))
+finally:
+    (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance) = real305
     ibc302._STATUS.clear()
     labels304._KNOWN = {}
 

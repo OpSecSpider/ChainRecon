@@ -501,6 +501,16 @@ def _load() -> None:
                                    f"counterparty chain {e['chain_id']} read from the channel's client "
                                    f"state on cosmos-api.xrplevm.org, {ibc.CHANNELS_READ}",
                          "added": ibc.CHANNELS_READ}
+    # Cosmos SDK module accounts on XRPL EVM (add-xrpl-evm-staking-rows decision 4):
+    # derived from the module name; rows with them are fees, rewards, stakes, deposits
+    for e in ibc.module_labels("xrplevm"):
+        a = e["address"]
+        if a not in merged:
+            merged[a] = {"name": e["label"], "type": "service", "chain": "xrplevm",
+                         "source_kind": "research",
+                         "source": "derived from the module name (Cosmos SDK module account: "
+                                   "first 20 bytes of SHA-256 of the name)",
+                         "added": "2026-12-04"}
     _KNOWN = merged
     _PARTIAL = _load_partials()
 

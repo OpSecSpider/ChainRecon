@@ -110,6 +110,13 @@ def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
                      fee_text="Fee paid on the chain's Cosmos side")
             r.setdefault("noise", None)
             continue
+        if r.get("kind") in ibc.MODULE_TEXT:
+            # a staking reward, stake or governance deposit: the other end is a module
+            # account, not an owner to follow (add-xrpl-evm-staking-rows decision 3)
+            r.update(direction="in" if to == me else "out", counterparty="", cp_label=None,
+                     cp_type="unknown", cp_entity=None, module_text=ibc.module_text(r, me))
+            r.setdefault("noise", None)
+            continue
         other = to if frm == me else frm
         if ibc.has_cosmos_side(chain) and ibc.is_foreign(other):
             # an IBC transfer: the other end is on a chain ChainRecon does not read, so no node
