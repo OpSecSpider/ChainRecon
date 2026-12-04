@@ -80,6 +80,19 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
   graph}`; format-1 files without `fanout` and expand steps still open); *Open* reads it
   in the browser with no request, checks its shape and caps and refuses it whole
   otherwise, and draws its text through `esc`/`safeUrl` like chain data.
+- **Axelar legs on the page** (`add-axelar-step-trace`). `steptrace.annotate` gives a
+  row with an Axelar counterparty `axelar` = `axelar.row_info(chain, address, tx)`
+  (`state` found/none/unread, leg and Axelarscan lines, `follow` entries
+  `{chain, address, direction, source}`), from `axelar_links` / `axelarscan_messages`
+  only. `GET /api/axelar?address&chain&tx` (xrp/xrplevm; 400 before any read unless
+  the hash is in `store.load` of the address with an Axelar counterparty) runs
+  `row_info(lookup=True)`: `leg_for` (one read) and `scan` (≤3 Axelarscan requests),
+  stored as in the CLI. `axelar.edge_lines` is the CLI edge's groups as data;
+  `trace._axelar_lines` prints it and `build_graph` puts `axelar: [{lines, follow}]`
+  on edges inside `axelar.stored_only()` (no read, unread legs named), so `/api/trace`
+  stays fast. `before_request` resets the `axelar` and `thorchain` caps per API
+  request. Continue links are `/?address&chain&direction&mode=step` (filled in, not
+  started); saved investigation files drop `axelar`.
 - **Summary nodes and case graphs** (`add-graph-summaries`, phase-4 item 4.7). The page
   decides summaries each time it draws the journal (`journalGraph`/`drawnSet`;
   `steptrace.drawn` is the same rule in Python): per step, direction and symbol, the

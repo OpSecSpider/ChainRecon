@@ -32,4 +32,6 @@ Live: `/api/trace` on 0x16A4…f316, depth 2, with the CLI caps took 142 s stand
 
 ## 3.2 Docs
 
+README (Web UI: "Axelar legs on the page" paragraph; Axelar section points to it), `openspec/docs/architecture.md` (route, store-only arrows, caps per request), `ЛОКАЛЬНІ-ЗМІНИ.md`.
+
 ## 3.3 Full checks
