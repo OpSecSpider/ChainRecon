@@ -21,3 +21,11 @@ Branch `feat/axelarscan-legs` off main d6da698. One commit per task, nothing pus
 - `trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp --direction in`: the payout group (previously "the XRP Ledger does not name the sender") now names 0x16a4…f316 on XRPL EVM (plus a Stellar sender) and offers `chainrecon trace 0x16a4e49030e2d07d1d58590533651b761841f316 --chain xrplevm --direction in`; 50 legs per run (100 requests), the rest at the cap; second run 100 of 153.
 - `trace 0x16A4E49030E2D07D1D58590533651b761841f316 --chain xrplevm`: 100 of 146 legs to rhnu1… arrived (0.1 XRP) over two runs; the Solana and Base legs wait at the cap.
 - No mismatch between Axelarscan and chain data seen. Added after the live run: group lines sum what arrived and name the senders of in/payout groups (up to 3).
+
+## 3.2 Docs
+
+README (Axelar section: Axelarscan line, payout sender, cap; the roadmap line and "Axelarscan's record … not read" removed), `openspec/docs/architecture.md` (host paragraph, store v29), `ЛОКАЛЬНІ-ЗМІНИ.md`.
+
+## 3.3 Full checks
+
+Selftest without keys 2704/0 (section 307 adjusted; 309, 310, 311 new), `openspec validate add-axelarscan-legs --strict` valid, specs 34/34. All tasks done, one commit each (1.1 54d1785, 1.2 655e257, 2.1 69266b9, 3.1 d8afc18, 3.2 39539fb), nothing pushed. Next on the owner's word: archive (axelar-bridge: ADDED three requirements, MODIFIED "Sender named in an ITS arrival"; network-access: ADDED one), merge into main, push.
