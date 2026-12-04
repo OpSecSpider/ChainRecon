@@ -16,4 +16,5 @@ Owner store upgraded to v27 on first run. `verify 0xD255…f3af --chain xrplevm`
 ## 3.2 done
 README: Cosmos-side section (rewards, stakes, deposits as rows; payouts without a transaction counted), limitations line, roadmap line now names block events, layout line. architecture.md: parse rules, pending note, store v27. ЛОКАЛЬНІ-ЗМІНИ.md: new section.
 
-Next: task 3.3.
+## 3.3 done
+Selftest without keys 2627/0 (sections 302, 304, 305), `openspec validate add-xrpl-evm-staking-rows --strict` valid, specs 34/34. All tasks done, one commit each, nothing pushed. Next on the owner's word: archive (MODIFIED requirement into `xrplevm-cosmos-side`), merge into main, push.
