@@ -23,3 +23,6 @@ First live run after 2.1: 0x1552… stayed MISMATCH because its history was fres
 - One run met the shorter node on every re-ask of a block page (≈1 in 16): state `cut`, note "payouts without a transaction partly read (…); `chainrecon --fresh` (or a run after 24 h) reads them" — the note first said "run again", which does nothing while the history is fresh (24 h), so it now names `--fresh`; `chainrecon --fresh trace …` then gave `read`.
 - `trace --depth 1`: only the three EVM payees (2000, 810.5834, 10 XRP); refunds are not counterparties.
 `verify` 0xD255…f3af: CONSISTENT 9.96 = 9.96, 51 transfers. 0xD2F6…0e14: CONSISTENT 0.002 = 0.002, 9 transfers. Owner store now v28.
+
+## 3.2 done
+README: Cosmos-side section (block events, `block:` rows, caps, `--fresh`, two nodes), keys table and chains table name cosmos-rpc.xrplevm.org, limitations bullet, roadmap line now only Axelarscan. architecture.md: store v28, new block-payouts paragraph (`_paged`, totals), hosts table. ЛОКАЛЬНІ-ЗМІНИ.md: new section.
