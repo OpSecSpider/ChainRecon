@@ -20259,6 +20259,119 @@ finally:
     (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance) = real308
     ibc302._STATUS.clear()
 
+section("309. Axelarscan's record of both legs: hub hop, state, amounts, errors (add-axelarscan-legs 1.1)")
+from pathlib import Path as P309
+from chainrecon import axelar as ax309
+from chainrecon.fetchers import axelarscan as as309, http as http309
+import requests as requests309
+F309 = P309(__file__).parent / "tools" / "fixtures" / "axelarscan"
+IDX309 = {("txHash", "99fa7ea43b40be50597b6aa2cc022047c48a39e71bb96efe4f7bf69cdf6b1e24"): "tx-99FA7EA4",
+          ("txHash", "8c9c7b65b3337a2bcee98e35eff72eefc0bd4c66795fd9a9eb984f461a37d7bb"): "tx-99FA7EA4-hub",
+          ("txHash", "94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6"): "tx-94f452bd",
+          ("txHash", "a8b3282b1c2c520543265706f299d68b2f3698e9a06d5b0f0229c32a458a07c3"): "tx-94f452bd-hub",
+          ("txHash", "589ca535ba3bdcffb34c6911ca83563240095af7461516f22b16c7ebc2302430"): "tx-589ca535",
+          ("messageId", "0x99fa7ea43b40be50597b6aa2cc022047c48a39e71bb96efe4f7bf69cdf6b1e24"): "msg-589ca535-parent",
+          ("txHash", "9257cebfbc8681ff6995859144bc2ab25dafdda11a18a7ee0c9415a4d738783f"): "tx-9257CEBF",
+          ("messageId", "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6-3"): "msg-9257CEBF-parent"}
+ASKED309 = []
+
+
+def fx309(name):
+    return json.loads((F309 / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def search309(**body):
+    (k, v), = body.items()
+    ASKED309.append((k, v))
+    key = (k, v.lower().removeprefix("0x")) if k == "txHash" else (k, v)
+    return fx309(IDX309[key])["data"] if key in IDX309 else []
+
+
+H_XRP309 = "99FA7EA43B40BE50597B6AA2CC022047C48A39E71BB96EFE4F7BF69CDF6B1E24"
+H_ITS309 = "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6"
+H_EXE309 = "0x589ca535ba3bdcffb34c6911ca83563240095af7461516f22b16c7ebc2302430"
+H_PAY309 = "9257CEBFBC8681FF6995859144BC2AB25DAFDDA11A18A7EE0C9415A4D738783F"
+r309 = ax309.record_from("xrp", H_XRP309, search309)
+check("XRP Ledger payment 99FA7EA4…: arrived on XRPL EVM in 0x589ca535…, 11.8 XRP to 0xd2f6…0e14, two requests",
+      r309 and r309["direction"] == "out" and r309["state"] == "arrived" and r309["dst_chain"] == "xrplevm"
+      and r309["dst_tx"] == H_EXE309 and r309["amount"] == 11.8 and r309["token"] == "XRP"
+      and r309["dst_address"] == "0xd2f641d990a132f5c20a0beacdd989c4a7030e14" and len(ASKED309) == 2, repr(r309))
+ASKED309.clear()
+r309 = ax309.record_from("xrp", H_PAY309, search309)
+check("payout 9257CEBF… on the XRP Ledger: sent by 0x16a4…f316 on XRPL EVM in 0x94f452bd…, 0.001 XRP",
+      r309 and r309["direction"] == "in" and r309["state"] == "arrived" and r309["src_chain"] == "xrplevm"
+      and r309["src_address"] == "0x16a4e49030e2d07d1d58590533651b761841f316" and r309["src_tx"] == H_ITS309
+      and r309["amount"] == 0.001 and ASKED309[1] == ("messageId", "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6-3"),
+      repr(r309))
+ASKED309.clear()
+r309 = ax309.record_from("xrplevm", H_ITS309, search309)
+check("ITS call 0x94f452bd… on XRPL EVM: arrived on the XRP Ledger in 9257CEBF…, 0.001 XRP to rhnu1…gfk",
+      r309 and r309["direction"] == "out" and r309["dst_chain"] == "xrp" and r309["dst_tx"] == H_PAY309
+      and r309["dst_address"] == "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk" and r309["amount"] == 0.001, repr(r309))
+r309 = ax309.record_from("xrplevm", H_EXE309, search309)
+check("ITS execute 0x589ca535…: sent by rfFc99…WBum on the XRP Ledger in 99FA7EA4…",
+      r309 and r309["direction"] == "in" and r309["src_chain"] == "xrp" and r309["src_address"] == "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum"
+      and r309["src_tx"].upper() == H_XRP309, repr(r309))
+check("no message for a transaction: no record", ax309.record_from("xrp", "AB" * 32, search309) is None)
+
+called309 = fx309("tx-99FA7EA4")["data"]
+called309 = [dict(called309[0], status="called", simplified_status="called", executed=None)]
+r309 = ax309.record_from("xrp", H_XRP309, lambda **b: called309)
+check("a message not yet past the hub: on its way, raw status kept, destination from the transfer",
+      r309["state"] == "pending" and r309["status"] == "called" and r309["dst_chain"] == "xrplevm" and r309["dst_tx"] == "",
+      repr(r309))
+hub309 = [dict(m, simplified_status="failed", status="error") if m.get("call", {}).get("parentMessageID") else m
+          for m in fx309("tx-99FA7EA4-hub")["data"]]
+r309 = ax309.record_from("xrp", H_XRP309, lambda **b: fx309("tx-99FA7EA4")["data"] if b.get("txHash") == H_XRP309 else hub309)
+check("a failed last message: failed", r309["state"] == "failed" and r309["status"] == "error", repr(r309))
+odd309 = [dict(fx309("tx-99FA7EA4-hub")["data"][0])]
+odd309[0]["interchain_transfer"] = dict(odd309[0]["interchain_transfer"], destinationAddress="x" * 500, decimals="18")
+r309 = ax309.record_from("xrplevm", H_EXE309, lambda **b: odd309 if "txHash" in b else [])
+check("untrusted text is cut; an odd decimals field gives no amount on an EVM chain",
+      len(r309["dst_address"]) <= ax309.TEXT_CAP and r309["amount"] is None, repr(r309))
+
+real309 = http309.request_json
+try:
+    seen309 = []
+    def ok309(url, params=None, **k):
+        seen309.append((url, k.get("body"), k.get("cache")))
+        return {"data": [{"message_id": "m"}, "junk"], "total": 1}
+    http309.request_json = ok309
+    got309 = as309.search(txHash=H_XRP309)
+    check("search: one POST to api.axelarscan.io with the hash only, not cached, junk entries dropped",
+          got309 == [{"message_id": "m"}] and seen309 == [("https://api.axelarscan.io/gmp/searchGMP",
+                                                           {"txHash": H_XRP309, "size": 10}, False)]
+          and http309.MIN_INTERVAL.get("api.axelarscan.io") == 0.5, repr(seen309))
+    for name309, answer309, want309 in (
+            ("an HTTP 400", {"__status__": 400}, "api.axelarscan.io answered HTTP 400"),
+            ("an error body", {"error": "bad request"}, "api.axelarscan.io answered without a message list: bad request"),
+            ("no list", {"data": None}, "api.axelarscan.io answered without a message list")):
+        http309.request_json = lambda url, params=None, _a=answer309, **k: _a
+        try:
+            as309.search(messageId="m")
+            msg309 = None
+        except as309.AxelarscanError as e:
+            msg309 = str(e)
+        check(f"search: {name309} raises naming the host", msg309 == want309, repr(msg309))
+    def down309(url, params=None, **k):
+        raise requests309.ConnectionError("down")
+    http309.request_json = down309
+    try:
+        as309.search(txHash="x")
+        msg309 = None
+    except as309.AxelarscanError as e:
+        msg309 = str(e)
+    check("search: no connection raises naming the host", msg309 == "api.axelarscan.io request failed: ConnectionError")
+    try:
+        as309.search(senderAddress="0x16a4e49030e2d07d1d58590533651b761841f316")
+        bad309 = False
+    except ValueError:
+        bad309 = True
+    check("search: no address search is possible", bad309)
+finally:
+    http309.request_json = real309
+
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

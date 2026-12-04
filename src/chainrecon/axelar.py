@@ -596,3 +596,101 @@ def finding(address: str, chain: str, tx_hash: str, direction: str, leg: Optiona
             "looked_up": "found" if leg else status, "reason": "" if leg else NOT_LOOKED_UP.get(status, status),
             "risk": 0, "value_reached": round(amount or 0, 8), "symbol": symbol, "usd_reached": None,
             "tx_count": 1}
+
+
+# ---------------------------------------------------------------- Axelarscan's record
+# (add-axelarscan-legs). Every transfer is two Axelar messages through the hub: source
+# chain → `axelar`, then `axelar` → destination chain, whose `call.parentMessageID` is
+# the first message's id. Axelarscan is Axelar's indexer, not chain data: its record is
+# shown next to the leg read from the chain, never in its place.
+
+STATE_ARRIVED, STATE_FAILED, STATE_PENDING = "arrived", "failed", "pending"
+HUB = "axelar"
+SCAN_SOURCE = "named by Axelarscan (Axelar's indexer)"
+
+
+def _m_chain(m: Dict, part: str) -> str:
+    return str(((m.get(part) or {}).get("chain")) or "").strip().lower()
+
+
+def _m_tx(m: Dict, part: str) -> str:
+    return str(((m.get(part) or {}).get("transactionHash")) or "")
+
+
+def _same_tx(a: str, b: str) -> bool:
+    norm = lambda h: str(h or "").lower().removeprefix("0x")
+    return bool(a) and norm(a) == norm(b)
+
+
+def _scan_state(m: Optional[Dict]) -> str:
+    s = str((m or {}).get("simplified_status") or "").lower()
+    return STATE_ARRIVED if s == "received" else STATE_FAILED if s == "failed" else STATE_PENDING
+
+
+def _scan_amount(it: Dict, chain: Optional[str]) -> Optional[float]:
+    """`interchain_transfer.amount` in whole tokens (decision 4)."""
+    try:
+        units = int(str(it.get("amount")))
+    except (TypeError, ValueError):
+        return None
+    dec = it.get("decimals")
+    if not isinstance(dec, int) or isinstance(dec, bool) or not 0 <= dec <= 36:
+        if chain != "xrp":
+            return None
+        dec = 6
+    return units / 10 ** dec
+
+
+def _side(m: Optional[Dict], part: str) -> Dict:
+    """Chain (ours or None), Axelar's name for it, and the transaction of one end."""
+    name = _m_chain(m or {}, part)
+    return {"chain": our_chain(name), "chain_name": cut(name, 40), "tx": cut(_m_tx(m or {}, part), 100)}
+
+
+def record_from(chain: str, tx_hash: str, search) -> Optional[Dict]:
+    """Axelarscan's record of the transfer `tx_hash` on `chain` is part of (decisions 2–4),
+    asking `search(txHash=…)` / `search(messageId=…)` at most 3 times. None when
+    Axelarscan holds no message for it. Errors of `search` propagate."""
+    msgs = search(txHash=tx_hash)
+    src = next((m for m in msgs if our_chain(_m_chain(m, "call")) == chain
+                and _same_tx(_m_tx(m, "call"), tx_hash)), None)
+    if src is None:
+        src = next((m for m in msgs if our_chain(_m_chain(m, "call")) == chain), None)
+    if src is not None:                                     # the leg's transaction sent it
+        first, last = src, None
+        if _m_chain(first, "executed") == HUB and _m_tx(first, "executed"):
+            hop = search(txHash=_m_tx(first, "executed"))
+            last = next((m for m in hop if m.get("call", {}).get("parentMessageID") == first.get("message_id")), None)
+        elif _m_chain(first, "executed"):
+            last = first                                    # a direct route, no hub hop
+        direction = "out"
+    else:                                                   # the leg's transaction paid it out
+        last = next((m for m in msgs if our_chain(_m_chain(m, "executed")) == chain
+                     and _same_tx(_m_tx(m, "executed"), tx_hash)), None)
+        if last is None:
+            return None
+        first = None
+        pid = (last.get("call") or {}).get("parentMessageID")
+        if pid:
+            first = next((m for m in search(messageId=pid) if m.get("message_id") == pid), None)
+        elif _m_chain(last, "call") != HUB:
+            first = last
+        direction = "in"
+    it_first = (first or {}).get("interchain_transfer") or {}
+    it_last = (last or {}).get("interchain_transfer") or {}
+    s, d = _side(first, "call"), _side(last, "executed")
+    if last is None:                                        # not past the hub yet
+        d = {"chain": our_chain(it_first.get("destinationChain", "")),
+             "chain_name": cut(it_first.get("destinationChain", ""), 40), "tx": ""}
+    it = it_last or it_first
+    amount_chain = d["chain"] if it_last else s["chain"]
+    src_address = cut(it_first.get("sourceAddress") or "", TEXT_CAP)
+    dst_address = cut(it.get("destinationAddress") or it_first.get("destinationAddress") or "", TEXT_CAP)
+    return {"direction": direction, "state": _scan_state(last) if last else STATE_PENDING,
+            "status": cut((last or first or {}).get("status") or "", 40),
+            "message_id": cut((first or last or {}).get("message_id") or "", 100),
+            "src_chain": s["chain"], "src_chain_name": s["chain_name"], "src_tx": s["tx"],
+            "src_address": _address(src_address, s["chain"]) if s["chain"] else src_address,
+            "dst_chain": d["chain"], "dst_chain_name": d["chain_name"], "dst_tx": d["tx"],
+            "dst_address": _address(dst_address, d["chain"]) if d["chain"] else dst_address,
+            "token": cut(it.get("symbol") or "", 40), "amount": _scan_amount(it, amount_chain)}
