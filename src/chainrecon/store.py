@@ -441,6 +441,17 @@ def _conn() -> sqlite3.Connection:
         c.execute("DELETE FROM fetched WHERE chain='xrplevm'")
         c.execute("PRAGMA user_version=26")
         c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 27:
+        # staking rows (add-xrpl-evm-staking-rows decision 7): stored Cosmos-side reads
+        # lack reward rows and may hold older-type EVM transactions as rows, so they are
+        # dropped with their rows in `transfers` (hashes without 0x) and the next read
+        # takes the Cosmos side in again; EVM rows stay
+        c.execute("DELETE FROM cosmos_txs WHERE chain='xrplevm'")
+        c.execute("DELETE FROM cosmos_reads WHERE chain='xrplevm'")
+        c.execute("DELETE FROM transfers WHERE chain='xrplevm' AND tx_hash NOT LIKE '0x%'")
+        c.execute("DELETE FROM fetched WHERE chain='xrplevm'")
+        c.execute("PRAGMA user_version=27")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
 

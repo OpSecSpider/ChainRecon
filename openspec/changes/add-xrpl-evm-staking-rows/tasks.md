@@ -6,7 +6,7 @@
 
 ## 2. Into the history
 
-- [ ] 2.1 `heuristics.py` `NOT_PAYMENTS`, `labels.py` module labels, note text in `verify` and trace, step trace rows, `store.py` v27 (decisions 3, 4, 5, 7). Verify: selftest — reward rows counted by verify and not followed, module labelled, note only with pending moves, upgrade from v26 drops Cosmos-side rows and keeps EVM rows.
+- [x] 2.1 `heuristics.py` `NOT_PAYMENTS`, `labels.py` module labels, note text in `verify` and trace, step trace rows, `store.py` v27 (decisions 3, 4, 5, 7). Verify: selftest — reward rows counted by verify and not followed, module labelled, note only with pending moves, upgrade from v26 drops Cosmos-side rows and keeps EVM rows.
 
 ## 3. Checks and docs
 

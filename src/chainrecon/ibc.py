@@ -81,6 +81,28 @@ MODULE_NAMES = {FEE_COLLECTOR: "fee collector", DISTRIBUTION: "distribution modu
                 GOV: "governance module (deposits)"}
 
 
+CHAIN_LABELS = {"xrplevm": "XRPL EVM"}
+# what the step trace says in place of a counterparty for a module row
+MODULE_TEXT = {"reward": "Staking reward from the distribution module",
+               "stake": "Moved {dir} the staking pool",
+               "gov-deposit": "Governance deposit"}
+
+
+def module_text(row: Dict, me: str) -> str:
+    """The step trace's text for a reward, stake or governance-deposit row."""
+    t = MODULE_TEXT.get(row.get("kind") or "", "")
+    return t.format(dir="out of" if (row.get("to") or "").lower() == me.lower() else "into")
+
+
+def module_labels(chain: str) -> List[Dict]:
+    """`service` labels for the module accounts staking, distribution and governance
+    rows go to or come from, and the fee collector (decision 4)."""
+    if not has_cosmos_side(chain):
+        return []
+    return [{"address": a, "chain": chain, "label": f"{CHAIN_LABELS.get(chain, chain)} {n}"}
+            for a, n in MODULE_NAMES.items()]
+
+
 def is_evm_msg(msg_type: str) -> bool:
     """An EVM transaction message of any Cosmos EVM version (decision 6)."""
     return isinstance(msg_type, str) and msg_type.endswith(EVM_SUFFIX)

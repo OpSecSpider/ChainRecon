@@ -74,8 +74,10 @@ def mark(result: dict, method: str) -> dict:
 # transfer rows that are not payments between two owners: a CoinJoin round (many
 # owners mixing) and a coinbase (newly mined coins, no sender) — they count in
 # balances but never as a counterparty (specs coinjoin-detection, mining-pools); so does
-# a UTXO input or output without an address, `script:<type>` (spec script-outputs)
-NOT_PAYMENTS = frozenset({"coinjoin", "coinbase", "dex", "script"})
+# a UTXO input or output without an address, `script:<type>` (spec script-outputs); so do
+# XRPL EVM's Cosmos-side moves with a module account — staking rewards, stakes,
+# governance deposits (add-xrpl-evm-staking-rows decision 3)
+NOT_PAYMENTS = frozenset({"coinjoin", "coinbase", "dex", "script", "reward", "stake", "gov-deposit"})
 
 
 def is_payment(row: dict) -> bool:
