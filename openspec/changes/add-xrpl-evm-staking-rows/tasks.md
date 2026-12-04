@@ -2,7 +2,7 @@
 
 ## 1. Parsing
 
-- [ ] 1.1 `ibc.py`: rows from `transfer` events of staking, distribution and governance messages with kinds `reward` / `stake` / `gov-deposit`, non-money denoms dropped, `pending` count and amount instead of `staking`, EVM skip by `.MsgEthereumTx` suffix (decisions 1, 2, 5, 6). Verify: selftest with recorded answers — reward tx E58B95AB… gives 14.12144518 XRP from the distribution module plus its 0.16 fee; a vote gives only its fee and no count; an `/ethermint.evm.v1.MsgEthereumTx` tx gives no row; a `poa` delegation gives no row; a native undelegation counts as pending.
+- [x] 1.1 `ibc.py`: rows from `transfer` events of staking, distribution and governance messages with kinds `reward` / `stake` / `gov-deposit`, non-money denoms dropped, `pending` count and amount instead of `staking`, EVM skip by `.MsgEthereumTx` suffix (decisions 1, 2, 5, 6). Verify: selftest with recorded answers — reward tx E58B95AB… gives 14.12144518 XRP from the distribution module plus its 0.16 fee; a vote gives only its fee and no count; an `/ethermint.evm.v1.MsgEthereumTx` tx gives no row; a `poa` delegation gives no row; a native undelegation counts as pending.
 
 ## 2. Into the history
 

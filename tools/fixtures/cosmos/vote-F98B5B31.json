@@ -1,0 +1,211 @@
+{
+ "height": "8782605",
+ "txhash": "F98B5B31D4F5A2EA09EE77C10A9F0EE99F49E1CE1054E1D5CE74E564816C941D",
+ "codespace": "",
+ "code": 0,
+ "data": "12200A1E2F636F736D6F732E676F762E76312E4D7367566F7465526573706F6E7365",
+ "raw_log": "",
+ "logs": [],
+ "info": "",
+ "gas_wanted": "200000",
+ "gas_used": "73977",
+ "tx": {
+  "@type": "/cosmos.tx.v1beta1.Tx",
+  "body": {
+   "messages": [
+    {
+     "@type": "/cosmos.gov.v1.MsgVote",
+     "proposal_id": "40",
+     "voter": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "option": "VOTE_OPTION_YES",
+     "metadata": ""
+    }
+   ],
+   "memo": "",
+   "timeout_height": "0",
+   "unordered": false,
+   "timeout_timestamp": null,
+   "extension_options": [],
+   "non_critical_extension_options": []
+  },
+  "auth_info": {
+   "signer_infos": [
+    {
+     "public_key": {
+      "@type": "/ethermint.crypto.v1.ethsecp256k1.PubKey",
+      "key": "A8L0EKDkZDWwg0nPjqWDSbQMLVJARl0vDegr+cn7zSd5"
+     },
+     "mode_info": {
+      "single": {
+       "mode": "SIGN_MODE_DIRECT"
+      }
+     },
+     "sequence": "39"
+    }
+   ],
+   "fee": {
+    "amount": [
+     {
+      "denom": "axrp",
+      "amount": "40000000000000000"
+     }
+    ],
+    "gas_limit": "200000",
+    "payer": "",
+    "granter": ""
+   },
+   "tip": null
+  },
+  "signatures": [
+   "GPJk2u1XsP3YPpjyTBV9lLmIVtUIDeV/DCa+TnxTtWgkFdF0Hn6JMlzp196jPZi3W8b3qx/PkITZBua7OogFkwA="
+  ]
+ },
+ "timestamp": "2026-11-26T10:58:11Z",
+ "events": [
+  {
+   "type": "coin_spent",
+   "attributes": [
+    {
+     "key": "spender",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "40000000000000000axrp",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coin_received",
+   "attributes": [
+    {
+     "key": "receiver",
+     "value": "ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "40000000000000000axrp",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "transfer",
+   "attributes": [
+    {
+     "key": "recipient",
+     "value": "ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl",
+     "index": true
+    },
+    {
+     "key": "sender",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "40000000000000000axrp",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "attributes": [
+    {
+     "key": "sender",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "tx",
+   "attributes": [
+    {
+     "key": "fee",
+     "value": "40000000000000000axrp",
+     "index": true
+    },
+    {
+     "key": "fee_payer",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "tx",
+   "attributes": [
+    {
+     "key": "acc_seq",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l/39",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "tx",
+   "attributes": [
+    {
+     "key": "signature",
+     "value": "GPJk2u1XsP3YPpjyTBV9lLmIVtUIDeV/DCa+TnxTtWgkFdF0Hn6JMlzp196jPZi3W8b3qx/PkITZBua7OogFkwA=",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "attributes": [
+    {
+     "key": "action",
+     "value": "/cosmos.gov.v1.MsgVote",
+     "index": true
+    },
+    {
+     "key": "sender",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "module",
+     "value": "gov",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "proposal_vote",
+   "attributes": [
+    {
+     "key": "voter",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "option",
+     "value": "[{\"option\":1,\"weight\":\"1.000000000000000000\"}]",
+     "index": true
+    },
+    {
+     "key": "proposal_id",
+     "value": "40",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  }
+ ]
+}

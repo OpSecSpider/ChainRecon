@@ -1,0 +1,289 @@
+{
+ "height": "8757001",
+ "txhash": "E58B95AB6570C9F2BE454643EF040E60AAC393D87AF70D30E2952494FDA4737B",
+ "codespace": "",
+ "code": 0,
+ "data": "12610A3F2F636F736D6F732E646973747269627574696F6E2E763162657461312E4D7367576974686472617744656C656761746F72526577617264526573706F6E7365121E0A1C0A046178727012143134313231343435313735393336393430323736",
+ "raw_log": "",
+ "logs": [],
+ "info": "",
+ "gas_wanted": "250000",
+ "gas_used": "137308",
+ "tx": {
+  "@type": "/cosmos.tx.v1beta1.Tx",
+  "body": {
+   "messages": [
+    {
+     "@type": "/cosmos.distribution.v1beta1.MsgWithdrawDelegatorReward",
+     "delegator_address": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "validator_address": "ethmvaloper16f2ll6esyq4qqjwktm68s0ryvadktua0xxqkxz"
+    }
+   ],
+   "memo": "",
+   "timeout_height": "0",
+   "unordered": false,
+   "timeout_timestamp": null,
+   "extension_options": [],
+   "non_critical_extension_options": []
+  },
+  "auth_info": {
+   "signer_infos": [
+    {
+     "public_key": {
+      "@type": "/ethermint.crypto.v1.ethsecp256k1.PubKey",
+      "key": "A8L0EKDkZDWwg0nPjqWDSbQMLVJARl0vDegr+cn7zSd5"
+     },
+     "mode_info": {
+      "single": {
+       "mode": "SIGN_MODE_DIRECT"
+      }
+     },
+     "sequence": "37"
+    }
+   ],
+   "fee": {
+    "amount": [
+     {
+      "denom": "axrp",
+      "amount": "160000000000000000"
+     }
+    ],
+    "gas_limit": "250000",
+    "payer": "",
+    "granter": ""
+   },
+   "tip": null
+  },
+  "signatures": [
+   "H3rGdSfkupL0MEHw64wnuDzG2On+5t7BypA1G9tix0kmggJ5QxPj6jf6aTv5Q9UAzltUnPV68hMzYgt7oaJpNgA="
+  ]
+ },
+ "timestamp": "2026-11-24T18:01:26Z",
+ "events": [
+  {
+   "type": "coin_spent",
+   "attributes": [
+    {
+     "key": "spender",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "160000000000000000axrp",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coin_received",
+   "attributes": [
+    {
+     "key": "receiver",
+     "value": "ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "160000000000000000axrp",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "transfer",
+   "attributes": [
+    {
+     "key": "recipient",
+     "value": "ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl",
+     "index": true
+    },
+    {
+     "key": "sender",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "160000000000000000axrp",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "attributes": [
+    {
+     "key": "sender",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "tx",
+   "attributes": [
+    {
+     "key": "fee",
+     "value": "160000000000000000axrp",
+     "index": true
+    },
+    {
+     "key": "fee_payer",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "tx",
+   "attributes": [
+    {
+     "key": "acc_seq",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l/37",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "tx",
+   "attributes": [
+    {
+     "key": "signature",
+     "value": "H3rGdSfkupL0MEHw64wnuDzG2On+5t7BypA1G9tix0kmggJ5QxPj6jf6aTv5Q9UAzltUnPV68hMzYgt7oaJpNgA=",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "attributes": [
+    {
+     "key": "action",
+     "value": "/cosmos.distribution.v1beta1.MsgWithdrawDelegatorReward",
+     "index": true
+    },
+    {
+     "key": "sender",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "module",
+     "value": "distribution",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coin_spent",
+   "attributes": [
+    {
+     "key": "spender",
+     "value": "ethm1jv65s3grqf6v6jl3dp4t6c9t9rk99cd8u3272a",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "14121445175936940276axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coin_received",
+   "attributes": [
+    {
+     "key": "receiver",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "14121445175936940276axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "transfer",
+   "attributes": [
+    {
+     "key": "recipient",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "sender",
+     "value": "ethm1jv65s3grqf6v6jl3dp4t6c9t9rk99cd8u3272a",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "14121445175936940276axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "attributes": [
+    {
+     "key": "sender",
+     "value": "ethm1jv65s3grqf6v6jl3dp4t6c9t9rk99cd8u3272a",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "withdraw_rewards",
+   "attributes": [
+    {
+     "key": "amount",
+     "value": "14121445175936940276axrp",
+     "index": true
+    },
+    {
+     "key": "validator",
+     "value": "ethmvaloper16f2ll6esyq4qqjwktm68s0ryvadktua0xxqkxz",
+     "index": true
+    },
+    {
+     "key": "delegator",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  }
+ ]
+}

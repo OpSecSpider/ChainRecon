@@ -19560,7 +19560,51 @@ stake302 = tx302(["/cosmos.staking.v1beta1.MsgDelegate"], [
     ev302("message", 0, action="/cosmos.staking.v1beta1.MsgDelegate", sender=ME302e),
     ev302("delegate", 0, delegator=ME302e, amount="1000axrp")])
 st302 = ibc302.parse(stake302, A302, "xrplevm")
-check("a delegation gives no row and is counted as a staking move", st302["rows"] == [] and st302["staking"] == 1)
+check("a delegation without a transfer of money gives no row and nothing pending", st302["rows"] == [] and st302["pending"] == 0)
+# add-xrpl-evm-staking-rows 1.1
+rew302 = ibc302.parse(fx302("reward-E58B95AB.json"), A302, "xrplevm")
+check("a live reward withdrawal (tx E58B95AB…): 14.12144518 XRP from the distribution module, kind reward, plus its 0.16 fee",
+      [(r["from"], r["to"], r.get("kind")) for r in rew302["rows"]]
+      == [(A302, ibc302.FEE_COLLECTOR, "fee"), (ibc302.DISTRIBUTION, A302, "reward")]
+      and abs(rew302["rows"][1]["value"] - 14.121445175936940276) < 1e-9 and abs(rew302["rows"][0]["value"] - 0.16) < 1e-12
+      and rew302["pending"] == 0
+      and addr301.cosmos_address(ibc302.DISTRIBUTION) == "ethm1jv65s3grqf6v6jl3dp4t6c9t9rk99cd8u3272a", repr(rew302["rows"]))
+vote302 = ibc302.parse(fx302("vote-F98B5B31.json"), A302, "xrplevm")
+check("a live governance vote gives only its fee and nothing pending",
+      [r.get("kind") for r in vote302["rows"]] == ["fee"] and vote302["pending"] == 0 and vote302["unknown"] == 0)
+eth302 = ibc302.parse(fx302("ethermint-3C6F63CC.json"), A302, "xrplevm")
+check("a live /ethermint.evm.v1.MsgEthereumTx transaction (3C6F63CC…) gives no row: the explorer lists it",
+      eth302["skipped"] == "evm" and eth302["rows"] == [] and ibc302.is_evm_msg("/cosmos.evm.vm.v1.MsgEthereumTx")
+      and not ibc302.is_evm_msg("/cosmos.bank.v1beta1.MsgSend"))
+poa302 = tx302(["/cosmos.staking.v1beta1.MsgDelegate"], [
+    ev302("message", 0, action="/cosmos.staking.v1beta1.MsgDelegate", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.BONDED_POOL), sender=ME302e, amount="1000000poa")])
+check("a poa delegation (XRPL EVM's bond denom) gives no row", ibc302.parse(poa302, A302, "xrplevm")["rows"] == [])
+del302 = tx302(["/cosmos.staking.v1beta1.MsgDelegate"], [
+    ev302("message", 0, action="/cosmos.staking.v1beta1.MsgDelegate", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.BONDED_POOL), sender=ME302e,
+          amount="3000000000000000000axrp")])
+d302 = ibc302.parse(del302, A302, "xrplevm")
+check("a native delegation is a row to the bonded pool, kind stake, nothing pending",
+      [(r["to"], r["value"], r.get("kind")) for r in d302["rows"]] == [(ibc302.BONDED_POOL, 3.0, "stake")]
+      and d302["pending"] == 0, repr(d302["rows"]))
+und302 = tx302(["/cosmos.staking.v1beta1.MsgUndelegate"], [
+    ev302("message", 0, action="/cosmos.staking.v1beta1.MsgUndelegate", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.NOT_BONDED_POOL),
+          sender=addr301.cosmos_address(ibc302.BONDED_POOL), amount="2000000000000000000axrp"),
+    ev302("transfer", 0, recipient=ME302e, sender=addr301.cosmos_address(ibc302.DISTRIBUTION), amount="500000000000000000axrp"),
+    ev302("unbond", 0, delegator=ME302e, validator="ethmvaloper1x", amount="2000000000000000000axrp")])
+u302 = ibc302.parse(und302, A302, "xrplevm")
+check("a native undelegation: the rewards paid with it are a row, the payout at maturity is pending (2 XRP)",
+      [(r["from"], r["value"], r.get("kind")) for r in u302["rows"]] == [(ibc302.DISTRIBUTION, 0.5, "reward")]
+      and u302["pending"] == 1 and abs(u302["pending_value"] - 2.0) < 1e-12, repr(u302))
+dep302 = tx302(["/cosmos.gov.v1.MsgDeposit"], [
+    ev302("message", 0, action="/cosmos.gov.v1.MsgDeposit", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.GOV), sender=ME302e, amount="500000000000000000000axrp")])
+g302 = ibc302.parse(dep302, A302, "xrplevm")
+check("a governance deposit is a row to the gov module, kind gov-deposit, and pending (its refund has no transaction)",
+      [(r["to"], r["value"], r.get("kind")) for r in g302["rows"]] == [(ibc302.GOV, 500.0, "gov-deposit")]
+      and g302["pending"] == 1 and abs(g302["pending_value"] - 500.0) < 1e-9, repr(g302))
 fail302 = tx302(["/cosmos.bank.v1beta1.MsgSend"], [
     ev302("transfer", None, recipient="ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl", sender=ME302e, amount="5axrp")], code=5)
 f302 = ibc302.parse(fail302, A302, "xrplevm")["rows"]
@@ -19708,7 +19752,7 @@ try:
     strip304 = lambda rows: [{k: v for k, v in r.items() if k not in ("ibc", "block")} for r in rows]
     store303.save("xrplevm", ME304, EVM304 + strip304([r for i in P304 for r in i["rows"]]))
     store303.cosmos_put("xrplevm", ME304, P304)
-    store303.cosmos_read_put("xrplevm", ME304, "read", {"staking": 0})
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"pending": 0})
     store303.save("xrplevm", ME302b, strip304(IN304["rows"]))
     store303.cosmos_put("xrplevm", ME302b, [ibc302.annotate(IN304, "xrplevm")])
     store303.cosmos_read_put("xrplevm", ME302b, "read", {})
@@ -19732,12 +19776,13 @@ try:
           "IBC: 20.0151 XRP from osmo1m8wg4vxkefhs374qxmmqpyusgz289wmulex5qdwpfx7jnrxzer5s9cv83q on Osmosis (osmosis-1) over channel-3" in t304b
           and "funds came to XRPL EVM's Cosmos side from another chain" in t304b and "funds left" not in t304b,
           t304b[:1200])
-    store303.cosmos_read_put("xrplevm", ME304, "cut", {"staking": 2})
+    store303.cosmos_read_put("xrplevm", ME304, "cut", {"pending": 2, "pending_value": 7.5})
     ibc302._STATUS.clear()
     t304c = text299(trace299.build(ME304, "xrplevm", 1, 5)[0])
-    check("a capped Cosmos read and staking moves are said under the node",
-          "older Cosmos-side moves not read (cap" in t304c and "2 staking move(s) on the Cosmos side not counted" in t304c, t304c[:1000])
-    store303.cosmos_read_put("xrplevm", ME304, "read", {"staking": 0})
+    check("a capped Cosmos read and moves settling outside transactions are said under the node",
+          "older Cosmos-side moves not read (cap" in t304c
+          and "2 staking/governance move(s) settle outside transactions (7.5 XRP); not counted" in t304c, t304c[:1000])
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"pending": 0})
     ibc302._STATUS.clear()
 
     ch303.balance = lambda a, c: 0.002
@@ -19751,7 +19796,7 @@ try:
     check("… the note stays when the Cosmos read failed, saying why and naming the ethm1 account",
           any("Cosmos side not read: cosmos-api.xrplevm.org answered HTTP 503" in n and ME301 in n for n in v304b["notes"]),
           repr(v304b["notes"]))
-    store303.cosmos_read_put("xrplevm", ME304, "read", {"staking": 0})
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"pending": 0})
     ibc302._STATUS.clear()
 
     lst304 = step304.annotate(ch303.transfers(ME304, "xrplevm"), ME304, "xrplevm")
