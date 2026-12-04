@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Cosmos-side moves join the XRPL EVM history
-For an XRPL EVM address ChainRecon SHALL read the Cosmos transactions sent by or paying its `ethm1…` spelling and SHALL add bank sends, IBC transfers out and in, IBC refunds, the fees of transactions it signed, and the coin transfers made by staking, distribution and governance messages to or from the address, to the address's history as rows marked as Cosmos-side, before dedupe, dust and pricing. Transactions made only of EVM messages, of any `MsgEthereumTx` type, SHALL be skipped, because the explorer already lists them. Moves whose payout comes without a transaction (undelegations of the native coin, governance deposits) SHALL be named in a note with their count and amount.
+For an XRPL EVM address ChainRecon SHALL read the Cosmos transactions sent by or paying its `ethm1…` spelling and SHALL add its bank sends, IBC transfers and refunds, fees, and staking, distribution and governance coin transfers to its history as Cosmos-side rows. Transactions made only of `MsgEthereumTx` messages of any version SHALL be skipped. Moves paid out without a transaction (native undelegations, governance deposits) SHALL be named in a note with their count and amount.
 
 #### Scenario: Balance explained
 - **WHEN** the user runs `chainrecon verify 0xD2F641d990a132f5c20a0beacdd989c4a7030e14 --chain xrplevm`
