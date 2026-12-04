@@ -746,3 +746,117 @@ def scan(chain: str, tx_hash: str):
         except Exception:
             pass
     return (rec, "found") if rec else (None, "notfound")
+
+
+# --- Axelarscan's record in the trace (decisions 5, 7)
+
+SCAN_NOT_ASKED = {"offline": "offline, and not looked up before",
+                  "cap": f"over this command's cap of {SCAN_CAP} Axelarscan lookups; running it again looks up the next ones",
+                  "failed": "api.axelarscan.io could not be asked"}
+
+
+def _short(h: str) -> str:
+    h = str(h or "")
+    return h if len(h) <= 16 else f"{h[:8]}…{h[-6:]}"
+
+
+def _same_address(a: str, b: str, chain: Optional[str]) -> bool:
+    from chainrecon import chains as _chains
+    if chain and _chains.is_evm(chain):
+        return (a or "").lower() == (b or "").lower()
+    return (a or "") == (b or "")
+
+
+def _expected(leg: Dict) -> Optional[float]:
+    """What the chain data says should arrive: an XRP Ledger payment less its fee, else
+    the amount sent."""
+    a, fee = leg.get("amount"), leg.get("fee")
+    if not isinstance(a, (int, float)):
+        return None
+    if leg.get("chain") == "xrp" and isinstance(fee, (int, float)):
+        return a - fee
+    return a
+
+
+def mismatch(leg: Dict, rec: Dict) -> List[str]:
+    """Where Axelarscan names another receiver (or sender) or amount than the chain data."""
+    out = []
+    if leg.get("kind") == "out":
+        if rec.get("dst_address") and leg.get("dst_address") and \
+                not _same_address(rec["dst_address"], leg["dst_address"], leg.get("dst_chain")):
+            out.append(f"receiver {rec['dst_address']} (the sender named {leg['dst_address']})")
+        want = _expected(leg)
+    elif leg.get("kind") == "in":
+        if rec.get("src_address") and leg.get("src_address") and \
+                not _same_address(rec["src_address"], leg["src_address"], leg.get("src_chain")):
+            out.append(f"sender {rec['src_address']} (Axelar's message named {leg['src_address']})")
+        want = leg.get("amount")
+    else:
+        want = leg.get("amount")
+    got = rec.get("amount")
+    if isinstance(got, (int, float)) and isinstance(want, (int, float)) and leg.get("token") == rec.get("token") \
+            and abs(got - want) > max(1e-9, 1e-6 * abs(want)):
+        out.append(f"amount {_num(got)} {rec.get('token')} (chain data: {_num(want)})")
+    return out
+
+
+def scan_text(leg: Dict, rec: Optional[Dict], status: str) -> str:
+    """One line for one leg's Axelarscan record."""
+    if rec is None:
+        if status == "notfound":
+            return "Axelarscan: not found on Axelarscan (not a sign that it did not arrive)"
+        return f"Axelarscan: not looked up — {SCAN_NOT_ASKED.get(status, status)}"
+    tok = rec.get("token") or leg.get("token") or ""
+    money = f", {_num(rec['amount'])} {tok}" if isinstance(rec.get("amount"), (int, float)) else ""
+    if leg.get("kind") in ("in", "payout"):
+        where = chain_name(rec.get("src_chain"), rec.get("src_chain_name", ""))
+        text = (f"Axelarscan: sent by {rec.get('src_address') or '?'} on {where} in "
+                f"{_short(rec.get('src_tx')) or '?'}{money}")
+    elif rec.get("state") == STATE_ARRIVED:
+        where = chain_name(rec.get("dst_chain"), rec.get("dst_chain_name", ""))
+        text = f"Axelarscan: arrived on {where} in {_short(rec.get('dst_tx')) or '?'}{money}"
+    elif rec.get("state") == STATE_FAILED:
+        text = f"Axelarscan: failed (status {rec.get('status') or '?'})"
+    else:
+        text = f"Axelarscan: still on its way (status {rec.get('status') or '?'})"
+    diff = mismatch(leg, rec)
+    if diff:
+        text += " — differs from chain data: " + "; ".join(diff) + "; the trace keeps the chain data"
+    return text
+
+
+def scan_group(g: Dict, chain: str):
+    """(lines, extra follow commands, summary) of Axelarscan's record for a leg or a group
+    of legs, looked up newest first (the hashes come newest first)."""
+    hashes = [h for h in g.get("hashes") or [g.get("tx_hash", "")] if h]
+    looked = [(h,) + tuple(scan(chain, h)) for h in hashes]
+    follow: List[str] = []
+    if len(looked) == 1:
+        h, rec, status = looked[0]
+        lines = [scan_text(g, rec, status)]
+        if rec and g.get("kind") == "payout" and valid_on(rec.get("src_address", ""), rec.get("src_chain")):
+            follow.append(f"chainrecon trace {rec['src_address']} --chain {rec['src_chain']} --direction in")
+        summary = {"state": (rec or {}).get("state") or status, "record": rec or {}}
+    else:
+        n = len(looked)
+        count: Dict[str, int] = {}
+        differ = 0
+        for _h, rec, status in looked:
+            key = rec.get("state") if rec else status
+            count[key] = count.get(key, 0) + 1
+            differ += bool(rec and mismatch(dict(g, amount=None, fee=None), rec))    # per leg: names only
+        words = {STATE_ARRIVED: "arrived", STATE_FAILED: "failed", STATE_PENDING: "on its way",
+                 "notfound": "not found", "offline": "not looked up (offline)",
+                 "cap": f"not looked up (cap of {SCAN_CAP}; a new run looks up the next ones)",
+                 "failed": "not looked up (api.axelarscan.io could not be asked)"}
+        parts = [f"{count[k]} {words[k]}" for k in words if count.get(k)]
+        asked = n - count.get("offline", 0) - count.get("cap", 0) - count.get("failed", 0)
+        lines = [f"Axelarscan: {asked} of {n} looked up — " + ", ".join(parts)
+                 + (f"; {differ} name another address than the chain data" if differ else "")]
+        senders = {(r.get("src_chain"), r.get("src_address")) for _h, r, _s in looked if r}
+        if g.get("kind") == "payout":
+            for c, a in sorted(senders, key=str):
+                if valid_on(a or "", c):
+                    follow.append(f"chainrecon trace {a} --chain {c} --direction in")
+        summary = {"counts": count, "of": n}
+    return lines, follow, summary

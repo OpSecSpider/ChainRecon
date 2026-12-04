@@ -26,7 +26,7 @@ Checked live on 2026-12-04:
 
 Not in scope: Axelar messages that are not interchain transfers (contract calls), Axelar's own Cosmos chain beyond the hub hop, transfers through token contracts instead of ITS, any search by address (only by the transaction ChainRecon already found).
 
-Affected: `trace`, step trace, `export` and the page on `xrp` and `xrplevm` (and any chain with Axelar labels) where an edge touches an Axelar address. No other chain data changes.
+Affected: `trace`, its findings, reports and `export` on `xrp` and `xrplevm` (and any chain with Axelar labels) where an edge touches an Axelar address. No other chain data changes.
 
 **One new network host, no API key, no new dependency.** Store version +1 (one new table, nothing dropped).
 
@@ -38,4 +38,4 @@ Affected: `trace`, step trace, `export` and the page on `xrp` and `xrplevm` (and
 
 ## Impact
 
-`axelar.py` (lookup, hub hop, leg text), new `fetchers/axelarscan.py`, `config.py` (host), `store.py` (v29: `axelarscan_messages`), `trace.py` / `steptrace.py` / `web/index.html` (extra line and link), `tools/fixtures/axelarscan/` (recorded answers), `selftest.py`, `README.md`, `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md`.
+`axelar.py` (lookup, hub hop, leg text), new `fetchers/axelarscan.py`, `config.py` (host), `store.py` (v29: `axelarscan_messages`), `trace.py` (extra line and command), `tools/fixtures/axelarscan/` (recorded answers), `selftest.py`, `README.md`, `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md`.

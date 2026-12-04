@@ -7,7 +7,7 @@
 
 ## 2. Into the trace
 
-- [ ] 2.1 Second line under each Axelar leg in trace, step trace, export and page; XRPL payout follow command from the Axelarscan sender; mismatch line; group counts (decision 5, 7). Verify: selftest — `trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp --direction in` offers `chainrecon trace 0x16a4e49030e2d07d1d58590533651b761841f316 --chain xrplevm --direction in`; a receiver mismatch shows both and keeps the chain-data command.
+- [x] 2.1 Second line under each Axelar leg in trace and in the link finding (its `lines`, `follow`, `axelarscan`), so reports, export and case files carry it; the step trace and the page show no Axelar legs today and stay as they are; XRPL payout follow command from the Axelarscan sender; mismatch line; group counts (decision 5, 7). Verify: selftest — `trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp --direction in` offers `chainrecon trace 0x16a4e49030e2d07d1d58590533651b761841f316 --chain xrplevm --direction in`; a receiver mismatch shows both and keeps the chain-data command.
 
 ## 3. Checks and docs
 
