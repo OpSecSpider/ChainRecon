@@ -472,8 +472,11 @@ def _conn() -> sqlite3.Connection:
         c.execute("PRAGMA user_version=27")
         c.commit()
     if c.execute("PRAGMA user_version").fetchone()[0] < 28:
-        # block events (add-xrpl-evm-block-payouts decision 7): new tables only; an
-        # address without a block read gets one on its next online run
+        # block events (add-xrpl-evm-block-payouts decision 7): new tables; a stored
+        # XRPL EVM history is served from the store while fresh and would never get its
+        # block read, so its fetch records are dropped (rows stay) and the next read
+        # takes the block events in
+        c.execute("DELETE FROM fetched WHERE chain='xrplevm'")
         c.execute("PRAGMA user_version=28")
         c.commit()
     c.executescript(_TORNADO_INDEXES)

@@ -76,29 +76,59 @@ def _get(chain: str, path: str, params: Optional[Dict] = None, *, ttl: int = 0) 
     return data
 
 
-def _search(chain: str, query: str, known: set, pages: int) -> Tuple[List[Dict], Dict]:
-    """Newest first, page by page, until `total`, a page holding a known hash (an
-    earlier read has the rest), or `pages`. Returns (tx_responses, info)."""
+# The chain's REST and RPC hosts each balance over nodes whose indexes differ (2026-12-04:
+# 55 or 42 transactions, 38 or 27 blocks for one query; the shorter node lacks what is
+# older than about height 3.2M). Newest first, both list the same newest entries and the
+# shorter one ends early. So every search first learns the largest total (a one-entry
+# page asked until two totals differ, at most PROBE_TRIES times), then pages, asking a
+# page again (at most PROBE_TRIES times) while it ends short of that total
+# (add-xrpl-evm-block-payouts decision 8).
+PROBE_TRIES = 4
+
+
+def _paged(ask, size: int, pages: int, key=None, known: Optional[set] = None) -> Tuple[List[Dict], Dict]:
+    """Entries of one search, newest first. `ask(page, per_page)` gives (entries, total).
+    Stops at the largest total seen, at an entry whose `key` is in `known` (an earlier
+    read has the rest; met_known), or after `pages` pages (cut). info: pages, asks,
+    total, cut, met_known, short (a page still short of the total after its retries)."""
+    known = known or set()
+    info = {"pages": 0, "asks": 0, "total": None, "cut": False, "met_known": False, "short": False}
+    first = None
+    for _ in range(PROBE_TRIES):
+        _, total = ask(1, 1)
+        info["asks"] += 1
+        if total is not None:
+            info["total"] = max(info["total"] or 0, total)
+        if first is None:
+            first = total
+        elif total != first:
+            break                       # both nodes have answered
     out: List[Dict] = []
-    info = {"pages": 0, "total": None, "cut": False, "met_known": False}
     page = 1
     while True:
-        data = _get(chain, "/cosmos/tx/v1beta1/txs",
-                    {"query": query, "limit": PAGE, "page": page, "order_by": "ORDER_BY_DESC"})
+        best: List[Dict] = []
+        for _ in range(PROBE_TRIES):
+            got, total = ask(page, size)
+            info["asks"] += 1
+            if total is not None:
+                info["total"] = max(info["total"] or 0, total)
+            if len(got) > len(best):
+                best = got
+            want = size if info["total"] is None else min(size, max(0, info["total"] - (page - 1) * size))
+            if len(best) >= want:
+                break
         info["pages"] += 1
-        try:
-            info["total"] = int(data.get("total") or 0)
-        except (TypeError, ValueError):
-            info["total"] = None
-        got = [t for t in (data.get("tx_responses") or []) if isinstance(t, dict)]
-        for t in got:
-            if t.get("txhash") in known:
+        want = size if info["total"] is None else min(size, max(0, info["total"] - (page - 1) * size))
+        if len(best) < want:
+            info["short"] = True
+        for t in best:
+            if key is not None and key(t) in known:
                 info["met_known"] = True        # newest first: the rest is older, stored
                 break
             out.append(t)
-        if info["met_known"] or len(got) < PAGE:
+        if info["met_known"] or len(best) < size:
             break
-        if info["total"] is not None and page * PAGE >= info["total"]:
+        if info["total"] is not None and page * size >= info["total"]:
             break
         if info["pages"] >= pages:
             info["cut"] = True
@@ -107,18 +137,49 @@ def _search(chain: str, query: str, known: set, pages: int) -> Tuple[List[Dict],
     return out, info
 
 
+def _int(x) -> Optional[int]:
+    try:
+        return int(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _search(chain: str, query: str, known: set, pages: int) -> Tuple[List[Dict], Dict]:
+    """Transactions matching `query`, newest first (see `_paged`)."""
+    def ask(page, limit):
+        data = _get(chain, "/cosmos/tx/v1beta1/txs",
+                    {"query": query, "limit": limit, "page": page, "order_by": "ORDER_BY_DESC"})
+        return [t for t in (data.get("tx_responses") or []) if isinstance(t, dict)], _int(data.get("total"))
+    return _paged(ask, PAGE, pages, key=lambda t: t.get("txhash"), known=known)
+
+
+QUERIES = (("sent", "message.sender"), ("recv", "transfer.recipient"))
+
+
 def account_txs(chain: str, cosmos_address: str, known: Optional[set] = None,
-                pages: int = MAX_PAGES) -> Tuple[List[Dict], Dict]:
+                pages: int = MAX_PAGES, totals: Optional[Dict] = None) -> Tuple[List[Dict], Dict]:
     """Cosmos transactions sent by the account or paying it, merged by hash, newest
-    first; `known` hashes stop each query (incremental read). info: pages read, cut
-    (a query stopped at `pages`)."""
+    first. `known` hashes stop a query (incremental read) only when `totals` holds that
+    query's total from a complete earlier read, and only if that total plus what is new
+    reaches today's total; otherwise the query is read in full, so entries an earlier
+    read missed (a shorter node answered) are taken in. info: pages, asks, cut, totals
+    (per query; None when the read was cut or short)."""
     known = known or set()
+    totals = totals or {}
     merged: Dict[str, Dict] = {}
-    info = {"pages": 0, "cut": False}
-    for q in (f"message.sender='{cosmos_address}'", f"transfer.recipient='{cosmos_address}'"):
-        txs, i = _search(chain, q, known, pages)
+    info = {"pages": 0, "asks": 0, "cut": False, "totals": {}}
+    for name, field in QUERIES:
+        q = f"{field}='{cosmos_address}'"
+        prev = totals.get(name)
+        txs, i = _search(chain, q, known if prev is not None else set(), pages)
         info["pages"] += i["pages"]
+        info["asks"] += i["asks"]
+        if i["met_known"] and i["total"] is not None and prev + len(txs) < i["total"]:
+            txs, i = _search(chain, q, set(), pages)          # older entries were missed
+            info["pages"] += i["pages"]
+            info["asks"] += i["asks"]
         info["cut"] = info["cut"] or i["cut"]
+        info["totals"][name] = None if (i["cut"] or i["short"]) else i["total"]
         for t in txs:
             merged.setdefault(t.get("txhash"), t)
     rows = sorted(merged.values(), key=lambda t: int(t.get("height") or 0), reverse=True)
@@ -218,54 +279,40 @@ def _rpc(chain: str, method: str, params: Dict) -> Dict:
 def block_search(chain: str, query: str, stop_height: int = 0,
                  pages: int = BLOCK_PAGES) -> Tuple[List[Dict], Dict]:
     """Blocks whose finalize events match `query`, newest first: [{height, time}],
-    stopping at a block not above `stop_height` (an earlier read has the rest), at the
-    last page, or after `pages` pages (info cut)."""
-    out: List[Dict] = []
-    info = {"pages": 0, "total": None, "cut": False}
-    page = 1
-    while True:
+    stopping at a block not above `stop_height`, at the largest total, or after `pages`
+    pages (info cut); see `_paged` for the differing nodes."""
+    def ask(page, per_page):
         res = _rpc(chain, "block_search", {"query": f'"{query}"', "page": page,
-                                           "per_page": BLOCK_PAGE, "order_by": '"desc"'})
-        info["pages"] += 1
-        try:
-            info["total"] = int(res.get("total_count") or 0)
-        except (TypeError, ValueError):
-            info["total"] = None
-        got = [b for b in (res.get("blocks") or []) if isinstance(b, dict)]
-        met = False
-        for b in got:
-            head = (b.get("block") or {}).get("header") or {}
-            try:
-                height = int(head.get("height") or 0)
-            except (TypeError, ValueError):
-                continue
-            if height <= stop_height:
-                met = True
-                break
-            out.append({"height": height, "time": str(head.get("time") or "")[:40]})
-        if met or len(got) < BLOCK_PAGE:
+                                           "per_page": per_page, "order_by": '"desc"'})
+        out = []
+        for b in res.get("blocks") or []:
+            head = ((b or {}).get("block") or {}).get("header") or {} if isinstance(b, dict) else {}
+            h = _int(head.get("height"))
+            if h:
+                out.append({"height": h, "time": str(head.get("time") or "")[:40]})
+        return out, _int(res.get("total_count"))
+    got, info = _paged(ask, BLOCK_PAGE, pages)
+    out = []
+    for b in got:
+        if b["height"] <= stop_height:
             break
-        if info["total"] is not None and page * BLOCK_PAGE >= info["total"]:
-            break
-        if info["pages"] >= pages:
-            info["cut"] = True
-            break
-        page += 1
+        out.append(b)
     return out, info
 
 
 def account_blocks(chain: str, cosmos_address: str, stop_height: int = 0,
                    pages: int = BLOCK_PAGES) -> Tuple[List[Dict], Dict]:
     """Blocks whose end events transfer coins to or from the account, merged, newest
-    first, above `stop_height`. info: pages, cut. The reader searches in full each
-    time (stop_height 0): the host's nodes index different depths, so one answer can
-    lack old blocks another has (decision 4)."""
+    first, above `stop_height`. info: pages, asks, cut (a search stopped at its page cap
+    or ended short of its total). The reader searches in full on every read (stop_height
+    0) (decision 4)."""
     merged: Dict[int, Dict] = {}
-    info = {"pages": 0, "cut": False}
+    info = {"pages": 0, "asks": 0, "cut": False}
     for q in (f"transfer.recipient='{cosmos_address}'", f"transfer.sender='{cosmos_address}'"):
         got, i = block_search(chain, q, stop_height, pages)
         info["pages"] += i["pages"]
-        info["cut"] = info["cut"] or i["cut"]
+        info["asks"] += i["asks"]
+        info["cut"] = info["cut"] or i["cut"] or i["short"]
         for b in got:
             merged.setdefault(b["height"], b)
     return sorted(merged.values(), key=lambda b: b["height"], reverse=True), info

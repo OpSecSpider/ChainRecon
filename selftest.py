@@ -50,7 +50,7 @@ try:
     # section 301 tests the real reader through a stubbed HTTP layer
     from chainrecon.fetchers import cosmos as _cos_guard
     COSMOS_REAL = _cos_guard.account_txs
-    _cos_guard.account_txs = lambda chain, addr, known=None, pages=10: ([], {"pages": 0, "cut": False})
+    _cos_guard.account_txs = lambda chain, addr, known=None, pages=10, totals=None: ([], {"pages": 0, "cut": False})
     # block events (add-xrpl-evm-block-payouts) likewise: no blocks unless a section stubs its own
     BLOCKS_REAL, BLOCK_EVENTS_REAL = _cos_guard.account_blocks, _cos_guard.block_events
     _cos_guard.account_blocks = lambda chain, addr, stop_height=0, pages=5: ([], {"pages": 0, "cut": False})
@@ -19413,47 +19413,89 @@ check("an account's ethm1 spelling decodes back to its 0x address; another prefi
       and addr301.bech32_decode("osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pm") is None)
 
 CALLS301, QUEUE301 = [], []
+SERVE301 = None   # a callable (url, params) → Resp301 answering by page and limit, else the queue
 def get301(url, params=None, timeout=None, **kw):
     CALLS301.append((url, dict(params or {})))
+    if SERVE301:
+        return SERVE301(url, dict(params or {}))
     return QUEUE301.pop(0) if QUEUE301 else Resp301({"tx_responses": [], "total": "0"})
 state301 = (http301.requests.get, http301.time.sleep, cfg301.CACHE_DB, http301.FRESH)
 tmp301 = tempfile301.mkdtemp()
 http301.requests.get, http301.time.sleep = get301, (lambda s: None)
 try:
     cfg301.CACHE_DB = os301.path.join(tmp301, "cache.sqlite")
-    sent301 = json301.loads((F301 / "sent-ethm16tmy.json").read_text(encoding="utf-8"))
-    recv301 = json301.loads((F301 / "recv-ethm16tmy.json").read_text(encoding="utf-8"))
-    QUEUE301[:] = [Resp301(sent301), Resp301(recv301)]
+    sent301 = json301.loads((F301 / "sent-ethm16tmy.json").read_text(encoding="utf-8"))["tx_responses"]
+    recv301 = json301.loads((F301 / "recv-ethm16tmy.json").read_text(encoding="utf-8"))["tx_responses"]
+
+    def nodes301(full, short=None, order=None):
+        """A REST host over one or two nodes (newest first; `short` lists fewer, the
+        older end cut): page/limit slices with the node's total; `order` picks the node
+        per request (cycled), else always the full one."""
+        n = [0]
+        def serve(url, q):
+            which = (order[n[0] % len(order)] if order else "full"); n[0] += 1
+            src = full[q["query"]] if which == "full" else short[q["query"]]
+            lim, pg = int(q["limit"]), int(q["page"])
+            return Resp301({"tx_responses": src[(pg - 1) * lim: pg * lim], "total": str(len(src))})
+        return serve
+    QS301 = (f"message.sender='{ME301}'", f"transfer.recipient='{ME301}'")
+    SERVE301 = nodes301({QS301[0]: sent301, QS301[1]: recv301})
     txs301, info301 = COSMOS_REAL("xrplevm", ME301)
     urls301 = {u for u, _ in CALLS301}
-    check("two queries: sent by the account and coins received by it, newest first, 100 a page, no key",
+    check("two queries: sent by the account and coins received by it, newest first, no key; a one-entry probe "
+          "asked 4 times while totals agree, then 100 a page",
           urls301 == {"https://cosmos-api.xrplevm.org/cosmos/tx/v1beta1/txs"}
-          and [q["query"] for _, q in CALLS301] == [f"message.sender='{ME301}'", f"transfer.recipient='{ME301}'"]
-          and all(q["limit"] == 100 and q["page"] == 1 and q["order_by"] == "ORDER_BY_DESC" for _, q in CALLS301)
+          and [q["query"] for _, q in CALLS301] == [QS301[0]] * 5 + [QS301[1]] * 5
+          and [q["limit"] for _, q in CALLS301] == [1, 1, 1, 1, 100] * 2
+          and all(q["order_by"] == "ORDER_BY_DESC" for _, q in CALLS301)
           and not any("key" in k.lower() for _, q in CALLS301 for k in q), repr(CALLS301))
-    check("both answers merged by hash, newest first (the two IBC transfers and the two EVM mints)",
+    check("both answers merged by hash, newest first (the two IBC transfers and the two EVM mints); totals kept",
           len(txs301) == 4 and [int(t["height"]) for t in txs301] == sorted((int(t["height"]) for t in txs301), reverse=True)
-          and info301 == {"pages": 2, "cut": False}, repr(info301))
+          and info301["pages"] == 2 and not info301["cut"]
+          and info301["totals"] == {"sent": len(sent301), "recv": len(recv301)}, repr(info301))
 
-    def page301(n, start):
-        return {"tx_responses": [{"txhash": f"{start + i:064X}", "height": str(10_000 - start - i)} for i in range(n)],
-                "total": "250"}
+    def many301(n, start=0):
+        return [{"txhash": f"{start + i:064X}", "height": str(10_000 - start - i)} for i in range(n)]
+    big301 = many301(250)
     CALLS301.clear()
-    QUEUE301[:] = [Resp301(page301(100, 0)), Resp301(page301(100, 100)), Resp301(page301(50, 200)),
-                   Resp301({"tx_responses": [], "total": "0"})]
+    SERVE301 = nodes301({QS301[0]: big301, QS301[1]: []})
     txs301, info301 = COSMOS_REAL("xrplevm", ME301)
-    check("pages follow `page` until the answer's total; the second query is asked too",
-          len(txs301) == 250 and [q["page"] for _, q in CALLS301] == [1, 2, 3, 1] and not info301["cut"],
+    check("pages follow `page` until the total; the second query is asked too",
+          len(txs301) == 250 and [q["page"] for _, q in CALLS301 if q["limit"] == 100] == [1, 2, 3, 1]
+          and info301["totals"] == {"sent": 250, "recv": 0}, repr([q["page"] for _, q in CALLS301]))
+    CALLS301.clear()
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301, known={f"{150:064X}"}, totals={"sent": 100, "recv": 0})
+    check("an incremental read stops at a hash already stored when the stored total plus the new ones reach the total",
+          len(txs301) == 150 and [q["page"] for _, q in CALLS301 if q["limit"] == 100] == [1, 2, 1],
           repr([q["page"] for _, q in CALLS301]))
     CALLS301.clear()
-    QUEUE301[:] = [Resp301(page301(100, 0)), Resp301(page301(100, 100)), Resp301({"tx_responses": [], "total": "0"})]
-    txs301, info301 = COSMOS_REAL("xrplevm", ME301, known={f"{150:064X}"})
-    check("an incremental read stops at a hash already stored",
-          len(txs301) == 150 and [q["page"] for _, q in CALLS301] == [1, 2, 1], repr([q["page"] for _, q in CALLS301]))
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301, known={f"{150:064X}"}, totals={"sent": 42, "recv": 0})
+    check("… but reads the query in full when they fall short (an earlier read met the shorter node)",
+          len(txs301) == 250 and [q["page"] for _, q in CALLS301 if q["limit"] == 100] == [1, 2, 1, 2, 3, 1],
+          repr([q["page"] for _, q in CALLS301]))
     CALLS301.clear()
-    QUEUE301[:] = [Resp301(page301(100, 0)), Resp301(page301(100, 100)), Resp301({"tx_responses": [], "total": "0"})]
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301, known={f"{150:064X}"})
+    check("… and in full when no total is stored (a read before this rule)", len(txs301) == 250, len(txs301))
+    CALLS301.clear()
     txs301, info301 = COSMOS_REAL("xrplevm", ME301, pages=2)
-    check("the page cap cuts the read and says so", len(txs301) == 200 and info301["cut"], repr(info301))
+    check("the page cap cuts the read and says so; no total is kept for the cut query",
+          len(txs301) == 200 and info301["cut"] and info301["totals"]["sent"] is None, repr(info301))
+
+    # two nodes: the shorter lists the newest 150 only (2026-12-04: 42 of 55 for a real account)
+    CALLS301.clear()
+    SERVE301 = nodes301({QS301[0]: big301, QS301[1]: []}, {QS301[0]: big301[:150], QS301[1]: []},
+                        order=["short", "full"])
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301)
+    check("two nodes behind the host: the probe stops when totals differ, the largest total is kept, and a page "
+          "the shorter node ends early is asked again",
+          len(txs301) == 250 and info301["totals"]["sent"] == 250 and not info301["cut"], repr(info301))
+    CALLS301.clear()
+    SERVE301 = nodes301({QS301[0]: big301, QS301[1]: []}, {QS301[0]: big301[:150], QS301[1]: []},
+                        order=["short"])
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301)
+    check("only the shorter node answering: its 150 are read and its total kept (the next read adds the rest)",
+          len(txs301) == 150 and info301["totals"]["sent"] == 150, repr(info301))
+    SERVE301 = None
 
     CALLS301.clear()
     QUEUE301[:] = [Resp301({"code": 13, "message": "query cannot be empty", "details": []}, code=500)]
@@ -19643,7 +19685,7 @@ RECV303 = fx302("recv-ethm16tmy.json")["tx_responses"]
 ASKED303 = []
 
 
-def acct303(chain, addr, known=None, pages=10):
+def acct303(chain, addr, known=None, pages=10, totals=None):
     ASKED303.append((addr, set(known or ())))
     txs = [t for t in SENT303 + RECV303 if t["txhash"] not in (known or set())]
     return txs, {"pages": 2, "cut": False}
@@ -19710,7 +19752,7 @@ try:
     check("a failed read keeps the stored rows and says why, naming the host",
           len(got303) == 4 and st303["state"] == "failed"
           and "cosmos-api.xrplevm.org" in ibc303.status_note(ME303, "xrplevm"), repr(st303))
-    cos301.account_txs = lambda chain, addr, known=None, pages=10: ([], {"pages": 10, "cut": True})
+    cos301.account_txs = lambda chain, addr, known=None, pages=10, totals=None: ([], {"pages": 10, "cut": True})
     ibc303._STATUS.clear()
     ibc303.read(ME303, "xrplevm")
     check("a capped read says older Cosmos-side moves were not read", "not read (cap" in ibc303.status_note(ME303, "xrplevm"))
@@ -19929,31 +19971,53 @@ tmp306 = tempfile301.mkdtemp()
 http301.requests.get, http301.time.sleep = get301, (lambda s: None)
 try:
     cfg301.CACHE_DB = os301.path.join(tmp306, "cache.sqlite")
-    QUEUE301[:] = [Resp301(srch306), Resp301({"jsonrpc": "2.0", "id": -1, "result": {"blocks": [], "total_count": "0"}})]
+    ALL306 = srch306["result"]["blocks"]
+    SHORT306 = [x for x in ALL306 if int(x["block"]["header"]["height"]) >= 3277622]
+    QR306, QS306 = f"transfer.recipient='{E306}'", f"transfer.sender='{E306}'"
+
+    def rpc306(full, short=None, order=None):
+        n = [0]
+        def serve(url, q):
+            which = (order[n[0] % len(order)] if order else "full"); n[0] += 1
+            src = (full if which == "full" else short).get(q["query"].strip('"'), [])
+            pp, pg = int(q["per_page"]), int(q["page"])
+            return Resp301({"jsonrpc": "2.0", "id": -1,
+                            "result": {"blocks": src[(pg - 1) * pp: pg * pp], "total_count": str(len(src))}})
+        return serve
+    SERVE301 = rpc306({QR306: ALL306})
     blocks306, info306 = BLOCKS_REAL("xrplevm", E306)
-    check("two block searches: transfers to and from the account, newest first, 100 a page, no key",
+    check("two block searches: transfers to and from the account, newest first, a probe asked 4 times while totals agree, then 100 a page, no key",
           {u for u, _ in CALLS301} == {"https://cosmos-rpc.xrplevm.org/block_search"}
-          and [q["query"] for _, q in CALLS301] == ['"' + f"transfer.recipient='{E306}'" + '"', '"' + f"transfer.sender='{E306}'" + '"']
-          and all(q["per_page"] == 100 and q["order_by"] == '"desc"' and q["page"] == 1 for _, q in CALLS301)
+          and [q["query"] for _, q in CALLS301] == ['"' + QR306 + '"'] * 5 + ['"' + QS306 + '"'] * 5
+          and [q["per_page"] for _, q in CALLS301] == [1, 1, 1, 1, 100] * 2
+          and all(q["order_by"] == '"desc"' for _, q in CALLS301)
           and not any("key" in k.lower() for _, q in CALLS301 for k in q), repr(CALLS301))
     check("38 blocks found (2026-12-04), newest first, with their time",
           len(blocks306) == 38 and blocks306[0] == {"height": 8796368, "time": "2026-11-27T08:59:20.575713035Z"}
           and [b["height"] for b in blocks306] == sorted((b["height"] for b in blocks306), reverse=True)
-          and info306 == {"pages": 2, "cut": False}, repr(info306))
+          and info306["pages"] == 2 and not info306["cut"], repr(info306))
     CALLS301.clear()
-    QUEUE301[:] = [Resp301(srch306), Resp301({"jsonrpc": "2.0", "id": -1, "result": {"blocks": [], "total_count": "0"}})]
+    SERVE301 = rpc306({QR306: ALL306}, {QR306: SHORT306}, order=["short", "full"])
+    blocks306, info306 = BLOCKS_REAL("xrplevm", E306)
+    check("the shorter node's 27 blocks and the other's 38: the larger total wins, the short page is asked again",
+          len(SHORT306) == 27 and len(blocks306) == 38 and min(b["height"] for b in blocks306) == 1589172
+          and not info306["cut"], repr(info306))
+    CALLS301.clear()
+    SERVE301 = rpc306({QR306: ALL306}, {QR306: SHORT306}, order=["short", "short", "full", "short"])
+    blocks306, info306 = BLOCKS_REAL("xrplevm", E306)
+    check("… also when the full node answers only the third probe", len(blocks306) == 38, repr(info306))
+    CALLS301.clear()
+    SERVE301 = rpc306({QR306: ALL306})
     blocks306, _ = BLOCKS_REAL("xrplevm", E306, stop_height=6359612)
-    check("a later read stops at the highest block already searched",
+    check("a stop height keeps only blocks above it",
           [b["height"] for b in blocks306][:3] == [8796368, 8366307, 7810357] and min(b["height"] for b in blocks306) > 6359612,
           repr([b["height"] for b in blocks306]))
-
-    def page306(n, top):
-        return {"jsonrpc": "2.0", "id": -1, "result": {"total_count": "700", "blocks": [
-            {"block": {"header": {"height": str(top - i), "time": "2026-01-01T00:00:00Z"}}} for i in range(n)]}}
+    many306 = [{"block": {"header": {"height": str(9000 - i), "time": "2026-01-01T00:00:00Z"}}} for i in range(700)]
     CALLS301.clear()
-    QUEUE301[:] = [Resp301(page306(100, 9000)), Resp301(page306(100, 8900)), Resp301({"jsonrpc": "2.0", "id": -1, "result": {"blocks": [], "total_count": "0"}})]
+    SERVE301 = rpc306({QR306: many306})
     blocks306, info306 = BLOCKS_REAL("xrplevm", E306, pages=2)
     check("the page cap cuts the search and says so", len(blocks306) == 200 and info306["cut"], repr(info306))
+    SERVE301 = None
 
     CALLS301.clear()
     QUEUE301[:] = [Resp301(res306[8796368])]
@@ -20119,7 +20183,8 @@ try:
               c307.execute("SELECT COUNT(*) FROM cosmos_txs").fetchone()[0], c307.execute("SELECT COUNT(*) FROM fetched").fetchone()[0],
               c307.execute("SELECT COUNT(*) FROM cosmos_blocks").fetchone()[0])
     c307.close()
-    check("v27 → v28: block tables added, every stored row kept", got307 == (28, 1, 1, 1, 0), repr(got307))
+    check("v27 → v28: block tables added, every stored row kept, XRPL EVM fetch records dropped so the next read takes the block events in",
+          got307 == (28, 1, 1, 0, 0), repr(got307))
 finally:
     (store307.DB_PATH, ch307.USE_STORE, ch307.OFFLINE, cos301.account_blocks, cos301.block_events, cos301.MAX_BLOCKS) = real307
     ibc306._STATUS.clear()
@@ -20167,9 +20232,14 @@ try:
     store303.cosmos_block_read_put("xrplevm", ME306, "cut", {"new": 100, "left": 7, "unavailable": 2, "search_cut": False})
     ibc302._STATUS.clear()
     n308 = ibc306.status_note(ME306, "xrplevm")
-    check("block read cut: the note names the unread blocks and why, and keeps the pending count",
-          n308.startswith("9 block(s) with payouts without a transaction not read yet (7 over the cap of 100 blocks a command; "
-                          "2 not held by the node that answered); run again to read them") and "settle outside" in n308, n308)
+    check("block read cut: the note names the unread blocks and why; the pending count is not repeated",
+          n308 == "9 block(s) with payouts without a transaction not read yet (7 over the cap of 100 blocks a command; "
+                  "2 not held by the node that answered); run again to read them", n308)
+    store303.cosmos_block_read_put("xrplevm", ME306, "cut", {"new": 0, "left": 0, "unavailable": 0, "search_cut": True})
+    ibc302._STATUS.clear()
+    n308 = ibc306.status_note(ME306, "xrplevm")
+    check("… a short search alone says so", n308 == "payouts without a transaction partly read (block search incomplete: "
+          "page cap, or the RPC's node answered short); run again to read them", n308)
     ibc302._STATUS.clear()
     store303.cosmos_block_read_put("xrplevm", ME306, "read", {})
     check("block read done: no note even with a pending deposit stored", ibc306.status_note(ME306, "xrplevm") is None

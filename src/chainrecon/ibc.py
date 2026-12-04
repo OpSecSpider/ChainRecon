@@ -461,12 +461,12 @@ def status(address: str, chain: str) -> Optional[Dict]:
 
 def open_pending(st: Optional[Dict]) -> int:
     """Moves that settle without a transaction and are not shown as rows: none when the
-    block events were read, since those payouts are rows then (add-xrpl-evm-block-payouts
-    decision 5)."""
+    block events were read, since those payouts are rows then, nor when they were partly
+    read, which the block note says (add-xrpl-evm-block-payouts decision 5)."""
     if not st:
         return 0
-    if ((st.get("blocks") or {}).get("state")) == "read":
-        return 0
+    if ((st.get("blocks") or {}).get("state")) in ("read", "cut"):
+        return 0        # read, or partly read and said so by the block note
     return int(st.get("pending") or 0)
 
 
@@ -555,8 +555,15 @@ def read(address: str, chain: str) -> Tuple[List[Dict], Dict]:
         _STATUS[(chain, me)] = st
         return _flat(stored + blocks), st
     try:
+        prev = {}
+        if chains.USE_STORE:
+            try:
+                prev = (store.cosmos_read_get(chain, me) or {}).get("totals") or {}
+            except Exception:
+                prev = {}
         txs, info = cosmos.account_txs(chain, addresses.cosmos_address(me, cfg["hrp"]),
-                                       known={i["hash"] for i in stored}, pages=cosmos.MAX_PAGES)
+                                       known={i["hash"] for i in stored}, pages=cosmos.MAX_PAGES,
+                                       totals=prev if isinstance(prev, dict) else {})
     except cosmos.CosmosError as e:
         st = {"state": "failed", "error": str(e)[:300], "pending": pending, "pending_value": pending_value,
               "stored": len(stored), "blocks": bst}
@@ -586,7 +593,7 @@ def read(address: str, chain: str) -> Tuple[List[Dict], Dict]:
         try:
             store.cosmos_put(chain, me, new)
             store.cosmos_read_put(chain, me, state, {"pending": pending, "pending_value": pending_value,
-                                                     "pages": st["pages"]})
+                                                     "pages": st["pages"], "totals": info.get("totals") or {}})
         except Exception:
             pass
     seen = {i["hash"] for i in new}
@@ -631,7 +638,7 @@ def status_note(address: str, chain: str) -> Optional[str]:
         if b.get("unavailable"):
             why.append(f"{b['unavailable']} not held by the node that answered")
         if b.get("search_cut"):
-            why.append("block search stopped at its page cap")
+            why.append("block search incomplete: page cap, or the RPC's node answered short")
         parts.append((f"{n} block(s) with payouts without a transaction not read yet" if n
                       else "payouts without a transaction partly read")
                      + (f" ({'; '.join(why)})" if why else "") + "; run again to read them")

@@ -15,14 +15,15 @@ Checked live on 2026-12-04:
 
 - **Payouts without a transaction become rows.** For an XRPL EVM address ChainRecon also asks the CometBFT RPC for blocks whose end events transfer coins to or from its `ethm1…` spelling, reads those blocks' events, and turns each `transfer` touching the account in XRP (or a known IBC denom) into a Cosmos-side row. The kind comes from the module account on the other end, as for message rows: `gov-deposit` (refund), `stake` (matured undelegation), `reward` (distribution, community-pool spend). Other payers give a plain row. `poa` moves are dropped.
 - **The note shrinks to what is still unread.** When the block events were read, the "settle outside transactions" note is not given. When the RPC failed or the read was cut, the note stays as today and says why.
-- **Stored and read incrementally.** Block payouts are kept per address. A later run reads only blocks newer than the highest one stored, and `--offline` uses the store.
+- **Stored and read incrementally.** Block payouts are kept per address. A later run searches again (the RPC's nodes answer differently) and reads only blocks not stored; `--offline` uses the store.
+- **Both hosts' answers merged across their nodes (found in the live check).** cosmos-api.xrplevm.org and cosmos-rpc.xrplevm.org each answer from two nodes, one of which lacks entries older than about height 3.2M (55 or 42 transactions, 38 or 27 blocks for the same account). Searches now learn the largest total first and ask short pages again, and a stored Cosmos-side read that fell short is read again in full.
 - **New host:** cosmos-rpc.xrplevm.org (keyless, only the `ethm1…` spelling and block heights are sent).
 
 Not in scope: burned deposits (nothing reaches the account); unclaimed rewards; other Cosmos chains; any block event that does not move coins to or from the account.
 
 Affected: `verify`, `trace`, `profile`, `export`, step trace on `xrplevm` (new rows, note text). No other chain changes.
 
-**One new network host, no API key, no new dependency.** Store version +1 (two new tables, nothing deleted).
+**One new network host, no API key, no new dependency.** Store version +1 (two new tables; XRPL EVM fetch records dropped so stored addresses are read again, rows kept).
 
 ## Capabilities
 
@@ -32,4 +33,4 @@ Affected: `verify`, `trace`, `profile`, `export`, step trace on `xrplevm` (new r
 
 ## Impact
 
-`ibc.py` (block search, block events parse, note), `config.py` (RPC host), `store.py` (v28: `cosmos_blocks`, `cosmos_block_reads`), `verify.py`, `steptrace.py` (block link), `web/index.html` (block link), `tools/fixtures/cosmos/` (recorded block answers), `selftest.py`, `README.md`, `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md`.
+`ibc.py` (block search, block events parse, note), `fetchers/cosmos.py` (paged searches over differing nodes), `config.py` (RPC host), `store.py` (v28: `cosmos_blocks`, `cosmos_block_reads`), `verify.py`, `steptrace.py` (block link), `web/index.html` (block link), `tools/fixtures/cosmos/` (recorded block answers), `selftest.py`, `README.md`, `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md`.
