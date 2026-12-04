@@ -26,3 +26,6 @@ First live run after 2.1: 0x1552… stayed MISMATCH because its history was fres
 
 ## 3.2 done
 README: Cosmos-side section (block events, `block:` rows, caps, `--fresh`, two nodes), keys table and chains table name cosmos-rpc.xrplevm.org, limitations bullet, roadmap line now only Axelarscan. architecture.md: store v28, new block-payouts paragraph (`_paged`, totals), hosts table. ЛОКАЛЬНІ-ЗМІНИ.md: new section.
+
+## 3.3 done
+Selftest without keys 2668/0 (sections 301, 303, 305 adjusted; 306, 307, 308 new), `openspec validate add-xrpl-evm-block-payouts --strict` valid, specs 34/34. All tasks done, one commit each, nothing pushed. Next on the owner's word: archive (MODIFIED two requirements and ADDED one in `xrplevm-cosmos-side`, ADDED one in `network-access`), merge into main, push.

@@ -15,7 +15,7 @@
 
 - [x] 3.1 Live check: `verify 0x1552ff9a8b8edc6017c52cff94845e63e0f5bf39 --chain xrplevm` before and after; the refunds of 1000 and 500 XRP are rows and the pending note is gone. `verify` on 0xD255…f3af and 0xD2F6…0e14 still CONSISTENT. Verify: numbers in HANDOFF.md.
 - [x] 3.2 Docs: `README.md` (Cosmos-side section, roadmap line), `openspec/docs/architecture.md` (host, store v28), `ЛОКАЛЬНІ-ЗМІНИ.md`. Verify: host, limits and what stays unread named.
-- [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-xrpl-evm-block-payouts --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-xrpl-evm-block-payouts --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
