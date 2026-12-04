@@ -51,6 +51,10 @@ try:
     from chainrecon.fetchers import cosmos as _cos_guard
     COSMOS_REAL = _cos_guard.account_txs
     _cos_guard.account_txs = lambda chain, addr, known=None, pages=10: ([], {"pages": 0, "cut": False})
+    # block events (add-xrpl-evm-block-payouts) likewise: no blocks unless a section stubs its own
+    BLOCKS_REAL, BLOCK_EVENTS_REAL = _cos_guard.account_blocks, _cos_guard.block_events
+    _cos_guard.account_blocks = lambda chain, addr, stop_height=0, pages=5: ([], {"pages": 0, "cut": False})
+    _cos_guard.block_events = lambda chain, height: []
 except Exception as e:  # pragma: no cover
     print(f"  FAIL  import error: {type(e).__name__}: {e}")
     import traceback
@@ -19906,6 +19910,111 @@ finally:
     (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance) = real305
     ibc302._STATUS.clear()
     labels304._KNOWN = {}
+
+section("306. XRPL EVM block events: CometBFT RPC search, block results, end-block rows (add-xrpl-evm-block-payouts 1.1)")
+import json as json306
+from chainrecon import ibc as ibc306
+ME306 = "0x1552ff9a8b8edc6017c52cff94845e63e0f5bf39"
+E306 = "ethm1z4f0lx5t3mwxq9799nlefpz7v0s0t0eed7w3w8"
+GOV306 = "ethm10d07y265gmmuvt4z0w9aw880jnsr700jpva843"
+check("block events are read from cosmos-rpc.xrplevm.org (chain-registry RPC), keyless",
+      cfg301.KEYLESS_EVM_APIS["xrplevm"]["cosmos"]["rpc"] == "https://cosmos-rpc.xrplevm.org"
+      and cos301.rpc_url("xrplevm") == "https://cosmos-rpc.xrplevm.org" and cos301.rpc_url("eth") is None)
+check("the proposer's ethm1 spelling is its 0x address", addr301.evm_from_cosmos(E306) == ME306)
+res306 = {h: json306.loads((F301 / f"block-results-{h}.json").read_text(encoding="utf-8")) for h in (8796368, 3611758)}
+srch306 = json306.loads((F301 / "block-search-ethm1z4f0.json").read_text(encoding="utf-8"))
+CALLS301.clear()
+state306 = (http301.requests.get, http301.time.sleep, cfg301.CACHE_DB)
+tmp306 = tempfile301.mkdtemp()
+http301.requests.get, http301.time.sleep = get301, (lambda s: None)
+try:
+    cfg301.CACHE_DB = os301.path.join(tmp306, "cache.sqlite")
+    QUEUE301[:] = [Resp301(srch306), Resp301({"jsonrpc": "2.0", "id": -1, "result": {"blocks": [], "total_count": "0"}})]
+    blocks306, info306 = BLOCKS_REAL("xrplevm", E306)
+    check("two block searches: transfers to and from the account, newest first, 100 a page, no key",
+          {u for u, _ in CALLS301} == {"https://cosmos-rpc.xrplevm.org/block_search"}
+          and [q["query"] for _, q in CALLS301] == ['"' + f"transfer.recipient='{E306}'" + '"', '"' + f"transfer.sender='{E306}'" + '"']
+          and all(q["per_page"] == 100 and q["order_by"] == '"desc"' and q["page"] == 1 for _, q in CALLS301)
+          and not any("key" in k.lower() for _, q in CALLS301 for k in q), repr(CALLS301))
+    check("38 blocks found (2026-12-04), newest first, with their time",
+          len(blocks306) == 38 and blocks306[0] == {"height": 8796368, "time": "2026-11-27T08:59:20.575713035Z"}
+          and [b["height"] for b in blocks306] == sorted((b["height"] for b in blocks306), reverse=True)
+          and info306 == {"pages": 2, "cut": False}, repr(info306))
+    CALLS301.clear()
+    QUEUE301[:] = [Resp301(srch306), Resp301({"jsonrpc": "2.0", "id": -1, "result": {"blocks": [], "total_count": "0"}})]
+    blocks306, _ = BLOCKS_REAL("xrplevm", E306, stop_height=6359612)
+    check("a later read stops at the highest block already searched",
+          [b["height"] for b in blocks306][:3] == [8796368, 8366307, 7810357] and min(b["height"] for b in blocks306) > 6359612,
+          repr([b["height"] for b in blocks306]))
+
+    def page306(n, top):
+        return {"jsonrpc": "2.0", "id": -1, "result": {"total_count": "700", "blocks": [
+            {"block": {"header": {"height": str(top - i), "time": "2026-01-01T00:00:00Z"}}} for i in range(n)]}}
+    CALLS301.clear()
+    QUEUE301[:] = [Resp301(page306(100, 9000)), Resp301(page306(100, 8900)), Resp301({"jsonrpc": "2.0", "id": -1, "result": {"blocks": [], "total_count": "0"}})]
+    blocks306, info306 = BLOCKS_REAL("xrplevm", E306, pages=2)
+    check("the page cap cuts the search and says so", len(blocks306) == 200 and info306["cut"], repr(info306))
+
+    CALLS301.clear()
+    QUEUE301[:] = [Resp301(res306[8796368])]
+    ev306 = BLOCK_EVENTS_REAL("xrplevm", 8796368)
+    check("block_results asked by height; its finalize events returned",
+          CALLS301 == [("https://cosmos-rpc.xrplevm.org/block_results", {"height": 8796368})]
+          and any(e.get("type") == "active_proposal" for e in ev306), repr(CALLS301))
+    gone306 = {"jsonrpc": "2.0", "id": -1, "error": {"code": -32603, "message": "Internal error",
+               "data": "height 1589172 is not available, lowest height is 3199201"}}
+    CALLS301.clear()
+    QUEUE301[:] = [Resp301(gone306, code=500), Resp301(res306[8796368])]
+    check("a block one node no longer holds is asked again (another node behind the host may have it)",
+          len(BLOCK_EVENTS_REAL("xrplevm", 1589172)) == len(ev306) and len(CALLS301) == 2)
+    QUEUE301[:] = [Resp301(gone306, code=500)] * 3
+    try:
+        BLOCK_EVENTS_REAL("xrplevm", 1589172)
+        err306 = None
+    except cos301.BlockUnavailable as e:
+        err306 = str(e)
+    check("… three times; then BlockUnavailable naming the host and the lowest height",
+          err306 and "cosmos-rpc.xrplevm.org" in err306 and "lowest height is 3199201" in err306, repr(err306))
+    QUEUE301[:] = [Resp301({"jsonrpc": "2.0", "id": -1, "error": {"code": -32603, "message": "Internal error",
+                    "data": "offset 4: got tag"}}, code=500)]
+    try:
+        BLOCK_EVENTS_REAL("xrplevm", 5)
+        err306 = None
+    except cos301.BlockUnavailable:
+        err306 = "unavailable"
+    except cos301.CosmosError as e:
+        err306 = str(e)
+    check("another RPC error is a CosmosError naming the host and HTTP 500, never an empty block",
+          err306 and "cosmos-rpc.xrplevm.org answered HTTP 500" in err306, repr(err306))
+    QUEUE301[:] = [Resp301({"jsonrpc": "2.0", "id": -1})]
+    try:
+        cos301.block_search("xrplevm", "x")
+        err306 = None
+    except cos301.CosmosError as e:
+        err306 = str(e)
+    check("an answer without a result is an error", err306 and "without a result" in err306, repr(err306))
+finally:
+    http301.requests.get, http301.time.sleep, cfg301.CACHE_DB = state306
+
+ev306 = res306[8796368]["result"]["finalize_block_events"]
+p306 = ibc306.parse_block(ev306, 8796368, "2026-11-27T08:59:20.575713035Z", ME306, "xrplevm")
+check("block 8796368: one 1000 XRP refund from the governance module, kind gov-deposit, hash block:8796368",
+      [(r["from"], r["to"], r["value"], r.get("kind"), r["hash"], r["block"]) for r in p306["rows"]]
+      == [(addr301.evm_from_cosmos(GOV306), ME306, 1000.0, "gov-deposit", "block:8796368", 8796368)]
+      and p306["ts"] == 1795769960 and ibc306.GOV == addr301.evm_from_cosmos(GOV306), repr(p306["rows"]))
+p306 = ibc306.parse_block(res306[3611758]["result"]["finalize_block_events"], 3611758, "", "0xd255ffeb30202a0049d65ef4783c64675b65f3af", "xrplevm")
+check("block 3611758: the validator's 1000000 poa is not money, no row", p306["rows"] == [], repr(p306["rows"]))
+twice306 = [{"type": "transfer", "attributes": [{"key": "recipient", "value": E306}, {"key": "sender", "value": GOV306},
+             {"key": "amount", "value": "500000000000000000000axrp"}, {"key": "mode", "value": "EndBlock"}]}] * 2
+p306 = ibc306.parse_block(twice306 + [{"type": "transfer", "attributes": [
+    {"key": "recipient", "value": E306}, {"key": "sender", "value": "ethm1y69ary732dmngmj2g2e8m2ssedugya4mvh4nlx"},
+    {"key": "amount", "value": "7axrp"}]}], 9, "", ME306, "xrplevm")
+check("the same refund twice in one block stays two rows (block:9, block:9#2); another payer is a plain row",
+      [r["hash"] for r in p306["rows"]] == ["block:9", "block:9#2", "block:9"]
+      and p306["rows"][2].get("kind") is None and p306["rows"][2]["from"] == addr301.evm_from_cosmos("ethm1y69ary732dmngmj2g2e8m2ssedugya4mvh4nlx"))
+check("block hashes recognised; Cosmos tx hashes and EVM hashes are not block hashes",
+      ibc306.is_block_hash("block:9#2") and ibc306.block_height("block:9#2") == 9
+      and not ibc306.is_block_hash("3C6F" * 16) and not ibc306.is_block_hash("block:x") and not ibc306.is_block_hash("0xab"))
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

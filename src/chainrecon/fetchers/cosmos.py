@@ -157,3 +157,135 @@ def denom_trace(chain: str, ibc_denom: str) -> Optional[Dict]:
         return None
     path = "/".join(f"{t.get('port_id')}/{t.get('channel_id')}" for t in d.get("trace") or [])
     return {"base": str(base)[:120], "path": path[:120]}
+
+
+# ---------------------------------------------------------------- block events (CometBFT RPC)
+# Coins paid without a transaction — a governance deposit refunded, a matured
+# undelegation, a community-pool spend — move only in a block's end events. The
+# chain's CometBFT RPC (`cosmos.rpc`, cosmos-rpc.xrplevm.org, keyless) indexes them:
+# `block_search` finds the blocks whose finalize events transfer coins to or from an
+# account, `block_results` gives those events (add-xrpl-evm-block-payouts). Sent: the
+# `ethm1…` address and block heights. Errors name the host and are never cached.
+
+BLOCK_PAGE = 100            # blocks per search page (the RPC's maximum)
+BLOCK_PAGES = 5             # per query, address and command (decision 1)
+MAX_BLOCKS = 100            # block_results per address and command (decision 2)
+
+
+class BlockUnavailable(CosmosError):
+    """The node no longer holds this block's results (pruned); asked again next run."""
+
+
+def rpc_url(chain: str) -> Optional[str]:
+    c = api(chain) or {}
+    return c.get("rpc", "").rstrip("/") or None
+
+
+def rpc_host(chain: str) -> str:
+    return urlparse(rpc_url(chain) or "").netloc
+
+
+def _rpc(chain: str, method: str, params: Dict) -> Dict:
+    """One CometBFT RPC GET (`/<method>?…`), the JSON-RPC `result`. An error answer
+    (HTTP 500 with {error: {data}}), a timeout or a body without `result` raises
+    CosmosError naming the host; "height N is not available" raises BlockUnavailable."""
+    h = rpc_host(chain)
+    http.MIN_INTERVAL.setdefault(h, INTERVAL)
+    try:
+        data = http.request_json(f"{rpc_url(chain)}/{method}", params, ttl=1, cache=False,
+                                 timeout=60, retries=2)
+    except http.RateLimited:
+        raise CosmosError(f"{h} rate limit reached; block events of {chain} could not be read now") from None
+    except requests.HTTPError as e:
+        code = e.response.status_code if e.response is not None else "?"
+        said = ""
+        try:
+            err = (e.response.json() or {}).get("error") or {}
+            said = str(err.get("data") or err.get("message") or "")[:160]
+        except (ValueError, AttributeError):
+            pass
+        if "is not available" in said:
+            raise BlockUnavailable(f"{h}: {said}") from None
+        raise CosmosError(f"{h} answered HTTP {code}" + (f": {said}" if said else "")) from None
+    except (requests.RequestException, ValueError) as e:
+        raise CosmosError(config.redact(f"{h} request failed: {type(e).__name__}")) from None
+    if not isinstance(data, dict) or not isinstance(data.get("result"), dict):
+        status = (data or {}).get("__status__", "?") if isinstance(data, dict) else "?"
+        raise CosmosError(f"{h} answered without a result (HTTP {status})")
+    return data["result"]
+
+
+def block_search(chain: str, query: str, stop_height: int = 0,
+                 pages: int = BLOCK_PAGES) -> Tuple[List[Dict], Dict]:
+    """Blocks whose finalize events match `query`, newest first: [{height, time}],
+    stopping at a block not above `stop_height` (an earlier read has the rest), at the
+    last page, or after `pages` pages (info cut)."""
+    out: List[Dict] = []
+    info = {"pages": 0, "total": None, "cut": False}
+    page = 1
+    while True:
+        res = _rpc(chain, "block_search", {"query": f'"{query}"', "page": page,
+                                           "per_page": BLOCK_PAGE, "order_by": '"desc"'})
+        info["pages"] += 1
+        try:
+            info["total"] = int(res.get("total_count") or 0)
+        except (TypeError, ValueError):
+            info["total"] = None
+        got = [b for b in (res.get("blocks") or []) if isinstance(b, dict)]
+        met = False
+        for b in got:
+            head = (b.get("block") or {}).get("header") or {}
+            try:
+                height = int(head.get("height") or 0)
+            except (TypeError, ValueError):
+                continue
+            if height <= stop_height:
+                met = True
+                break
+            out.append({"height": height, "time": str(head.get("time") or "")[:40]})
+        if met or len(got) < BLOCK_PAGE:
+            break
+        if info["total"] is not None and page * BLOCK_PAGE >= info["total"]:
+            break
+        if info["pages"] >= pages:
+            info["cut"] = True
+            break
+        page += 1
+    return out, info
+
+
+def account_blocks(chain: str, cosmos_address: str, stop_height: int = 0,
+                   pages: int = BLOCK_PAGES) -> Tuple[List[Dict], Dict]:
+    """Blocks whose end events transfer coins to or from the account, merged, newest
+    first, above `stop_height`. info: pages, cut. The reader searches in full each
+    time (stop_height 0): the host's nodes index different depths, so one answer can
+    lack old blocks another has (decision 4)."""
+    merged: Dict[int, Dict] = {}
+    info = {"pages": 0, "cut": False}
+    for q in (f"transfer.recipient='{cosmos_address}'", f"transfer.sender='{cosmos_address}'"):
+        got, i = block_search(chain, q, stop_height, pages)
+        info["pages"] += i["pages"]
+        info["cut"] = info["cut"] or i["cut"]
+        for b in got:
+            merged.setdefault(b["height"], b)
+    return sorted(merged.values(), key=lambda b: b["height"], reverse=True), info
+
+
+UNAVAILABLE_TRIES = 3       # the RPC balances over nodes that keep different history
+
+
+def block_events(chain: str, height: int) -> List[Dict]:
+    """The finalize (begin/end block) events of one block. The host balances over
+    nodes of different depth (2026-12-04: one keeps every block, one from 3199201),
+    so a block one node no longer holds is asked again, up to UNAVAILABLE_TRIES."""
+    for attempt in range(UNAVAILABLE_TRIES):
+        try:
+            res = _rpc(chain, "block_results", {"height": int(height)})
+            break
+        except BlockUnavailable:
+            if attempt == UNAVAILABLE_TRIES - 1:
+                raise
+    evs = res.get("finalize_block_events")
+    if evs is None:     # an older CometBFT spells them apart
+        evs = (res.get("begin_block_events") or []) + (res.get("end_block_events") or [])
+    return [e for e in evs if isinstance(e, dict)]

@@ -30,7 +30,7 @@ For an XRPL EVM address ChainRecon SHALL read the Cosmos transactions sent by or
 ## ADDED Requirements
 
 ### Requirement: Payouts without a transaction read from block events
-ChainRecon SHALL find the blocks whose end events transfer coins to or from an XRPL EVM address's `ethm1…` spelling, read those events, and add each transfer touching the account in a money denom as a Cosmos-side row, kind by the module account on the other end. It SHALL store what it read, read only newer blocks later, use the store under `--offline`, and read at most 100 blocks per address and command, saying when blocks were left unread.
+ChainRecon SHALL find the blocks whose end events transfer coins to or from an XRPL EVM address's `ethm1…` spelling, read those events, and add each transfer touching the account in a money denom as a Cosmos-side row, kind by the module account on the other end. It SHALL store what it read, read only blocks not read before, use the store under `--offline`, and read at most 100 blocks per address and command, saying when blocks were left unread.
 
 #### Scenario: Deposit refunds
 - **WHEN** the user runs `chainrecon verify 0x1552ff9a8b8edc6017c52cff94845e63e0f5bf39 --chain xrplevm`
@@ -42,7 +42,7 @@ ChainRecon SHALL find the blocks whose end events transfer coins to or from an X
 
 #### Scenario: Next run
 - **WHEN** the address's block events were read before and the user runs the command again
-- **THEN** only blocks newer than the highest one stored are read
+- **THEN** the search is asked again and only blocks not stored are read with `block_results`, so blocks one RPC node did not index are added when another node answers
 
 #### Scenario: Offline
 - **WHEN** the user runs the same command with `--offline`

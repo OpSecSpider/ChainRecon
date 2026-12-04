@@ -17,7 +17,11 @@ account (fetchers/cosmos.py) into rows of the same native history:
     to or from the module account, kind `reward` (distribution), `stake` (staking
     pools) or `gov-deposit` (governance); moves whose payout comes without a
     transaction (undelegations, governance deposits) are counted as `pending`
-    (add-xrpl-evm-staking-rows).
+    (add-xrpl-evm-staking-rows);
+  * a coin transfer in a block's end events (a deposit refund, a matured
+    undelegation, a community-pool spend) — a row of the same kinds, hash
+    `block:<height>`, read through the chain's CometBFT RPC; when those reads went
+    through, `pending` is no longer a note (add-xrpl-evm-block-payouts).
 
 Rows carry the Cosmos tx hash (upper-case hex, no 0x). The IBC details of each row
 (channel, counterparty chain, sequence) are kept per transaction in the store
@@ -354,6 +358,47 @@ def _staking(cfg: Dict, chain: str, info: Dict, me: str, action: str, evs: List[
                 if denom == cfg["denom"]:
                     info["pending"] += 1
                     info["pending_value"] += units / 10 ** cfg["decimals"]
+
+
+BLOCK_PREFIX = "block:"
+
+
+def is_block_hash(h: str) -> bool:
+    """A row paid in a block's end events, not by a transaction."""
+    return isinstance(h, str) and h.startswith(BLOCK_PREFIX) and h[len(BLOCK_PREFIX):].split("#")[0].isdigit()
+
+
+def block_height(h: str) -> Optional[int]:
+    return int(h[len(BLOCK_PREFIX):].split("#")[0]) if is_block_hash(h) else None
+
+
+def parse_block(events: List[Dict], height: int, time_text: str, me: str, chain: str) -> Dict:
+    """Rows of one block's finalize events for the account `me` (0x): each `transfer`
+    whose sender or recipient is the account, in money denoms, kind by the module
+    account on the other end (`MODULE_KINDS`; any other end is a plain row). Hash
+    `block:<height>`, a repeat of the same move in the block `block:<height>#n`
+    (add-xrpl-evm-block-payouts decisions 2, 3)."""
+    cfg = settings(chain)
+    hrp = cfg["hrp"]
+    me = me.lower()
+    info = {"hash": f"{BLOCK_PREFIX}{int(height)}", "height": int(height), "ts": _ts(time_text), "rows": []}
+    seen: Dict[Tuple, int] = {}
+    for e in events:
+        if not isinstance(e, dict) or e.get("type") != "transfer":
+            continue
+        a = _attrs(e)
+        frm, to = local(a.get("sender", ""), hrp), local(a.get("recipient", ""), hrp)
+        if me not in (frm, to) or not frm or not to or frm == to:
+            continue
+        kind = MODULE_KINDS.get(to if frm == me else frm)
+        for units, denom in _coins(a.get("amount", "")):
+            if not is_money(denom, cfg):
+                continue
+            key = (frm, to, units, denom)
+            n = seen[key] = seen.get(key, 0) + 1
+            tx = dict(info, hash=info["hash"] if n == 1 else f"{info['hash']}#{n}")
+            info["rows"].append(_row(cfg, chain, tx, frm, to, units, denom, kind=kind))
+    return info
 
 
 def detail(row: Dict) -> Optional[Dict]:

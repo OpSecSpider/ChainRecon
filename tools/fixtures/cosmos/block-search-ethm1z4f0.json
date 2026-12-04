@@ -1,0 +1,465 @@
+{
+ "jsonrpc": "2.0",
+ "id": -1,
+ "result": {
+  "blocks": [
+   {
+    "block_id": {
+     "hash": "D8FD5CB5EA9E652FDB96E48DEB708FAA3816DCD16D6DD58A2FA76AE5D3278F27"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "8796368",
+      "time": "2026-11-27T08:59:20.575713035Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "1E87FFECC9E7205DE5F896F56E440132765BE38B82A6454F80F0C520BFD65B77"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "8366307",
+      "time": "2026-10-29T12:47:59.051307651Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "3FD69D6E0C58A517409E8BB6093A675FA74AEDA2885195A563D156AEF97CE853"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "7810357",
+      "time": "2026-09-22T16:23:42.983747278Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "D4701A50CFE865BA2CD6C9F0F1DBCDA019E72E92907EBC337DC05E7E1071BE6E"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "7731847",
+      "time": "2026-09-17T11:17:00.052626438Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "7DF56E1A71A945A33A901A344D3CC04EAA48644F7908DF5BF2F4EB45B0AE48AA"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "7731634",
+      "time": "2026-09-17T10:56:31.614009897Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "7BF2B94751B8B4320CB1690B7E984EF9CAA0C0ECDBAA8351E9182BF60D55EFC1"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "7246723",
+      "time": "2026-08-15T17:09:31.2327489Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "43BE158C019EE9FD31AA65CE7F43E4C0F7A0671ACF234679064AE4B3F2B62518"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "7108765",
+      "time": "2026-08-06T14:06:31.563977347Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "A5DFC635EDF36D1FF4152CB28F3D26CB756D44F57D1F44B9A447A2D8ABA95B12"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "6813885",
+      "time": "2026-07-17T17:52:29.229734919Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "0AD069B050E094E1E82FCE1B028A147AD9739B46704C73CF6E42FFFEF6807E6B"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "6359612",
+      "time": "2026-06-17T15:17:44.529587011Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "F199946AA89FE5519059D6843604ACBF6D1E9E8918CFD5DBCEF5E3D5182020B7"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "5921033",
+      "time": "2026-05-19T08:32:39.171274204Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "12E2DB812BA27FDD5EA0AFBC089DAD61BAF953C0D6D29DA001773D873909C4EF"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "5807686",
+      "time": "2026-05-11T19:22:32.987961499Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "6141E28EF465FBBA2FDF300124EB12D4215CC65129B1898CDFB5C96FD448A068"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "5801724",
+      "time": "2026-05-11T09:52:45.122886951Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "483539667FCB87063B60F412838540E7206B9461CF288228A3FD52717B626C36"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "5309878",
+      "time": "2026-04-08T17:37:18.932596005Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "D17408283BA2B664A099F094A4C58F6F110F6A05593E72BAA4BC877597B7E8E7"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "5309547",
+      "time": "2026-04-08T17:05:49.727089536Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "5FE2C57D5C6B4B3B5A986C4C9D12EA4111BC03E9F4CE4573B4A6757660BE4D7C"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "4704394",
+      "time": "2026-02-27T14:53:01.037977252Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "D82249EEA9F303F5B07F293AFB66FB36E6A565D6AF9F31A020B58E198BE8C8DF"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "4686821",
+      "time": "2026-02-26T09:56:43.653694769Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "22F1E6CD9616B2503343877B597C417BEE2295E7E3A024224F59A4164B6A4B9E"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "4644560",
+      "time": "2026-02-23T15:21:36.298287703Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "604A6CF748315702AA4F9E46B294EBDFFE851D8D767413F1675D067030AB5DC6"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "4554506",
+      "time": "2026-02-17T17:34:08.294028963Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "30FCD7DB9F531D208676881AB8898F908E6D1549D3F736326973E215F1A7F9CE"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "4491910",
+      "time": "2026-02-13T11:43:15.20318821Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "BD419D325C743109CE9FC0F9424183A14FBE14CC6BCF8A58CCE4CF1A4CECB790"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "4433072",
+      "time": "2026-02-09T14:40:13.508704252Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "41FE8055B0F5431BA86AD0AD218BB20D29412D4BE2566016FA47C7EB06C00DA3"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "4160317",
+      "time": "2026-01-22T15:19:31.812917974Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "ECCAF6125C3175645E7102E90E810F309FDC33F73C1265B2F8875ECF4650C5AC"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "3842495",
+      "time": "2026-01-01T15:11:38.87664189Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "9309076E10AC8239B78AC0E14669B7CD634015AB054EC8BC931D5283BD8CB497"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "3842450",
+      "time": "2026-01-01T15:07:23.530855043Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "460CDC94201445F2404227965073CFEF9F98A7637EC09CBEA517ACE34808786C"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "3611758",
+      "time": "2025-12-17T09:29:35.414715576Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "4E6A5AF2BDF17ED534E66296ACFAD05AD13512D7922918FD323B4B9E8E63AE05"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "3524613",
+      "time": "2025-12-11T15:44:29.247597188Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "A5B036FE22F91A25DCBED44FEF10779942EAE6C012E838DFC6E5E08A13707A9C"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "3310113",
+      "time": "2025-11-27T11:37:57.364873108Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "000DEAEC2B5797953AD7E2F976F2B24E0C7C322D3D4BB0E1AD55BE01EFC78811"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "3277622",
+      "time": "2025-11-25T08:48:20.624836647Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "FC60F91ED666A75251E36A63DC9E78AEDCD382B84B4CA318F6C157CC531CDE98"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "2955853",
+      "time": "2025-11-04T08:54:14.041193721Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "7781144CB057EC469844172544E85E94B50C5BF6899385E23CD2AC639FB8C00F"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "2880166",
+      "time": "2025-10-30T10:26:19.634950572Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "1ADBAD11EDF415A5A29B349C0F345362D5CB73B14C6D4E75F45DDEB9088BD845"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "2679351",
+      "time": "2025-10-17T09:32:02.982228826Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "897996717E58358EEDDB1DC36A5D228CE0426F4B382AE2F88A90337DF7DE3BFE"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "2570876",
+      "time": "2025-10-10T08:43:17.620753255Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "A9908A6043310BCC35589C56DE7796385DACB391C76E59FFE93DEE79C4405F82"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "2232188",
+      "time": "2025-09-18T11:10:39.623460321Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "4DA2D8580BA9CCC0C4E3931C861CFE096D43669BAECC67ED4AC8DE84EB35DBA3"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "2126703",
+      "time": "2025-09-11T15:47:06.4128057Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "A2FE359A5629BC1E2ED51E9F9AC84E037BDB1D1F0B23FEDFE3BEF75E4A6CAFE3"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "1803506",
+      "time": "2025-08-21T17:05:28.039328143Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "FFDC62F7B8DE562B3251816930F874C745E26372B6B3B890C72B484C79B3987F"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "1756846",
+      "time": "2025-08-18T16:16:05.620475522Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "F81DCFBD06DEC07B60FABC4E68648BE3CD845508753CE4B88BFA6A75C1025E11"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "1695949",
+      "time": "2025-08-14T16:10:32.219847168Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "10F18B2336099E728D8FEA82D692AD08398A7A4604FE76598FC5A062466DEC62"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "1649627",
+      "time": "2025-08-11T15:14:55.188637064Z"
+     }
+    }
+   },
+   {
+    "block_id": {
+     "hash": "855768C1269BDEFAE060153AE1E4ADCA064E9F051530962FC37913FF756D7D50"
+    },
+    "block": {
+     "header": {
+      "chain_id": "xrplevm_1440000-1",
+      "height": "1589172",
+      "time": "2025-08-07T16:54:06.900153185Z"
+     }
+    }
+   }
+  ],
+  "total_count": "38"
+ }
+}
