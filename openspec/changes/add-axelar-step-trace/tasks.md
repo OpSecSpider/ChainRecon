@@ -8,7 +8,7 @@
 
 ## 2. Page
 
-- [ ] 2.1 Listing lines, *Look up*, *Look up this page* (count and time named, 50 per press), continue links; arrow tooltip and panel in auto trace (decisions 5–7). Verify: selftest on the page's render functions — a leg text with markup shows as text; a follow on an unread chain gives no link; the link carries `mode=step` and does not start; saved files have no `axelar` field.
+- [x] 2.1 Listing lines, *Look up*, *Look up this page* (count and time named, 50 per press), continue links; arrow tooltip and panel in auto trace (decisions 5–7). Verify: selftest on the page's render functions — a leg text with markup shows as text; a follow on an unread chain gives no link; the link carries `mode=step` and does not start; saved files have no `axelar` field.
 
 ## 3. Checks and docs
 

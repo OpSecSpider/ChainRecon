@@ -6622,7 +6622,7 @@ check("the listing asks /api/transfers with view, direction, noise, page and cou
 
 defs100 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
-    "shortCp", "hiddenText", "cpCell", "addLabel", "groupId", "transfersHtml"))
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "transfersHtml"))
 EVIL100 = "<img src=x onerror=alert(1)>"
 listing100 = {"chain": "eth", "symbol": EVIL100, "total": 2, "page": 1, "pages_total": 3,
               "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0}, "note": None,
@@ -6780,9 +6780,9 @@ else:
 
 render102, insp102 = js_fn99("renderGraph"), js_fn99("inspectArrow")
 check("an arrow of one transaction opens it on the explorer; of several, lists them in the panel; CoinJoin keeps its own",
-      "if(arrowCount(e)>1){ inspectArrow(e); return; }" in render102 and "txUrl(h," in render102
+      "if(arrowCount(e)>1||e.axelar){ inspectArrow(e); return; }" in render102 and "txUrl(h," in render102
       and "edgeUrl(e.from,e.to)" in render102 and "btcTx(cj.txids[0])" in render102
-      and render102.find("if(cj)") < render102.find("arrowCount(e)>1){"))
+      and render102.find("if(cj)") < render102.find("arrowCount(e)>1||e.axelar){"))
 check("an auto-trace arrow reads its transactions from the lighter end, once, filtered to the other end; journal arrows ask nothing",
       "const auto=!!e.auto||!e.rows;" in insp102 and "if(!auto){ show(e.rows); return; }" in insp102 and "counterparty:e.from" in insp102
       and "counterparty:e.to" in insp102 and "txCache.get(url)" in insp102 and "fromHeavy&&toHeavy" in insp102
@@ -20758,6 +20758,72 @@ finally:
     (store314.DB_PATH, ch314.USE_STORE, ch314.OFFLINE, prices314.native_price, xrpl314.rpc, es314.get_tx,
      ax314._offline, as314.search) = real314
     ax314.reset()
+
+section("315. The page: Axelar lines in the listing, Look up, continue links, arrow panel, saved files (add-axelar-step-trace 2.1)")
+html315 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html315
+defs315 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "pill", "card", "kv", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "continueUrl", "axelarHtml", "axUnread", "addLabel", "groupId",
+    "transfersHtml", "arrowCount", "arrowHtml"))
+EVIL315 = "<img src=x onerror=alert(1)>"
+ax315 = {"tx": "99FA", "state": "found", "leg": "Axelar: 12 XRP sent " + EVIL315, "scan": "Axelarscan: arrived " + EVIL315,
+         "scan_state": "found", "reason": "",
+         "follow": [{"chain": "xrplevm", "address": RCV299, "direction": "out", "source": "named by the sender"},
+                    {"chain": "osmosis", "address": "osmo1x", "direction": "out", "source": "x"}]}
+row315 = lambda k, a: {"key": k, "hash": k, "from": SRC299, "to": ACC299, "direction": "out", "counterparty": ACC299,
+                       "value": 12, "symbol": "XRP", "timestamp": 1795700000, "noise": None, "cp_label": "Axelar",
+                       "cp_type": "bridge", "axelar": a}
+listing315 = {"chain": "xrp", "symbol": "XRP", "total": 3, "page": 1, "pages_total": 1, "hidden": {}, "note": None,
+              "history_cut": None,
+              "rows": [row315("a", ax315), row315("b", {"tx": "DC", "state": "unread", "leg": "", "scan": "",
+                                                        "scan_state": "", "follow": [], "reason": ""}),
+                       row315("c", {"tx": "DC", "state": "unread", "leg": "", "scan": "", "scan_state": "",
+                                    "follow": [], "reason": ""})]}
+arrow315 = {"from": SRC299, "to": ACC299, "value": 12, "tx": 1, "symbol": "XRP", "auto": True,
+            "axelar": [{"lines": ["Axelar: 12 XRP sent → " + RCV299, "Axelarscan: arrived " + EVIL315],
+                        "follow": [{"chain": "xrplevm", "address": RCV299, "direction": "out", "source": "s"}]}]}
+state315 = {"view": "chronology", "direction": "both", "counterparty": "", "noise": "hide", "page": 1}
+node315 = shutil100.which("node")
+if node315 and "function axelarHtml(" in defs315:
+    script315 = ("const document={querySelectorAll:()=>['xrp','xrplevm'].map(value=>({value}))};\n" + defs315
+                 + "\nconst offeredChains=()=>['xrp','xrplevm'];\nconst r=" + json100.dumps(listing315)
+                 + ", s=" + json100.dumps(state315) + ", e=" + json100.dumps(arrow315) + ";\n"
+                 "process.stdout.write(JSON.stringify([transfersHtml(r,s), arrowHtml(e,[],'xrp',{offered:['xrp','xrplevm']}),"
+                 " continueUrl({address:'rhnu1',chain:'xrp',direction:'in'}), axUnread(r.rows)]));")
+    out315 = sp100.run([node315, "-"], input=script315, capture_output=True, text=True, timeout=30)
+    lst315, arr315, url315, unread315 = (json100.loads(out315.stdout) if out315.returncode == 0 else ["", "", "", []])
+    check("the listing shows the leg and Axelarscan's line under the counterparty, hostile text as text",
+          "Axelar: 12 XRP sent &lt;img" in lst315 and "Axelarscan: arrived &lt;img" in lst315 and "<img" not in lst315,
+          out315.stderr[:300] or lst315[:500])
+    check("a continue link on a chain the page reads fills in a step-by-step investigation in a new tab",
+          f'href="/?address={RCV299}&amp;chain=xrplevm&amp;direction=out&amp;mode=step" target="_blank" rel="noopener"'
+          in lst315, lst315[:1500])
+    check("a follow entry on a chain not read here is named without a link",
+          "osmo1x on osmosis (not read here)" in lst315 and "chain=osmosis" not in lst315)
+    check("unread rows offer Look up; the page button names the count once per transaction and the time",
+          lst315.count('class="axlook" data-tx="DC"') == 2 and unread315 == ["DC"]
+          and "Look up this page&#39;s Axelar legs" not in lst315 and "Look up this page's Axelar legs (1, about 2 s)" in lst315,
+          lst315[-900:])
+    check("the continue URL carries mode=step and the direction", url315 == "/?address=rhnu1&chain=xrp&direction=in&mode=step",
+          url315)
+    check("an auto-trace arrow into Axelar lists its lines and continue link in the panel, escaped",
+          "Axelar</b> — funds cross chains here" in arr315 and "Axelarscan: arrived &lt;img" in arr315
+          and "<img" not in arr315 and "mode=step" in arr315, arr315[:800])
+else:
+    check("the Axelar lines are escaped (node not found: source check only)",
+          "esc(l)" in js_decl100("axelarHtml") and "esc(continueUrl(f))" in js_decl100("axelarHtml"))
+look315 = js_fn99("lookUpAxelar")
+check("Look up asks /api/axelar one transaction at a time, paced, and stops at the first error",
+      "'/api/axelar?'" in look315 and "await new Promise(ok=>setTimeout(ok,AX_LOOK_MS))" in look315
+      and "catch(e){ txMsg(e.message,true); return; }" in look315 and "AX_LOOK_MAX=50" in html315
+      and "axUnread(txShown&&txShown.rows).slice(0,AX_LOOK_MAX)" in html315)
+check("clicking an Axelar arrow opens the panel instead of the explorer",
+      "if(arrowCount(e)>1||e.axelar){ inspectArrow(e); return; }" in html315)
+check("saved investigation files leave the Axelar lines out (they come from the store)",
+      "edges:(s.graph.edges||[]).map(e=>({...e,axelar:undefined}))" in js_fn99("investigationFile")
+      and "axelar" not in str(__import__("chainrecon.steptrace", fromlist=["ARROW_FIELDS"]).ARROW_FIELDS))
+check("a link fills in step mode too (mode read from the link)", "set('#mode',p.get('mode'));" in html315)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
