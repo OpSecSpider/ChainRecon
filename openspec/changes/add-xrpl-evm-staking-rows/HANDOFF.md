@@ -10,4 +10,7 @@ Live facts (2026-12-04) in proposal.md: staker 0xD255…f3af verify gap 183.1394
 ## 2.1 done
 `heuristics.NOT_PAYMENTS` += reward, stake, gov-deposit (trace/analysis already skip rows with a kind). `ibc.MODULE_TEXT`/`module_text`, `module_labels` (fee collector, distribution, bonded/unbonding pools, gov; type `service`, `XRPL EVM …`), loaded in `labels.py`. Step trace: module rows have no counterparty and carry `module_text`; page shows it. Store v27 deletes xrplevm `cosmos_txs`, `cosmos_reads`, Cosmos-side `transfers` rows (no 0x) and `fetched`. Selftest section 305, 2627/0.
 
-Next: task 3.1 (live check).
+## 3.1 done (live, 2026-12-04)
+Owner store upgraded to v27 on first run. `verify 0xD255…f3af --chain xrplevm`: CONSISTENT, computed 9.96000000 = chain 9.96000000 (was MISMATCH −173.17949117), 51 transfers, no Cosmos-side note; 5 reward rows 188.09751842 XRP (the sixth withdrawal paid nothing), tx 3C6F63CC… no longer a row. `verify 0xD2F6…0e14`: CONSISTENT 0.002 = 0.002, 9 transfers. `trace 0xD255… --depth 1`: only the 177.7723 XRP (5 tx) to 0xe3d3…4130, the distribution module not shown. CONSISTENT is the top verdict here (no gross totals on xrplevm); the task text said VERIFIED.
+
+Next: task 3.2 (docs).
