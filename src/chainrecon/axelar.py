@@ -83,11 +83,16 @@ TEXT_CAP = 120
 # EVM chains share the cap
 DEFAULT_CAP = 50
 _state: Dict = {"asked": 0, "cap": DEFAULT_CAP, "unasked": 0}
+# Axelarscan lookups (add-axelarscan-legs decision 7): a cap of their own
+SCAN_CAP = 50
+SCAN_TTL = 3600                      # pending / not found asked again after an hour
+_scan: Dict = {"asked": 0, "cap": SCAN_CAP, "unasked": 0, "error": ""}
 
 
-def reset(cap: Optional[int] = None) -> None:
-    """Start a new command: reads counted from zero."""
+def reset(cap: Optional[int] = None, scan_cap: Optional[int] = None) -> None:
+    """Start a new command: reads and Axelarscan lookups counted from zero."""
     _state.update(asked=0, unasked=0, cap=DEFAULT_CAP if cap is None else max(0, int(cap)))
+    _scan.update(asked=0, unasked=0, error="", cap=SCAN_CAP if scan_cap is None else max(0, int(scan_cap)))
 
 
 def unasked() -> int:
@@ -694,3 +699,50 @@ def record_from(chain: str, tx_hash: str, search) -> Optional[Dict]:
             "dst_chain": d["chain"], "dst_chain_name": d["chain_name"], "dst_tx": d["tx"],
             "dst_address": _address(dst_address, d["chain"]) if d["chain"] else dst_address,
             "token": cut(it.get("symbol") or "", 40), "amount": _scan_amount(it, amount_chain)}
+
+
+FINAL = (STATE_ARRIVED, STATE_FAILED)
+
+
+def scan_unasked() -> int:
+    return _scan["unasked"]
+
+
+def scan_error() -> str:
+    """The last Axelarscan failure of this command ("" if none)."""
+    return _scan["error"]
+
+
+def scan(chain: str, tx_hash: str):
+    """(record or None, status) of Axelarscan's record for one leg's transaction
+    (decisions 6, 7): stored first (final answers for good, pending and not found for an
+    hour); else looked up, counted against the cap, and stored; a failure is not stored.
+    status: found, notfound, offline, cap, failed."""
+    from chainrecon import chains as _chains, store
+    import time as _time
+    stored = store.axelarscan_get(chain, tx_hash) if _chains.USE_STORE else None
+
+    def answer(rec):
+        return (None, "notfound") if rec.get("state") == "notfound" else (rec, "found")
+
+    if stored is not None and (stored.get("state") in FINAL or _offline()
+                               or _time.time() - (stored.get("fetched_at") or 0) < SCAN_TTL):
+        return answer(stored)
+    if _offline():
+        return None, "offline"
+    if _scan["asked"] >= _scan["cap"]:
+        _scan["unasked"] += 1
+        return answer(stored) if stored is not None else (None, "cap")
+    _scan["asked"] += 1
+    from chainrecon.fetchers import axelarscan
+    try:
+        rec = record_from(chain, tx_hash, axelarscan.search)
+    except axelarscan.AxelarscanError as e:
+        _scan["error"] = str(e)
+        return answer(stored) if stored is not None else (None, "failed")
+    if _chains.USE_STORE:
+        try:
+            store.axelarscan_put(chain, tx_hash, rec)
+        except Exception:
+            pass
+    return (rec, "found") if rec else (None, "notfound")

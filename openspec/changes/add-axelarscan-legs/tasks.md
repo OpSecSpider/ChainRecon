@@ -3,7 +3,7 @@
 ## 1. Reading Axelarscan
 
 - [x] 1.1 `fetchers/axelarscan.py` (host kept there, no env override): `searchGMP` by `txHash` / `messageId`, 2 req/s, errors named; `axelar.py`: follow the hub hop both ways, state, amounts (decisions 1–4, 8). Verify: selftest with recorded answers — XRP payment 99FA7EA4…1E24 gives arrived on XRPL EVM in 0x589ca535…2430, 11.8 XRP; payout 9257CEBF…783F gives sender 0x16a4…f316 on XRPL EVM in 0x94f452bd…87e6 (the payout already in tools/fixtures/axelar); a `called` message gives on its way; an error body gives no answer and nothing stored.
-- [ ] 1.2 `store.py` v29: `axelarscan_messages`; final states reused, pending asked again after an hour, `--offline` from the store, cap 50 per command (decisions 6, 7). Verify: selftest — second run makes no request for an arrived leg; a pending leg older than an hour is asked again; offline contacts nothing; 60 legs → 50 looked up, 10 shown as cap; upgrade from v28 keeps every table.
+- [x] 1.2 `store.py` v29: `axelarscan_messages`; final states reused, pending asked again after an hour, `--offline` from the store, cap 50 per command (decisions 6, 7). Verify: selftest — second run makes no request for an arrived leg; a pending leg older than an hour is asked again; offline contacts nothing; 60 legs → 50 looked up, 10 shown as cap; upgrade from v28 keeps every table.
 
 ## 2. Into the trace
 

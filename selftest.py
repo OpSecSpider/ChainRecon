@@ -20184,7 +20184,7 @@ try:
               c307.execute("SELECT COUNT(*) FROM cosmos_blocks").fetchone()[0])
     c307.close()
     check("v27 → v28: block tables added, every stored row kept, XRPL EVM fetch records dropped so the next read takes the block events in",
-          got307 == (28, 1, 1, 0, 0), repr(got307))
+          got307[0] >= 28 and got307[1:] == (1, 1, 0, 0), repr(got307))
 finally:
     (store307.DB_PATH, ch307.USE_STORE, ch307.OFFLINE, cos301.account_blocks, cos301.block_events, cos301.MAX_BLOCKS) = real307
     ibc306._STATUS.clear()
@@ -20370,6 +20370,98 @@ try:
     check("search: no address search is possible", bad309)
 finally:
     http309.request_json = real309
+
+
+section("310. Axelarscan records stored, reused, capped and offline; store v29 (add-axelarscan-legs 1.2)")
+import tempfile as tempfile310, sqlite3 as sqlite310, time as time310
+from pathlib import Path as P310
+from chainrecon import store as store310, chains as ch310, axelar as ax310
+from chainrecon.fetchers import axelarscan as as310
+dir310 = P310(tempfile310.mkdtemp())
+real310 = (store310.DB_PATH, ch310.USE_STORE, ch310.OFFLINE, as310.search)
+ASKED310 = []
+
+
+def fake310(**body):
+    ASKED310.append(body)
+    return search309(**body)
+
+
+try:
+    store310.DB_PATH = dir310 / "transfers.sqlite"
+    ch310.USE_STORE, ch310.OFFLINE = True, False
+    as310.search = fake310
+    ax310.reset()
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    check("first lookup: two requests, the record stored as arrived",
+          s310 == "found" and r310["state"] == "arrived" and len(ASKED310) == 2
+          and store310.axelarscan_get("xrp", H_XRP309)["dst_tx"] == H_EXE309, repr((r310, s310)))
+    ASKED310.clear()
+    ax310.reset()
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    check("second run: an arrived record is reused, no request", s310 == "found" and r310["amount"] == 11.8 and ASKED310 == [])
+
+    pend310 = fx309("tx-99FA7EA4")["data"]
+    pend310 = [dict(pend310[0], status="called", simplified_status="called", executed=None)]
+    as310.search = lambda **b: ASKED310.append(b) or pend310
+    H_P310 = "CD" * 32
+    pend310[0]["call"] = dict(pend310[0]["call"], transactionHash=H_P310.lower())
+    r310, s310 = ax310.scan("xrp", H_P310)
+    ASKED310.clear()
+    r310b, s310b = ax310.scan("xrp", H_P310)
+    check("a pending record is reused within the hour", r310["state"] == "pending" and r310b["state"] == "pending"
+          and ASKED310 == [])
+    c310 = sqlite310.connect(store310.DB_PATH)
+    c310.execute("UPDATE axelarscan_messages SET fetched_at=? WHERE tx_hash=?", (int(time310.time()) - 3700, H_P310))
+    c310.commit(); c310.close()
+    ax310.scan("xrp", H_P310)
+    check("… and asked again when older than an hour", len(ASKED310) == 1, repr(ASKED310))
+
+    as310.search = lambda **b: []
+    r310, s310 = ax310.scan("xrp", "EF" * 32)
+    check("no message: not found, stored as notfound", r310 is None and s310 == "notfound"
+          and store310.axelarscan_get("xrp", "EF" * 32)["state"] == "notfound")
+
+    def boom310(**b):
+        raise as310.AxelarscanError("api.axelarscan.io answered HTTP 503")
+    as310.search = boom310
+    r310, s310 = ax310.scan("xrp", "AA" * 32)
+    check("an error: failed, nothing stored, the error kept for the note",
+          r310 is None and s310 == "failed" and store310.axelarscan_get("xrp", "AA" * 32) is None
+          and ax310.scan_error() == "api.axelarscan.io answered HTTP 503")
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    check("… an arrived record is still served from the store", s310 == "found" and r310["state"] == "arrived")
+
+    ch310.OFFLINE = True
+    as310.search = lambda **b: (_ for _ in ()).throw(AssertionError("no network offline"))
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    r310b, s310b = ax310.scan("xrp", "BB" * 32)
+    check("--offline: stored records, nothing asked; an unknown leg is offline",
+          s310 == "found" and r310b is None and s310b == "offline")
+    ch310.OFFLINE = False
+
+    as310.search = lambda **b: ASKED310.append(b) or []
+    ASKED310.clear()
+    ax310.reset()
+    st310 = [ax310.scan("xrplevm", "0x%064x" % i)[1] for i in range(60)]
+    check("60 legs: 50 looked up, 10 at the cap and counted", st310.count("notfound") == 50 and st310.count("cap") == 10
+          and ax310.scan_unasked() == 10 and len(ASKED310) == 50, repr(st310[48:52]))
+    ax310.reset(cap=0)
+    check("the Axelarscan cap does not touch the chain-read cap", ax310._state["cap"] == 0 and ax310._scan["cap"] == 50)
+    ax310.reset()
+
+    old310 = dir310 / "old.sqlite"
+    c310 = sqlite310.connect(old310); c310.execute("PRAGMA user_version=28"); c310.commit(); c310.close()
+    store310.DB_PATH = old310
+    store310._conn().close()
+    c310 = sqlite310.connect(old310)
+    v310 = c310.execute("PRAGMA user_version").fetchone()[0]
+    has310 = c310.execute("SELECT name FROM sqlite_master WHERE name='axelarscan_messages'").fetchone()
+    c310.close()
+    check("v28 → v29: the axelarscan_messages table is added", v310 == 29 and has310)
+finally:
+    store310.DB_PATH, ch310.USE_STORE, ch310.OFFLINE, as310.search = real310
+    ax310.reset()
 
 
 print("\n" + "=" * 72)
