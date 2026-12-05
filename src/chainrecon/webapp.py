@@ -281,6 +281,18 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             return jsonify({"error": "no entity matches"}), 404
         return jsonify(d)
 
+    def _flows(addr, chain, rows, price, cut):
+        """In/out counts and totals for Overview (add-panel-overview-flows decisions 2, 3):
+        native from the profile's rows, tokens only as far as the store holds them."""
+        from chainrecon import exposure, store as store_mod
+        tok = None
+        if chains.USE_STORE and not chains.is_utxo(chain):
+            tok = store_mod.load(chain, chains.norm_addr(addr, chain), contract="*",
+                                 native_symbol=chains.symbol(chain)) or None
+        tp = prices.token_prices(({"contract": r.get("contract") or "", "symbol": r.get("symbol") or ""}
+                                  for r in tok or () if r.get("contract")), chain, asking=False) if tok else {}
+        return exposure.flows(addr, chain, rows, tok, price, tp, cut=cut)
+
     @app.route("/api/profile")
     def api_profile():
         addr = request.args.get("address", "")
@@ -292,11 +304,13 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         try:
             bal = chains.balance(addr, chain)
             rows = chains.transfers(addr, chain, limit=1000)
+            cut = trace_mod.history_cut(addr, chain)
         except _KNOWN_ERRORS as e:
             return jsonify({"error": str(e)}), 400
         price = prices.native_price(chain)
         hit = labels.lookup(addr)
         return jsonify({
+            "flows": _flows(addr, chain, rows, price, cut),
             "address": addr, "chain": chain,
             "balance": round(bal, 8),
             "balance_usd": prices.usd(bal, price),
@@ -320,6 +334,28 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "explorer": chains.explorer_url(addr, chain),
             "deposits": chains.exchange_deposits(addr, chain)[:5],
         })
+
+    @app.route("/api/exposure")
+    def api_exposure():
+        """Direct exposure: the address's native transfers grouped by counterparty
+        category and direction (add-panel-overview-flows decision 6). The rows are
+        those /api/profile reads (from the store after it); clusters from the store only."""
+        from chainrecon import exposure
+        addr = request.args.get("address", "")
+        chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
+        bad = validate(addr, chain)
+        if bad:
+            return jsonify({"error": bad}), 400
+        try:
+            rows = chains.transfers(addr, chain, limit=1000)
+            cut = trace_mod.history_cut(addr, chain)
+        except _KNOWN_ERRORS as e:
+            return jsonify({"error": str(e)}), 400
+        res = exposure.group(addr, chain, rows, prices.native_price(chain), cut=cut)
+        res.update({"address": addr, "chain": chain, "symbol": chains.symbol(chain),
+                    "categories": [{"category": c, "text": exposure.CATEGORY_TEXT[c]} for c in exposure.CATEGORIES]})
+        return jsonify(res)
 
     @app.route("/api/trace")
     def api_trace():

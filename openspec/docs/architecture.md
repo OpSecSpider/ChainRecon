@@ -93,6 +93,19 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
   stays fast. `before_request` resets the `axelar` and `thorchain` caps per API
   request. Continue links are `/?address&chain&direction&mode=step` (filled in, not
   started); saved investigation files drop `axelar`.
+- **Overview flows and direct exposure** (`add-panel-overview-flows`). `exposure.flows`
+  puts `flows` in `/api/profile` (in/out count, total, USD; rows judged by
+  `steptrace.classify`: fakes, lookalikes, self-transfers and CoinJoin left out, dust
+  kept and counted; tokens from `store.load(contract="*")` only, priced by
+  `prices.token_prices(asking=False)` — stablecoins and cached prices, no request).
+  `GET /api/exposure?address&chain` (address checked first; the same `chains.transfers`
+  rows) returns `exposure.group`: per direction, groups by `exposure.CATEGORIES`
+  (sanctioned → scam → mixer → exchange → bridge → mining → service → unknown → none)
+  with value, USD, transfers, counterparties and the top 10; on UTXO chains an
+  unlabelled counterparty takes the category of its stored common-input cluster's
+  mixer or closest labelled member (`via: "cluster"`, store only). The page draws the
+  ring in SVG by hand (`ringSvg`), every text through `esc`. The side panel's width
+  (300 px – 60% of the window) is kept in `localStorage` as `chainrecon.sideWidth`.
 - **Summary nodes and case graphs** (`add-graph-summaries`, phase-4 item 4.7). The page
   decides summaries each time it draws the journal (`journalGraph`/`drawnSet`;
   `steptrace.drawn` is the same rule in Python): per step, direction and symbol, the

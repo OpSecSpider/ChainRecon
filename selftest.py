@@ -20845,6 +20845,246 @@ check("saved investigation files leave the Axelar lines out (they come from the 
       and "axelar" not in str(__import__("chainrecon.steptrace", fromlist=["ARROW_FIELDS"]).ARROW_FIELDS))
 check("a link fills in step mode too (mode read from the link)", "set('#mode',p.get('mode'));" in html315)
 
+section("316. Overview flows: in/out counts and totals, dust kept, fakes and self left out, tokens from the store only (add-panel-overview-flows 1.1)")
+import tempfile as tempfile316
+from pathlib import Path as P316
+from chainrecon import store as store316, chains as ch316, exposure as ex316, prices as pr316, webapp as wa316
+ME316 = "0x" + "a1" * 20
+OTHER316 = "0x" + "b2" * 20
+USDT316 = "0xdac17f958d2ee523a2206206994597c13d831ec7"
+ev316 = lambda frm, to, v, h, ts, **k: {"from": frm, "to": to, "value": v, "hash": "0x" + h * 32, "timestamp": ts,
+                                         "symbol": k.pop("symbol", "ETH"), **k}
+rows316 = [ev316(OTHER316, ME316, 1.5, "01", 1795700000), ev316(OTHER316, ME316, 0.001, "02", 1795600000),
+           ev316(ME316, OTHER316, 0.75, "03", 1795500000), ev316(ME316, ME316, 9.0, "04", 1795400000),
+           ev316(ME316, OTHER316, 0.25, "05", 1795300000)]
+f316 = ex316.flows(ME316, "eth", rows316, None, 2000.0)
+check("in: 2 transfers 1.501 ETH (dust kept and counted), out: 2 transfers 1.0 ETH, USD at the given price",
+      f316["in"] == {"count": 2, "value": 1.501, "usd": 3002.0} and f316["out"] == {"count": 2, "value": 1.0, "usd": 2000.0}
+      and f316["dust"] == 1 and f316["dust_in"] == 1 and f316["dust_out"] == 0, repr(f316))
+check("a self-transfer is left out and counted apart; no tokens read", f316["self"] == 1 and f316["tokens_read"] is False
+      and f316["tokens"] == [] and f316["cut"] is False, repr(f316))
+check("a read of `limit` rows is flagged as cut", ex316.flows(ME316, "eth", rows316, None, None, limit=5)["cut"] is True)
+check("no price: totals without USD", ex316.flows(ME316, "eth", rows316)["in"]["usd"] is None)
+tok316 = [ev316(OTHER316, ME316, 100.0, "11", 1795700000, symbol="USDT", contract=USDT316),
+          ev316(ME316, OTHER316, 40.0, "12", 1795600000, symbol="USDT", contract=USDT316),
+          ev316(OTHER316, ME316, 5000.0, "13", 1795500000, symbol="FAKE", contract="0x" + "cc" * 20, flagged=True)]
+NET316 = []
+real316 = (store316.DB_PATH, ch316.USE_STORE, ch316.OFFLINE, ch316.balance, pr316._ask_batch, pr316.native_price,
+           ch316.transfers)
+try:
+    pr316._ask_batch = lambda *a, **k: NET316.append(a)
+    tp316 = pr316.token_prices([{"contract": USDT316, "symbol": "USDT"}, {"contract": "0x" + "dd" * 20, "symbol": "X"}],
+                               "eth", asking=False)
+    check("token prices with asking=False: a stablecoin at 1, an uncached token unpriced, no request",
+          tp316 == {USDT316: 1.0, "0x" + "dd" * 20: None} and NET316 == [], repr((tp316, NET316)))
+    ft316 = ex316.flows(ME316, "eth", rows316, tok316, 2000.0, tp316)
+    check("tokens: USDT in 100 / out 40 with USD, the flagged fake left out and counted",
+          ft316["tokens"] == [{"contract": USDT316, "symbol": "USDT", "in": 100.0, "out": 40.0, "in_count": 1,
+                               "out_count": 1, "in_usd": 100.0, "out_usd": 40.0}]
+          and ft316["token_fake"] == 1 and ft316["tokens_total"] == 1, repr(ft316["tokens"]))
+
+    store316.DB_PATH = P316(tempfile316.mkdtemp()) / "transfers.sqlite"
+    ch316.USE_STORE, ch316.OFFLINE = True, True
+    ch316.balance = lambda a, c: 0.5
+    pr316.native_price = lambda c: None
+    store316.save("eth", ME316, rows316)
+    c316 = wa316.create_app().test_client()
+    j316 = c316.get(f"/api/profile?address={ME316}&chain=eth").get_json()
+    check("/api/profile carries flows; no token rows stored → tokens not read",
+          j316["flows"]["in"]["count"] == 2 and j316["flows"]["out"]["value"] == 1.0
+          and j316["flows"]["tokens_read"] is False, repr(j316.get("flows")))
+    store316.save("eth", ME316, tok316[:2], asset_key="*")
+    j316b = c316.get(f"/api/profile?address={ME316}&chain=eth").get_json()
+    check("stored USDT rows → token flows with USD, no price request",
+          [(t["symbol"], t["in"], t["out"], t["in_usd"]) for t in j316b["flows"]["tokens"]] == [("USDT", 100.0, 40.0, 100.0)]
+          and NET316 == [], repr(j316b["flows"]["tokens"]))
+finally:
+    (store316.DB_PATH, ch316.USE_STORE, ch316.OFFLINE, ch316.balance, pr316._ask_batch, pr316.native_price,
+     ch316.transfers) = real316
+
+section("317. /api/exposure: counterparties by category and direction, sanctions first, cluster attribution, input checked (add-panel-overview-flows 1.2)")
+import tempfile as tempfile317
+from pathlib import Path as P317
+from chainrecon import store as store317, chains as ch317, exposure as ex317, prices as pr317, webapp as wa317
+from chainrecon.labels import labels as lb317
+ME317 = "0x" + "a1" * 20
+EXC317, SAN317, MIX317, UNK317 = ("0x" + c * 20 for c in ("e1", "e2", "e3", "e4"))
+HITS317 = {EXC317: {"name": "Some Exchange hot wallet", "type": "exchange"},
+           SAN317: {"name": "Listed Exchange <img src=x>", "type": "exchange",
+                    "sanctioned_by": [{"list": "OFAC SDN", "authority": "US"}]},
+           MIX317: {"name": "Mixer pool", "type": "mixer"}}
+BTC317, BEXC317, BMEM317 = "bc1q" + "a" * 38, "bc1q" + "e" * 38, "bc1q" + "m" * 38
+real317 = (lb317.lookup, lb317.risk_categories, lb317.entity_of, store317.DB_PATH, ch317.USE_STORE, ch317.OFFLINE,
+           pr317.native_price)
+try:
+    lb317.lookup = lambda a: ({**HITS317[a], "risk_categories": []} if a in HITS317
+                              else {"name": "BTC Exchange", "type": "exchange", "risk_categories": []} if a == BEXC317
+                              else None)
+    lb317.entity_of = lambda a: None
+    ev317 = lambda frm, to, v, h: {"from": frm, "to": to, "value": v, "hash": "0x" + h * 32, "timestamp": 1795000000 + int(h, 16),
+                                   "symbol": "ETH"}
+    rows317 = [ev317(EXC317, ME317, 2.0, "01"), ev317(EXC317, ME317, 1.0, "02"), ev317(UNK317, ME317, 0.5, "03"),
+               ev317(ME317, SAN317, 1.25, "04"), ev317(ME317, MIX317, 0.5, "05"), ev317(ME317, UNK317, 0.25, "06")]
+    g317 = ex317.group(ME317, "eth", rows317, 2000.0)
+    brief317 = lambda side: [(g["category"], g["value"], g["txs"], g["counterparties"], g["usd"]) for g in g317[side]]
+    check("received: exchange 3.0 ETH in 2 transfers, unlabelled 0.5; largest first, USD at the price",
+          brief317("in") == [("exchange", 3.0, 2, 1, 6000.0), ("unknown", 0.5, 1, 1, 1000.0)], repr(brief317("in")))
+    check("sent: a sanctioned exchange counts as sanctioned, before its type; mixer and unlabelled apart",
+          brief317("out") == [("sanctioned", 1.25, 1, 1, 2500.0), ("mixer", 0.5, 1, 1, 1000.0), ("unknown", 0.25, 1, 1, 500.0)],
+          repr(brief317("out")))
+    check("a group's top counterparty carries the label as given (escaped on the page)",
+          g317["out"][0]["top"][0]["label"] == "Listed Exchange <img src=x>" and g317["out"][0]["top"][0]["address"] == SAN317)
+    lb317.risk_categories = lambda a, hit=None: [{"category": "hack"}] if a == MIX317 else []
+    check("a risk category of scam or hack puts a labelled mixer under scam",
+          ex317.category_of(MIX317) == "scam" and ex317.category_of("") == "none" and ex317.category_of(UNK317) == "unknown")
+    lb317.risk_categories = lambda a, hit=None: []
+    check("the categories are listed in a fixed order with a text each",
+          ex317.CATEGORIES[0] == "sanctioned" and ex317.CATEGORIES[-1] == "none"
+          and set(ex317.CATEGORY_TEXT) == set(ex317.CATEGORIES))
+
+    store317.DB_PATH = P317(tempfile317.mkdtemp()) / "transfers.sqlite"
+    ch317.USE_STORE, ch317.OFFLINE = True, True
+    cid317 = store317.cluster_create("btc", "common-input", BEXC317, "{}", 1795000000)
+    store317.cluster_write(cid317, "btc", "common-input", {}, [
+        {"address": BEXC317, "distance": 0, "links": 1}, {"address": BMEM317, "distance": 1, "links": 1}])
+    brow317 = [{"from": BMEM317, "to": BTC317, "value": 0.4, "hash": "ab" * 32, "timestamp": 1795000000, "symbol": "BTC"}]
+    gb317 = ex317.group(BTC317, "btc", brow317)
+    top317 = gb317["in"][0]["top"][0]
+    check("BTC: an unlabelled member of a stored cluster with a labelled exchange member counts as exchange, via cluster",
+          gb317["in"][0]["category"] == "exchange" and top317["via"] == "cluster" and top317["member"] == BEXC317
+          and top317["label"] == "BTC Exchange" and gb317["priced"] is False, repr(gb317["in"]))
+    check("on an EVM chain no cluster is looked at", ex317._cluster_label("eth", UNK317, {}) is None)
+
+    pr317.native_price = lambda c: None
+    store317.save("eth", ME317, rows317)
+    c317 = wa317.create_app().test_client()
+    j317 = c317.get(f"/api/exposure?address={ME317}&chain=eth").get_json()
+    check("/api/exposure answers offline from the store, with the category list and symbol",
+          [g["category"] for g in j317["in"]] == ["exchange", "unknown"] and j317["symbol"] == "ETH"
+          and j317["priced"] is False and len(j317["categories"]) == len(ex317.CATEGORIES), repr(j317)[:400])
+    r317 = c317.get("/api/exposure?address=0x123&chain=eth")
+    check("an invalid address: 400 before any read", r317.status_code == 400 and "error" in r317.get_json())
+finally:
+    (lb317.lookup, lb317.risk_categories, lb317.entity_of, store317.DB_PATH, ch317.USE_STORE, ch317.OFFLINE,
+     pr317.native_price) = real317
+
+section("318. The side panel resizes: clamp, stored width, drag, keys, reset (add-panel-overview-flows 2.1)")
+html318 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html318
+defs318 = "\n".join(js_decl100(n) for n in ("SIDE_W", "sideClamp", "sideStored"))
+node318 = shutil100.which("node")
+if node318 and "function sideStored(" in defs318:
+    out318 = sp100.run([node318, "-"], input=defs318 + "\nprocess.stdout.write(JSON.stringify(["
+                       "sideClamp(500,1600), sideClamp(100,1600), sideClamp(2000,1600), sideClamp(500,400),"
+                       "sideStored('640',1600), sideStored(null,1600), sideStored('abc',1600), sideStored('5000',1600),"
+                       "sideStored('-20',1600), sideStored('1e3',1600)]));", capture_output=True, text=True, timeout=30)
+    got318 = json100.loads(out318.stdout) if out318.returncode == 0 else []
+    check("width clamped to [300, 60% of the window], never under 300 on a narrow window",
+          got318[:4] == [500, 300, 960, 300], out318.stderr[:300] or repr(got318))
+    check("a stored width is read as plain digits only and clamped; anything else gives 352",
+          got318[4:] == [640, 352, 352, 960, 352, 352], repr(got318))
+else:
+    check("the width helpers exist (node not found: source check only)", "function sideClamp(" in defs318)
+grip318 = js_fn99("bindSideGrip")
+set318 = js_fn99("setSideWidth")
+check("the edge is a focusable separator next to the panel",
+      '<div class="sidegrip" id="sideGrip" role="separator" aria-orientation="vertical" aria-controls="side"' in html318
+      and 'tabindex="0"' in html318[html318.find('id="sideGrip"'):html318.find('id="sideGrip"') + 400])
+check("drag, keys (24 px) and double-click resize; the width is saved after a drag, a key or a reset",
+      "setPointerCapture" in grip318 and "ArrowLeft'?SIDE_W.step" in grip318
+      and "addEventListener('dblclick',()=>setSideWidth(SIDE_W.def,true))" in grip318
+      and "setSideWidth($('#side').getBoundingClientRect().width,true)" in grip318
+      and "localStorage.setItem(SIDE_W.key,String(v))" in set318)
+check("the graph is resized and redrawn, its zoom kept (no fit)",
+      "network.setSize('100%','100%'); network.redraw();" in set318 and "fit(" not in set318)
+check("the width is applied on load and re-clamped when the window changes",
+      "\nbindSideGrip();" in html318 and "addEventListener('resize'" in grip318)
+
+section("319. Profile rows: incoming and outgoing, dust named, left-out rows, tokens escaped, not read yet, cut (add-panel-overview-flows 2.2)")
+html319 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html319
+defs319 = "\n".join(js_decl100(n) for n in ("fmtUsd", "esc", "kv", "flowAmt", "flowsHtml"))
+side319 = {"count": 480, "value": 203.414106, "usd": 165.85}
+fl319 = [{"in": side319, "out": {"count": 421, "value": 159.580494, "usd": None}, "dust_in": 477, "dust_out": 0,
+          "self": 1, "fake": 0, "coinjoin": 0, "tokens_read": False, "tokens": [], "cut": False, "rows": 901},
+         {"in": side319, "out": side319, "dust_in": 0, "self": 0, "fake": 2, "coinjoin": 0, "tokens_read": True,
+          "tokens": [{"contract": "0xc", "symbol": "<img src=x onerror=alert(1)>", "in": 5, "out": 0, "in_usd": None,
+                      "out_usd": None}], "tokens_total": 12, "token_fake": 3, "cut": True, "rows": 1000},
+         {"in": side319, "out": side319, "tokens_read": True, "tokens": [], "token_fake": 0}, None]
+node319 = shutil100.which("node")
+if node319 and "function flowsHtml(" in defs319:
+    out319 = sp100.run([node319, "-"], input=defs319 + "\nconst F=" + json100.dumps(fl319)
+                       + ";\nprocess.stdout.write(JSON.stringify(F.map(f=>flowsHtml(f,'XRP'))));",
+                       capture_output=True, text=True, timeout=30)
+    h319 = json100.loads(out319.stdout) if out319.returncode == 0 else ["", "", "", "x"]
+    check("incoming and outgoing: count, total, USD when priced, dust named",
+          "<b>480</b> · 203.414106 XRP ≈ $165.85" in h319[0] and "(477 dust)" in h319[0]
+          and "<b>421</b> · 159.580494 XRP</span>" in h319[0], out319.stderr[:300] or h319[0])
+    check("left-out rows named; tokens not read yet said so",
+          "1 self-transfer" in h319[0] and "not read yet" in h319[0], h319[0])
+    check("a token symbol with markup shows as text; more tokens and fakes counted; a cut read named",
+          "&lt;img src=x onerror=alert(1)&gt;" in h319[1] and "<img" not in h319[1] and "+11 more tokens" in h319[1]
+          and "3 fake token rows left out" in h319[1] and "2 fake / lookalike" in h319[1]
+          and "latest 1000 transfers read" in h319[1], h319[1])
+    check("tokens read but none stored; an older server without flows shows nothing",
+          "none stored" in h319[2] and h319[3] == "", repr(h319[2:]))
+else:
+    check("flowsHtml escapes (node not found: source check only)", "esc(t.symbol" in defs319)
+check("the Profile card shows the flows under the transfer count",
+      "kv('transfers',p.txs)+\n      flowsHtml(p.flows,p.symbol)+" in html319)
+
+section("320. The counterparties ring: halves by direction, segments by weight, legend, list, escaping (add-panel-overview-flows 2.3)")
+html320 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html320
+defs320 = "\n".join(js_decl100(n) for n in ("fmtUsd", "esc", "short", "kv", "card", "flowAmt", "EXP_COLOR", "EXP_SIDE",
+                                              "expWeight", "expPct", "ringArc", "ringSvg", "expAmt", "exposureHtml", "expListHtml"))
+grp320 = lambda cat, text, v, usd, top=(), n=1: {"category": cat, "text": text, "value": v, "usd": usd, "txs": 2,
+                                                 "counterparties": n, "top": list(top)}
+x320 = {"priced": True, "cut": True, "rows": 1000, "self": 1, "fake": 0, "coinjoin": 0,
+        "in": [grp320("exchange", "Exchange", 3.0, 300.0,
+                      [{"address": "0xe1", "label": "<img src=x onerror=alert(1)>", "value": 3.0, "usd": 300.0, "txs": 2,
+                        "via": ""}], n=4),
+               grp320("unknown", "Unlabelled", 1.0, 100.0,
+                      [{"address": "0xu1", "label": None, "value": 1.0, "usd": 100.0, "txs": 1, "via": "cluster",
+                        "member": "0xm"},
+                       {"address": "osmo1abc", "label": "IBC transfer", "value": 1, "usd": None, "txs": 1, "foreign": True}])],
+        "out": []}
+node320 = shutil100.which("node")
+if node320 and "function ringSvg(" in defs320:
+    out320 = sp100.run([node320, "-"], input=defs320 + "\nconst X=" + json100.dumps(x320) + ";\n"
+                       "process.stdout.write(JSON.stringify([ringSvg(X), exposureHtml(X,'ETH',null),"
+                       " exposureHtml(X,'ETH',{dir:'in',cat:'exchange'}), exposureHtml(X,'ETH',{dir:'in',cat:'unknown'}),"
+                       " exposureHtml({in:[],out:[]},'ETH',null), exposureHtml({error:'<b>x</b>'},'ETH',null),"
+                       " ringArc(110,110,100,62,-88,88), expWeight({priced:false},{value:2,usd:9}), [expPct(1,1000),expPct(0,5),expPct(1,0)]]));",
+                       capture_output=True, text=True, timeout=30)
+    r320 = json100.loads(out320.stdout) if out320.returncode == 0 else [""] * 9
+    check("received on the left: two segments, exchange 75% and unlabelled 25%; sent empty drawn as a faint half",
+          r320[0].count('class="ringseg" data-dir="in"') == 2 and "Received from · Exchange · 75%" in r320[0]
+          and "Received from · Unlabelled · 25%" in r320[0] and "Sent to: nothing" in r320[0]
+          and 'data-dir="out"' not in r320[0], out320.stderr[:300] or r320[0][:600])
+    check("the legend lists both sides with shares, amounts and transfer counts; cut and left-out rows named",
+          "Received from" in r320[1] and "Exchange <span class=\"muted\">75%</span>" in r320[1]
+          and "3 ETH ≈ $300.00 · 2 tx" in r320[1] and "latest 1000 transfers read" in r320[1]
+          and "left out: 1 self-transfers" in r320[1] and "USD at today" in r320[1], r320[1][-900:])
+    check("an open group lists its counterparties: a label with markup as text, linked to its Overview, +N more",
+          "&lt;img src=x onerror=alert(1)&gt;" in r320[2] and "<img" not in r320[2]
+          and 'class="expcp" data-a="0xe1"' in r320[2] and "+3 more" in r320[2], r320[2][-900:])
+    check("a counterparty attributed via a cluster says so; one on another chain (IBC) is not linked",
+          "via cluster (heuristic)" in r320[3] and 'data-a="osmo1abc"' not in r320[3] and "IBC transfer" in r320[3],
+          r320[3][-900:])
+    check("no rows: 'No transfers to group'; an error shown escaped",
+          "No transfers to group" in r320[4] and "&lt;b&gt;x&lt;/b&gt;" in r320[5], repr(r320[4:6]))
+    check("an arc path is a closed annular sector; unpriced answers are sized by amount; a tiny share reads <1%",
+          r320[6].startswith("M") and r320[6].endswith("Z") and r320[6].count("A") == 2 and r320[7] == 2 and r320[8] == ["<1%", "0%", "0%"], repr(r320[6:]))
+else:
+    check("the ring helpers exist (node not found: source check only)", "function ringSvg(" in defs320)
+ins320, load320 = js_fn99("inspect"), js_fn99("loadExposure")
+check("Overview holds a place for the ring and fills it after the profile, dropping an answer for a node no longer open",
+      'id="exposureCard"' in ins320 and "loadExposure(addr,c,seq);" in ins320
+      and "/api/exposure?address=${q(addr)}&chain=${c}" in load320 and "if(seq!==inspectSeq) return;" in load320)
+check("a segment or legend row opens its list; a counterparty opens its Overview",
+      "querySelectorAll('.ringseg,a.expseg')" in load320 and "inspect(a.dataset.a)" in load320)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

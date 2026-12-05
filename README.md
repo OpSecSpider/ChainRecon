@@ -287,6 +287,22 @@ panel, from the store only, so the trace stays fast; legs not read yet are named
 with where to look them up. Lookup caps (Axelar, THORChain, Chainflip) count per
 request in `serve`, as per command on the command line.
 
+**Overview: flows, counterparties, panel width.** The *Profile* card counts incoming
+and outgoing transfers with what was received and sent (USD at today's price when
+known). Dust stays in the totals and is counted; fake tokens, look-alikes,
+self-transfers and CoinJoin rows are left out and named. Token totals come only from
+token rows already stored — trace a token first; Overview never starts a token read. The
+*Counterparties (direct)* card is a ring: received on the left, sent on the right,
+split by who the other side is — sanctioned, scam / hack, mixer, exchange, bridge /
+swap, mining, other service, unlabelled, no counterparty. Click a segment or a legend
+row to list its counterparties; click one to open its Overview. On Bitcoin-family
+chains an unlabelled counterparty in a stored cluster with a labelled member counts
+under that member's category, marked "via cluster (heuristic)". This is direct
+exposure only (who the address paid or was paid by), read from the same rows as the
+profile; it makes no extra request. Drag the panel's left edge (or focus it and use
+←/→) to make it wider or narrower — up to 60% of the window; the width is kept in
+the browser, and a double-click on the edge resets it.
+
 **Summary nodes.** When one step adds more than 20 new counterparties in one
 direction, the 20 largest are drawn and the rest become one dashed node,
 "+N addresses". Click it to see them, tick some and **Expand chosen** (or **Expand

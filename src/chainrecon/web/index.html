@@ -96,6 +96,19 @@
   .vfy-partial{color:#ffc857;background:rgba(255,200,87,.10)}
   .vfy-mismatch{color:var(--red);background:rgba(255,107,96,.12)}
   .vfy-unchecked,.vfy-unavailable{color:var(--dim);background:rgba(147,161,181,.10)}
+  /* counterparties ring (add-panel-overview-flows decision 7) */
+  .ring{display:block;margin:4px auto 6px;max-width:240px}
+  .ring .ringseg{cursor:pointer;transition:opacity .15s}
+  .ring .ringseg:hover,.ring .ringseg.on{opacity:.75}
+  .ring text{fill:var(--dim);font-size:11px}
+  .exphead{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:10px 0 2px}
+  a.expseg{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12.5px;color:var(--text);text-decoration:none}
+  a.expseg.on{color:#fff;font-weight:650}
+  a.expseg .sw{flex:0 0 10px;height:10px;border-radius:3px}
+  a.expseg .t{flex:1 1 auto;min-width:0}
+  a.expseg .n{color:var(--dim);white-space:nowrap}
+  a.expcp{color:var(--accent);text-decoration:none}
+  a.expcp:hover{text-decoration:underline}
   .vfy-note{font-size:12px;color:var(--dim);line-height:1.55;margin-top:9px}
 
   /* assessment: a stated conclusion and what it rests on */
@@ -176,6 +189,14 @@
     background:var(--glass);backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);
     border:1px solid var(--stroke);box-shadow:0 12px 40px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.10);
     animation:rise .6s .08s cubic-bezier(.22,1,.36,1) both}
+  .side{flex:0 0 auto}
+  /* the panel's left edge: drag or ←/→ to resize, double-click resets (add-panel-overview-flows decision 1) */
+  .sidegrip{flex:0 0 10px;margin:0 -13px;align-self:stretch;cursor:col-resize;position:relative;z-index:2;
+    border-radius:6px;outline:none;touch-action:none}
+  .sidegrip::after{content:"";position:absolute;left:4px;top:30%;bottom:30%;width:2px;border-radius:2px;
+    background:var(--stroke-2);opacity:0;transition:opacity .2s}
+  .sidegrip:hover::after,.sidegrip:focus-visible::after,.sidegrip.dragging::after{opacity:1}
+  body.resizing{cursor:col-resize;user-select:none}
   .side::-webkit-scrollbar{width:8px}
   .side::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:10px}
   @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
@@ -328,6 +349,8 @@
     </div>
   </div>
  </div>
+  <div class="sidegrip" id="sideGrip" role="separator" aria-orientation="vertical" aria-controls="side"
+       aria-label="Panel width" tabindex="0" title="Drag to resize the panel · double-click resets"></div>
   <div class="side" id="side">
     <div class="card"><h3>How it works</h3>
       <div class="muted">The graph maps where funds moved, hop by hop. Nodes are coloured by what
@@ -1135,8 +1158,10 @@ async function inspect(addr){
       kv('balance',`${esc(p.balance)} ${esc(p.symbol||'')} ≈ ${fmtUsd(p.balance_usd)}`)+
       (p.price_note?kv('USD',esc(p.price_note)):'')+
       kv('transfers',p.txs)+
+      flowsHtml(p.flows,p.symbol)+
       kv('first seen',fmtTs(p.first_seen))+
       kv('last seen',fmtTs(p.last_seen)));
+    h+=`<div id="exposureCard">${card('Counterparties (direct)','<div class="muted"><span class="spin"></span>Grouping counterparties…</div>')}</div>`;
     if(p.deposits && p.deposits.length){
       h+=card('🏦 Exchange deposits with a memo',
         `<div class="muted">The memo names one account at the exchange, which holds its KYC — quote it
@@ -1176,12 +1201,132 @@ async function inspect(addr){
     if(tl) h+=tornadoHtml(tl,!!journal&&journal.chain==='eth');
     if(seq!==inspectSeq) return;
     $('#sideOverview').innerHTML=h;
+    loadExposure(addr,c,seq);
     if(cl) bindCluster(addr,c,seq);
     if(tl) bindTornado(addr,tl);
   }catch(e){ if(seq===inspectSeq) $('#sideOverview').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
 }
 
 // ---------- Tornado Cash candidates (add-tornado-linking decision 8) ----------
+// Profile rows for incoming and outgoing transfers (add-panel-overview-flows decisions 2, 3).
+// Pure: f the `flows` of /api/profile (absent on an older server: nothing shown), sym the native symbol.
+const flowAmt=v=>Number(v||0).toLocaleString('en-US',{maximumFractionDigits:6});
+function flowsHtml(f,sym){
+  if(!f||!f.in||!f.out) return '';
+  const side=(s,dust)=>`<b>${esc(s.count)}</b> · ${esc(flowAmt(s.value))} ${esc(sym||'')}${s.usd!=null?' ≈ '+esc(fmtUsd(s.usd)):''}`+
+    (dust?` <span class="muted">(${esc(dust)} dust)</span>`:'');
+  const left=[[f.self,'self-transfer'],[f.fake,'fake / lookalike'],[f.coinjoin,'CoinJoin']]
+    .filter(([n])=>n>0).map(([n,t])=>`${esc(n)} ${t}`).join(' · ');
+  let h=kv('incoming',side(f.in,f.dust_in))+kv('outgoing',side(f.out,f.dust_out));
+  if(left) h+=kv('left out',`<span class="muted">${left}</span>`);
+  if(!f.tokens_read){
+    h+=kv('tokens','<span class="muted">not read yet — trace a token (the asset menu) to read them</span>');
+  }else if(!(f.tokens||[]).length){
+    h+=kv('tokens','<span class="muted">none stored'+(f.token_fake?` (${esc(f.token_fake)} fake left out)`:'')+'</span>');
+  }else{
+    const u=v=>v!=null?' ≈ '+esc(fmtUsd(v)):'';
+    h+=f.tokens.map(t=>kv(esc(t.symbol||'token'),
+      `<span title="${esc(t.contract)}">in ${esc(flowAmt(t.in))}${u(t.in_usd)} · out ${esc(flowAmt(t.out))}${u(t.out_usd)}</span>`)).join('');
+    const more=(f.tokens_total||0)-f.tokens.length;
+    if(more>0||f.token_fake) h+=kv('','<span class="muted">'+[more>0?`+${esc(more)} more tokens`:'',
+      f.token_fake?`${esc(f.token_fake)} fake token rows left out`:''].filter(Boolean).join(' · ')+'</span>');
+  }
+  if(f.cut) h+=`<div class="vfy-note" style="color:#ffc857">Counts cover the latest ${esc(f.rows)} transfers read;
+    the history goes further back.</div>`;
+  return h;
+}
+
+// ---------- counterparties ring: direct exposure (add-panel-overview-flows decision 7) ----------
+const EXP_COLOR={sanctioned:'#ff4d4d',scam:'#ff8a3d',mixer:'#b36bff',exchange:'#3ddc97',bridge:'#4d9dff',
+  mining:'#ffc857',service:'#5ad1e6',unknown:'#8b949e',none:'#4b5563'};
+const EXP_SIDE={in:'Received from',out:'Sent to'};
+// Pure: the weight a group is drawn by — USD when priced, else the native value.
+const expWeight=(x,g)=>Math.max(0,Number(x.priced&&g.usd!=null?g.usd:g.value)||0);
+// Pure: a share as text; a non-zero share under 0.5% reads <1%, not 0%.
+const expPct=(w,tot)=>!(tot>0)?'0%':(w>0&&Math.round(100*w/tot)<1)?'<1%':Math.round(100*w/tot)+'%';
+// Pure: the SVG path of an annular sector from angle a0 to a1 (degrees, 0 = right, 90 = down).
+function ringArc(cx,cy,R,r,a0,a1){
+  const p=(rad,a)=>[(cx+rad*Math.cos(a*Math.PI/180)).toFixed(2),(cy+rad*Math.sin(a*Math.PI/180)).toFixed(2)];
+  const big=(a1-a0)>180?1:0, [x0,y0]=p(R,a0), [x1,y1]=p(R,a1), [x2,y2]=p(r,a1), [x3,y3]=p(r,a0);
+  return `M${x0} ${y0}A${R} ${R} 0 ${big} 1 ${x1} ${y1}L${x2} ${y2}A${r} ${r} 0 ${big} 0 ${x3} ${y3}Z`;
+}
+// Pure: the ring as SVG — left half received (bottom → top), right half sent (top → bottom),
+// each split by its groups' weight. x the /api/exposure answer. Every text through esc.
+function ringSvg(x){
+  const cx=110, cy=110, R=100, r=62, gap=2;
+  let out='';
+  for(const [dir,start] of [['in',90],['out',-90]]){
+    const gs=x[dir]||[], tot=gs.reduce((a,g)=>a+expWeight(x,g),0);
+    const a0=start+gap, span=180-2*gap;
+    if(!(tot>0)){
+      out+=`<path d="${ringArc(cx,cy,R,r,a0,a0+span)}" fill="rgba(255,255,255,.06)"><title>${esc(EXP_SIDE[dir])}: nothing</title></path>`;
+      continue;
+    }
+    let a=a0;
+    for(const g of gs){
+      const w=expWeight(x,g); if(!(w>0)) continue;
+      const sw=span*w/tot, pct=expPct(w,tot);
+      out+=`<path class="ringseg" data-dir="${dir}" data-cat="${esc(g.category)}" d="${ringArc(cx,cy,R,r,a,a+Math.max(sw,0.01))}"
+        fill="${EXP_COLOR[g.category]||EXP_COLOR.unknown}"><title>${esc(EXP_SIDE[dir])} · ${esc(g.text)} · ${esc(pct)}</title></path>`;
+      a+=sw;
+    }
+  }
+  return `<svg class="ring" viewBox="0 0 220 220" role="img" aria-label="Counterparties: received on the left, sent on the right">${out}
+    <text x="${cx-12}" y="${cy+4}" text-anchor="end">← in</text><text x="${cx+12}" y="${cy+4}">out →</text></svg>`;
+}
+// Pure: the amount of a group or counterparty, "1.5 XRP ≈ $1.2K".
+const expAmt=(v,sym)=>`${esc(flowAmt(v.value))} ${esc(sym||'')}${v.usd!=null?' ≈ '+esc(fmtUsd(v.usd)):''}`;
+// Pure: the card's body — ring, legend per side (clickable), notes, and the open group's list.
+function exposureHtml(x,sym,open){
+  if(!x||x.error) return `<div class="err">${esc(x?x.error:'no answer')}</div>`;
+  if(!(x.in||[]).length&&!(x.out||[]).length) return '<div class="muted">No transfers to group.</div>';
+  let h=ringSvg(x);
+  for(const dir of ['in','out']){
+    const gs=x[dir]||[], tot=gs.reduce((a,g)=>a+expWeight(x,g),0);
+    h+=`<div class="exphead">${esc(EXP_SIDE[dir])}</div>`;
+    if(!gs.length){ h+='<div class="muted">nothing</div>'; continue; }
+    h+=gs.map(g=>{
+      const on=open&&open.dir===dir&&open.cat===g.category;
+      const pct=expPct(expWeight(x,g),tot);
+      return `<a href="#" class="expseg${on?' on':''}" data-dir="${dir}" data-cat="${esc(g.category)}">
+        <span class="sw" style="background:${EXP_COLOR[g.category]||EXP_COLOR.unknown}"></span>
+        <span class="t">${esc(g.text)} <span class="muted">${esc(pct)}</span></span>
+        <span class="n">${expAmt(g,sym)} · ${esc(g.txs)} tx</span></a>`+(on?expListHtml(g,sym):'');
+    }).join('');
+  }
+  const left=[[x.self,'self-transfers'],[x.fake,'fake / lookalike rows'],[x.coinjoin,'CoinJoin rows']]
+    .filter(([n])=>n>0).map(([n,t])=>`${esc(n)} ${t}`).join(', ');
+  h+=`<div class="vfy-note">Direct counterparties only — who this address paid or was paid by, not where the money went next.
+    Sized by ${x.priced?'USD at today\'s price':'amount (no price)'}${left?'; left out: '+left:''}.</div>`;
+  if(x.cut) h+=`<div class="vfy-note" style="color:#ffc857">Covers the latest ${esc(x.rows)} transfers read; the history goes further back.</div>`;
+  return h;
+}
+// Pure: the counterparties of one group; an address on this chain links to its Overview.
+function expListHtml(g,sym){
+  const rows=(g.top||[]).map(c=>{
+    const name=c.label?esc(c.label):`<span class="mono">${esc(short(c.address||''))}</span>`;
+    const who=(c.address&&!c.foreign)?`<a href="#" class="expcp" data-a="${esc(c.address)}" title="${esc(c.address)}">${name}</a>`
+      :c.address?`<span title="${esc(c.address)}">${name}</span>`:name;
+    const via=c.via==='cluster'?` <span class="muted" title="${esc(c.member||'')}">via cluster (heuristic)</span>`:'';
+    return kv(who+via,`${expAmt(c,sym)} · ${esc(c.txs)} tx`);
+  }).join('');
+  const more=(g.counterparties||0)-(g.top||[]).length;
+  return `<div style="margin:2px 0 8px 17px">${rows}${more>0?`<div class="muted">+${esc(more)} more</div>`:''}</div>`;
+}
+async function loadExposure(addr,c,seq){
+  let x;
+  try{ x=await api(`/api/exposure?address=${q(addr)}&chain=${c}`); }catch(e){ x={error:e.message}; }
+  if(seq!==inspectSeq) return;
+  const draw=open=>{
+    const el=$('#exposureCard'); if(!el) return;
+    el.innerHTML=card('Counterparties (direct)',exposureHtml(x,x.symbol,open));
+    const pick=(dir,cat)=>draw(open&&open.dir===dir&&open.cat===cat?null:{dir,cat});
+    el.querySelectorAll('.ringseg,a.expseg').forEach(s=>s.addEventListener('click',e=>{ e.preventDefault(); pick(s.dataset.dir,s.dataset.cat); }));
+    el.querySelectorAll('a.expcp').forEach(a=>a.onclick=e=>{ e.preventDefault(); inspect(a.dataset.a); });
+  };
+  draw(null);
+}
+
 // The Overview card. Pure: r the /api/tornado-links answer, canAdd whether a step graph
 // on Ethereum is open. Nothing when the address has no pool deposit or withdrawal.
 function tornadoHtml(r,canAdd){
@@ -1397,6 +1542,51 @@ function redrawKeepView(){
     network.moveTo(view);
   });
 }
+
+// ---------- side panel width (add-panel-overview-flows decision 1) ----------
+// Pure: the panel width kept within [300, 60% of the window] (never under 300).
+const SIDE_W={def:352,min:300,share:0.6,step:24,key:'chainrecon.sideWidth'};
+function sideClamp(w,winW){
+  const hi=Math.max(SIDE_W.min,Math.floor(winW*SIDE_W.share));
+  return Math.round(Math.min(Math.max(Number(w)||SIDE_W.def,SIDE_W.min),hi));
+}
+// Pure: the stored width (a string from localStorage, or null) as a clamped number.
+function sideStored(v,winW){
+  const n=(typeof v==='string'&&/^\d{2,5}$/.test(v.trim()))?Number(v):SIDE_W.def;
+  return sideClamp(n,winW);
+}
+function setSideWidth(w,save){
+  const side=$('#side'), grip=$('#sideGrip'); if(!side||!grip) return;
+  const v=sideClamp(w,window.innerWidth);
+  side.style.width=v+'px';
+  grip.setAttribute('aria-valuenow',String(v)); grip.setAttribute('aria-valuemin',String(SIDE_W.min));
+  grip.setAttribute('aria-valuemax',String(sideClamp(1e9,window.innerWidth)));
+  if(save){ try{ localStorage.setItem(SIDE_W.key,String(v)); }catch{} }
+  if(network){ network.setSize('100%','100%'); network.redraw(); }   // the view (zoom) stays
+}
+function bindSideGrip(){
+  const grip=$('#sideGrip'); if(!grip) return;
+  let stored=null; try{ stored=localStorage.getItem(SIDE_W.key); }catch{}
+  setSideWidth(sideStored(stored,window.innerWidth),false);
+  let drag=null;
+  grip.addEventListener('pointerdown',e=>{
+    drag={x:e.clientX,w:$('#side').getBoundingClientRect().width};
+    grip.setPointerCapture(e.pointerId); grip.classList.add('dragging'); document.body.classList.add('resizing');
+    e.preventDefault();
+  });
+  grip.addEventListener('pointermove',e=>{ if(drag) setSideWidth(drag.w+(drag.x-e.clientX),false); });
+  const end=()=>{ if(!drag) return; drag=null; grip.classList.remove('dragging'); document.body.classList.remove('resizing');
+    setSideWidth($('#side').getBoundingClientRect().width,true); };
+  grip.addEventListener('pointerup',end); grip.addEventListener('pointercancel',end);
+  grip.addEventListener('dblclick',()=>setSideWidth(SIDE_W.def,true));
+  grip.addEventListener('keydown',e=>{
+    const d=e.key==='ArrowLeft'?SIDE_W.step:e.key==='ArrowRight'?-SIDE_W.step:0;
+    if(!d) return; e.preventDefault();
+    setSideWidth($('#side').getBoundingClientRect().width+d,true);
+  });
+  window.addEventListener('resize',()=>setSideWidth($('#side').getBoundingClientRect().width,false));
+}
+bindSideGrip();
 
 // ---------- side panel: Overview / Transfers (add-step-trace-ui decision 5) ----------
 // The Transfers tab lists /api/transfers for the clicked address: by time or by
