@@ -56,6 +56,19 @@ When Etherscan answers that a chain outside the Blockscout table needs a paid pl
 - **WHEN** Etherscan answers that Base needs a paid plan
 - **THEN** the error says the history needs a paid Etherscan plan and that no keyless source is available for Base, and no other host is contacted
 
+### Requirement: Gnosis only with a key
+ChainRecon SHALL read Gnosis (chain id 100) from api.blockscout.com with `chain_id=100` and `BLOCKSCOUT_API_KEY` when that key is set and Etherscan cannot serve Gnosis, and SHALL NOT contact any host for Gnosis history when neither that key nor an Etherscan plan that serves Gnosis is available.
+
+#### Scenario: Gnosis with a Blockscout key
+- **GIVEN** `BLOCKSCOUT_API_KEY` is set and `ETHERSCAN_API_KEY` is not
+- **WHEN** the user runs `chainrecon profile 0x… --chain gnosis`
+- **THEN** requests go to api.blockscout.com with `chain_id=100` and the Blockscout key, and no other history host is contacted
+
+#### Scenario: Gnosis without a usable key
+- **GIVEN** `BLOCKSCOUT_API_KEY` is not set and Etherscan answers that Gnosis needs a paid plan
+- **WHEN** the user runs `chainrecon trace 0x… --chain gnosis`
+- **THEN** the command stops with a message naming `BLOCKSCOUT_API_KEY` and a paid Etherscan plan, and does not show an empty history
+
 ## MODIFIED Requirements
 
 ### Requirement: API keys go only to their own service

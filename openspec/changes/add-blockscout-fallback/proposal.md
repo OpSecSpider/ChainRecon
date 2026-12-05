@@ -42,6 +42,15 @@ The first live run (task 2.1) showed explorer.optimism.io allows about **10 keyl
 - **Network:** adds api.blockscout.com, contacted only with `BLOCKSCOUT_API_KEY` and only for chains in the table. It receives the address under investigation and the key. **Key:** `BLOCKSCOUT_API_KEY`, optional, a secret in `config.SECRET_VARS` (redacted in errors, never in cache keys or case files). Reason: the only way to read Optimism at a usable rate without a paid Etherscan plan.
 - Base stays out: its Blockscout access is paid either way.
 
+## Revision 2026-12-05: resume with the key, add Gnosis
+
+The owner added `BLOCKSCOUT_API_KEY` to the shell profile. Checked live the same day with that key: `api.blockscout.com/v2/api?chain_id=10` answers `txlist` in Etherscan's shape (HTTP 200, rows), and `chain_id=100` (Gnosis) answers too (HTTP 200, `"No transactions found"` for an Optimism-only address), so the free key covers both chains. Two additions:
+
+- **Bring the branch up to `main`.** The branch was cut from c08993c; `main` has moved by 336 commits since, among them the keyless Etherscan-compatible table `config.KEYLESS_EVM_APIS` (Avalanche via Routescan, XRPL EVM via its own Blockscout explorer, with a `blockscout` flag). `main` is merged into the branch first; conflicts in `etherscan.py`, `chains.py`, `cli.py`, `selftest.py` and the docs are resolved so both the keyless table and this change's routing hold. The XRPL EVM explorer stays keyless and is not sent the Blockscout key.
+- **Gnosis (chain 100) as a new EVM chain, key-only.** Etherscan serves Gnosis on paid plans only, gnosis.blockscout.com redirects to gnosisscan.io and Routescan does not serve chain 100, so there is no keyless source. With `BLOCKSCOUT_API_KEY` Gnosis is read from api.blockscout.com with `chain_id=100`; with a paid Etherscan plan, from Etherscan; with neither, the command stops and names both ways to read it (no empty history). Native coin xDAI (18 decimals, priced as DAI's peg through the usual price sources), tokens through `tokentx` as on other EVM chains, chain listed in `chainrecon chains`, the web UI's chain list and `labels` where existing lists carry Gnosis addresses.
+
+**Network:** no new host (api.blockscout.com is already in this change); Gnosis addresses go to it only with the key. **Keys:** none new. **Caps:** as for Optimism.
+
 ## Capabilities
 
 ### New Capabilities
@@ -49,6 +58,7 @@ None.
 
 ### Modified Capabilities
 - `network-access`: new requirements "Blockscout for chains outside Etherscan's free plan", "The keyless Blockscout limit is reported at once" and "Chains without a keyless explorer say so"; "API keys go only to their own service" gains `BLOCKSCOUT_API_KEY` and its missing-key scenario excludes chains with a Blockscout source.
+- `network-access`: also a new requirement "Gnosis only with a key".
 - `evm-history`: a new requirement "An explorer that has not finished indexing does not give a complete history".
 
 ## Impact

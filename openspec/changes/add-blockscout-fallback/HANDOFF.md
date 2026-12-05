@@ -44,3 +44,7 @@ Live check 2.1 needs the owner's free key from dev.blockscout.com, exported as `
 ## Paused (2026-11-27)
 
 Owner will add `BLOCKSCOUT_API_KEY` to ~/.zshrc later. Open: 2.1, 2.2 (live, with that key via zsh -ic), 3.2, then archive + merge on the owner's word. Branch is clean.
+
+## Resumed (2026-12-05)
+
+Owner added `BLOCKSCOUT_API_KEY` (and CHAINABUSE_KEY, ROUTESCAN_KEY) to ~/.zshrc and asked to write the key-gated work up as tasks. Live probe with the key: api.blockscout.com `chain_id=10` txlist 200 with rows; `chain_id=100` 200 "No transactions found" for an OP address — the free key covers Optimism and Gnosis. Proposal revised: merge `main` first (336 commits behind; 7 files conflict in a dry merge), add Gnosis (tasks 1.4, 1.5, 2.3; design 10, 11; network-access "Gnosis only with a key"). Waiting for the owner's go.
