@@ -21794,6 +21794,53 @@ check("the page's CSS outside the two blocks names no colour of its own",
                         html329.split("<style>", 1)[1].split("</style>", 1)[0]
                         .replace(light329.group(0) if light329 else "", "").replace(dark329.group(0) if dark329 else "", "")))
 
+section("330. Light theme: graph colours from the variables, switch kept and applied in place (add-light-theme 1.2)")
+html330 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html330
+rest330 = html330.replace(light329.group(0) if light329 else "", "").replace(dark329.group(0) if dark329 else "", "")
+lit330 = re329.findall(r".{0,40}(?:#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\().{0,20}", rest330)
+check("no colour literal anywhere in the page outside the two theme blocks (CSS, markup, script)", not lit330, lit330[:5])
+check("graph colours name theme variables that both blocks define",
+      all(v in L329 and v in D329 for v in re329.findall(r":'([\w-]+)'", js_decl100("COLOR_VARS"))))
+defs330 = "\n".join(js_decl100(n) for n in ("nodeLook", "edgeLook"))
+T330 = {"exchange": "#0f7a43", "unknown": "#535e6e", "summary": "#8f5b00", "cluster": "#2560d0", "nodeText": "#18202e",
+        "halo": "rgba(255,255,255,.9)", "hi": "#18202e", "edge": "rgba(20,30,50,.3)", "edgeLabel": "#535e6e",
+        "heuristic": "#8338d0"}
+node330 = shutil100.which("node")
+if node330 and "function nodeLook(" in defs330:
+    out330 = sp100.run([node330, "-"], input=defs330 + "\nconst T=" + json100.dumps(T330) + ";\n"
+                       "process.stdout.write(JSON.stringify([nodeLook({type:'exchange',root:true},T), nodeLook({type:'odd'},T),"
+                       " nodeLook({sum:true},T), nodeLook({group:{kind:'cluster'},type:'exchange'},T),"
+                       " edgeLook({},T), edgeLook({heuristic:true},T)]));", capture_output=True, text=True, timeout=30)
+    r330 = json100.loads(out330.stdout) if out330.returncode == 0 else [{}] * 6
+    check("a node takes its category's theme colour, an unknown type the unknown colour; text and halo from the theme",
+          r330[0].get("color", {}).get("background") == "#0f7a43" and r330[0]["color"]["border"] == "#18202e"
+          and r330[0]["font"]["color"] == "#18202e" and r330[0]["font"]["strokeColor"] == "rgba(255,255,255,.9)"
+          and r330[1].get("color", {}).get("background") == "#535e6e", out330.stderr[:300] or r330[:2])
+    check("summary and cluster boxes are tints of their theme colour; arrows and heuristic arrows from the theme",
+          r330[2].get("color", {}).get("background") == "#8f5b001a" and r330[3].get("color", {}).get("border") == "#2560d0"
+          and r330[4].get("color", {}).get("color") == "rgba(20,30,50,.3)" and r330[5].get("color", {}).get("color") == "#8338d0"
+          and r330[4]["font"]["color"] == "#535e6e", r330[2:])
+    check("the look of a node carries no position, level or label, so recolouring cannot move it",
+          not any(k in d for d in r330 for k in ("x", "y", "level", "label", "id")), r330)
+else:
+    check("nodeLook and edgeLook exist (node not found: source check only)", "function nodeLook(" in defs330)
+rec330, set330 = js_fn99("recolorGraph"), js_fn99("setTheme")
+check("switching recolours the drawn graph in place by id, without drawing it again or fetching",
+      "nodes.update(drawnGraph.nodes.map(n=>({id:n.id,...nodeLook(n,COLORS)})))" in rec330
+      and "edges.update(drawnGraph.edges.map((e,i)=>({id:'e'+i,...edgeLook(e,COLORS)})))" in rec330
+      and "renderGraph" not in rec330 and "api(" not in rec330 and "fetch(" not in rec330)
+check("the switch stores the choice under chainrecon.theme and recolours; light without a stored dark",
+      "localStorage.setItem(THEME_KEY,dark?'dark':'light')" in set330 and "recolorGraph()" in set330
+      and "const THEME_KEY='chainrecon.theme'" in html330
+      and "delete document.documentElement.dataset.theme" in set330)
+head330 = html330.split("<style>", 1)[0]
+check("a stored dark theme is applied in <head> before the styles, so the page never shows light first",
+      "localStorage.getItem('chainrecon.theme')==='dark'" in head330
+      and "document.documentElement.dataset.theme='dark'" in head330)
+check("the header has the theme switch",
+      '<button id="theme" class="ghost themebtn"' in html330 and "$('#theme').onclick=" in html330)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

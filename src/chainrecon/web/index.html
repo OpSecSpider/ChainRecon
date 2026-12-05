@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ChainRecon — on-chain investigation</title>
 <script src="/vis-network.min.js"></script>
+<script>
+  // the stored theme, applied before the page is drawn so it never flashes (add-light-theme decision 1)
+  try{ if(localStorage.getItem('chainrecon.theme')==='dark') document.documentElement.dataset.theme='dark'; }catch{}
+</script>
 <style>
   /* Theme: every colour of the page is one of these variables (add-light-theme decisions 1, 2).
      Light is the default; the header switch sets data-theme="dark". */
@@ -76,6 +80,7 @@
     border-bottom:1px solid var(--stroke);background:var(--header-bg);backdrop-filter:blur(18px)}
   header h1{margin:0;font-size:18px;font-weight:700;letter-spacing:-.02em}
   header .tag{color:var(--dim);font-size:13px}
+  header .themebtn{margin-left:auto;padding:6px 11px;font-size:15px;line-height:1}
 
   .bar{position:relative;z-index:2;display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:14px 22px}
   input,select,button{
@@ -301,6 +306,7 @@
 <header>
   <h1>🔎 ChainRecon</h1>
   <span class="tag">trace stolen crypto — on-chain investigation</span>
+  <button id="theme" class="ghost themebtn" title="Switch to the dark theme">☾</button>
 </header>
 
 <div class="bar">
@@ -400,8 +406,16 @@
 </div>
 
 <script>
-const COLORS={exchange:'#3fdf87',mixer:'#c48cff',sanctioned:'#ff6b60',scam:'#ff6b60',bridge:'#3fd8e8',coinjoin:'#f078c8',
-  'lightning-channel':'#f5b942','xmr-atomic-swap':'#ff8a3d',unknown:'#93a1b5',summary:'#ffc857'};
+// Graph colours come from the theme's CSS variables (add-light-theme decision 2): vis-network
+// needs real colour strings, so they are read when the graph is drawn or the theme switched.
+const COLOR_VARS={exchange:'green',mixer:'purple',sanctioned:'red',scam:'red',bridge:'cyan',coinjoin:'pink',
+  'lightning-channel':'lightning','xmr-atomic-swap':'orange',unknown:'dim',summary:'amber',cluster:'accent',
+  nodeText:'node-text',halo:'node-halo',hi:'node-hi',edge:'edge',edgeLabel:'dim',heuristic:'violet'};
+function themeColors(){
+  const cs=getComputedStyle(document.documentElement);
+  return Object.fromEntries(Object.entries(COLOR_VARS).map(([k,v])=>[k,cs.getPropertyValue('--'+v).trim()]));
+}
+let COLORS=themeColors();
 // a summary node stands for counterparties not drawn one by one (add-graph-summaries decision 1)
 const sumNode=id=>((lastGraph&&lastGraph.nodes)||[]).find(n=>n.id===id&&n.sum)||null;
 // a CoinJoin step is a group of round transactions, not an address (heuristic: coinjoin)
@@ -561,40 +575,71 @@ function nodeTitle(n){
     ?`${n.note}\n${n.id}\n(click for the transactions · double-click opens explorer)`
     :`${n.label||n.type}\n${n.id}${factLine(n.id)}${n.history_cut?'\n⚠ '+n.history_cut.note:''}${patternsOf(n.id).map(p=>'\n◇ '+p.line).join('')}${noteOf(n.id)?'\n✎ '+noteOf(n.id):''}\n(click to inspect · double-click opens explorer)`;
 }
+// Pure: a drawn node's colours and label font in theme colours T (themeColors()) — the
+// only part that changes when the theme is switched (add-light-theme decision 3).
+function nodeLook(n,T){
+  const face='-apple-system, Segoe UI, sans-serif';
+  if(n.group){
+    const c=n.group.kind==='cluster'?T.cluster:(T[n.type]||T.unknown);
+    return {color:{background:c+'22',border:c,highlight:{background:c+'44',border:T.hi},hover:{background:c+'44',border:T.hi}},
+      font:{color:T.nodeText,size:12,face}};
+  }
+  if(n.sum) return {
+    color:{background:T.summary+'1a',border:T.summary,
+           highlight:{background:T.summary+'38',border:T.hi},hover:{background:T.summary+'38',border:T.hi}},
+    font:{color:T.summary,size:12,face}};
+  const c=T[n.deadend||n.type]||T.unknown;
+  return {
+    color:{background:c,border:n.root?T.hi:c,highlight:{background:c,border:T.hi},hover:{background:c,border:T.hi}},
+    shadow:{enabled:true,color:c+'88',size:n.root?26:14,x:0,y:0},
+    font:{color:T.nodeText,size:12,face,strokeWidth:4,strokeColor:T.halo,multi:false}};
+}
+// Pure: an arrow's colours and label font in theme colours T.
+function edgeLook(e,T){
+  return {
+    font:{color:T.edgeLabel,size:10.5,strokeWidth:4,strokeColor:T.halo,align:'horizontal'},
+    color:e.heuristic?{color:T.heuristic,highlight:T.heuristic,hover:T.heuristic}:{color:T.edge,highlight:T.cluster,hover:T.cluster}};
+}
+// Recolour the drawn graph in place: only colours and fonts are updated, so positions,
+// the selection and the steps stay as they are, and nothing is fetched (decision 3).
+function recolorGraph(){
+  COLORS=themeColors();
+  if(!network||!drawnGraph) return;
+  network.body.data.nodes.update(drawnGraph.nodes.map(n=>({id:n.id,...nodeLook(n,COLORS)})));
+  network.body.data.edges.update(drawnGraph.edges.map((e,i)=>({id:'e'+i,...edgeLook(e,COLORS)})));
+}
+// The theme: light unless the user chose dark; kept in localStorage (add-light-theme decision 1).
+const THEME_KEY='chainrecon.theme';
+function setTheme(t,save){
+  const dark=t==='dark';
+  if(dark) document.documentElement.dataset.theme='dark'; else delete document.documentElement.dataset.theme;
+  if(save){ try{ localStorage.setItem(THEME_KEY,dark?'dark':'light'); }catch{} }
+  const b=$('#theme');
+  if(b){ b.textContent=dark?'☀':'☾'; b.title=dark?'Switch to the light theme':'Switch to the dark theme'; }
+  recolorGraph();
+}
 // g: what is drawn (groups applied); raw: the same graph before grouping, which every
 // lookup by address (sumNode, graphNode, notes) keeps reading (add-graph-groups decision 2)
 function renderGraph(g,raw){
   lastGraph=raw||g; drawnGraph=g;
   renderCutBanner(g);
+  COLORS=themeColors();
   const nodes=g.nodes.map(n=>{
-    if(n.group){
-      const cl=n.group.kind==='cluster', c=cl?'#4d9dff':(COLORS[n.type]||COLORS.unknown);
-      return {id:n.id, label:n.short, shape:'box', level:n.level, margin:9, borderWidth:2, title:nodeTitle(n),
-        shapeProperties:{borderDashes:cl?[6,4]:false},
-        color:{background:c+'22',border:c,highlight:{background:c+'44',border:'#ffffff'},hover:{background:c+'44',border:'#ffffff'}},
-        font:{color:'#e8eef7',size:12,face:'-apple-system, Segoe UI, sans-serif'}};
-    }
+    if(n.group) return {id:n.id, label:n.short, shape:'box', level:n.level, margin:9, borderWidth:2, title:nodeTitle(n),
+        shapeProperties:{borderDashes:n.group.kind==='cluster'?[6,4]:false}, ...nodeLook(n,COLORS)};
     if(n.sum) return {
       id:n.id, label:n.short, shape:'box', level:n.level, margin:8, borderWidth:1.5,
       title:nodeTitle(n),
-      shapeProperties:{borderDashes:[5,4]},
-      color:{background:'rgba(255,200,87,.10)',border:COLORS.summary,
-             highlight:{background:'rgba(255,200,87,.22)',border:'#ffffff'},hover:{background:'rgba(255,200,87,.22)',border:'#ffffff'}},
-      font:{color:COLORS.summary,size:12,face:'-apple-system, Segoe UI, sans-serif'}
+      shapeProperties:{borderDashes:[5,4]}, ...nodeLook(n,COLORS)
     };
-    const c=COLORS[n.deadend||n.type]||COLORS.unknown;
     return {
       id:n.id,
       label:(n.label?n.label+'\n':'')+n.short,
       title:nodeTitle(n),
       shape:'dot', size:n.root?26:(n.terminal?18:14),
-      color:{background:c,border:n.root?'#ffffff':c,
-             highlight:{background:c,border:'#ffffff'},hover:{background:c,border:'#ffffff'}},
       borderWidth:n.root?4:2,
-      shadow:{enabled:true,color:c+'88',size:n.root?26:14,x:0,y:0},
       level:n.level,          // our own hop distance — keeps the layout compact
-      font:{color:'#e8eef7',size:12,face:'-apple-system, Segoe UI, sans-serif',
-            strokeWidth:4,strokeColor:'rgba(8,11,18,.85)',multi:false}
+      ...nodeLook(n,COLORS)
     };
   });
   // one arrow per (from, to, symbol): "<total> <symbol> ×N" (decision 6); the id is the
@@ -607,8 +652,7 @@ function renderGraph(g,raw){
           (e.summary?'click to list the addresses':
            (arrowCount(e)>1||e.axelar)&&!cjNode(e.to)&&!cjNode(e.from)?'click to list the transactions':'click to open on explorer'),
     dashes:e.heuristic?[6,6]:!!e.summary,
-    font:{color:'#93a1b5',size:10.5,strokeWidth:4,strokeColor:'rgba(8,11,18,.85)',align:'horizontal'},
-    color:e.heuristic?{color:'#c084fc',highlight:'#c084fc',hover:'#c084fc'}:{color:'rgba(255,255,255,.18)',highlight:'#4d9dff',hover:'#4d9dff'},
+    ...edgeLook(e,COLORS),
     width:1.2, hoverWidth:2.4, selectionWidth:2.4,
     smooth:{type:'cubicBezier',forceDirection:'horizontal',roundness:.5}
   }));
@@ -2593,6 +2637,8 @@ window.addEventListener('beforeunload',e=>{
 $('#go').onclick=run;
 $('#undo').onclick=undoStep;
 $('#fit').onclick=()=>network&&fitNice();
+$('#theme').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark',true);
+setTheme(document.documentElement.dataset.theme||'light',false);
 $('#wider').onclick=()=>spread(1.3);
 $('#narrower').onclick=()=>spread(1/1.3);
 $('#zin').onclick=()=>zoomBy(1.35);
