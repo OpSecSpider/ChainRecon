@@ -6,8 +6,8 @@
 
 ## 1. Prices
 
-- [ ] 1.1 `day_prices` table in cache.sqlite, read and kept (decision 3); NULL retried after 24 h; `--fresh` keeps, `--offline` reads only. Verify: selftest on a temp cache.
-- [ ] 1.2 Batch historical lookup: keys, UTC days, batches of 100, cap 10 (env 1–50), 429 stops, wider second ask marked approximate (decisions 1, 2, 4). Verify: selftest with the fetcher stubbed — request count, nothing but keys and days in the query, cap note.
+- [x] 1.1 `day_prices` table in cache.sqlite, read and kept (decision 3); NULL retried after 24 h; `--fresh` keeps, `--offline` reads only. Verify: selftest on a temp cache.
+- [x] 1.2 Batch historical lookup: keys, UTC days, batches of 100, cap 10 (env 1–50), 429 stops, wider second ask marked approximate (decisions 1, 2, 4). Verify: selftest with the fetcher stubbed — request count, nothing but keys and days in the query, cap note.
 
 ## 2. Listing and panel
 

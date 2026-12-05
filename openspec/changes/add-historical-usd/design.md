@@ -12,7 +12,7 @@ Only coin keys and day timestamps. No address, no hash, no key. Up to 1,000 days
 
 ### 3. Cache table
 
-`cache.sqlite`: `day_prices(coin TEXT, day INTEGER, price REAL NULL, confidence REAL, asked_at INTEGER, PRIMARY KEY(coin, day)) WITHOUT ROWID`. Largest structure: one row per (coin, day) asked — a busy year of one coin is 365 rows. A `NULL` price is retried after 24 h. `--fresh` leaves kept prices (they are fixed history); `--offline` reads only.
+`cache.sqlite`: `day_prices(coin TEXT, day INTEGER, price REAL NULL, confidence REAL, approx INTEGER, asked_at INTEGER, PRIMARY KEY(coin, day)) WITHOUT ROWID` (`approx` set when the 6 h ask found it or confidence < 0.9, so the ≈ mark survives offline). Largest structure: one row per (coin, day) asked — a busy year of one coin is 365 rows. A `NULL` price is retried after 24 h. `--fresh` leaves kept prices (they are fixed history); `--offline` reads only.
 
 ### 4. Caps
 

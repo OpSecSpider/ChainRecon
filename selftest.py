@@ -22025,6 +22025,115 @@ if shutil100.which("node") and "function transfersHtml(" in defs334:
 else:
     check("transfersHtml exists (node not found: source check only)", "function transfersHtml(" in defs334)
 
+section("335. Day prices: kept in cache.sqlite day_prices, batchHistorical with keys and days only, cap, 429 stops, wider ask ≈ (add-historical-usd 1.1, 1.2)")
+import tempfile as tf335, json as json335, sqlite3 as sql335
+from chainrecon import prices as pr335, config as cfg335
+from chainrecon.fetchers import http as http335
+TOK335 = "0x" + "e5" * 20
+USDT335 = assets.resolve_asset("usdt", "eth")["contract"]
+D18, D25 = 1514764800, 1740182400
+saved335 = (cfg335.CACHE_DB, http335.request_json, chains.OFFLINE, http335.FRESH, os.environ.get("CHAINRECON_HIST_PRICE_REQUESTS"))
+sent335 = []
+def llama335(answer):
+    def fake(url, params=None, **kw):
+        sent335.append((url, dict(params or {})))
+        if callable(answer):
+            return answer(url, params)
+        coins = json335.loads(params["coins"])
+        w = int(params["searchWidth"])
+        out = {}
+        for c, days in coins.items():
+            pts = [{"timestamp": d + 2, "price": answer.get((c, d, w)), "confidence": 0.99 if w == 600 else 0.8}
+                   for d in days if answer.get((c, d, w)) is not None]
+            out[c] = {"symbol": "X", "prices": pts}
+        return {"coins": out}
+    return fake
+try:
+    tmp335 = tf335.mkdtemp()
+    cfg335.CACHE_DB = os.path.join(tmp335, "cache.sqlite")
+    chains.OFFLINE, http335.FRESH = False, False
+    os.environ.pop("CHAINRECON_HIST_PRICE_REQUESTS", None)
+    ans335 = {("coingecko:ethereum", D18, 600): 776.0, ("coingecko:ethereum", D25, 600): 2658.0,
+              ("ethereum:" + TOK335, D25, 21600): 3.0}
+    http335.request_json = llama335(ans335)
+    pr335.reset_status()
+    got335 = pr335.day_prices("eth", [("", D18), ("", D25), (TOK335, D25), (TOK335, D18), (USDT335, D18)],
+                              {USDT335.lower(): "USDT"})
+    check("native on each day; a token the first search missed asked 6 h wide and marked ≈; one with no price None; real USDT $1 unasked",
+          got335[("", D18)] == (776.0, False) and got335[("", D25)] == (2658.0, False)
+          and got335[(TOK335, D25)] == (3.0, True) and got335[(TOK335, D18)] == (None, False)
+          and got335[(USDT335.lower(), D18)] == (1.0, False), got335)
+    q335 = [json335.loads(p["coins"]) for _, p in sent335]
+    check("two requests (600 s, then 6 h for the missed days); only coin keys and day timestamps in the query",
+          [p["searchWidth"] for _, p in sent335] == ["600", "21600"]
+          and all(set(p) == {"coins", "searchWidth"} for _, p in sent335)
+          and all(u == pr335.HIST_URL for u, _ in sent335)
+          and q335[0] == {"coingecko:ethereum": [D25, D18], "ethereum:" + TOK335: [D25, D18]}
+          and q335[1] == {"ethereum:" + TOK335: [D25, D18]}
+          and "usdt" not in json335.dumps(q335).lower() and USDT335.lower() not in json335.dumps(q335).lower(), q335)
+    db335 = sql335.connect(cfg335.CACHE_DB)
+    rows335 = db335.execute("SELECT coin, day, price, approx FROM day_prices ORDER BY coin, day").fetchall()
+    wr335 = db335.execute("SELECT sql FROM sqlite_master WHERE name='day_prices'").fetchone()[0]
+    db335.close()
+    check("answers kept in day_prices (WITHOUT ROWID), the missing day as NULL",
+          "WITHOUT ROWID" in wr335 and rows335 == [("coingecko:ethereum", D18, 776.0, 0), ("coingecko:ethereum", D25, 2658.0, 0),
+                                                   ("ethereum:" + TOK335, D18, None, 0), ("ethereum:" + TOK335, D25, 3.0, 1)], rows335)
+    sent335.clear(); http335.FRESH = True; pr335.reset_status()
+    again335 = pr335.day_prices("eth", [("", D18), ("", D25), (TOK335, D25), (TOK335, D18)])
+    check("asked again (also with --fresh): kept days answer, the NULL day is not asked within 24 h — no request",
+          sent335 == [] and again335[("", D25)] == (2658.0, False) and again335[(TOK335, D18)] == (None, False))
+    http335.FRESH = False
+    db335 = sql335.connect(cfg335.CACHE_DB)
+    db335.execute("UPDATE day_prices SET asked_at=asked_at-90000 WHERE price IS NULL"); db335.commit(); db335.close()
+    pr335.reset_status()
+    pr335.day_prices("eth", [("", D18), (TOK335, D18)])
+    check("a day without a price is asked again after 24 h, alone",
+          [json335.loads(p["coins"]) for _, p in sent335][:1] == [{"ethereum:" + TOK335: [D18]}], sent335)
+    sent335.clear(); chains.OFFLINE = True; pr335.reset_status()
+    off335 = pr335.day_prices("eth", [("", D25), ("", D25 + 86400)])
+    check("offline: kept day read, a day not kept None, nothing sent, the note says offline",
+          sent335 == [] and off335[("", D25)] == (2658.0, False) and off335[("", D25 + 86400)] == (None, False)
+          and "offline" in (pr335.hist_note() or ""), (off335, pr335.hist_note()))
+    chains.OFFLINE = False
+    # cap: 1,500 days not kept, default cap 10 requests of 100 pairs
+    sent335.clear(); pr335.reset_status()
+    http335.request_json = llama335(lambda u, p: {"coins": {c: {"prices": [{"timestamp": d, "price": 1.5, "confidence": 1}
+                                                                          for d in ds]}
+                                                        for c, ds in json335.loads(p["coins"]).items()}})
+    many335 = [("", D18 + i * 86400) for i in range(1, 1501)]
+    cap335 = pr335.day_prices("eth", many335)
+    pairs335 = [sum(len(v) for v in json335.loads(p["coins"]).values()) for _, p in sent335]
+    check("a listing of 1,500 new days: 10 requests of ≤ 100 pairs, newest first; 500 days null and said (request cap)",
+          len(sent335) == 10 and max(pairs335) == 100 and sum(v[0] is not None for v in cap335.values()) == 1000
+          and max(json335.loads(sent335[0][1]["coins"])["coingecko:ethereum"]) == D18 + 1500 * 86400
+          and "500 days not priced (request cap)" in (pr335.hist_note() or ""), (pairs335, pr335.hist_note()))
+    sent335.clear(); pr335.reset_status()
+    pr335.day_prices("eth", many335)
+    check("the next ask prices the next 500 from where the cache stopped: 5 requests, no note",
+          len(sent335) == 5 and pr335.hist_note() is None, (len(sent335), pr335.hist_note()))
+    os.environ["CHAINRECON_HIST_PRICE_REQUESTS"] = "2"
+    check("CHAINRECON_HIST_PRICE_REQUESTS sets the cap within 1–50; nonsense keeps 10",
+          pr335.hist_cap() == 2 and (os.environ.update(CHAINRECON_HIST_PRICE_REQUESTS="900") or pr335.hist_cap() == 50)
+          and (os.environ.update(CHAINRECON_HIST_PRICE_REQUESTS="0") or pr335.hist_cap() == 1)
+          and (os.environ.update(CHAINRECON_HIST_PRICE_REQUESTS="x") or pr335.hist_cap() == 10))
+    os.environ.pop("CHAINRECON_HIST_PRICE_REQUESTS", None)
+    # 429: the first request is refused, nothing more is sent this command
+    sent335.clear(); pr335.reset_status()
+    def limited335(u, p):
+        raise http335.RateLimited("coins.llama.fi rate limit reached")
+    http335.request_json = llama335(limited335)
+    r335 = pr335.day_prices("eth", [("", D18 + i * 86400) for i in range(3000, 3300)])
+    check("a 429 stops asking: one request, every day null, the note names the rate limit",
+          len(sent335) == 1 and all(v == (None, False) for v in r335.values())
+          and "300 days not priced (DefiLlama rate limit)" in (pr335.hist_note() or ""), (len(sent335), pr335.hist_note()))
+finally:
+    (cfg335.CACHE_DB, http335.request_json, chains.OFFLINE, http335.FRESH) = saved335[:4]
+    if saved335[4] is None:
+        os.environ.pop("CHAINRECON_HIST_PRICE_REQUESTS", None)
+    else:
+        os.environ["CHAINRECON_HIST_PRICE_REQUESTS"] = saved335[4]
+    pr335.reset_status()
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
