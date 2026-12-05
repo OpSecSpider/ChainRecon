@@ -13,9 +13,9 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 Live check in the browser pane on rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk (xrp), 0x16A4E49030E2D07D1D58590533651b761841f316 (xrplevm) and one labelled ETH address; then `--offline`. Verify: screenshots and numbers in HANDOFF.md.
-- [ ] 3.2 Docs: `README.md` (web UI), `openspec/docs/architecture.md` (route), `ЛОКАЛЬНІ-ЗМІНИ.md`.
-- [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-panel-overview-flows --strict`, `openspec validate --specs --strict`; HANDOFF.md.
+- [x] 3.1 Live check in the browser pane on rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk (xrp), 0x16A4E49030E2D07D1D58590533651b761841f316 (xrplevm) and one labelled ETH address; then `--offline`. Verify: screenshots and numbers in HANDOFF.md (rhnu1, 0x16A4 and 0x140c…c3e3 offline; a 0% share of a non-zero group now reads <1%).
+- [x] 3.2 Docs: `README.md` (web UI), `openspec/docs/architecture.md` (route), `ЛОКАЛЬНІ-ЗМІНИ.md`.
+- [x] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-panel-overview-flows --strict`, `openspec validate --specs --strict`; HANDOFF.md.
 
 ## Workflow follow-up
 
