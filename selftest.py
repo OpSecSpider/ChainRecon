@@ -21343,7 +21343,7 @@ if node324 and "function ringInner(" in defs324:
           and r324[1].count('data-cat="unresolved"') == 2 and 'data-dir="out" data-cat="exchange"' in r324[1],
           out324.stderr[:300] or r324[1][-600:])
     check("unresolved drawn grey; the inner ring sits inside the outer one",
-          'fill="#2f3744"' in r324[1] and "A58 58" in r324[1] and "A38 38" in r324[1], r324[1][-400:])
+          'style="fill:var(--x-unresolved)"' in r324[1] and "A58 58" in r324[1] and "A38 38" in r324[1], r324[1][-400:])
     check("a direct answer with unlabelled counterparties offers the button with a hop choice; none without",
           'id="expMore"' in r324[2] and "<option selected>2</option>" in r324[2] and 'id="expMore"' not in r324[5]
           and 'id="expMore"' not in r324[3], r324[2][-500:])
@@ -21747,6 +21747,52 @@ check("the web UI lists gnosis with its explorer links",
       and "gnosis:'https://gnosisscan.io/tx/'" in html328)
 check("gnosisscan.io label pages count as Etherscan-derived",
       lab328._etherscan_tag("pack", "https://gnosisscan.io/accounts/label/exchange"))
+
+section("329. Light theme: two variable blocks, readable text and category colours (add-light-theme 1.1)")
+import re as re329
+html329 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+light329 = re329.search(r"\n  :root\{(.*?)\n  \}", html329, re329.S)
+dark329 = re329.search(r'\n  :root\[data-theme="dark"\]\{(.*?)\n  \}', html329, re329.S)
+vars329 = lambda m: dict(re329.findall(r"--([\w-]+):\s*([^;]+);", m.group(1))) if m else {}
+L329, D329 = vars329(light329), vars329(dark329)
+
+
+def lum329(h):
+    h = h.strip().lstrip("#")
+    if len(h) != 6:
+        return None
+    ch = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    ch = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in ch]
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+
+
+def contrast329(a, b):
+    la, lb = lum329(a), lum329(b)
+    if la is None or lb is None:
+        return 0.0
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+check("the page has a light :root and a dark :root[data-theme=\"dark\"], both naming the same variables",
+      bool(L329) and bool(D329) and set(L329) == set(D329), sorted(set(L329) ^ set(D329)))
+check("light is the default: a light background and dark text; dark keeps today's values",
+      lum329(L329.get("bg", "#000000")) > 0.8 and lum329(L329.get("text", "#ffffff")) < 0.05
+      and D329.get("bg") == "#080b12" and D329.get("text") == "#e8eef7" and D329.get("green") == "#3fdf87")
+TEXT329 = ("text", "dim", "amber", "amber-text", "red", "green", "accent", "purple", "cyan", "violet")
+CAT329 = ("green", "purple", "red", "cyan", "accent", "amber", "pink", "lightning", "orange", "dim", "node-text", "node-hi",
+          "x-sanctioned", "x-scam", "x-mixer", "x-exchange", "x-bridge", "x-mining", "x-service", "x-unknown")
+for name329, V329 in (("light", L329), ("dark", D329)):
+    low329 = [(k, round(contrast329(V329.get(k, ""), V329.get("bg", "")), 2)) for k in TEXT329
+              if contrast329(V329.get(k, ""), V329.get("bg", "")) < 4.5]
+    check(f"{name329}: text colours have at least 4.5:1 against the background", not low329, low329)
+    low329 = [(k, round(contrast329(V329.get(k, ""), V329.get("bg", "")), 2)) for k in CAT329
+              if contrast329(V329.get(k, ""), V329.get("bg", "")) < 3]
+    check(f"{name329}: category and graph colours have at least 3:1 against the background", not low329, low329)
+check("the page's CSS outside the two blocks names no colour of its own",
+      not re329.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(",
+                        html329.split("<style>", 1)[1].split("</style>", 1)[0]
+                        .replace(light329.group(0) if light329 else "", "").replace(dark329.group(0) if dark329 else "", "")))
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
