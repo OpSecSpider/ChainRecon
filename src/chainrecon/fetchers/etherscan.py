@@ -83,6 +83,7 @@ _last_call = 0.0
 MIN_INTERVAL_ROUTESCAN = config.KEYLESS_EVM_APIS["avalanche"]["interval"]  # 2 calls a second
 _last_keyless: Dict[str, float] = {}      # host URL -> time of its last request
 RETRIES = 4
+TIMEOUT_RETRIES = 2        # Blockscout read timeouts asked again (2.1 live)
 
 
 def _daily_limit(text: str) -> bool:
@@ -265,6 +266,12 @@ def _blockscout(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
                 f"or {chain} needs a paid Blockscout plan.")
         resp.raise_for_status()
         data = resp.json()
+    except requests.Timeout as e:
+        # a heavy address's internal list can take over 30 s cold and seconds once warm
+        # (api.blockscout.com, seen live 2026-12-05): ask again before giving up
+        if _tries < TIMEOUT_RETRIES:
+            return _blockscout(chain, params, cache_age, cache, _tries + 1)
+        raise EtherscanError(config.redact(f"{where} request failed: {e}")) from None
     except (requests.RequestException, ValueError) as e:
         raise EtherscanError(config.redact(f"{where} request failed: {e}")) from None
     if str(data.get("status")) == "2":
@@ -511,10 +518,11 @@ TX_CACHE_AGE = 30 * 24 * 3600      # a mined transaction does not change
 def get_tx(tx_hash: str, chain: str = "eth") -> Optional[dict]:
     """One transaction's sender, receiver, input and value (add-xrpl-evm-axelar decisions
     4, 8): Etherscan's `proxy eth_getTransactionByHash`, or Blockscout's
-    `transaction gettxinfo` on a Blockscout host. Values are ints; None when the host
-    does not know the hash."""
+    `transaction gettxinfo` on a Blockscout host (also Optimism and Gnosis when read from
+    Blockscout: it has no `proxy` module, "Unknown module", seen live 2026-12-05). Values
+    are ints; None when the host does not know the hash."""
     api = config.KEYLESS_EVM_APIS.get(chain) or {}
-    if api.get("blockscout"):
+    if api.get("blockscout") or uses_blockscout(chain):
         data = _call(chain, {"module": "transaction", "action": "gettxinfo", "txhash": tx_hash},
                      cache_age=TX_CACHE_AGE)
         r = data.get("result")

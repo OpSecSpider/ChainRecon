@@ -21685,6 +21685,36 @@ try:
           got == [ROW328] and hosts328 == [("api.etherscan.io", "ETHSECRET328", None),
                                            ("api.blockscout.com", "proapi_SECRET328", "100")]
           and err328.count("api.blockscout.com") == 1 and "ETHSECRET328" not in err328, str(hosts328) + err328)
+    # a read timeout is asked again twice, then reported (2.1 live)
+    config328.ETHERSCAN_API_KEY = ""
+    calls328 = []
+    def slow328(url, params=None, timeout=30):
+        calls328.append(url)
+        if len(calls328) < 3:
+            raise es328.requests.Timeout("Read timed out. (read timeout=30) apikey=proapi_SECRET328")
+        return Resp325({"status": "1", "message": "OK", "result": [ROW328]})
+    es328.requests.get = slow328
+    got, _ = run325(lambda: es328.get_internal_txs("0x" + "a9" * 20, "gnosis"))
+    check("two Blockscout read timeouts are asked again; the third try's rows come back",
+          got == [ROW328] and len(calls328) == 3, str(got) + str(calls328))
+    calls328.clear()
+    def dead328(url, params=None, timeout=30):
+        calls328.append(url)
+        raise es328.requests.Timeout("Read timed out. apikey=proapi_SECRET328")
+    es328.requests.get = dead328
+    got, _ = run325(lambda: es328.get_internal_txs("0x" + "aa" * 20, "gnosis"))
+    check("a timeout that persists is an error after three tries, the key redacted",
+          isinstance(got, es328.EtherscanError) and len(calls328) == 3 and "proapi_SECRET328" not in str(got), str(got))
+    es328.requests.get = get328
+    # one transaction by hash: Blockscout has no proxy module, so gettxinfo
+    config328.ETHERSCAN_API_KEY = ""
+    sent328.clear(); answers328[:] = [{"status": "1", "message": "OK", "result": {
+        "hash": "0x" + "c8" * 32, "from": "0x" + "B8" * 20, "to": W328, "input": "0x", "value": "7"}}]
+    tx328, _ = run325(lambda: es328.get_tx("0x" + "c8" * 32, "gnosis"))
+    check("a Gnosis transaction by hash is read with Blockscout's gettxinfo, not the proxy module",
+          isinstance(tx328, dict) and tx328["value"] == 7 and tx328["from"] == "0x" + "b8" * 20
+          and sent328 and sent328[0][1].get("module") == "transaction" and sent328[0][1].get("action") == "gettxinfo"
+          and sent328[0][1].get("chain_id") == "100", str(tx328) + str(sent328))
 finally:
     (es328.requests.get, config328.ETHERSCAN_API_KEY, config328.BLOCKSCOUT_API_KEY, es328.time.sleep,
      http328.FRESH, chains328.USE_STORE) = real328
