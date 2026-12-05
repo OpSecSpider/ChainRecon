@@ -7,7 +7,7 @@
 
 ## 2. Page
 
-- [ ] 2.1 Resizable panel (decision 1). Verify: selftest on the clamp and stored-width parsing; in the browser pane drag, keyboard, double-click reset, width kept after reload.
+- [x] 2.1 Resizable panel (decision 1). Verify: selftest on the clamp and stored-width parsing; in the browser pane drag, keyboard, double-click reset, width kept after reload. Browser pane (1024 px): drag 352 → 544, kept after reload, ← 568, double-click 352.
 - [ ] 2.2 Profile rows for in/out and tokens (decisions 2, 3). Verify: render functions escape a token symbol with markup; "not read yet" shown with no stored tokens.
 - [ ] 2.3 Counterparties ring card (decision 7). Verify: `ringSvg` on fixed data gives the expected arcs; a label with markup shows as text; a click lists the group and a counterparty opens its Overview.
 

@@ -20968,6 +20968,38 @@ finally:
     (lb317.lookup, lb317.risk_categories, lb317.entity_of, store317.DB_PATH, ch317.USE_STORE, ch317.OFFLINE,
      pr317.native_price) = real317
 
+section("318. The side panel resizes: clamp, stored width, drag, keys, reset (add-panel-overview-flows 2.1)")
+html318 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html318
+defs318 = "\n".join(js_decl100(n) for n in ("SIDE_W", "sideClamp", "sideStored"))
+node318 = shutil100.which("node")
+if node318 and "function sideStored(" in defs318:
+    out318 = sp100.run([node318, "-"], input=defs318 + "\nprocess.stdout.write(JSON.stringify(["
+                       "sideClamp(500,1600), sideClamp(100,1600), sideClamp(2000,1600), sideClamp(500,400),"
+                       "sideStored('640',1600), sideStored(null,1600), sideStored('abc',1600), sideStored('5000',1600),"
+                       "sideStored('-20',1600), sideStored('1e3',1600)]));", capture_output=True, text=True, timeout=30)
+    got318 = json100.loads(out318.stdout) if out318.returncode == 0 else []
+    check("width clamped to [300, 60% of the window], never under 300 on a narrow window",
+          got318[:4] == [500, 300, 960, 300], out318.stderr[:300] or repr(got318))
+    check("a stored width is read as plain digits only and clamped; anything else gives 352",
+          got318[4:] == [640, 352, 352, 960, 352, 352], repr(got318))
+else:
+    check("the width helpers exist (node not found: source check only)", "function sideClamp(" in defs318)
+grip318 = js_fn99("bindSideGrip")
+set318 = js_fn99("setSideWidth")
+check("the edge is a focusable separator next to the panel",
+      '<div class="sidegrip" id="sideGrip" role="separator" aria-orientation="vertical" aria-controls="side"' in html318
+      and 'tabindex="0"' in html318[html318.find('id="sideGrip"'):html318.find('id="sideGrip"') + 400])
+check("drag, keys (24 px) and double-click resize; the width is saved after a drag, a key or a reset",
+      "setPointerCapture" in grip318 and "ArrowLeft'?SIDE_W.step" in grip318
+      and "addEventListener('dblclick',()=>setSideWidth(SIDE_W.def,true))" in grip318
+      and "setSideWidth($('#side').getBoundingClientRect().width,true)" in grip318
+      and "localStorage.setItem(SIDE_W.key,String(v))" in set318)
+check("the graph is resized and redrawn, its zoom kept (no fit)",
+      "network.setSize('100%','100%'); network.redraw();" in set318 and "fit(" not in set318)
+check("the width is applied on load and re-clamped when the window changes",
+      "\nbindSideGrip();" in html318 and "addEventListener('resize'" in grip318)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
