@@ -6622,7 +6622,7 @@ check("the listing asks /api/transfers with view, direction, noise, page and cou
 
 defs100 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
-    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "transfersHtml"))
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead", "fmtUsd", "transfersHtml"))
 EVIL100 = "<img src=x onerror=alert(1)>"
 listing100 = {"chain": "eth", "symbol": EVIL100, "total": 2, "page": 1, "pages_total": 3,
               "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0}, "note": None,
@@ -20785,7 +20785,7 @@ html100 = html315
 defs315 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "kv", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
     "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "continueUrl", "axelarHtml", "axUnread", "addLabel", "groupId",
-    "transfersHtml", "arrowCount", "arrowHtml"))
+    "TX_SORT_COLS", "sortHead", "fmtUsd", "transfersHtml", "arrowCount", "arrowHtml"))
 EVIL315 = "<img src=x onerror=alert(1)>"
 ax315 = {"tx": "99FA", "state": "found", "leg": "Axelar: 12 XRP sent " + EVIL315, "scan": "Axelarscan: arrived " + EVIL315,
          "scan_state": "found", "reason": "",
@@ -21935,6 +21935,39 @@ try:
 finally:
     (chains.transfers, trace331.history_cut, chains.OFFLINE, pr331.native_price, pr331.token_prices,
      http331.request_json, pr331._cached) = saved331
+
+section("332. Transfers tab: sortable headers, USD column, kept choice (add-transfers-sorting 2.1)")
+html332 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html332
+defs332 = "\n".join(js_decl100(n) for n in ("TX_SORT_COLS", "nextSort", "sortHead"))
+node332 = shutil100.which("node")
+if node332 and "function sortHead(" in defs332:
+    out332 = sp100.run([node332, "-"], input=defs332 + "\nprocess.stdout.write(JSON.stringify(["
+                       "nextSort('rows','date','newest'), nextSort('rows','date','oldest'), nextSort('rows','usd','newest'),"
+                       " nextSort('rows','usd','usd_desc'), nextSort('groups','last','count'), nextSort('groups','tx','count'),"
+                       " sortHead('rows','usd','USD','usd_desc',true), sortHead('rows','usd','USD','usd_asc',true),"
+                       " sortHead('rows','date','date','usd_desc',false)]));", capture_output=True, text=True, timeout=30)
+    r332 = json100.loads(out332.stdout) if out332.returncode == 0 else [""] * 9
+    check("a click on another column starts with its first order; a second click on the same one reverses it",
+          r332[:6] == ["oldest", "newest", "usd_desc", "usd_asc", "last", "count_asc"], out332.stderr[:300] or r332[:6])
+    check("the header shows the order with an arrow and aria-sort; other columns plain",
+          'aria-sort="descending"' in r332[6] and "USD ▾" in r332[6] and 'aria-sort="ascending"' in r332[7]
+          and "USD ▴" in r332[7] and 'aria-sort="none"' in r332[8] and "▾" not in r332[8] and "▴" not in r332[8], r332[6:])
+    check("every order a header gives is one the server accepts",
+          set(st331.ROW_SORTS) == {"newest", "oldest", "amount_desc", "amount_asc", "usd_desc", "usd_asc"}
+          and all(v in js_decl100("TX_SORT_COLS") for v in st331.ROW_SORTS + st331.GROUP_SORTS))
+else:
+    check("the sort helpers exist (node not found: source check only)", "function sortHead(" in defs332)
+th332, b332 = js_fn99("transfersHtml"), js_fn99("bindTransfers")
+check("both tables have sortable headers and a USD column; the note says today's price and any price note",
+      "sortHead('rows','usd','USD',rs,true)" in th332 and "sortHead('groups','last','last',gs,false)" in th332
+      and th332.count("esc(fmtUsd(") == 2 and "USD at today's price" in th332 and "esc(r.price_note)" in th332)
+check("the request carries the view's order; a header click keeps it for the next addresses and reads page 1",
+      "sort:s.view==='counterparty'?(s.gsort||'count'):(s.sort||'newest')" in js_fn99("transfersUrl")
+      and "txSortPref={...txSortPref,[kind]:v}" in b332 and "set({[field]:v,page:1})" in b332
+      and "sort:txSortPref.rows,gsort:txSortPref.groups" in js_fn99("bindSideTabs"))
+check("the pager says Newer / Older only in time orders",
+      "byTime?(older?'Newer':'Older'):'Previous'" in th332)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

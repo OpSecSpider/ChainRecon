@@ -294,6 +294,13 @@
   .txadd{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
   .txadd button{font-size:12px;padding:7px 10px}
   table.txgrid td:first-child{white-space:nowrap}
+  /* sortable headers (add-transfers-sorting): plain text, not the page's gradient buttons */
+  table.txgrid th button.thsort{all:unset;cursor:pointer;color:var(--dim);font-weight:600;white-space:nowrap}
+  table.txgrid th button.thsort:hover{color:var(--text)}
+  table.txgrid th button.thsort:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+  table.txgrid th[aria-sort="ascending"] button.thsort,table.txgrid th[aria-sort="descending"] button.thsort{color:var(--text)}
+  table.txgrid td.usd,table.txgrid td.when{white-space:nowrap}
+  .txnote{font-size:11.5px;margin-top:6px}
   table.txgrid td.num b{font-weight:600;white-space:nowrap}
   table.txgrid td.num .muted{font-size:11px}
   table.txgrid .pill{font-size:10px;padding:1px 6px;margin-top:2px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
@@ -1755,12 +1762,31 @@ const TX_PER_PAGE=50, TX_CACHE_MAX=200;
 const txCache=new Map();            // request URL -> response, for this page's lifetime
 let txs=null;                       // listing state of the open address; replaced, never mutated
 const NOISE_NAME={dust:'dust',lookalike:'lookalike',fake_token:'fake token'};
+// Sort orders by column (add-transfers-sorting decisions 1, 5): the first of a pair is
+// what a click on another column starts with, a second click takes the other. The
+// chosen orders stay while other addresses are opened (not saved in files).
+const TX_SORT_COLS={rows:{date:['newest','oldest'],value:['amount_desc','amount_asc'],usd:['usd_desc','usd_asc']},
+  groups:{tx:['count','count_asc'],total:['total','total_asc'],usd:['usd','usd_asc'],last:['last','last_asc']}};
+let txSortPref={rows:'newest',groups:'count'};
+// Pure: the order a click on column `col` gives when `cur` is the current one.
+function nextSort(kind,col,cur){
+  const pair=TX_SORT_COLS[kind][col];
+  return pair[0]===cur?pair[1]:pair[0];
+}
+// Pure: a sortable header cell; the arrow and aria-sort say the order when it is this column's.
+function sortHead(kind,col,label,cur,num){
+  const pair=TX_SORT_COLS[kind][col], at=pair.indexOf(cur);
+  const aria=at<0?'none':(at===0?'descending':'ascending');
+  return `<th${num?' class="num"':''} aria-sort="${aria}"><button type="button" class="thsort" data-kind="${kind}" data-col="${col}"`+
+    ` title="sort by ${label}">${label}${at<0?'':at===0?' ▾':' ▴'}</button></th>`;
+}
 
 function sideTabs(){
   return `<div class="tabs sidetabs"><div class="tab on" data-st="overview">Overview</div><div class="tab" data-st="transfers">Transfers</div></div>`;
 }
 function bindSideTabs(addr){
-  txs={addr,view:'chronology',direction:'both',counterparty:'',noise:'hide',page:1,asked:false};
+  txs={addr,view:'chronology',direction:'both',counterparty:'',noise:'hide',page:1,asked:false,
+       sort:txSortPref.rows,gsort:txSortPref.groups};
   picks={rows:new Map(),groups:new Map()}; txShown=null;
   document.querySelectorAll('#side .sidetabs .tab').forEach(t=>t.onclick=()=>showSideTab(t.dataset.st));
 }
@@ -1776,7 +1802,8 @@ function heavyNode(id){ const n=graphNode(id); return !!n&&(HEAVY_TYPES.includes
 const listAsset=()=>journal?journal.asset:$('#asset').value;
 function transfersUrl(s,per=TX_PER_PAGE){
   const p=new URLSearchParams({address:s.addr,chain:chain(),asset:listAsset(),view:s.view,direction:s.direction,
-                               noise:s.noise,page:s.page,per_page:per});
+                               noise:s.noise,page:s.page,per_page:per,
+                               sort:s.view==='counterparty'?(s.gsort||'count'):(s.sort||'newest')});
   if(s.counterparty) p.set('counterparty',s.counterparty);
   return '/api/transfers?'+p;
 }
@@ -1849,6 +1876,12 @@ function bindTransfers(){
   on('txCp','change',e=>set({counterparty:e.target.value.trim(),page:1}));
   on('txPrev','click',()=>set({page:s.page-1}));
   on('txNext','click',()=>set({page:s.page+1}));
+  document.querySelectorAll('#sideTransfers button.thsort').forEach(b=>b.onclick=()=>{
+    const kind=b.dataset.kind, field=kind==='groups'?'gsort':'sort';
+    const v=nextSort(kind,b.dataset.col,s[field]||txSortPref[kind]);
+    txSortPref={...txSortPref,[kind]:v};
+    set({[field]:v,page:1});
+  });
   document.querySelectorAll('#sideTransfers a.txcp').forEach(a=>a.onclick=e=>{
     e.preventDefault(); set({counterparty:a.dataset.cp,view:'chronology',page:1}); });
   // ticks change only the picks, not the listing state, so nothing is re-read
@@ -1939,6 +1972,7 @@ function transfersHtml(r,s,pk){
   const box=(cls,attr,id,isOn,ticked)=>`<input type="checkbox" class="${cls}" ${attr}="${esc(id)}"`+
     (isOn?' checked disabled title="on the graph"':ticked?' checked':'')+'>';
   const hid=hiddenText(r.hidden,s.noise==='show'), groups=s.view==='counterparty', total=Number(r.total)||0;
+  const rs=r.sort||s.sort||'newest', gs=r.sort||s.gsort||'count';
   const items=(groups?r.groups:r.rows)||[];
   let h=(r.note?`<div class="warn">${esc(r.note)}</div>`:'')+
     (r.history_cut?`<div class="vfy-note" style="color:var(--amber)"><b>History cut</b> — ${esc(r.history_cut.note)}</div>`:'')+
@@ -1950,22 +1984,28 @@ function transfersHtml(r,s,pk){
   }
   const dir=d=>d==='out'?'<span title="outgoing">→</span>':'<span title="incoming">←</span>';
   h+=groups
-    ? `<table class="grid txgrid"><tr><th></th><th class="num">tx</th><th>counterparty</th><th class="num">total</th></tr>`+
+    ? `<table class="grid txgrid"><tr><th></th>${sortHead('groups','tx','tx',gs,true)}<th>counterparty</th>`+
+      `${sortHead('groups','total','total',gs,true)}${sortHead('groups','usd','USD',gs,true)}${sortHead('groups','last','last',gs,false)}</tr>`+
       items.map(g=>`<tr title="${esc(fmtTs(g.first))} – ${esc(fmtTs(g.last))}"><td class="pick">${g.counterparty?
         box('txgpick','data-g',groupId(g),(g.keys||[]).length>0&&g.keys.every(k=>on.has(k)),tickedGroups.has(groupId(g))):''}</td>
         <td class="num">${Number(g.count)||0}</td>
         <td>${dir(g.direction)} ${cpCell(g)}</td>
-        <td class="num"><b>${esc(fmtVal(g.total))}</b><br><span class="muted">${esc(g.symbol)}</span></td></tr>`).join('')+'</table>'
-    : `<table class="grid txgrid"><tr><th></th><th>date</th><th>counterparty</th><th class="num">value</th></tr>`+
+        <td class="num"><b>${esc(fmtVal(g.total))}</b><br><span class="muted">${esc(g.symbol)}</span></td>
+        <td class="num usd">${esc(fmtUsd(g.usd))}</td><td class="when">${esc(fmtTs(g.last).slice(2,10))}</td></tr>`).join('')+'</table>'
+    : `<table class="grid txgrid"><tr><th></th>${sortHead('rows','date','date',rs,false)}<th>counterparty</th>`+
+      `${sortHead('rows','value','value',rs,true)}${sortHead('rows','usd','USD',rs,true)}</tr>`+
       items.map(x=>`<tr${x.noise?' class="noise"':''} title="${esc(fmtTs(x.timestamp))}"><td class="pick">${x.counterparty?
         box('txpick','data-k',x.key,on.has(x.key),tickedRows.has(x.key)):''}</td><td>${esc(fmtTs(x.timestamp).slice(2,10))}</td>
         <td>${dir(x.direction)} ${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
-        <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b>${esc(fmtVal(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td></tr>`).join('')+'</table>';
+        <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b>${esc(fmtVal(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td>
+        <td class="num usd">${esc(fmtUsd(x.usd))}</td></tr>`).join('')+'</table>';
+  h+=`<div class="muted txnote">USD at today's price${r.price_note?' — '+esc(r.price_note):''}</div>`;
   const unread=axUnread(items);
   if(unread.length) h+=`<div class="txadd"><button class="ghost" id="axLookPage" title="one request to this server per transaction; it reads the transaction and asks Axelarscan">Look up this page's Axelar legs (${unread.length>AX_LOOK_MAX?AX_LOOK_MAX+' of ':''}${unread.length}, about ${Math.ceil(Math.min(unread.length,AX_LOOK_MAX)*2)} s)</button></div>`;
   const n=Number(r.pages_total)||1, p=Number(r.page)||1;
-  if(n>1) h+=`<div class="txpager"><button class="ghost" id="txPrev"${p<=1?' disabled':''}>← ${groups?'Previous':'Newer'}</button>
-    <span>page ${p} of ${n}</span><button class="ghost" id="txNext"${p>=n?' disabled':''}>${groups?'Next':'Older'} →</button></div>`;
+  const byTime=!groups&&(rs==='newest'||rs==='oldest'), older=rs==='newest';
+  if(n>1) h+=`<div class="txpager"><button class="ghost" id="txPrev"${p<=1?' disabled':''}>← ${byTime?(older?'Newer':'Older'):'Previous'}</button>
+    <span>page ${p} of ${n}</span><button class="ghost" id="txNext"${p>=n?' disabled':''}>${byTime?(older?'Older':'Newer'):'Next'} →</button></div>`;
   const nt=tickedRows.size+tickedGroups.size, sym=esc(r.symbol), left=s.noise==='show'?'':', noise left out';
   h+=`<div class="txadd"><button id="txAdd"${nt?'':' disabled'}>${addLabel(nt)}</button>
     <button class="ghost" id="txAllOut" title="every outgoing ${sym} transfer of this address${left}">Add all outgoing</button>
