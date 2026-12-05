@@ -339,7 +339,9 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
     def api_exposure():
         """Direct exposure: the address's native transfers grouped by counterparty
         category and direction (add-panel-overview-flows decision 6). The rows are
-        those /api/profile reads (from the store after it); clusters from the store only."""
+        those /api/profile reads (from the store after it); clusters from the store only.
+        With indirect=1&hops=N (1–3) also indirect exposure: one history read per
+        unlabelled intermediary, bounded (add-indirect-exposure)."""
         from chainrecon import exposure
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
@@ -347,15 +349,21 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
+        want = request.args.get("indirect", "") in ("1", "true", "yes")
+        hops = None
+        if want:     # add-indirect-exposure decision 1: checked before any request
+            try:
+                hops = int(request.args.get("hops", exposure.DEFAULT_HOPS))
+            except ValueError:
+                hops = 0
+            if not 1 <= hops <= exposure.MAX_HOPS:
+                return jsonify({"error": f"hops must be 1–{exposure.MAX_HOPS}"}), 400
         try:
             rows = chains.transfers(addr, chain, limit=1000)
             cut = trace_mod.history_cut(addr, chain)
         except _KNOWN_ERRORS as e:
             return jsonify({"error": str(e)}), 400
-        res = exposure.group(addr, chain, rows, prices.native_price(chain), cut=cut)
-        res.update({"address": addr, "chain": chain, "symbol": chains.symbol(chain),
-                    "categories": [{"category": c, "text": exposure.CATEGORY_TEXT[c]} for c in exposure.CATEGORIES]})
-        return jsonify(res)
+        return jsonify(exposure.answer(addr, chain, rows, prices.native_price(chain), cut, hops))
 
     @app.route("/api/trace")
     def api_trace():

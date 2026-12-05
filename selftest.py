@@ -21085,6 +21085,286 @@ check("Overview holds a place for the ring and fills it after the profile, dropp
 check("a segment or legend row opens its list; a counterparty opens its Overview",
       "querySelectorAll('.ringseg,a.expseg')" in load320 and "inspect(a.dataset.a)" in load320)
 
+
+section("321. Indirect exposure: pro-rata hops to labelled services, time windows, bounds and unresolved reasons (add-indirect-exposure 1.1)")
+from chainrecon import exposure as ex321, chains as ch321
+from chainrecon.labels import labels as lb321
+ME321 = "0x" + "a1" * 20
+X321, Y321, Z321, W321, B321 = ("0x" + c * 20 for c in ("b1", "b2", "b3", "b4", "b5"))
+EXC321, MIX321, SAN321 = ("0x" + c * 20 for c in ("e1", "e3", "e2"))
+HITS321 = {EXC321: {"name": "Some Exchange", "type": "exchange"}, MIX321: {"name": "Mixer pool", "type": "mixer"},
+           SAN321: {"name": "<img src=x>", "type": "exchange", "sanctioned_by": [{"list": "OFAC SDN"}]}}
+real321 = (lb321.lookup, lb321.risk_categories, lb321.entity_of, ch321.OFFLINE)
+ev321 = lambda frm, to, v, t: {"from": frm, "to": to, "value": v, "hash": "0x%064x" % (t * 7 + int(v * 1000)),
+                               "timestamp": 1795000000 + t, "symbol": "ETH"}
+
+
+def reader321(hist, log):
+    def rd(a):
+        log.append(a)
+        h = hist[a]
+        if isinstance(h, Exception):
+            raise h
+        return h
+    return rd
+
+
+def brief321(res, d):
+    return ([(g["category"], g["value"], g["min_hops"]) for g in res[d]["groups"]],
+            {u["reason"]: u["value"] for u in res[d]["unresolved"]})
+
+
+try:
+    lb321.lookup = lambda a: {**HITS321[a], "risk_categories": []} if a in HITS321 else None
+    lb321.risk_categories = lambda a, hit=None: []
+    lb321.entity_of = lambda a: None
+    # the spec's scenario: 10 ETH to X; X sends 4 to Y and 6 to an exchange; Y sends 4 to a mixer
+    rows321 = [ev321(ME321, X321, 10.0, 100), ev321(ME321, EXC321, 1.0, 101)]
+    hist321 = {X321: ([ev321(ME321, X321, 10.0, 100), ev321(X321, Y321, 4.0, 110), ev321(X321, EXC321, 6.0, 111),
+                       ev321(X321, MIX321, 50.0, 50)], None),          # the 50 ETH left before 10 ETH arrived
+               Y321: ([ev321(X321, Y321, 4.0, 110), ev321(Y321, MIX321, 4.0, 120)], None)}
+    log321 = []
+    r321 = ex321.indirect(ME321, "eth", rows321, 2, 2000.0, reader321(hist321, log321))
+    g321, u321 = brief321(r321, "out")
+    check("two hops: exchange 6 ETH at 1 hop, mixer 4 ETH at 2 hops; a transfer before the receipt is not counted",
+          g321 == [("exchange", 6.0, 1), ("mixer", 4.0, 2)] and u321 == {} and r321["out"]["base"] == 10.0, repr(r321["out"]))
+    mx321 = r321["out"]["groups"][1]["top"][0]
+    check("a reached counterparty carries its path, hops and USD; the method is named; reads counted",
+          mx321["path"] == [X321, Y321] and mx321["hops"] == 2 and mx321["usd"] == 8000.0
+          and r321["method"] == "pro-rata" and r321["reads"] == 2 and log321 == [X321, Y321], repr(mx321))
+    check("the labelled direct counterparty is not part of the indirect base", r321["in"]["base"] == 0
+          and r321["in"]["groups"] == [] and r321["in"]["unresolved"] == [])
+    # one exchange reached through X (many small rows, 6 ETH) and through Z (one 2 ETH row): the path shown carried most
+    hist321p = {X321: ([ev321(X321, EXC321, 1.0, 110 + i) for i in range(6)], None),
+                Z321: ([ev321(Z321, EXC321, 2.0, 110)], None)}
+    r321p = ex321.indirect(ME321, "eth", [ev321(ME321, X321, 6.0, 100), ev321(ME321, Z321, 2.0, 100)], 2, None,
+                           reader321(hist321p, []))
+    c321p = r321p["out"]["groups"][0]["top"][0]
+    check("a counterparty reached along several paths shows the one that carried the largest total, and how many",
+          c321p["value"] == 8.0 and c321p["path"] == [X321] and c321p["paths"] == 2 and c321p["hops"] == 1, repr(c321p))
+    r321 = ex321.indirect(ME321, "eth", rows321, 1, None, reader321(hist321, []))
+    g321, u321 = brief321(r321, "out")
+    check("hops=1: what X passed on to unlabelled Y is unresolved (hop limit); Y is not read",
+          g321 == [("exchange", 6.0, 1)] and u321 == {"hops": 4.0} and r321["reads"] == 1
+          and r321["out"]["groups"][0]["usd"] is None, repr(r321["out"]))
+    # pro rata: 10 ETH in, X's window sends 15 (10 exchange, 5 mixer) → 2/3 and 1/3
+    hist321b = {X321: ([ev321(X321, EXC321, 10.0, 110), ev321(X321, MIX321, 5.0, 111)], None)}
+    r321 = ex321.indirect(ME321, "eth", [ev321(ME321, X321, 10.0, 100)], 2, None, reader321(hist321b, []))
+    g321, _ = brief321(r321, "out")
+    check("pro rata: 10 ETH over a 15 ETH window is shared 2/3 exchange, 1/3 mixer",
+          g321 == [("exchange", 6.66666667, 1), ("mixer", 3.33333333, 1)], repr(g321))
+    # window smaller than the amount: the rest is not seen
+    hist321c = {X321: ([ev321(X321, EXC321, 3.0, 110)], None)}
+    r321 = ex321.indirect(ME321, "eth", [ev321(ME321, X321, 10.0, 100)], 2, None, reader321(hist321c, []))
+    g321, u321 = brief321(r321, "out")
+    check("the window holds less than came in: the rest is unresolved (not seen); totals add up to the base",
+          g321 == [("exchange", 3.0, 1)] and u321 == {"not_seen": 7.0}, repr(r321["out"]))
+    # received: backward, only transfers before the payment
+    hist321d = {X321: ([ev321(SAN321, X321, 8.0, 90), ev321(EXC321, X321, 2.0, 95), ev321(MIX321, X321, 9.0, 200),
+                        ev321(X321, ME321, 5.0, 100)], None)}
+    r321 = ex321.indirect(ME321, "eth", [ev321(X321, ME321, 5.0, 100)], 2, None, reader321(hist321d, []))
+    g321, u321 = brief321(r321, "in")
+    check("received: followed back through what X got before it paid; sanctioned counts first",
+          g321 == [("sanctioned", 4.0, 1), ("exchange", 1.0, 1)] and u321 == {} and r321["in"]["base"] == 5.0, repr(r321["in"]))
+    # busy, offline, error, loop, small, reads
+    busy321 = [ev321(X321, EXC321, 0.01, 200 + i) for i in range(ex321.BUSY)]
+    hist321e = {X321: (busy321, None), Y321: ex321.Offline(Y321), Z321: RuntimeError("HTTP 500"),
+                W321: ([ev321(W321, ME321, 2.0, 300)], None), B321: ([ev321(B321, EXC321, 1.0, 300)], {"cut": True})}
+    rows321e = [ev321(ME321, X321, 3.0, 100), ev321(ME321, Y321, 2.5, 100), ev321(ME321, Z321, 2.0, 100),
+                ev321(ME321, W321, 2.0, 100), ev321(ME321, B321, 1.5, 100), ev321(ME321, "0x" + "c1" * 20, 0.05, 100)]
+    r321 = ex321.indirect(ME321, "eth", rows321e, 2, None, reader321(hist321e, []), max_reads=5)
+    _, u321 = brief321(r321, "out")
+    check("busy (1000 rows or a cut read), offline, read error, loop and too-small each named; totals add up",
+          u321 == {"busy": 4.5, "offline": 2.5, "error": 2.0, "loop": 2.0, "small": 0.05}
+          and r321["errors"] == [Z321 + ": HTTP 500"] and r321["reads"] == 4
+          and abs(sum(u321.values()) - r321["out"]["base"]) < 1e-9, repr(u321) + repr(r321["errors"]))
+    r321 = ex321.indirect(ME321, "eth", rows321e, 2, None, reader321(hist321e, []), max_reads=2)
+    _, u321 = brief321(r321, "out")
+    check("the read budget is spent on the largest shares first (an offline miss spends none); the rest is unresolved (read budget)",
+          u321 == {"busy": 3.0, "offline": 2.5, "error": 2.0, "reads": 2.0 + 1.5, "small": 0.05}
+          and r321["reads"] == 2, repr(u321))
+    try:
+        ex321.indirect(ME321, "eth", rows321, 4)
+        bad321 = False
+    except ValueError:
+        bad321 = True
+    check("hops outside 1–3 is refused", bad321)
+    # the default reader: offline and not stored → Offline
+    ch321.OFFLINE = True
+    try:
+        ex321.read_history("0x" + "d9" * 20, "eth")
+        off321 = False
+    except ex321.Offline:
+        off321 = True
+    check("offline: an intermediary with no stored history is not fetched", off321)
+finally:
+    lb321.lookup, lb321.risk_categories, lb321.entity_of, ch321.OFFLINE = real321
+
+
+section("322. /api/exposure?indirect=1: hops checked before any read, direct answer unchanged without it, offline from the store (add-indirect-exposure 1.2)")
+import tempfile as tempfile322
+from pathlib import Path as P322
+from chainrecon import store as store322, chains as ch322, exposure as ex322, prices as pr322, webapp as wa322
+from chainrecon.labels import labels as lb322
+ME322, X322, Y322, EXC322 = ("0x" + c * 20 for c in ("a1", "b1", "b2", "e1"))
+real322 = (lb322.lookup, lb322.risk_categories, lb322.entity_of, store322.DB_PATH, ch322.USE_STORE, ch322.OFFLINE,
+           pr322.native_price, ch322.transfers)
+ev322 = lambda frm, to, v, t: {"from": frm, "to": to, "value": v, "hash": "0x%064x" % (t * 13 + int(v * 100)),
+                               "timestamp": 1795000000 + t, "symbol": "ETH"}
+try:
+    lb322.lookup = lambda a: {"name": "Some Exchange", "type": "exchange", "risk_categories": []} if a == EXC322 else None
+    lb322.risk_categories = lambda a, hit=None: []
+    lb322.entity_of = lambda a: None
+    pr322.native_price = lambda c: 2000.0
+    store322.DB_PATH = P322(tempfile322.mkdtemp()) / "transfers.sqlite"
+    ch322.USE_STORE, ch322.OFFLINE = True, True
+    store322.save("eth", ME322, [ev322(ME322, X322, 4.0, 10), ev322(ME322, Y322, 1.0, 10), ev322(EXC322, ME322, 9.0, 5)])
+    store322.save("eth", X322, [ev322(ME322, X322, 4.0, 10), ev322(X322, EXC322, 4.0, 20)])
+    c322 = wa322.create_app().test_client()
+    plain322 = c322.get(f"/api/exposure?address={ME322}&chain=eth").get_json()
+    j322 = c322.get(f"/api/exposure?address={ME322}&chain=eth&indirect=1").get_json()
+    ind322 = j322.get("indirect") or {}
+    check("without indirect the answer has no indirect part; with it the direct part is the same",
+          "indirect" not in plain322 and {k: v for k, v in j322.items() if k != "indirect"} == plain322, repr(j322)[:400])
+    check("offline: the stored intermediary is followed to the exchange, the other is unresolved (offline); 2 hops by default",
+          ind322.get("hops") == 2 and [(g["category"], g["value"], g["usd"]) for g in ind322["out"]["groups"]] == [("exchange", 4.0, 8000.0)]
+          and [(u["reason"], u["value"]) for u in ind322["out"]["unresolved"]] == [("offline", 1.0)]
+          and ind322["out"]["groups"][0]["top"][0]["path"] == [X322], repr(ind322)[:600])
+    calls322 = []
+    ch322.transfers = lambda *a, **k: calls322.append(a) or []
+    bad322 = [c322.get(f"/api/exposure?address={ME322}&chain=eth&indirect=1&hops={h}") for h in ("4", "0", "x")]
+    check("hops=4, 0 or x: 400 before any read",
+          [r.status_code for r in bad322] == [400, 400, 400] and calls322 == [] and "hops" in bad322[0].get_json()["error"])
+    one322 = c322.get(f"/api/exposure?address={ME322}&chain=eth&indirect=1&hops=1")
+    check("hops=1 is accepted", one322.status_code == 200 and one322.get_json()["indirect"]["hops"] == 1)
+finally:
+    (lb322.lookup, lb322.risk_categories, lb322.entity_of, store322.DB_PATH, ch322.USE_STORE, ch322.OFFLINE,
+     pr322.native_price, ch322.transfers) = real322
+
+
+section("323. chainrecon exposure: direct table, --indirect with unresolved reasons, --json as the route, bad input (add-indirect-exposure 1.3)")
+import tempfile as tempfile323
+from pathlib import Path as P323
+from typer.testing import CliRunner as Runner323
+from chainrecon import store as store323, chains as ch323, prices as pr323, cli as cli323
+from chainrecon.labels import labels as lb323
+ME323, X323, Y323, EXC323 = ("0x" + c * 20 for c in ("a1", "b1", "b2", "e1"))
+real323 = (lb323.lookup, lb323.risk_categories, lb323.entity_of, store323.DB_PATH, ch323.USE_STORE, ch323.OFFLINE,
+           pr323.native_price)
+ev323 = lambda frm, to, v, t: {"from": frm, "to": to, "value": v, "hash": "0x%064x" % (t * 17 + int(v * 100)),
+                               "timestamp": 1795000000 + t, "symbol": "ETH"}
+try:
+    lb323.lookup = lambda a: ({"name": "Exchange <b>[red]x[/red]</b>", "type": "exchange", "risk_categories": []}
+                              if a == EXC323 else None)
+    lb323.risk_categories = lambda a, hit=None: []
+    lb323.entity_of = lambda a: None
+    pr323.native_price = lambda c: None
+    store323.DB_PATH = P323(tempfile323.mkdtemp()) / "transfers.sqlite"
+    ch323.USE_STORE = True
+    store323.save("eth", ME323, [ev323(ME323, X323, 4.0, 10), ev323(ME323, Y323, 1.0, 10), ev323(EXC323, ME323, 9.0, 5)])
+    store323.save("eth", X323, [ev323(ME323, X323, 4.0, 10), ev323(X323, EXC323, 4.0, 20)])
+    import io as io323
+    from rich.console import Console as Console323
+    con323 = cli323.console
+
+    class Out323:
+        def __init__(self, r, text):
+            self.exit_code, self.output = r.exit_code, text + r.output
+
+    def run323_(args):
+        cli323.console = Console323(record=True, width=200, file=io323.StringIO())
+        try:
+            r = Runner323().invoke(cli323.app, args)
+            return Out323(r, cli323.console.export_text())
+        finally:
+            cli323.console = con323
+
+    class run323:
+        invoke = staticmethod(lambda app, args, **k: run323_(args))
+    a323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth"], terminal_width=200)
+    check("direct: received and sent tables with category, amount and share; a label's markup shows as text",
+          a323.exit_code == 0 and "Received from" in a323.output and "Sent to" in a323.output
+          and "9 ETH" in a323.output and "Exchange <b>[red]x[/red]</b>" in a323.output and "100%" in a323.output
+          and "Indirect" not in a323.output, a323.output[-1500:])
+    b323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth", "--indirect", "--hops", "1"],
+                         terminal_width=200)
+    check("--indirect: method line, the exchange reached through the stored intermediary, offline rest unresolved",
+          b323.exit_code == 0 and "heuristic, pro-rata" in b323.output and "1 hop(s); 1 of at most" in b323.output
+          and "unresolved: not stored (offline)" in b323.output and "0xb1b1b1b1…b1b1b1" in b323.output,
+          b323.output[-1800:])
+    c323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth", "--indirect", "--json"])
+    j323 = json100.loads(c323.output) if c323.exit_code == 0 else {}
+    check("--json prints the route's answer: direct groups, categories, indirect with 2 hops",
+          [g["category"] for g in j323.get("in", [])] == ["exchange"] and j323["indirect"]["hops"] == 2
+          and j323["symbol"] == "ETH" and len(j323["categories"]) == 9
+          and j323["indirect"]["out"]["groups"][0]["value"] == 4.0, c323.output[:500])
+    d323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth", "--indirect", "--hops", "4"])
+    e323 = run323.invoke(cli323.app, ["--offline", "exposure", "0x123", "--chain", "eth"])
+    check("--hops 4 and a bad address are refused before any read",
+          d323.exit_code == 1 and "--hops must be 1–3" in d323.output and e323.exit_code == 1
+          and "is not an eth address" in e323.output, d323.output + e323.output)
+finally:
+    (lb323.lookup, lb323.risk_categories, lb323.entity_of, store323.DB_PATH, ch323.USE_STORE, ch323.OFFLINE,
+     pr323.native_price) = real323
+
+
+section("324. Indirect ring: inner arcs under Unlabelled, legend with hops and unresolved, paths escaped and linked, button (add-indirect-exposure 2.1)")
+html324 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html324
+defs324 = "\n".join(js_decl100(n) for n in (
+    "fmtUsd", "esc", "short", "kv", "card", "flowAmt", "EXP_COLOR", "EXP_SIDE", "expWeight", "expPct", "ringArc",
+    "EXP_UNRESOLVED", "expIndParts", "ringInner", "ringSvg", "expAmt", "exposureHtml", "expShort", "expIndirectHtml",
+    "expIndListHtml", "expListHtml"))
+g324 = lambda cat, text, v, top=(): {"category": cat, "text": text, "value": v, "usd": None, "txs": 1,
+                                     "counterparties": 1, "top": list(top)}
+x324 = {"priced": False, "rows": 10, "self": 0, "fake": 0, "coinjoin": 0,
+        "in": [g324("bridge", "Bridge / swap", 1.0), g324("unknown", "Unlabelled", 1.0)],
+        "out": [g324("unknown", "Unlabelled", 4.0)]}
+ind324 = {"hops": 2, "reads": 3, "reads_max": 25, "method": "pro-rata", "small": 0.01, "busy": 1000, "errors": ["0xz: <b>500</b>"],
+          "in": {"base": 1.0, "usd": None, "groups": [], "unresolved": [{"reason": "offline", "text": "not stored (offline)",
+                                                                         "value": 1.0, "usd": None}]},
+          "out": {"base": 4.0, "usd": None,
+                  "groups": [{"category": "exchange", "text": "Exchange", "value": 3.0, "usd": None, "min_hops": 2, "reached": 3,
+                              "top": [{"address": "0xe1", "label": "<img src=x onerror=alert(1)>", "value": 3.0, "usd": None,
+                                       "hops": 2, "path": ["0xb1", "0xb2<script>"], "paths": 3, "via": ""}]}],
+                  "unresolved": [{"reason": "busy", "text": "busy address (likely an unlabelled service)", "value": 1.0, "usd": None}]}}
+node324 = shutil100.which("node")
+if node324 and "function ringInner(" in defs324:
+    out324 = sp100.run([node324, "-"], input=defs324 + "\nconst X=" + json100.dumps(x324) + ", I=" + json100.dumps(ind324) + ";\n"
+                       "const Y={...X,indirect:I};\n"
+                       "process.stdout.write(JSON.stringify([ringSvg(X), ringSvg(Y), exposureHtml(X,'ETH',null),"
+                       " exposureHtml(Y,'ETH',null), exposureHtml(Y,'ETH',{ind:true,dir:'out',cat:'exchange'}),"
+                       " exposureHtml({...X,in:[g('bridge')],out:[]},'ETH',null)]));".replace(
+                           "g('bridge')", json100.dumps(g324("bridge", "Bridge / swap", 1.0))),
+                       capture_output=True, text=True, timeout=30)
+    r324 = json100.loads(out324.stdout) if out324.returncode == 0 else [""] * 6
+    check("no indirect answer: no inner ring; with one, inner arcs sit under each Unlabelled segment",
+          'data-ring="ind"' not in r324[0] and r324[1].count('data-ring="ind"') == 3
+          and r324[1].count('data-cat="unresolved"') == 2 and 'data-dir="out" data-cat="exchange"' in r324[1],
+          out324.stderr[:300] or r324[1][-600:])
+    check("unresolved drawn grey; the inner ring sits inside the outer one",
+          'fill="#2f3744"' in r324[1] and "A58 58" in r324[1] and "A38 38" in r324[1], r324[1][-400:])
+    check("a direct answer with unlabelled counterparties offers the button with a hop choice; none without",
+          'id="expMore"' in r324[2] and "<option selected>2</option>" in r324[2] and 'id="expMore"' not in r324[5]
+          and 'id="expMore"' not in r324[3], r324[2][-500:])
+    check("indirect legend: shares of the unlabelled value with hops, unresolved reasons, method, reads, a read error escaped",
+          "heuristic, pro-rata" in r324[3] and "75% · 2 hops" in r324[3] and "unresolved: busy address" in r324[3]
+          and "unresolved: not stored (offline)" in r324[3] and "3 of at most 25 histories read" in r324[3]
+          and "&lt;b&gt;500&lt;/b&gt;" in r324[3] and "<b>500" not in r324[3], r324[3][-1200:])
+    check("an open indirect group lists reached counterparties with their path; labels and path addresses escaped and linked",
+          "&lt;img src=x onerror=alert(1)&gt;" in r324[4] and "<img" not in r324[4] and "<script>" not in r324[4]
+          and 'class="expcp mono" data-a="0xb1"' in r324[4] and 'data-a="0xb2&lt;script&gt;"' in r324[4]
+          and "+2 more" in r324[4] and "3 ETH · 2 hops" in r324[4] and "mostly via" in r324[4] and "(3 paths)" in r324[4],
+          r324[4][-1200:])
+else:
+    check("the indirect ring helpers exist (node not found: source check only)", "function ringInner(" in defs324)
+load324 = js_fn99("loadExposure")
+check("the button asks /api/exposure with indirect=1 and the chosen hops; an old answer is not drawn after another inspect",
+      "&indirect=1&hops=${hops}" in load324 and "if(seq!==inspectSeq) return;" in load324
+      and "loadExposure(addr,c,seq,n);" in load324 and "Following unlabelled counterparties" in load324)
+check("unresolved segments do not open a list; indirect and direct segments open their own",
+      "if(s.dataset.cat==='unresolved') return;" in load324 and "pick(s.dataset.ring==='ind'" in load324)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

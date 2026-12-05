@@ -303,6 +303,22 @@ profile; it makes no extra request. Drag the panel's left edge (or focus it and 
 ←/→) to make it wider or narrower — up to 60% of the window; the width is kept in
 the browser, and a double-click on the edge resets it.
 
+**Indirect exposure (heuristic).** Under the ring, *Look further (indirect)* (hops
+1–3, default 2) follows the unlabelled counterparties to the next labelled one and
+draws the answer as an inner ring under the *Unlabelled* segment. Money sent is
+followed forward through what each intermediary sent *after* it received from the
+address; money received backward through what it got *before* it paid the address.
+At each hop the amount is shared pro rata among those transfers — a model, not a
+fact; each reached counterparty shows the path that carried most of its share. Labelled
+counterparties end a path. The rest is *unresolved* with its reason: hop limit, read
+budget, not stored (offline), too small (under 1% of the unlabelled value), busy
+address (1 000+ transfers or a cut read — likely an unlabelled service), not seen
+moving on, loop, read error. It reads one history per intermediary, store first, at
+most 25 per request (`CHAINRECON_EXPOSURE_READS`, 1–200); on paced sources the first
+run takes minutes (18 Bitcoin reads ≈ 3 min), a repeat comes from the store in
+seconds. `chainrecon exposure ADDRESS --indirect` prints the same; `--json` gives the
+route's answer.
+
 **Summary nodes.** When one step adds more than 20 new counterparties in one
 direction, the 20 largest are drawn and the rest become one dashed node,
 "+N addresses". Click it to see them, tick some and **Expand chosen** (or **Expand
@@ -340,6 +356,10 @@ chainrecon label 0x28c6c06298d514db089934071355e5743bf21d60
 # Balance, activity window, risk, top counterparties — on any chain
 chainrecon profile 0xADDRESS --chain eth
 chainrecon profile bc1qADDRESS --chain btc
+
+# Who it deals with, by category; --indirect follows unlabelled counterparties
+# (pro rata, up to --hops 1–3) to the next labelled one — heuristic, one read each
+chainrecon exposure 0xADDRESS --chain eth --indirect --hops 2
 
 # Follow the money, hop by hop, as a coloured tree
 chainrecon trace 0xADDRESS --depth 4 --branching 3

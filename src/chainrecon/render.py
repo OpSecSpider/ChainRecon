@@ -683,3 +683,75 @@ def tornado_status_table(st: dict, pools: list) -> Table:
                   f"{v.get('no_sender', 0):,}", f"{cur['last_block']:,}" if cur else "not synced",
                   _day(cur.get("updated")) if cur else "")
     return t
+
+
+# ------------------------------------------------------------ exposure (add-indirect-exposure 1.3)
+def _amt(v, usd, sym) -> str:
+    s = f"{v:,.8f}".rstrip("0").rstrip(".") + f" {sym}"
+    return s + (f" ≈ ${usd:,.2f}" if usd is not None else "")
+
+
+def _share(part, whole) -> str:
+    if not whole:
+        return "—"
+    p = 100 * part / whole
+    return "<1%" if 0 < p < 1 else f"{p:.0f}%"
+
+
+def exposure_lines(res: dict) -> list:
+    """Rich renderables for `chainrecon exposure`: a direct table per direction and,
+    when asked, the indirect tables with unresolved reasons. Chain text as plain Text."""
+    sym = res.get("symbol") or ""
+    out = [Text(f"Counterparties of {untrusted.plain(res['address'])} on {res['chain']} (direct)", style="bold")]
+    if res.get("cut"):
+        out.append(Text(f"  latest {res.get('rows', 0)} transfers read — shares cover those only", style="yellow"))
+    left = [f"{res[k]} {t}" for k, t in (("self", "self-transfers"), ("coinjoin", "CoinJoin rows"),
+                                         ("fake", "fake / lookalike")) if res.get(k)]
+    for d, title in (("in", "Received from"), ("out", "Sent to")):
+        groups = res.get(d) or []
+        total = sum(g["value"] for g in groups)
+        t = Table(title=title, title_justify="left", show_lines=False)
+        for c in ("category", "amount", "share", "transfers", "counterparties", "largest"):
+            t.add_column(c, justify="right" if c in ("share", "transfers", "counterparties") else "left")
+        for g in groups:
+            top = g["top"][0] if g["top"] else {}
+            who = top.get("label") or top.get("address") or ""
+            if top.get("via") == "cluster":
+                who += " (via cluster, heuristic)"
+            t.add_row(g["text"], _amt(g["value"], g["usd"], sym), _share(g["value"], total), str(g["txs"]),
+                      str(g["counterparties"]), Text(untrusted.plain(shorten(who) if who == top.get("address") else who)))
+        out.append(t if groups else Text(f"{title}: nothing", style="dim"))
+    if left:
+        out.append(Text("  left out: " + ", ".join(left), style="dim"))
+    if not res.get("priced"):
+        out.append(Text("  no price: shares by native value", style="dim"))
+    ind = res.get("indirect")
+    if not ind:
+        return out
+    out.append(Text(f"Indirect exposure — heuristic, {ind['method']}: unlabelled counterparties followed up to "
+                    f"{ind['hops']} hop(s); {ind['reads']} of at most {ind['reads_max']} histories read", style="bold magenta"))
+    out.append(Text(f"  sent: followed forward after each receipt; received: backward before each payment; "
+                    f"paths under {ind['small']:.0%} of the unlabelled value stop; addresses with "
+                    f"{ind['busy']:,}+ transfers are not crossed", style="dim"))
+    for d, title in (("in", "Received — where the unlabelled senders' money came from"),
+                     ("out", "Sent — where the money sent to unlabelled counterparties went")):
+        side = ind[d]
+        if not side["base"]:
+            out.append(Text(f"{title}: no unlabelled counterparties", style="dim"))
+            continue
+        t = Table(title=f"{title} ({_amt(side['base'], side['usd'], sym)})", title_justify="left")
+        for c in ("category", "amount", "share", "hops", "largest", "path"):
+            t.add_column(c, justify="right" if c in ("share", "hops") else "left")
+        for g in side["groups"]:
+            top = g["top"][0] if g["top"] else {}
+            who = top.get("label") or shorten(top.get("address") or "")
+            path = " → ".join(shorten(p) for p in top.get("path") or [])
+            t.add_row(g["text"], _amt(g["value"], g["usd"], sym), _share(g["value"], side["base"]),
+                      str(g["min_hops"]), Text(untrusted.plain(who)), Text(untrusted.plain(path)))
+        for u in side["unresolved"]:
+            t.add_row(Text(f"unresolved: {u['text']}", style="dim"), _amt(u["value"], u["usd"], sym),
+                      _share(u["value"], side["base"]), "", "", "")
+        out.append(t)
+    for e in ind.get("errors") or []:
+        out.append(Text(f"  read failed: {untrusted.plain(e)}", style="yellow"))
+    return out

@@ -106,6 +106,21 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
   mixer or closest labelled member (`via: "cluster"`, store only). The page draws the
   ring in SVG by hand (`ringSvg`), every text through `esc`. The side panel's width
   (300 px – 60% of the window) is kept in `localStorage` as `chainrecon.sideWidth`.
+- **Indirect exposure** (`add-indirect-exposure`). `exposure.indirect` starts from the
+  address's rows judged `unknown` (one start per counterparty and direction, earliest
+  time for sent, latest for received) and walks a max-heap by share: each
+  intermediary's history comes from `exposure.read_history` (`chains.transfers`, store
+  first; offline and not stored → `Offline`, which spends no read), its window is its
+  outgoing rows at/after (sent) or incoming rows at/before (received) the time, and the
+  share is spread pro rata by native value (more in than seen → `not_seen`). Rows are
+  judged by `_row_judge` (labels, stored clusters, coinbase → mining, IBC → bridge,
+  CoinJoin → mixer); `unknown` is queued again with the path extended. Stops: `hops`,
+  `small` (< `SMALL` of the base), `loop`, `reads` (`CHAINRECON_EXPOSURE_READS`, default
+  25), `busy` (≥ `BUSY` rows or a cut read), `error`. Per reached counterparty, shares
+  are summed per path and the path with the largest total is returned with `paths`.
+  `exposure.answer` builds what `/api/exposure` (`indirect=1&hops=1–3`, hops checked
+  before any read) and `chainrecon exposure --json` return; the page draws the inner
+  ring with `ringInner` under the Unlabelled segment.
 - **Summary nodes and case graphs** (`add-graph-summaries`, phase-4 item 4.7). The page
   decides summaries each time it draws the journal (`journalGraph`/`drawnSet`;
   `steptrace.drawn` is the same rule in Python): per step, direction and symbol, the
