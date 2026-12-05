@@ -1998,9 +1998,13 @@ function transfersHtml(r,s,pk){
   const hid=hiddenText(r.hidden,s.noise==='show'), groups=s.view==='counterparty', total=Number(r.total)||0;
   const rs=r.sort||s.sort||'newest', gs=r.sort||s.gsort||'count';
   const byTime=!groups&&(rs==='newest'||rs==='oldest');
+  // the oldest rows of a cut read are not the start of the history (add-transfers-sorting decision 6)
+  const oldestCut=r.history_cut&&((!groups&&rs==='oldest')||(groups&&gs==='last_asc'));
   const items=(groups?r.groups:r.rows)||[];
   let h=(r.note?`<div class="warn">${esc(r.note)}</div>`:'')+
     (r.history_cut?`<div class="vfy-note" style="color:var(--amber)"><b>History cut</b> — ${esc(r.history_cut.note)}</div>`:'')+
+    (oldestCut?`<div class="warn txoldest">Oldest of the ${esc(Number(r.history_cut.rows)||'')} latest ${r.history_cut.token?'token transfers':'transactions'} read`+
+      `${r.history_cut.oldest_date?' (back to '+esc(r.history_cut.oldest_date)+')':''} — the history goes further back.</div>`:'')+
     `<div class="muted">${total} ${groups?(total===1?'counterparty':'counterparties'):(total===1?'transfer':'transfers')} · ${esc(r.symbol)}`+
     (hid?` · ${esc(hid)}`:'')+`</div>`;
   if(!items.length){

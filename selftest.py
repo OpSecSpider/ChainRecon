@@ -21997,6 +21997,34 @@ check("cells never wrap: date, USD, amount and the counterparty with its arrow s
 check("filter selects size to their text instead of a third of the row",
       ".txctl select{font-size:11.5px;padding:5px 4px;border-radius:9px;flex:1 1 auto;min-width:0;width:auto}" in html333)
 
+section("334. Oldest of a cut history said (add-transfers-sorting 2.3)")
+html334 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html334
+defs334 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead",
+    "fmtUsd", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
+if shutil100.which("node") and "function transfersHtml(" in defs334:
+    cut334 = {"rows": 980, "token": False, "oldest_date": "2026-11-23", "note": "history cut: <b>x</b>"}
+    row334 = {"key": "k1", "hash": "0x1", "from": "0xa", "to": "0xb", "direction": "out", "counterparty": "0xb",
+              "value": 1, "symbol": "MNT", "timestamp": 1795000000, "noise": None, "usd": None}
+    base334 = {"total": 1, "page": 1, "pages_total": 1, "rows": [row334], "groups": [], "symbol": "MNT",
+               "chain": "mantle", "hidden": {}}
+    st334 = {"view": "chronology", "direction": "both", "noise": "hide", "counterparty": ""}
+    js334 = ("const R=" + json100.dumps(base334) + ", C=" + json100.dumps(cut334) + ", S=" + json100.dumps(st334) + ";\n"
+             "process.stdout.write(JSON.stringify([transfersHtml({...R,history_cut:C,sort:'oldest'},S,{}),"
+             " transfersHtml({...R,history_cut:C,sort:'newest'},S,{}), transfersHtml({...R,sort:'oldest'},S,{}),"
+             " transfersHtml({...R,history_cut:C,sort:'last_asc',rows:undefined,groups:[]},{...S,view:'counterparty'},{})]));")
+    out334 = sp100.run([shutil100.which("node"), "-"], input=defs334 + "\n" + js334, capture_output=True, text=True, timeout=30)
+    r334 = json100.loads(out334.stdout) if out334.returncode == 0 else [""] * 4
+    check("a cut read sorted oldest first says these are the oldest of the N read, back to its date, and that more exists",
+          "Oldest of the 980 latest transactions read (back to 2026-11-23) — the history goes further back." in r334[0]
+          and "&lt;b&gt;x&lt;/b&gt;" in r334[0], out334.stderr[:300] or r334[0][:600])
+    check("no such line newest first, nor for a whole history; the counterparty view's oldest-last order says it too",
+          "Oldest of the" not in r334[1] and "Oldest of the" not in r334[2] and "Oldest of the 980" in r334[3])
+else:
+    check("transfersHtml exists (node not found: source check only)", "function transfersHtml(" in defs334)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
