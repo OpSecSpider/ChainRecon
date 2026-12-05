@@ -262,6 +262,11 @@ counterparties the trace left out as one "+N recipients" node. The page's addres
 (`/?address=…&chain=…&direction=…&depth=…&tab=check`), ready to bookmark or
 send. Everything runs on your machine — nothing is uploaded anywhere.
 
+The page is light by default; the ☾ button in the header switches to a dark theme
+(☀ switches back). The browser remembers the choice, and switching keeps the graph,
+the selected node and the side panel as they are. Exported files keep their own
+colours.
+
 **Step by step.** Switch the mode from *Auto trace* to *Step by step* and the graph
 starts with the address alone. Click a node and open its **Transfers** tab: newest
 first or grouped by counterparty, filtered by direction, with dust, look-alike
