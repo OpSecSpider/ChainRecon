@@ -2,7 +2,7 @@
 
 ## 0. Before
 
-- [ ] 0.1 Merge `main` after `add-transfers-sorting` is merged there (this change switches its USD column and sort).
+- [x] 0.1 Merge `main` after `add-transfers-sorting` is merged there (this change switches its USD column and sort).
 
 ## 1. Prices
 
