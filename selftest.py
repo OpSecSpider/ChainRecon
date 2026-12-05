@@ -20902,6 +20902,72 @@ finally:
     (store316.DB_PATH, ch316.USE_STORE, ch316.OFFLINE, ch316.balance, pr316._ask_batch, pr316.native_price,
      ch316.transfers) = real316
 
+section("317. /api/exposure: counterparties by category and direction, sanctions first, cluster attribution, input checked (add-panel-overview-flows 1.2)")
+import tempfile as tempfile317
+from pathlib import Path as P317
+from chainrecon import store as store317, chains as ch317, exposure as ex317, prices as pr317, webapp as wa317
+from chainrecon.labels import labels as lb317
+ME317 = "0x" + "a1" * 20
+EXC317, SAN317, MIX317, UNK317 = ("0x" + c * 20 for c in ("e1", "e2", "e3", "e4"))
+HITS317 = {EXC317: {"name": "Some Exchange hot wallet", "type": "exchange"},
+           SAN317: {"name": "Listed Exchange <img src=x>", "type": "exchange",
+                    "sanctioned_by": [{"list": "OFAC SDN", "authority": "US"}]},
+           MIX317: {"name": "Mixer pool", "type": "mixer"}}
+BTC317, BEXC317, BMEM317 = "bc1q" + "a" * 38, "bc1q" + "e" * 38, "bc1q" + "m" * 38
+real317 = (lb317.lookup, lb317.risk_categories, lb317.entity_of, store317.DB_PATH, ch317.USE_STORE, ch317.OFFLINE,
+           pr317.native_price)
+try:
+    lb317.lookup = lambda a: ({**HITS317[a], "risk_categories": []} if a in HITS317
+                              else {"name": "BTC Exchange", "type": "exchange", "risk_categories": []} if a == BEXC317
+                              else None)
+    lb317.entity_of = lambda a: None
+    ev317 = lambda frm, to, v, h: {"from": frm, "to": to, "value": v, "hash": "0x" + h * 32, "timestamp": 1795000000 + int(h, 16),
+                                   "symbol": "ETH"}
+    rows317 = [ev317(EXC317, ME317, 2.0, "01"), ev317(EXC317, ME317, 1.0, "02"), ev317(UNK317, ME317, 0.5, "03"),
+               ev317(ME317, SAN317, 1.25, "04"), ev317(ME317, MIX317, 0.5, "05"), ev317(ME317, UNK317, 0.25, "06")]
+    g317 = ex317.group(ME317, "eth", rows317, 2000.0)
+    brief317 = lambda side: [(g["category"], g["value"], g["txs"], g["counterparties"], g["usd"]) for g in g317[side]]
+    check("received: exchange 3.0 ETH in 2 transfers, unlabelled 0.5; largest first, USD at the price",
+          brief317("in") == [("exchange", 3.0, 2, 1, 6000.0), ("unknown", 0.5, 1, 1, 1000.0)], repr(brief317("in")))
+    check("sent: a sanctioned exchange counts as sanctioned, before its type; mixer and unlabelled apart",
+          brief317("out") == [("sanctioned", 1.25, 1, 1, 2500.0), ("mixer", 0.5, 1, 1, 1000.0), ("unknown", 0.25, 1, 1, 500.0)],
+          repr(brief317("out")))
+    check("a group's top counterparty carries the label as given (escaped on the page)",
+          g317["out"][0]["top"][0]["label"] == "Listed Exchange <img src=x>" and g317["out"][0]["top"][0]["address"] == SAN317)
+    lb317.risk_categories = lambda a, hit=None: [{"category": "hack"}] if a == MIX317 else []
+    check("a risk category of scam or hack puts a labelled mixer under scam",
+          ex317.category_of(MIX317) == "scam" and ex317.category_of("") == "none" and ex317.category_of(UNK317) == "unknown")
+    lb317.risk_categories = lambda a, hit=None: []
+    check("the categories are listed in a fixed order with a text each",
+          ex317.CATEGORIES[0] == "sanctioned" and ex317.CATEGORIES[-1] == "none"
+          and set(ex317.CATEGORY_TEXT) == set(ex317.CATEGORIES))
+
+    store317.DB_PATH = P317(tempfile317.mkdtemp()) / "transfers.sqlite"
+    ch317.USE_STORE, ch317.OFFLINE = True, True
+    cid317 = store317.cluster_create("btc", "common-input", BEXC317, "{}", 1795000000)
+    store317.cluster_write(cid317, "btc", "common-input", {}, [
+        {"address": BEXC317, "distance": 0, "links": 1}, {"address": BMEM317, "distance": 1, "links": 1}])
+    brow317 = [{"from": BMEM317, "to": BTC317, "value": 0.4, "hash": "ab" * 32, "timestamp": 1795000000, "symbol": "BTC"}]
+    gb317 = ex317.group(BTC317, "btc", brow317)
+    top317 = gb317["in"][0]["top"][0]
+    check("BTC: an unlabelled member of a stored cluster with a labelled exchange member counts as exchange, via cluster",
+          gb317["in"][0]["category"] == "exchange" and top317["via"] == "cluster" and top317["member"] == BEXC317
+          and top317["label"] == "BTC Exchange" and gb317["priced"] is False, repr(gb317["in"]))
+    check("on an EVM chain no cluster is looked at", ex317._cluster_label("eth", UNK317, {}) is None)
+
+    pr317.native_price = lambda c: None
+    store317.save("eth", ME317, rows317)
+    c317 = wa317.create_app().test_client()
+    j317 = c317.get(f"/api/exposure?address={ME317}&chain=eth").get_json()
+    check("/api/exposure answers offline from the store, with the category list and symbol",
+          [g["category"] for g in j317["in"]] == ["exchange", "unknown"] and j317["symbol"] == "ETH"
+          and j317["priced"] is False and len(j317["categories"]) == len(ex317.CATEGORIES), repr(j317)[:400])
+    r317 = c317.get("/api/exposure?address=0x123&chain=eth")
+    check("an invalid address: 400 before any read", r317.status_code == 400 and "error" in r317.get_json())
+finally:
+    (lb317.lookup, lb317.risk_categories, lb317.entity_of, store317.DB_PATH, ch317.USE_STORE, ch317.OFFLINE,
+     pr317.native_price) = real317
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -335,6 +335,28 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "deposits": chains.exchange_deposits(addr, chain)[:5],
         })
 
+    @app.route("/api/exposure")
+    def api_exposure():
+        """Direct exposure: the address's native transfers grouped by counterparty
+        category and direction (add-panel-overview-flows decision 6). The rows are
+        those /api/profile reads (from the store after it); clusters from the store only."""
+        from chainrecon import exposure
+        addr = request.args.get("address", "")
+        chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
+        bad = validate(addr, chain)
+        if bad:
+            return jsonify({"error": bad}), 400
+        try:
+            rows = chains.transfers(addr, chain, limit=1000)
+            cut = trace_mod.history_cut(addr, chain)
+        except _KNOWN_ERRORS as e:
+            return jsonify({"error": str(e)}), 400
+        res = exposure.group(addr, chain, rows, prices.native_price(chain), cut=cut)
+        res.update({"address": addr, "chain": chain, "symbol": chains.symbol(chain),
+                    "categories": [{"category": c, "text": exposure.CATEGORY_TEXT[c]} for c in exposure.CATEGORIES]})
+        return jsonify(res)
+
     @app.route("/api/trace")
     def api_trace():
         addr = request.args.get("address", "")

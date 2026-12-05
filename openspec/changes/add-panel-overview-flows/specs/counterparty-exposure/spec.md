@@ -13,7 +13,7 @@
 - **THEN** the route answers 400 and makes no request
 
 ### Requirement: Exposure categories
-Each counterparty SHALL fall in one category, in this order: sanctioned (any sanctions listing), scam (scam, hack, phishing, ransomware), mixer, exchange, bridge (bridges and swap vaults), gambling, mining, service (any other label), unknown (no label). Noise rows SHALL be left out.
+Each counterparty SHALL fall in one category, in this order: sanctioned (any sanctions listing or sanctions, DPRK or terrorism risk category), scam (scam type, or a scam, hack, ransomware or darknet risk category), mixer, exchange, bridge (bridges, DEXes, IBC transfers), mining (block rewards), service (any other label), unknown (no label), none (rows with no counterparty such as DEX trades, fees, staking). Fake tokens, lookalikes, self-transfers and CoinJoin rows SHALL be left out.
 
 #### Scenario: Sanctioned exchange
 - **WHEN** a counterparty is labelled as an exchange and is on a sanctions list

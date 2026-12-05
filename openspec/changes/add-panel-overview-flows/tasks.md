@@ -3,7 +3,7 @@
 ## 1. Server
 
 - [x] 1.1 `exposure.flows` and `flows` in `/api/profile` (decisions 2, 3). Verify: selftest — self, CoinJoin and fake rows counted apart, dust kept and counted; no token read when tokens are not stored; cut history flagged. Owner store offline: rhnu1 (xrp) 480 in / 421 out, 203.41 / 159.58 XRP (477 dust).
-- [ ] 1.2 `exposure.group`, categories and cluster attribution; `GET /api/exposure` with its checks (decisions 4–6). Verify: selftest — rhnu1 in: bridge 103.41, unknown 100.00; a sanctioned counterparty lands in `sanctioned` before its type; a BTC counterparty in a stored labelled cluster gets `via: "cluster"`; a bad address gives 400 before any request; offline answers from the store.
+- [x] 1.2 `exposure.group`, categories and cluster attribution; `GET /api/exposure` with its checks (decisions 4–6). Verify: selftest — rhnu1 in: bridge 103.41, unknown 100.00; a sanctioned counterparty lands in `sanctioned` before its type; a BTC counterparty in a stored labelled cluster gets `via: "cluster"`; a bad address gives 400 before any request; offline answers from the store. Owner store offline: rhnu1 in bridge 103.41 (409 tx) / unknown 100.00 (71 tx, 20 counterparties); out bridge 107.42 / unknown 52.16.
 
 ## 2. Page
 
