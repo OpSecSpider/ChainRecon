@@ -21037,7 +21037,7 @@ section("320. The counterparties ring: halves by direction, segments by weight, 
 html320 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
 html100 = html320
 defs320 = "\n".join(js_decl100(n) for n in ("fmtUsd", "esc", "short", "kv", "card", "flowAmt", "EXP_COLOR", "EXP_SIDE",
-                                              "expWeight", "ringArc", "ringSvg", "expAmt", "exposureHtml", "expListHtml"))
+                                              "expWeight", "expPct", "ringArc", "ringSvg", "expAmt", "exposureHtml", "expListHtml"))
 grp320 = lambda cat, text, v, usd, top=(), n=1: {"category": cat, "text": text, "value": v, "usd": usd, "txs": 2,
                                                  "counterparties": n, "top": list(top)}
 x320 = {"priced": True, "cut": True, "rows": 1000, "self": 1, "fake": 0, "coinjoin": 0,
@@ -21055,9 +21055,9 @@ if node320 and "function ringSvg(" in defs320:
                        "process.stdout.write(JSON.stringify([ringSvg(X), exposureHtml(X,'ETH',null),"
                        " exposureHtml(X,'ETH',{dir:'in',cat:'exchange'}), exposureHtml(X,'ETH',{dir:'in',cat:'unknown'}),"
                        " exposureHtml({in:[],out:[]},'ETH',null), exposureHtml({error:'<b>x</b>'},'ETH',null),"
-                       " ringArc(110,110,100,62,-88,88), expWeight({priced:false},{value:2,usd:9})]));",
+                       " ringArc(110,110,100,62,-88,88), expWeight({priced:false},{value:2,usd:9}), [expPct(1,1000),expPct(0,5),expPct(1,0)]]));",
                        capture_output=True, text=True, timeout=30)
-    r320 = json100.loads(out320.stdout) if out320.returncode == 0 else [""] * 8
+    r320 = json100.loads(out320.stdout) if out320.returncode == 0 else [""] * 9
     check("received on the left: two segments, exchange 75% and unlabelled 25%; sent empty drawn as a faint half",
           r320[0].count('class="ringseg" data-dir="in"') == 2 and "Received from · Exchange · 75%" in r320[0]
           and "Received from · Unlabelled · 25%" in r320[0] and "Sent to: nothing" in r320[0]
@@ -21074,8 +21074,8 @@ if node320 and "function ringSvg(" in defs320:
           r320[3][-900:])
     check("no rows: 'No transfers to group'; an error shown escaped",
           "No transfers to group" in r320[4] and "&lt;b&gt;x&lt;/b&gt;" in r320[5], repr(r320[4:6]))
-    check("an arc path is a closed annular sector; unpriced answers are sized by amount",
-          r320[6].startswith("M") and r320[6].endswith("Z") and r320[6].count("A") == 2 and r320[7] == 2, repr(r320[6:]))
+    check("an arc path is a closed annular sector; unpriced answers are sized by amount; a tiny share reads <1%",
+          r320[6].startswith("M") and r320[6].endswith("Z") and r320[6].count("A") == 2 and r320[7] == 2 and r320[8] == ["<1%", "0%", "0%"], repr(r320[6:]))
 else:
     check("the ring helpers exist (node not found: source check only)", "function ringSvg(" in defs320)
 ins320, load320 = js_fn99("inspect"), js_fn99("loadExposure")

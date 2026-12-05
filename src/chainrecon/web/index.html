@@ -1242,6 +1242,8 @@ const EXP_COLOR={sanctioned:'#ff4d4d',scam:'#ff8a3d',mixer:'#b36bff',exchange:'#
 const EXP_SIDE={in:'Received from',out:'Sent to'};
 // Pure: the weight a group is drawn by — USD when priced, else the native value.
 const expWeight=(x,g)=>Math.max(0,Number(x.priced&&g.usd!=null?g.usd:g.value)||0);
+// Pure: a share as text; a non-zero share under 0.5% reads <1%, not 0%.
+const expPct=(w,tot)=>!(tot>0)?'0%':(w>0&&Math.round(100*w/tot)<1)?'<1%':Math.round(100*w/tot)+'%';
 // Pure: the SVG path of an annular sector from angle a0 to a1 (degrees, 0 = right, 90 = down).
 function ringArc(cx,cy,R,r,a0,a1){
   const p=(rad,a)=>[(cx+rad*Math.cos(a*Math.PI/180)).toFixed(2),(cy+rad*Math.sin(a*Math.PI/180)).toFixed(2)];
@@ -1263,9 +1265,9 @@ function ringSvg(x){
     let a=a0;
     for(const g of gs){
       const w=expWeight(x,g); if(!(w>0)) continue;
-      const sw=span*w/tot, pct=Math.round(100*w/tot);
+      const sw=span*w/tot, pct=expPct(w,tot);
       out+=`<path class="ringseg" data-dir="${dir}" data-cat="${esc(g.category)}" d="${ringArc(cx,cy,R,r,a,a+Math.max(sw,0.01))}"
-        fill="${EXP_COLOR[g.category]||EXP_COLOR.unknown}"><title>${esc(EXP_SIDE[dir])} · ${esc(g.text)} · ${pct}%</title></path>`;
+        fill="${EXP_COLOR[g.category]||EXP_COLOR.unknown}"><title>${esc(EXP_SIDE[dir])} · ${esc(g.text)} · ${esc(pct)}</title></path>`;
       a+=sw;
     }
   }
@@ -1285,10 +1287,10 @@ function exposureHtml(x,sym,open){
     if(!gs.length){ h+='<div class="muted">nothing</div>'; continue; }
     h+=gs.map(g=>{
       const on=open&&open.dir===dir&&open.cat===g.category;
-      const pct=tot>0?Math.round(100*expWeight(x,g)/tot):0;
+      const pct=expPct(expWeight(x,g),tot);
       return `<a href="#" class="expseg${on?' on':''}" data-dir="${dir}" data-cat="${esc(g.category)}">
         <span class="sw" style="background:${EXP_COLOR[g.category]||EXP_COLOR.unknown}"></span>
-        <span class="t">${esc(g.text)} <span class="muted">${pct}%</span></span>
+        <span class="t">${esc(g.text)} <span class="muted">${esc(pct)}</span></span>
         <span class="n">${expAmt(g,sym)} · ${esc(g.txs)} tx</span></a>`+(on?expListHtml(g,sym):'');
     }).join('');
   }
