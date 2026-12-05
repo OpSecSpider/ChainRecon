@@ -8,7 +8,7 @@
 ## 2. Panel
 
 - [x] 2.1 Sortable headers with `aria-sort`, kept choice (decisions 4, 5); USD column and the "today's price" note. Verify: selftest on the header builder through node; browser pane — each order on 0xfa3f…6c49 from the store.
-- [ ] 2.2 Date on one line with year dividers, amounts not cut, compact filters (decision 4). Verify: browser at the default 352 px panel — no wrapped date, no cut select or amount; light and dark.
+- [x] 2.2 Date on one line with year dividers, amounts not cut, compact filters (decision 4). Verify: browser at the default 352 px panel — no wrapped date, no cut select or amount; light and dark.
 - [ ] 2.3 Cut-history line for `oldest` (decision 6). Verify: selftest on the note; browser on an address with a cut history.
 
 ## 3. Checks and docs

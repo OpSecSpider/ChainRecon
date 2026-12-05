@@ -6622,7 +6622,7 @@ check("the listing asks /api/transfers with view, direction, noise, page and cou
 
 defs100 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
-    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead", "fmtUsd", "transfersHtml"))
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead", "fmtUsd", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
 EVIL100 = "<img src=x onerror=alert(1)>"
 listing100 = {"chain": "eth", "symbol": EVIL100, "total": 2, "page": 1, "pages_total": 3,
               "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0}, "note": None,
@@ -20785,7 +20785,7 @@ html100 = html315
 defs315 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "kv", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
     "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "continueUrl", "axelarHtml", "axUnread", "addLabel", "groupId",
-    "TX_SORT_COLS", "sortHead", "fmtUsd", "transfersHtml", "arrowCount", "arrowHtml"))
+    "TX_SORT_COLS", "sortHead", "fmtUsd", "fmtAmt", "fmtDay", "tsYear", "transfersHtml", "arrowCount", "arrowHtml"))
 EVIL315 = "<img src=x onerror=alert(1)>"
 ax315 = {"tx": "99FA", "state": "found", "leg": "Axelar: 12 XRP sent " + EVIL315, "scan": "Axelarscan: arrived " + EVIL315,
          "scan_state": "found", "reason": "",
@@ -21968,6 +21968,34 @@ check("the request carries the view's order; a header click keeps it for the nex
       and "sort:txSortPref.rows,gsort:txSortPref.groups" in js_fn99("bindSideTabs"))
 check("the pager says Newer / Older only in time orders",
       "byTime?(older?'Newer':'Older'):'Previous'" in th332)
+
+section("333. Transfers table readable: one-line dates with year dividers, amounts not cut, compact filters (add-transfers-sorting 2.2)")
+html333 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html333
+defs333 = "\n".join(js_decl100(n) for n in ("fmtVal", "fmtAmt", "fmtDay", "tsYear"))
+if shutil100.which("node") and "function fmtDay(" in defs333:
+    out333 = sp100.run([shutil100.which("node"), "-"], input=defs333 + "\nprocess.stdout.write(JSON.stringify(["
+                       "fmtDay(1740326820,true), fmtDay(1740326820,false), fmtDay(0,true), tsYear(1740326820),"
+                       " fmtAmt(10000), fmtAmt(1234.5678), fmtAmt(26.46912345), fmtAmt(0.000123456789), fmtAmt(0)]));",
+                       capture_output=True, text=True, timeout=30)
+    r333 = json100.loads(out333.stdout) if out333.returncode == 0 else [""] * 9
+    check("dates in UTC: 'DD.MM HH:MM' in time orders, 'DD.MM.YY' otherwise, '—' without a time; the year apart",
+          r333[:4] == ["23.02 16:07", "23.02.25", "—", "2025"], out333.stderr[:300] or r333[:4])
+    check("amounts shortened for the cell: 2 decimals from 1,000, 4 from 1, 6 significant digits below",
+          r333[4:] == ["10,000", "1,234.57", "26.4691", "0.000123457", "0"], r333[4:])
+else:
+    check("the date and amount helpers exist (node not found: source check only)", "function fmtDay(" in defs333)
+th333 = js_fn99("transfersHtml")
+check("time orders get a year divider row when the year changes; every date and amount keeps the full value in its tooltip",
+      "byTime&&tsYear(x.timestamp)!==(i?tsYear(items[i-1].timestamp):'')" in th333 and 'class="yr"' in th333
+      and "fmtDay(x.timestamp,byTime)" in th333 and 'title="${esc(fmtVal(x.value))} ${esc(x.symbol)}"' in th333
+      and 'title="${esc(fmtTs(x.timestamp))} UTC"' in th333 and "fmtDay(g.last,false)" in th333)
+check("cells never wrap: date, USD, amount and the counterparty with its arrow stay on one line",
+      "table.txgrid td.usd,table.txgrid td.when{white-space:nowrap}" in html333
+      and "table.txgrid td.num b{white-space:nowrap}" in html333 and "table.txgrid a.txcp{white-space:nowrap" in html333
+      and "${dir(x.direction)}&nbsp;${cpCell(x)}" in th333)
+check("filter selects size to their text instead of a third of the row",
+      ".txctl select{font-size:11.5px;padding:5px 4px;border-radius:9px;flex:1 1 auto;min-width:0;width:auto}" in html333)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

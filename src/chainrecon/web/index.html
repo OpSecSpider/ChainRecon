@@ -283,11 +283,16 @@
   /* side panel: Overview / Transfers of the clicked address */
   .sidetabs{margin-bottom:12px}
   .sidetabs .tab{flex:1;text-align:center;padding:7px 10px}
+  /* filters: one row of selects sized to their text, the counterparty box under them */
   .txctl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-  .txctl select,.txctl input{font-size:12px;padding:6px 8px;border-radius:9px;flex:1 1 30%;min-width:0}
-  .txctl input{flex-basis:100%}
-  table.txgrid{font-size:12px;margin-top:8px}
-  table.txgrid td,table.txgrid th{padding:6px 5px}
+  .txctl select{font-size:11.5px;padding:5px 4px;border-radius:9px;flex:1 1 auto;min-width:0;width:auto}
+  .txctl input{font-size:12px;padding:6px 8px;border-radius:9px;flex:1 1 100%;min-width:0}
+  table.txgrid td.num b{white-space:nowrap}
+  table.txgrid tr.yr td{padding:6px 5px 3px;font-size:11px;font-weight:700;color:var(--dim);letter-spacing:.06em;
+    border-bottom:1px solid var(--stroke)}
+  table.txgrid{font-size:11.5px;margin-top:8px}
+  table.txgrid td,table.txgrid th{padding:6px 3px}
+  table.txgrid td.pick{padding-left:0}
   table.txgrid tr.noise td{opacity:.55}
   table.txgrid td.pick{width:16px;padding-right:0}
   table.txgrid td.pick input{margin:0;accent-color:var(--accent)}
@@ -300,10 +305,12 @@
   table.txgrid th button.thsort:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
   table.txgrid th[aria-sort="ascending"] button.thsort,table.txgrid th[aria-sort="descending"] button.thsort{color:var(--text)}
   table.txgrid td.usd,table.txgrid td.when{white-space:nowrap}
+  table.txgrid td.when{font-variant-numeric:tabular-nums}
+  table.txgrid a.txcp{white-space:nowrap;font-size:11px}
   .txnote{font-size:11.5px;margin-top:6px}
   table.txgrid td.num b{font-weight:600;white-space:nowrap}
   table.txgrid td.num .muted{font-size:11px}
-  table.txgrid .pill{font-size:10px;padding:1px 6px;margin-top:2px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+  table.txgrid .pill{font-size:10px;padding:1px 6px;margin-top:2px;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
   table.txgrid a{color:var(--accent);text-decoration:none}
   .txpager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;font-size:12px;color:var(--dim)}
   .txpager button{padding:6px 12px;font-size:12px}
@@ -1914,6 +1921,23 @@ function txControls(s){
     `</div>`;
 }
 const fmtVal=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:8});
+// Pure (add-transfers-sorting decision 4): an amount short enough for the table — two
+// decimals from 1,000 up, four from 1, six significant digits below — the full value
+// goes in the cell's tooltip.
+function fmtAmt(v){
+  const n=Number(v)||0, a=Math.abs(n);
+  if(a>=1000) return n.toLocaleString('en-US',{maximumFractionDigits:2});
+  if(a>=1) return n.toLocaleString('en-US',{maximumFractionDigits:4});
+  return n===0?'0':n.toLocaleString('en-US',{maximumSignificantDigits:6});
+}
+// Pure: a transfer's date for the table, UTC: 'DD.MM HH:MM' when year dividers are
+// shown (time orders), else 'DD.MM.YY'; '—' without a time.
+function fmtDay(t,withTime){
+  if(!t) return '—';
+  const iso=new Date(t*1000).toISOString();
+  return `${iso.slice(8,10)}.${iso.slice(5,7)}`+(withTime?` ${iso.slice(11,16)}`:`.${iso.slice(2,4)}`);
+}
+const tsYear=t=>t?new Date(t*1000).toISOString().slice(0,4):'';
 const shortCp=a=>{ a=String(a??''); if(a.startsWith('bitcoincash:')) a=a.slice(12); return a.length>14?a.slice(0,7)+'…'+a.slice(-5):a; };
 // noise rows by reason: hidden by default, listed and marked when noise is shown
 // scripts without an address (spec script-outputs), as render.SCRIPT_NAMES
@@ -1973,6 +1997,7 @@ function transfersHtml(r,s,pk){
     (isOn?' checked disabled title="on the graph"':ticked?' checked':'')+'>';
   const hid=hiddenText(r.hidden,s.noise==='show'), groups=s.view==='counterparty', total=Number(r.total)||0;
   const rs=r.sort||s.sort||'newest', gs=r.sort||s.gsort||'count';
+  const byTime=!groups&&(rs==='newest'||rs==='oldest');
   const items=(groups?r.groups:r.rows)||[];
   let h=(r.note?`<div class="warn">${esc(r.note)}</div>`:'')+
     (r.history_cut?`<div class="vfy-note" style="color:var(--amber)"><b>History cut</b> — ${esc(r.history_cut.note)}</div>`:'')+
@@ -1989,21 +2014,23 @@ function transfersHtml(r,s,pk){
       items.map(g=>`<tr title="${esc(fmtTs(g.first))} – ${esc(fmtTs(g.last))}"><td class="pick">${g.counterparty?
         box('txgpick','data-g',groupId(g),(g.keys||[]).length>0&&g.keys.every(k=>on.has(k)),tickedGroups.has(groupId(g))):''}</td>
         <td class="num">${Number(g.count)||0}</td>
-        <td>${dir(g.direction)} ${cpCell(g)}</td>
-        <td class="num"><b>${esc(fmtVal(g.total))}</b><br><span class="muted">${esc(g.symbol)}</span></td>
-        <td class="num usd">${esc(fmtUsd(g.usd))}</td><td class="when">${esc(fmtTs(g.last).slice(2,10))}</td></tr>`).join('')+'</table>'
+        <td>${dir(g.direction)}&nbsp;${cpCell(g)}</td>
+        <td class="num"><b title="${esc(fmtVal(g.total))} ${esc(g.symbol)}">${esc(fmtAmt(g.total))}</b><br><span class="muted">${esc(g.symbol)}</span></td>
+        <td class="num usd">${esc(fmtUsd(g.usd))}</td><td class="when" title="${esc(fmtTs(g.last))} UTC">${esc(fmtDay(g.last,false))}</td></tr>`).join('')+'</table>'
     : `<table class="grid txgrid"><tr><th></th>${sortHead('rows','date','date',rs,false)}<th>counterparty</th>`+
       `${sortHead('rows','value','value',rs,true)}${sortHead('rows','usd','USD',rs,true)}</tr>`+
-      items.map(x=>`<tr${x.noise?' class="noise"':''} title="${esc(fmtTs(x.timestamp))}"><td class="pick">${x.counterparty?
-        box('txpick','data-k',x.key,on.has(x.key),tickedRows.has(x.key)):''}</td><td>${esc(fmtTs(x.timestamp).slice(2,10))}</td>
-        <td>${dir(x.direction)} ${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
-        <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b>${esc(fmtVal(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td>
+      items.map((x,i)=>(byTime&&tsYear(x.timestamp)!==(i?tsYear(items[i-1].timestamp):'')?
+        `<tr class="yr"><td colspan="5">${esc(tsYear(x.timestamp)||'no date')}</td></tr>`:'')+
+        `<tr${x.noise?' class="noise"':''} title="${esc(fmtTs(x.timestamp))} UTC"><td class="pick">${x.counterparty?
+        box('txpick','data-k',x.key,on.has(x.key),tickedRows.has(x.key)):''}</td><td class="when">${esc(fmtDay(x.timestamp,byTime))}</td>
+        <td>${dir(x.direction)}&nbsp;${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
+        <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b title="${esc(fmtVal(x.value))} ${esc(x.symbol)}">${esc(fmtAmt(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td>
         <td class="num usd">${esc(fmtUsd(x.usd))}</td></tr>`).join('')+'</table>';
   h+=`<div class="muted txnote">USD at today's price${r.price_note?' — '+esc(r.price_note):''}</div>`;
   const unread=axUnread(items);
   if(unread.length) h+=`<div class="txadd"><button class="ghost" id="axLookPage" title="one request to this server per transaction; it reads the transaction and asks Axelarscan">Look up this page's Axelar legs (${unread.length>AX_LOOK_MAX?AX_LOOK_MAX+' of ':''}${unread.length}, about ${Math.ceil(Math.min(unread.length,AX_LOOK_MAX)*2)} s)</button></div>`;
   const n=Number(r.pages_total)||1, p=Number(r.page)||1;
-  const byTime=!groups&&(rs==='newest'||rs==='oldest'), older=rs==='newest';
+  const older=rs==='newest';
   if(n>1) h+=`<div class="txpager"><button class="ghost" id="txPrev"${p<=1?' disabled':''}>← ${byTime?(older?'Newer':'Older'):'Previous'}</button>
     <span>page ${p} of ${n}</span><button class="ghost" id="txNext"${p>=n?' disabled':''}>${byTime?(older?'Older':'Newer'):'Next'} →</button></div>`;
   const nt=tickedRows.size+tickedGroups.size, sym=esc(r.symbol), left=s.noise==='show'?'':', noise left out';
