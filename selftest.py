@@ -21794,7 +21794,7 @@ check("the page's CSS outside the two blocks names no colour of its own",
                         html329.split("<style>", 1)[1].split("</style>", 1)[0]
                         .replace(light329.group(0) if light329 else "", "").replace(dark329.group(0) if dark329 else "", "")))
 
-section("330. Light theme: graph colours from the variables, switch kept and applied in place (add-light-theme 1.2)")
+section("330. Light theme: graph colours from the variables, switch kept and applied in place, header mark (add-light-theme 1.2, 1.3)")
 html330 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
 html100 = html330
 rest330 = html330.replace(light329.group(0) if light329 else "", "").replace(dark329.group(0) if dark329 else "", "")
@@ -21840,6 +21840,9 @@ check("a stored dark theme is applied in <head> before the styles, so the page n
       and "document.documentElement.dataset.theme='dark'" in head330)
 check("the header has the theme switch",
       '<button id="theme" class="ghost themebtn"' in html330 and "$('#theme').onclick=" in html330)
+
+check("the header reads 🕸️ ChainRecon (spider web U+1F578 U+FE0F), with no magnifier left",
+      "<h1><span class=\"mark\">\U0001F578\uFE0F</span> ChainRecon</h1>" in html330 and "\U0001F50E" not in html330)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

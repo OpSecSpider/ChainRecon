@@ -29,7 +29,7 @@
     --node-text:#18202e; --node-halo:rgba(255,255,255,.9); --node-hi:#18202e; --edge:rgba(20,30,50,.3);
     --x-sanctioned:#cf2a2a; --x-scam:#c2541a; --x-mixer:#8644d2; --x-exchange:#12875a; --x-bridge:#2a68d4;
     --x-mining:#9a6a00; --x-service:#16829a; --x-unknown:#737e8d; --x-none:#a3abb6; --x-unresolved:#c7cdd6;
-    --x-empty:rgba(20,30,50,.07);
+    --x-empty:rgba(20,30,50,.07); --mark-edge:rgba(20,30,50,.6);
   }
   :root[data-theme="dark"]{
     color-scheme:dark;
@@ -48,7 +48,7 @@
     --node-text:#e8eef7; --node-halo:rgba(8,11,18,.85); --node-hi:#ffffff; --edge:rgba(255,255,255,.18);
     --x-sanctioned:#ff4d4d; --x-scam:#ff8a3d; --x-mixer:#b36bff; --x-exchange:#3ddc97; --x-bridge:#4d9dff;
     --x-mining:#ffc857; --x-service:#5ad1e6; --x-unknown:#8b949e; --x-none:#4b5563; --x-unresolved:#2f3744;
-    --x-empty:rgba(255,255,255,.06);
+    --x-empty:rgba(255,255,255,.06); --mark-edge:transparent;
   }
   *{box-sizing:border-box}
   html{height:100%;overflow:hidden}
@@ -80,6 +80,8 @@
     border-bottom:1px solid var(--stroke);background:var(--header-bg);backdrop-filter:blur(18px)}
   header h1{margin:0;font-size:18px;font-weight:700;letter-spacing:-.02em}
   header .tag{color:var(--dim);font-size:13px}
+  /* the spider-web glyph is pale grey: a thin outline keeps it visible on the light header */
+  header h1 .mark{filter:drop-shadow(0 0 .5px var(--mark-edge)) drop-shadow(0 0 .5px var(--mark-edge))}
   header .themebtn{margin-left:auto;padding:6px 11px;font-size:15px;line-height:1}
 
   .bar{position:relative;z-index:2;display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:14px 22px}
@@ -304,7 +306,7 @@
 <div class="aurora"><i></i><i></i><i></i></div>
 
 <header>
-  <h1>🔎 ChainRecon</h1>
+  <h1><span class="mark">🕸️</span> ChainRecon</h1>
   <span class="tag">trace stolen crypto — on-chain investigation</span>
   <button id="theme" class="ghost themebtn" title="Switch to the dark theme">☾</button>
 </header>
