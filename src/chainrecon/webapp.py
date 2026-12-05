@@ -415,6 +415,11 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         picked = {k: args.get(k) or v[0] for k, v in choice.items()}
         bad_choice = next((f"{k} must be one of {', '.join(choice[k])}"
                            for k, v in picked.items() if v not in choice[k]), None)
+        # sort orders (add-transfers-sorting decision 1): each view has its own
+        sorts = steptrace.GROUP_SORTS if picked["view"] == "counterparty" else steptrace.ROW_SORTS
+        sort = args.get("sort") or sorts[0]
+        if not bad_choice and sort not in sorts:
+            bad_choice = f"sort must be one of {', '.join(sorts)} for view {picked['view']}"
         only = canon((args.get("counterparty") or "").strip(), chain) or None
         bad_cp = validate(only, chain) if only else None
         err = bad or bad_pages or bad_page or bad_per or bad_choice or bad_cp
@@ -427,9 +432,14 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
                 cut = trace_mod.history_cut(addr, chain, asset)
         except _KNOWN_ERRORS as e:
             return jsonify({"error": str(e)}), 400
+        # USD at today's price (decision 3): native from CoinGecko, tokens from DefiLlama,
+        # both cached; offline only from the cache
+        native = prices.native_price(chain) if not asset or not asset.get("contract") else None
+        pricer = lambda cs: prices.token_prices(({"contract": c, "symbol": ""} for c in cs), chain) if cs else {}
         res = steptrace.listing(rows, addr, chain, view=picked["view"], page=page,
                                 per_page=per_page, direction=picked["direction"], only=only,
-                                noise=picked["noise"], asset=asset)
+                                noise=picked["noise"], asset=asset, sort=sort,
+                                native_price=native, pricer=pricer)
         items = res.get("rows", res.get("groups", []))
         if items and not chains.OFFLINE:
             # explorer tags (Tron, TON) for the counterparties on this page only
@@ -441,7 +451,8 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
                 i["cp_entity"] = labels.entity_of(cp) if cp else None
         res.update({"address": addr, "chain": chain,
                     "symbol": asset["symbol"] if asset else chains.symbol(chain),
-                    "view": picked["view"], "history_cut": cut, "note": None})
+                    "view": picked["view"], "history_cut": cut, "note": None,
+                    "price_note": prices.price_note(chain, asset if asset and asset.get("contract") else None)})
         if chains.OFFLINE and not rows:
             res["note"] = "offline: nothing stored for this address"
         return jsonify(res)

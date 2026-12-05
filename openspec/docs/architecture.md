@@ -65,7 +65,11 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
 - **Step-by-step tracing** (`add-step-trace-ui`). `GET /api/transfers` (parameters
   `address`, `chain`, `asset`, `pages` as `/api/trace`, plus `page`, `per_page` 1–200,
   `view` `chronology` | `counterparty`, `direction` `both` | `in` | `out`,
-  `counterparty`, `noise` `hide` | `show`; 400 on a bad value before any read, same-origin
+  `counterparty`, `noise` `hide` | `show`, `sort` — rows `newest` | `oldest` | `amount_desc` |
+  `amount_asc` | `usd_desc` | `usd_asc`, groups `count` | `total` | `usd` | `last`, each with
+  `_asc` (add-transfers-sorting: the whole listing is sorted before paging, amounts of different
+  symbols are never compared, `usd` per row and group at today's price from `prices`, cached,
+  offline from the cache only); 400 on a bad value before any read, same-origin
   checks as the other routes) reads `chains.transfers(limit=1000)` under
   `chains.pages_cap(pages)` and hands the rows to `steptrace.listing`: each row gets a
   key `<hash>:<from>:<to>:<contract or ''>:<n>` (CoinJoin `coinjoin:<hash>:<n>`), its
