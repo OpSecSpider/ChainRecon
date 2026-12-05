@@ -23,7 +23,7 @@ def addr_label(address: str) -> Text:
         "bridge": "cyan", "exchange": "green", "unknown": "white",
     }.get(t, "white")
     name = labels.label_of(address)
-    short = address[:10] + "…" + address[-6:]
+    short = shorten(address)
     txt = Text()
     txt.append(labels.icon(address) + " ")
     txt.append(short, style=color)
@@ -105,6 +105,28 @@ def profile_rows_table(address: str, chain: str, balance: float, rows: list,
     if rounds:
         t.add_row("CoinJoin rounds", f"{len(rounds)} (heuristic: coinjoin — mixing, not payments; "
                                      "not counted as transfers or counterparties)")
+    rewards: dict = {}
+    for r in rows:
+        if r.get("kind") == "coinbase":
+            g = rewards.setdefault(r.get("pool") or "", [0, 0.0])
+            g[0] += 1
+            g[1] += r.get("value") or 0.0
+    if rewards:
+        # newly mined coins: received, never from a counterparty (spec mining-pools)
+        t.add_row("Block rewards", Text("\n".join(
+            f"{block_reward_text(p)}: {n}, total {v:.8f} {symbol}".rstrip()
+            for p, (n, v) in sorted(rewards.items(), key=lambda kv: -kv[1][1]))))
+    scripts: dict = {}
+    for r in rows:
+        if r.get("kind") == "script":
+            g = scripts.setdefault(script_text(r.get("script_type") or "", r.get("to") == address), [0, 0.0])
+            g[0] += 1
+            g[1] += r.get("value") or 0.0
+    if scripts:
+        # money from or to a script with no address: counted, never a counterparty (spec script-outputs)
+        t.add_row("Without an address", Text("\n".join(
+            f"{k}: {n}, total {v:.8f} {symbol}".rstrip()
+            for k, (n, v) in sorted(scripts.items(), key=lambda kv: -kv[1][1]))))
     if rows:
         t.add_row("First seen", _ts(str(rows[-1].get("timestamp", 0))))
         t.add_row("Last seen", _ts(str(rows[0].get("timestamp", 0))))
@@ -195,7 +217,7 @@ def cluster_table(address: str, peers: list) -> Table:
 def coinjoin_cluster_note(chain: str, skipped: int) -> str:
     """What common-input clustering did with CoinJoin rounds (spec coinjoin-detection)."""
     from chainrecon.fetchers import bitcoin
-    if chain != "btc":
+    if chain not in ("btc", "bch"):
         return f"CoinJoin transactions are not detected on {bitcoin.NETWORKS[chain]['name']}."
     if not skipped:
         return "No CoinJoin transaction among the co-spends (heuristic: coinjoin)."
@@ -360,6 +382,31 @@ def crosschain_tree(address: str, chain: str, results: list) -> Tree:
     return root
 
 
+def block_reward_text(pool: str) -> str:
+    """How a coinbase row is named instead of a sender (spec mining-pools)."""
+    return f"Block reward ({untrusted.plain(pool) if pool else 'unknown miner'})"
+
+
+SCRIPT_NAMES = {"p2pk": "P2PK", "multisig": "bare multisig", "op_return": "OP_RETURN",
+                "nonstandard": "nonstandard"}
+
+
+def script_text(script_type: str, incoming: bool) -> str:
+    """How a row to or from `script:<type>` is named instead of a counterparty (spec script-outputs)."""
+    name = SCRIPT_NAMES.get(script_type, "nonstandard")
+    return f"From {name} outputs" if incoming else f"Paid to {name} outputs"
+
+
+def script_funded_text(script_type: str) -> str:
+    """What funder search says when the first incoming coins came from a script without an address."""
+    return f"an output without an address ({SCRIPT_NAMES.get(script_type, 'nonstandard')})"
+
+
+def mined_text(pool: str) -> str:
+    """What funder search says when the first incoming coins were a block reward."""
+    return f"newly mined coins (block reward, {untrusted.plain(pool) if pool else 'unknown miner'})"
+
+
 def funding_tree(address: str, hops: list, symbol: str = "ETH") -> Tree:
     """Render a backward funding chain: target ← funder ← funder …"""
     root = Tree(addr_label(address))
@@ -370,7 +417,19 @@ def funding_tree(address: str, hops: list, symbol: str = "ETH") -> Tree:
     node = root
     for h in hops:
         when = _ts(h["timestamp"])
-        edge = Text(f"◀── funded by {h['value']:.4f} {symbol}  ({when})  ")
+        if h.get("coinbase"):
+            node = node.add(Text(f"◀── {mined_text(h.get('pool'))}: {h['value']:.4f} {symbol}  ({when})"))
+            node.add(Text("↳ the trail starts here: no address funded newly mined coins", style="dim"))
+            break
+        if h.get("script"):
+            node = node.add(Text(f"◀── funded from {script_funded_text(h['script'])}: "
+                                 f"{h['value']:.4f} {symbol}  ({when})"))
+            node.add(Text("↳ the trail stops here: ChainRecon follows addresses, and this script has none",
+                          style="dim"))
+            break
+        how = "activated by" if h.get("activated") else "funded by"
+        edge = Text(f"◀── {how} {h['value']:.4f} {symbol}  ({when})  "
+                    + (f"tx {h['hash'][:12]}…  " if h.get("activated") and h.get("hash") else ""))
         node = node.add(Text.assemble(edge, addr_label(h["funder"])))
         if h["terminal"]:
             kind = h["funder_type"]
@@ -428,7 +487,7 @@ def drain_report(res: dict):
             for d in res["next"]:
                 amt = f"{d['value']:,.4f} {d['symbol']}" if d.get("value") is not None else "—"
                 nx.add_row(untrusted.rich(d["exchange"]), untrusted.rich(d.get("memo") or "—"), amt,
-                           untrusted.rich(d["from"][:10] + "…" + d["from"][-6:]))
+                           untrusted.rich(shorten(d["from"])))
             parts += [Text(""), nx]
         steps = ["This seed phrase is burned. Make a new wallet with a new seed phrase; never type it "
                  "into a site, bot or \"support\" chat again.",
@@ -454,15 +513,20 @@ def drain_report(res: dict):
 
 
 def deposits_table(deposits: list) -> Table:
-    """Exchange deposits made with a memo — each memo names one account at the exchange."""
-    t = Table(title="Exchange deposits — the memo names one account at the exchange (KYC)",
+    """Exchange deposits made with a memo — each memo names one account at the exchange.
+    On the XRP Ledger the destination tag does, at a labelled exchange or at a shared
+    deposit account (one that requires tags)."""
+    xrp = any(d.get("dest_tag") is not None for d in deposits)
+    t = Table(title=("Deposits with a destination tag — the tag identifies one customer at the service (KYC)"
+                     if xrp else "Exchange deposits — the memo names one account at the exchange (KYC)"),
               header_style="bold")
-    t.add_column("Exchange wallet")
-    t.add_column("Memo", style="bold green")
+    t.add_column("Deposit account" if xrp else "Exchange wallet")
+    t.add_column("Tag" if xrp else "Memo", style="bold green")
     t.add_column("Amount", justify="right")
     t.add_column("Txs", justify="right")
     for d in deposits:
-        t.add_row(untrusted.rich(d["exchange"]), untrusted.rich(d["memo"]), f"{d['value']:,.4f} {untrusted.rich(d['symbol'])}",
+        who = d["exchange"] or f"{d['exchange_address']} (shared deposit account)"
+        t.add_row(untrusted.rich(who), untrusted.rich(d["memo"]), f"{d['value']:,.4f} {untrusted.rich(d['symbol'])}",
                   str(d["txs"]))
     return t
 
@@ -471,13 +535,34 @@ def holdings_table(address: str, chain: str, holdings: list, show_all: bool = Fa
     """Token holdings with per-token and total USD value.
 
     Spam and counterfeit tokens (see spam.py) are left out unless `show_all`;
-    they never count towards the total either way.
+    they never count towards the total either way. Prices are looked up once, in
+    batches (prices.token_prices); a token without a price shows '—', the caption
+    says why, and the total is then the total of priced tokens only.
     """
     hidden = [h for h in holdings if h.get("spam")]
     shown = holdings if show_all else [h for h in holdings if not h.get("spam")]
+    real = [h for h in holdings if not h.get("spam")]
+    price_of = prices.token_prices(real, chain)
+    unpriced: dict = {}
+    for h in real:
+        if price_of.get((h["contract"] or "").lower()) is None:
+            why = prices.token_reason(chain, h["contract"])
+            words = why[1] if why else "DefiLlama has no price"
+            unpriced[words] = unpriced.get(words, 0) + 1
+    caption = []
+    if hidden and not show_all:
+        caption.append(f"{len(hidden)} spam or counterfeit token(s) hidden — --all shows them")
+    for words, n in unpriced.items():
+        if words.startswith("over the "):
+            caption.append(f"{n} token(s) not priced: {words}")
+        else:
+            caption.append(f"{n} token(s) without a price: {words}")
+    oldest = prices.oldest_cached()
+    if oldest is not None:
+        caption.append("prices from local cache, oldest "
+                       + datetime.fromtimestamp(oldest, timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
     t = Table(title=f"Token holdings — {address}  ({chain})", header_style="bold",
-              caption=(f"{len(hidden)} spam or counterfeit token(s) hidden — --all shows them"
-                       if hidden and not show_all else None))
+              caption="\n".join(caption) or None)
     t.add_column("Token")
     t.add_column("Amount", justify="right")
     t.add_column("USD", justify="right")
@@ -489,7 +574,7 @@ def holdings_table(address: str, chain: str, holdings: list, show_all: bool = Fa
         if h.get("spam"):
             usd = None
         else:
-            usd = prices.usd(h["net"], prices.token_price(h["contract"], chain, h["symbol"]))
+            usd = prices.usd(h["net"], price_of.get((h["contract"] or "").lower()))
         if usd is not None:
             total += usd
         cells = [untrusted.rich(h["symbol"]), f"{h['net']:.4f}", prices.fmt_usd(usd), str(h["txs"])]
@@ -497,7 +582,8 @@ def holdings_table(address: str, chain: str, holdings: list, show_all: bool = Fa
             cells.append(f"[red]{untrusted.rich(h['spam'])}[/red]" if h.get("spam") else "")
         t.add_row(*cells)
     t.add_section()
-    t.add_row("[bold]Total[/bold]", "", f"[bold]{prices.fmt_usd(total)}[/bold]", "",
+    label = "Total (priced tokens)" if unpriced else "Total"
+    t.add_row(f"[bold]{label}[/bold]", "", f"[bold]{prices.fmt_usd(total)}[/bold]", "",
               *([""] if show_all else []))
     return t
 
@@ -515,9 +601,17 @@ def _ago(seconds: int) -> str:
     return f"{s / 86400:.1f} days"
 
 
-def _short(a) -> str:
-    a = untrusted.plain(a or "")
+def shorten(a) -> str:
+    """First 10 and last 6 characters; a Bitcoin Cash address without its constant
+    "bitcoincash:" prefix, which would otherwise fill the first part."""
+    a = a or ""
+    if a.startswith("bitcoincash:"):
+        a = a[len("bitcoincash:"):]
     return a[:10] + "…" + a[-6:] if len(a) > 20 else a
+
+
+def _short(a) -> str:
+    return shorten(untrusted.plain(a or ""))
 
 
 def tornado_event_line(e: dict) -> str:
@@ -589,3 +683,75 @@ def tornado_status_table(st: dict, pools: list) -> Table:
                   f"{v.get('no_sender', 0):,}", f"{cur['last_block']:,}" if cur else "not synced",
                   _day(cur.get("updated")) if cur else "")
     return t
+
+
+# ------------------------------------------------------------ exposure (add-indirect-exposure 1.3)
+def _amt(v, usd, sym) -> str:
+    s = f"{v:,.8f}".rstrip("0").rstrip(".") + f" {sym}"
+    return s + (f" ≈ ${usd:,.2f}" if usd is not None else "")
+
+
+def _share(part, whole) -> str:
+    if not whole:
+        return "—"
+    p = 100 * part / whole
+    return "<1%" if 0 < p < 1 else f"{p:.0f}%"
+
+
+def exposure_lines(res: dict) -> list:
+    """Rich renderables for `chainrecon exposure`: a direct table per direction and,
+    when asked, the indirect tables with unresolved reasons. Chain text as plain Text."""
+    sym = res.get("symbol") or ""
+    out = [Text(f"Counterparties of {untrusted.plain(res['address'])} on {res['chain']} (direct)", style="bold")]
+    if res.get("cut"):
+        out.append(Text(f"  latest {res.get('rows', 0)} transfers read — shares cover those only", style="yellow"))
+    left = [f"{res[k]} {t}" for k, t in (("self", "self-transfers"), ("coinjoin", "CoinJoin rows"),
+                                         ("fake", "fake / lookalike")) if res.get(k)]
+    for d, title in (("in", "Received from"), ("out", "Sent to")):
+        groups = res.get(d) or []
+        total = sum(g["value"] for g in groups)
+        t = Table(title=title, title_justify="left", show_lines=False)
+        for c in ("category", "amount", "share", "transfers", "counterparties", "largest"):
+            t.add_column(c, justify="right" if c in ("share", "transfers", "counterparties") else "left")
+        for g in groups:
+            top = g["top"][0] if g["top"] else {}
+            who = top.get("label") or top.get("address") or ""
+            if top.get("via") == "cluster":
+                who += " (via cluster, heuristic)"
+            t.add_row(g["text"], _amt(g["value"], g["usd"], sym), _share(g["value"], total), str(g["txs"]),
+                      str(g["counterparties"]), Text(untrusted.plain(shorten(who) if who == top.get("address") else who)))
+        out.append(t if groups else Text(f"{title}: nothing", style="dim"))
+    if left:
+        out.append(Text("  left out: " + ", ".join(left), style="dim"))
+    if not res.get("priced"):
+        out.append(Text("  no price: shares by native value", style="dim"))
+    ind = res.get("indirect")
+    if not ind:
+        return out
+    out.append(Text(f"Indirect exposure — heuristic, {ind['method']}: unlabelled counterparties followed up to "
+                    f"{ind['hops']} hop(s); {ind['reads']} of at most {ind['reads_max']} histories read", style="bold magenta"))
+    out.append(Text(f"  sent: followed forward after each receipt; received: backward before each payment; "
+                    f"paths under {ind['small']:.0%} of the unlabelled value stop; addresses with "
+                    f"{ind['busy']:,}+ transfers are not crossed", style="dim"))
+    for d, title in (("in", "Received — where the unlabelled senders' money came from"),
+                     ("out", "Sent — where the money sent to unlabelled counterparties went")):
+        side = ind[d]
+        if not side["base"]:
+            out.append(Text(f"{title}: no unlabelled counterparties", style="dim"))
+            continue
+        t = Table(title=f"{title} ({_amt(side['base'], side['usd'], sym)})", title_justify="left")
+        for c in ("category", "amount", "share", "hops", "largest", "path"):
+            t.add_column(c, justify="right" if c in ("share", "hops") else "left")
+        for g in side["groups"]:
+            top = g["top"][0] if g["top"] else {}
+            who = top.get("label") or shorten(top.get("address") or "")
+            path = " → ".join(shorten(p) for p in top.get("path") or [])
+            t.add_row(g["text"], _amt(g["value"], g["usd"], sym), _share(g["value"], side["base"]),
+                      str(g["min_hops"]), Text(untrusted.plain(who)), Text(untrusted.plain(path)))
+        for u in side["unresolved"]:
+            t.add_row(Text(f"unresolved: {u['text']}", style="dim"), _amt(u["value"], u["usd"], sym),
+                      _share(u["value"], side["base"]), "", "", "")
+        out.append(t)
+    for e in ind.get("errors") or []:
+        out.append(Text(f"  read failed: {untrusted.plain(e)}", style="yellow"))
+    return out

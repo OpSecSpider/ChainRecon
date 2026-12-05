@@ -17,13 +17,15 @@ from chainrecon import coinjoin, chains, deadend, prices, report as report_mod, 
 from chainrecon import freeze as freeze_mod, funder as funder_mod, heuristics, offramp as offramp_mod, poisoning
 from chainrecon.labels import labels
 from chainrecon import untrusted
+from chainrecon import thorchain as thorchain_mod
 
 
 def _dedupe(findings: List[dict]) -> List[dict]:
     best: Dict[tuple, dict] = {}
     for f in findings:
         # a CoinJoin step is its own finding beside whatever else the address is
-        k = (f["address"], f.get("protocol") if f.get("method") == "coinjoin" else None)
+        k = (f["address"], f.get("protocol") if f.get("method") == "coinjoin" else
+             (f["pattern"], f["first"]) if f.get("type") == "pattern" else None)
         cur = best.get(k)
         if cur is None or f["value_reached"] > cur["value_reached"]:
             best[k] = f
@@ -51,17 +53,26 @@ def analyse(address: str, chain: str = "eth", asset: Optional[dict] = None,
         result["transfers"] = len(rows)
         result["first_seen"] = rows[-1]["timestamp"] if rows else None
         result["last_seen"] = rows[0]["timestamp"] if rows else None
+        # the address's own fans, from the history just read (spec flow-patterns)
+        from chainrecon import patterns as patterns_mod
+        result["patterns"] = patterns_mod.of_address(address, chain, rows, asset)
     except chains.ChainError as e:
         result["errors"].append(str(e))
         result["balance"], result["transfers"] = 0.0, 0
+        result["patterns"] = None
 
     try:
         tree, findings = trace_mod.build(address, chain, depth, branching, asset)
         result["tree"] = tree
-        result["findings"] = _dedupe(findings)
+        # THORChain swaps are links, kept apart from findings about owners (spec thorchain-swaps)
+        result["links"] = list({(f["chain"], f["tx"]): f for f in findings if f.get("kind") == "link"}.values())
+        result["findings"] = _dedupe([f for f in findings if f.get("kind") != "link"])
     except chains.ChainError as e:
         result["errors"].append(str(e))
-        result["tree"], result["findings"] = None, []
+        result["tree"], result["findings"], result["links"] = None, [], []
+    note = prices.price_note(chain, asset)
+    if note:
+        result["errors"].append(note)
 
     # where did the money end up?
     types = {f["type"] for f in result["findings"]}
@@ -144,6 +155,29 @@ def build_guidance(r: dict) -> dict:
                     "(payments inside a Lightning channel are off-chain; the other side of a swap is on "
                     f"Monero), so it cannot be followed further with public data. That is a heuristic "
                     f"({methods}), not a label: it says nothing about who is on the other side.")
+    elif any(f.get("looked_up") == "found" for f in r.get("links") or []):
+        follows = list(dict.fromkeys(c for f in r["links"] for c in f.get("follow") or []))
+        names = " and ".join(dict.fromkeys(thorchain_mod.pname(f.get("protocol")) for f in r["links"]
+                                           if f.get("looked_up") == "found"))
+        found = [f for f in r["links"] if f.get("looked_up") == "found"]
+        if all(f.get("protocol") == "ibc" for f in found):
+            headline = ("Some of the funds left XRPL EVM by IBC for a Cosmos chain (named in the report). The "
+                        "transfer itself names the account there, but ChainRecon does not read that chain: look "
+                        "the account up in that chain's explorer — a link named by the transfer, not a guess.")
+        elif all(f.get("protocol") in ("axelar", "ibc") for f in found):
+            headline = ("Some of the funds crossed to another blockchain through Axelar. The transfer itself names "
+                        "the address on the other chain (in the XRP Ledger memo or the contract call), so the "
+                        "trail continues there — a link named by the sender, not a guess; check that it arrived.")
+        else:
+            headline = (f"Some of the funds were swapped through {names} to another blockchain. The protocol's "
+                        "own record of the swap (read from its Midgard or status API) names the address and transaction on the "
+                        "other chain, so the trail continues there — a link, not a guess.")
+        steps.append({
+            "title": "Continue the trace on the other chain",
+            "body": ("Run: " + "; ".join(follows[:5])) if follows else
+                    "The payout is on a chain ChainRecon does not read, or still pending; see the report.",
+            "urgent": False,
+        })
     elif r["sanctioned"]:
         headline = ("The funds moved to wallets on international sanctions lists, which "
                     "usually means an organised group. Law enforcement is the only "

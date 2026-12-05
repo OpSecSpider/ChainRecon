@@ -42,6 +42,21 @@ METHODS: Dict[str, str] = {
                                   "those deposits",
     "tornado-fifo": "matched first-in, first-out in time order within the pool; it is the weakest rule and "
                     "says only which withdrawals are nearest",
+    "fan-out": "one address paying many different addresses within a day is how funds are split for "
+               "layering, but payroll, airdrops and own-wallet top-ups look the same",
+    "fan-in": "many different addresses paying one address within a day is how split funds are swept "
+              "together, but a shop or a collection wallet looks the same",
+    "gather-scatter": "an address that sweeps funds from many and splits them over many again within a day "
+                      "is probably a layering hop",
+    "scatter-gather": "funds split over several addresses that all pay the same other address soon after "
+                      "were probably moved by one party through throwaway wallets",
+    "cycle": "funds that come back to their first sender through other addresses in time order may be "
+             "round-tripped to blur their origin; refunds and own transfers look the same",
+    "bipartite": "several addresses that each pay several of the same other addresses within a day may be "
+                 "one party spreading funds over its wallets; customers of one service paying its deposit "
+                 "addresses look the same",
+    "stack": "funds spread from several addresses over several others and on again over a third set "
+             "within a day are probably layered through throwaway wallets by one party",
     "xmr-atomic-swap": "a P2WSH output spent with the script <A> CHECKSIGVERIFY <B> CHECKSIG is the lock "
                        "of a BTC→Monero atomic swap, so the other side of the trade is on Monero",
 }
@@ -54,6 +69,20 @@ def mark(result: dict, method: str) -> dict:
     result["kind"] = HEURISTIC
     result["method"] = method
     return result
+
+
+# transfer rows that are not payments between two owners: a CoinJoin round (many
+# owners mixing) and a coinbase (newly mined coins, no sender) — they count in
+# balances but never as a counterparty (specs coinjoin-detection, mining-pools); so does
+# a UTXO input or output without an address, `script:<type>` (spec script-outputs); so do
+# XRPL EVM's Cosmos-side moves with a module account — staking rewards, stakes,
+# governance deposits (add-xrpl-evm-staking-rows decision 3)
+NOT_PAYMENTS = frozenset({"coinjoin", "coinbase", "dex", "script", "reward", "stake", "gov-deposit"})
+
+
+def is_payment(row: dict) -> bool:
+    """A transfer row that is a payment from one owner to another."""
+    return row.get("kind") not in NOT_PAYMENTS
 
 
 def is_heuristic(result) -> bool:

@@ -13,7 +13,8 @@ reads them.
 import math
 from typing import Dict, Iterable, List, Optional
 
-from chainrecon import chains, poisoning, spam
+from chainrecon import axelar, ibc
+from chainrecon import chains, heuristics, poisoning, render, spam
 from chainrecon.labels import labels as _labels
 
 # Step-graph caps (add-graph-summaries decision 4): drawn addresses (a summary node
@@ -81,9 +82,53 @@ def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
     for r in out:
         frm = chains.norm_addr(r.get("from") or "", chain)
         to = chains.norm_addr(r.get("to") or "", chain)
-        if r.get("kind") != "coinjoin":
+        if heuristics.is_payment(r):
             # the page draws nodes by these: one spelling per address, as in the key
             r["from"], r["to"] = frm, to
+        if r.get("kind") == "dex":
+            # a trade on the XRP Ledger's DEX or AMM: no counterparty to follow (add-xrp-chain decision 3)
+            r.update(direction="out" if frm == me else "in", counterparty="", cp_label=None,
+                     cp_type="unknown", cp_entity=None, dex_trade="XRP Ledger DEX trade")
+            r.setdefault("noise", None)
+            continue
+        if r.get("kind") == "coinbase":
+            # newly mined coins: no sender to follow or label (spec mining-pools)
+            r.update(direction="in", counterparty="", cp_label=None, cp_type="unknown", cp_entity=None,
+                     block_reward=render.block_reward_text(r.get("pool") or ""))
+            r.setdefault("noise", None)
+            continue
+        if r.get("kind") == "script":
+            # an input or output with no address: counted, no node to add (spec script-outputs)
+            inc = to == me
+            r.update(direction="in" if inc else "out", counterparty="", cp_label=None, cp_type="unknown",
+                     cp_entity=None, script_output=render.script_text(r.get("script_type") or "", inc))
+            r.setdefault("noise", None)
+            continue
+        if r.get("kind") == "fee":
+            # a fee paid on XRPL EVM's Cosmos side: no counterparty to follow (spec xrplevm-cosmos-side)
+            r.update(direction="out", counterparty="", cp_label=None, cp_type="unknown", cp_entity=None,
+                     fee_text="Fee paid on the chain's Cosmos side")
+            r.setdefault("noise", None)
+            continue
+        if r.get("kind") in ibc.MODULE_TEXT:
+            # a staking reward, stake or governance deposit: the other end is a module
+            # account, not an owner to follow (add-xrpl-evm-staking-rows decision 3)
+            r.update(direction="in" if to == me else "out", counterparty="", cp_label=None,
+                     cp_type="unknown", cp_entity=None, module_text=ibc.module_text(r, me))
+            r.setdefault("noise", None)
+            continue
+        other = to if frm == me else frm
+        if ibc.has_cosmos_side(chain) and ibc.is_foreign(other):
+            # an IBC transfer: the other end is on a chain ChainRecon does not read, so no node
+            d = ibc.detail_for(chain, me, r)
+            out_ = frm == me
+            g = {"dir": "out" if out_ else "in", "chain": chain, "chain_id": d.get("chain_id") or "",
+                 "channel": d.get("channel") or "", "other": other, "token": r.get("symbol") or "",
+                 "contract": r.get("contract") or "", "amount": r.get("value") or 0, "fee": 0, "count": 1}
+            r.update(direction="out" if out_ else "in", counterparty="", cp_label=None, cp_type="unknown",
+                     cp_entity=None, ibc_leg=ibc.leg_text(g), ibc_other=other)
+            r.setdefault("noise", None)
+            continue
         if frm == me:
             r["direction"], r["counterparty"] = "out", to
         else:
@@ -92,6 +137,9 @@ def annotate(rows: Iterable[Dict], address: str, chain: str) -> List[Dict]:
         r["cp_label"] = _labels.label_of(cp) or None if cp else None
         r["cp_type"] = _labels.type_of(cp) if cp else "unknown"
         r["cp_entity"] = _labels.entity_of(cp) if cp else None
+        if cp and r.get("hash") and axelar.is_axelar(cp, chain):
+            # the other side of an Axelar transfer, from the store only (add-axelar-step-trace)
+            r["axelar"] = axelar.row_info(chain, address, r["hash"])
         r.setdefault("noise", None)
     return out
 
@@ -136,7 +184,7 @@ def classify(rows: List[Dict], chain: str, asset: Optional[Dict] = None) -> List
     seen: Dict[str, Optional[str]] = {}
     for r in rows:
         cp = r.get("counterparty")
-        if r["noise"] is not None or r.get("kind") == "coinjoin" or not cp:
+        if r["noise"] is not None or not heuristics.is_payment(r) or not cp:
             continue
         if cp not in paid_all:
             if cp not in seen:
@@ -158,11 +206,12 @@ def chronology(rows: List[Dict], page: int = 1, per_page: int = 50) -> Dict:
 
 def groups(rows: List[Dict]) -> List[Dict]:
     """Rows per (counterparty, direction, symbol), most transfers first, then
-    the earliest. Amounts are added only within one symbol. CoinJoin rows are
-    left out, as in every counterparty view (spec coinjoin-detection)."""
+    the earliest. Amounts are added only within one symbol. CoinJoin rows and
+    block rewards are left out, as in every counterparty view (specs
+    coinjoin-detection, mining-pools)."""
     agg: Dict[tuple, Dict] = {}
     for r in rows:
-        if r.get("kind") == "coinjoin":
+        if not heuristics.is_payment(r):
             continue
         sym = r.get("symbol") or ""
         k = (r.get("counterparty") or "", r.get("direction"), sym)
@@ -582,7 +631,7 @@ def to_graph(f: Dict, facts: Optional[Dict[str, Dict]] = None, group: str = "non
 
     def node(a: str) -> Dict:
         if a not in nodes:
-            nodes[a] = {"id": a, "short": a[:10] + "…" + a[-6:] if len(a) > 18 else a, "type": "unknown", "label": ""}
+            nodes[a] = {"id": a, "short": render.shorten(a) if len(a) > 18 else a, "type": "unknown", "label": ""}
         return nodes[a]
     if base:
         for n in base["nodes"]:

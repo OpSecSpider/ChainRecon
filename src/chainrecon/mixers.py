@@ -187,7 +187,7 @@ def grow(rec: dict, max_reads: Optional[int] = None, max_addresses: Optional[int
     return out
 
 
-LEAD_CHAINS = ("btc", "ltc", "doge")
+LEAD_CHAINS = ("btc", "ltc", "doge", "bch")
 METHOD = "mixer-cluster"
 
 

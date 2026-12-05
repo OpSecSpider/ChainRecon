@@ -8,7 +8,7 @@
 address: ChainRecon reads the public on-chain history, labels known entities
 (exchanges, mixers, bridges, sanctioned and phishing wallets), scores risk with
 the reason for every point, and maps where the money went — on Ethereum and the
-EVM chains, Bitcoin, Litecoin, Dogecoin, Tron, Solana and TON.
+EVM chains, Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Tron, Solana, TON and the XRP Ledger.
 
 It is built for the case that actually happens: *someone's crypto was stolen,
 here is the wallet — where did the money go, and where can it still be stopped?*
@@ -30,7 +30,7 @@ interactive fund-flow graph. Nothing you investigate is uploaded anywhere.
   freeze it.
 - **Address poisoning** — look-alike addresses planted in a wallet's history,
   from the victim's side and the attacker's.
-- **Clustering** — common-input ownership on Bitcoin, Litecoin and Dogecoin
+- **Clustering** — common-input ownership on Bitcoin, Litecoin, Dogecoin and Bitcoin Cash
   (stored and grown across runs), gas-funding siblings on EVM chains.
 - **Labels with provenance** — curated seed, exchange proof-of-reserves lists,
   OFAC and other sanctions lists, ScamSniffer, GraphSense, Ransomwhere; every
@@ -90,9 +90,11 @@ chainrecon serve                               # web UI at http://127.0.0.1:8000
 
 | | Needed? | How to get it |
 |---|---|---|
-| **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base) | **Required** (Optimism: see next row) | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon and Arbitrum. BSC and Base need a paid Etherscan plan; on a free key ChainRecon says so instead of showing an empty wallet. |
+| **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base, Linea, Mantle, Sonic, Unichain, Celo, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma, Stable) | **Required** (Optimism: see next row) | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon, Arbitrum, Mantle, Sonic, Unichain, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma and Stable. Linea and Celo are free too, but every free key shares one daily allowance per chain there, and it is often spent within hours of Etherscan's 00:00 UTC reset. BSC and Base need a paid Etherscan plan; Optimism too, or Blockscout (next row). In both cases ChainRecon says so instead of showing an empty wallet. |
 | **Optimism** without a paid Etherscan plan | Recommended | Read from Blockscout instead. With a free key from [dev.blockscout.com](https://dev.blockscout.com) (`BLOCKSCOUT_API_KEY`; 5 requests a second, 100,000 credits a day) it goes to api.blockscout.com. Without it, the public explorer.optimism.io allows only about 10 requests per half hour — enough for a balance, not for a trace; ChainRecon says when the limit is reached and when it resets. |
-| **Bitcoin, Litecoin, Dogecoin, Tron, Solana, TON** | **Not required** | Work out of the box via public endpoints. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. |
+| **Avalanche C-Chain** | **Not required** | Read from Routescan's keyless Etherscan-compatible API (Etherscan serves Avalanche on paid plans only). Routescan allows 2 requests a second and 10,000 a day per IP without a key; when the day's allowance is spent ChainRecon says so instead of showing an empty wallet. |
+| **XRPL EVM** | **Not required** | History from the chain's own Blockscout explorer (explorer.xrplevm.org), keyless, about 300 requests a minute per IP; ChainRecon sends 4 a second at most. The balance comes from the chain's JSON-RPC (rpc.xrplevm.org), and moves on the chain's Cosmos side (IBC transfers, bank sends, fees) from its Cosmos REST API (cosmos-api.xrplevm.org) and payouts without a transaction from its CometBFT RPC (cosmos-rpc.xrplevm.org), all keyless; ChainRecon sends 2 requests a second to each at most. |
+| **Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Tron, Solana, TON, XRP** | **Not required** | Work out of the box via public endpoints. Bitcoin Cash reads Haskoin's public server, which publishes no rate (too fast gets 429, which ChainRecon waits out) and is also Haskoin's test bench, so it may be restarting now and then. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. XRP reads xrplcluster.com, whose quota allows about 1,400 transactions a minute: ChainRecon reads 200 a page, 9 seconds apart. |
 
 ```bash
 export ETHERSCAN_API_KEY=xxxx           # required for EVM chains only
@@ -118,6 +120,8 @@ export CHAINRECON_SOLANA_RPC=https://…  # optional: your own Solana RPC — 1,
 export TONCENTER_API_KEY=xxxx          # optional: toncenter allows ~1 request/s without it
 export TONAPI_KEY=xxxx                 # optional: faster tonapi name lookups on TON
 export TRONSCAN_API_KEY=xxxx           # optional: Tron exchange and scam tags from Tronscan
+export CHAINRECON_XRPL_URL=https://…   # optional: your own rippled/Clio server — 1,000 txs a page, no spacing
+export CHAINRECON_HASKOIN_URL=https://… # optional: your own haskoin-store for Bitcoin Cash, e.g. http://host:3000/bch
 ```
 
 (In PowerShell: `$env:TRONGRID_API_KEY = "xxxx"` and so on.)
@@ -134,12 +138,18 @@ the number either way.
 | Chain | `--chain` | Data source | Model |
 |---|---|---|---|
 | Ethereum, BSC, Polygon, Arbitrum, Optimism, Base | `eth` `bsc` `polygon` `arbitrum` `optimism` `base` | Etherscan v2 (BSC, Base: paid plan); Optimism: Etherscan paid plan or Blockscout | account |
+| Linea (ETH), Mantle (MNT), Sonic (S), Unichain (ETH), Celo (CELO) | `linea` `mantle` `sonic` `unichain` `celo` | Etherscan v2 (Linea, Celo: shared daily free quota) | account |
+| Abstract (ETH), Berachain (BERA), World Chain (ETH), Sei (SEI), HyperEVM (HYPE), Monad (MON), Plasma (XPL), Stable (USDT0) | `abstract` `berachain` `worldchain` `sei` `hyperevm` `monad` `plasma` `stable` | Etherscan v2 (EVM side only: no Sei `sei1…` or HyperCore balances) | account |
+| Avalanche C-Chain (AVAX) | `avalanche` | Routescan, Etherscan-compatible API, no key (powered by [Routescan.io](https://routescan.io) APIs; C-Chain only, not the X- or P-Chain) | account |
+| XRPL EVM (XRP) | `xrplevm` | the chain's Blockscout explorer (explorer.xrplevm.org, Etherscan-compatible API, no key); balance from rpc.xrplevm.org; the Cosmos side (`ethm1…`: IBC transfers, bank sends, fees) from cosmos-api.xrplevm.org and end-block payouts from cosmos-rpc.xrplevm.org, no key | account |
 | Bitcoin | `btc` | mempool.space | UTXO |
 | Litecoin | `ltc` | litecoinspace.org | UTXO |
 | Dogecoin | `doge` | BlockCypher | UTXO |
+| Bitcoin Cash | `bch` | Haskoin (api.haskoin.com, open source, MIT; no key) | UTXO |
 | Tron (TRX + USDT-TRC20) | `tron` | TronGrid | account |
 | Solana (SOL + SPL) | `sol` | public JSON-RPC | account |
 | TON (TON + jettons, e.g. USDT) | `ton` | toncenter v3 | account |
+| XRP Ledger (XRP + issued tokens, e.g. RLUSD) | `xrp` | XRPL JSON-RPC at xrplcluster.com | account |
 
 Every network is normalized to the same transfer shape, so `profile`, `trace`,
 `funder`, `report` and the web graph behave identically everywhere. The UTXO
@@ -149,7 +159,8 @@ fees are near zero. TON matters for the same reason: USDT on TON is built into
 Telegram's wallet, so scams that start in a Telegram chat often end there. TON
 addresses are accepted in any form (`UQ…`, `EQ…` or raw `0:…`) and shown as
 wallets show them (`UQ…`); jetton transfers are reported between the owners'
-wallets.
+wallets. XRP accounts are accepted as classic `r…` addresses or X-addresses
+(the account plus a destination tag); see [XRP Ledger](#xrp-ledger) below.
 
 ## If your crypto was stolen — start here
 
@@ -265,6 +276,51 @@ whole). Add a note to any address, then **Save investigation** to download
 fetching anything (a file that is malformed or over the limits is refused). The page
 warns before you close it with unsaved steps or notes.
 
+**Axelar legs on the page.** A transfer to or from an Axelar address (XRP Ledger
+multisig, ITS) shows under its counterparty where the funds went or came from on the
+other chain and what Axelarscan says about it — as far as `chainrecon trace` or an
+earlier lookup stored it; listing transfers makes no Axelar request. A row not read
+yet offers *Look up the Axelar leg*, and *Look up this page's Axelar legs* does up to
+50 rows at a time (about 2 s each: one transaction read and up to three Axelarscan
+requests, all stored). *continue there* opens the other side (another chain ChainRecon
+reads) as a filled-in step-by-step investigation in a new tab; press Investigate to
+start it. In *Auto trace*, an arrow into or from Axelar lists the same lines in the
+panel, from the store only, so the trace stays fast; legs not read yet are named
+with where to look them up. Lookup caps (Axelar, THORChain, Chainflip) count per
+request in `serve`, as per command on the command line.
+
+**Overview: flows, counterparties, panel width.** The *Profile* card counts incoming
+and outgoing transfers with what was received and sent (USD at today's price when
+known). Dust stays in the totals and is counted; fake tokens, look-alikes,
+self-transfers and CoinJoin rows are left out and named. Token totals come only from
+token rows already stored — trace a token first; Overview never starts a token read. The
+*Counterparties (direct)* card is a ring: received on the left, sent on the right,
+split by who the other side is — sanctioned, scam / hack, mixer, exchange, bridge /
+swap, mining, other service, unlabelled, no counterparty. Click a segment or a legend
+row to list its counterparties; click one to open its Overview. On Bitcoin-family
+chains an unlabelled counterparty in a stored cluster with a labelled member counts
+under that member's category, marked "via cluster (heuristic)". This is direct
+exposure only (who the address paid or was paid by), read from the same rows as the
+profile; it makes no extra request. Drag the panel's left edge (or focus it and use
+←/→) to make it wider or narrower — up to 60% of the window; the width is kept in
+the browser, and a double-click on the edge resets it.
+
+**Indirect exposure (heuristic).** Under the ring, *Look further (indirect)* (hops
+1–3, default 2) follows the unlabelled counterparties to the next labelled one and
+draws the answer as an inner ring under the *Unlabelled* segment. Money sent is
+followed forward through what each intermediary sent *after* it received from the
+address; money received backward through what it got *before* it paid the address.
+At each hop the amount is shared pro rata among those transfers — a model, not a
+fact; each reached counterparty shows the path that carried most of its share. Labelled
+counterparties end a path. The rest is *unresolved* with its reason: hop limit, read
+budget, not stored (offline), too small (under 1% of the unlabelled value), busy
+address (1 000+ transfers or a cut read — likely an unlabelled service), not seen
+moving on, loop, read error. It reads one history per intermediary, store first, at
+most 25 per request (`CHAINRECON_EXPOSURE_READS`, 1–200); on paced sources the first
+run takes minutes (18 Bitcoin reads ≈ 3 min), a repeat comes from the store in
+seconds. `chainrecon exposure ADDRESS --indirect` prints the same; `--json` gives the
+route's answer.
+
 **Summary nodes.** When one step adds more than 20 new counterparties in one
 direction, the 20 largest are drawn and the rest become one dashed node,
 "+N addresses". Click it to see them, tick some and **Expand chosen** (or **Expand
@@ -280,7 +336,7 @@ chainrecon serve --graph-nodes 600 --graph-transfers 8000 --graph-fanout 30
 (ranges 50–1000 addresses, 100–10000 transfers, 5–100 per summary).
 
 **Entities and clusters on the graph.** Hover a node to see the entity its label names
-and, on Bitcoin, Litecoin and Dogecoin, the common-input cluster stored for it (`cluster`).
+and, on Bitcoin, Litecoin, Dogecoin and Bitcoin Cash, the common-input cluster stored for it (`cluster`).
 **Group by entity** draws seven Binance deposit addresses as one node, "Binance · 7
 addresses", with their arrows joined; **Group by cluster** does the same for addresses of
 one stored cluster, drawn dashed and marked *heuristic*. Click a group for its addresses
@@ -302,6 +358,10 @@ chainrecon label 0x28c6c06298d514db089934071355e5743bf21d60
 # Balance, activity window, risk, top counterparties — on any chain
 chainrecon profile 0xADDRESS --chain eth
 chainrecon profile bc1qADDRESS --chain btc
+
+# Who it deals with, by category; --indirect follows unlabelled counterparties
+# (pro rata, up to --hops 1–3) to the next labelled one — heuristic, one read each
+chainrecon exposure 0xADDRESS --chain eth --indirect --hops 2
 
 # Follow the money, hop by hop, as a coloured tree
 chainrecon trace 0xADDRESS --depth 4 --branching 3
@@ -356,8 +416,17 @@ chainrecon victims bc1qADDRESS --chain btc --depth 1 -o victims.csv
 # When did the money move? Spots automated sweeps vs ordinary use
 chainrecon timeline bc1qADDRESS --chain btc
 
-# Follow funds across bridges into other chains
+# Follow funds across chains: THORChain/MAYAChain/Chainflip swaps (their own records), then bridges
 chainrecon crosschain 0xADDRESS --window 48
+
+# Ask THORChain's or MAYAChain's Midgard about one swap (hash) or one address (the address is sent)
+chainrecon thorchain 0xTXHASH
+chainrecon thorchain bc1qADDRESS --pages 4 --json
+chainrecon mayachain bc1qTXHASH
+
+# Ask Chainflip's status API about one swap: a deposit hash, a swap id or a channel id (never an address)
+chainrecon chainflip 0xDEPOSITHASH
+chainrecon chainflip 2126115 --json
 
 # Watch addresses; alert loudly the moment funds head for an exchange
 chainrecon watch add TADDRESS --chain tron --note "my stolen USDT"
@@ -376,6 +445,8 @@ chainrecon verify bc1qADDRESS --chain btc
 chainrecon update-labels
 chainrecon update-labels --okx                 # + OKX's ~300k signed deposit addresses (~80 MB once)
 chainrecon update-labels --opensanctions       # + OpenSanctions lists (CC BY-NC 4.0, see below)
+chainrecon update-labels --icij                # + ICIJ Offshore Leaks names (~73 MB, see below)
+chainrecon update-labels --bitcoinheist        # + BitcoinHeist ransomware addresses (~116 MB once, see below)
 chainrecon update-labels --etherscan-derived   # + labels copied from Etherscan (off by default, see below)
 
 # Where a label comes from, and who is behind it
@@ -444,6 +515,7 @@ server only reads cases, it never writes them.
 chainrecon case export ronin                       # ronin-case.html, .json (+ .pdf with the pdf extra)
 chainrecon case export ronin --graph 2 --group entity
 chainrecon case export ronin --graph 1 --format graphml   # one step graph for Gephi, yEd, Maltego
+chainrecon case patterns ronin                     # flow patterns in the step graphs (leads, not labels)
 ```
 
 `case export` turns the case into a file to hand over: its addresses with label,
@@ -566,6 +638,83 @@ In the fragment-api case this found the attacker's KuCoin account directly, and
 the account of the exchange service he cashed out through (its relay deposits
 under one memo every time).
 
+#### Bitcoin Cash
+
+`--chain bch` reads Bitcoin Cash from Haskoin (api.haskoin.com) with no key.
+
+- **One spelling.** Bitcoin Cash addresses are written in CashAddr
+  (`bitcoincash:q…`/`p…`), and the same coins can be shown as a legacy `1…`/`3…`
+  address. ChainRecon accepts both, and the bare `q…` without the prefix, checks
+  the checksum, and uses the prefixed CashAddr everywhere: output, stored history,
+  labels. A legacy address without `--chain bch` is a Bitcoin address, since the
+  two look identical. Shortened addresses leave out the `bitcoincash:` prefix.
+- **History** is read newest first, 100 full transactions a call, up to the
+  50,000th transaction (Haskoin will not page further; the output says so).
+- **Before the split.** Bitcoin Cash shares Bitcoin's history up to block
+  478,558 (1 August 2017); `profile` says when transfers read are that old.
+  Spends to old pay-to-pubkey outputs have no address, so such a wallet does not
+  reconcile in `verify`, as on Bitcoin.
+- **CoinJoins.** A CashFusion round is recognised by the marker every fusion
+  writes (an OP_RETURN starting `FUZ\0`, then the 32-byte session hash):
+  CoinJoin `cashfusion`, confidence `high`. Equal-amount joins match the generic
+  `equal-output` rule (`medium`). A trace stops at the round ("CoinJoin
+  (CashFusion, 1 tx) — trail obscured"), a cluster skips its inputs, and nothing
+  gets a label or risk from it. A CashShuffle round where each player spends one
+  coin is probably not recognised.
+  **Not read:** CashTokens; an output carrying tokens counts with its BCH value.
+- **THORChain** pools BCH: a BCH deposit with a swap memo and a payout to BCH
+  are THORChain's record, with `chainrecon trace bitcoincash:… --chain bch`.
+- **Labels:** Binance's 42 BCH reserve wallets ship with ChainRecon; OFAC's BCH
+  list, GraphSense, OpenSanctions and OKX's signed BCH addresses are kept after
+  `update-labels`.
+
+#### XRP Ledger
+
+Exchanges on the XRP Ledger take every customer's deposits on one shared
+account and tell customers apart by the **destination tag**. An account that
+*requires* destination tags (a flag on the ledger) is such a shared deposit
+account; the tag is the lead, the same way a TON memo is:
+
+```
+├── ──480.0000 XRP (1 tx)──▶ ⚪ rEb8TK3gBg…8DuaLh
+│   ├── ↳ destination tag 568854578 — identifies the depositor at the service, which holds its KYC
+│   └── ↳ shared deposit account (requires destination tags) — likely a service; not followed: its other deposits are other customers'
+```
+
+The trace stops there, the graph marks the account as terminal, and the tag
+goes into the case JSON and the report, ready for a request to the service.
+`profile` says when an account requires tags, and an X-address's tag is shown
+as the customer you asked about.
+
+What else differs on XRP:
+
+- **Delivered amounts only.** A payment's `Amount` is not what arrived: with
+  the partial-payment flag it can promise a million XRP and deliver a drop (a
+  known fake-deposit trick). ChainRecon counts only `delivered_amount` and marks
+  partial payments. Failed transactions move nothing but their fee.
+- **Tokens** are an issuer plus a currency code (`rMxCK….524C5553…` is RLUSD).
+  Only RLUSD from Ripple's issuer is priced; any other token shows its issuer
+  and no USD value, and an "RLUSD" from another issuer is flagged as counterfeit.
+- **DEX and AMM trades** show as "XRP Ledger DEX trade" rows on the account and
+  are not followed: the other side is the order book, not an owner.
+- **Funder = activator.** An account exists only once a payment of at least
+  the reserve creates it; `funder` names that payment ("activated by"), and the
+  walk back often ends at an exchange.
+- **Reserve.** 1 XRP (plus 0.2 per trust line, offer or other object) is
+  locked by the ledger. `profile` shows reserved and spendable; `verify`
+  reconciles the balance with what the history's metadata records (transfers,
+  fees, escrows, offers) — CONSISTENT, since the ledger publishes no gross
+  totals — and says the reserve is locked, not missing.
+- **History** is read newest first, 200 transactions a page 9 seconds apart on
+  xrplcluster.com (about 40 seconds for the default 5 pages), 1,000 a page on
+  your own server (`CHAINRECON_XRPL_URL`). If the cluster's quota is spent,
+  ChainRecon waits as long as it asks (up to 90 s) and says so.
+- **THORChain** pays out to XRP and takes XRP in with a memo; both are shown as
+  THORChain's record, with `chainrecon trace r… --chain xrp` for a payout.
+- **Labels:** Binance's 32 XRP reserve wallets ship with ChainRecon; the OFAC,
+  GraphSense and OpenSanctions lists keep their XRP addresses after
+  `update-labels`.
+
 #### Deposit addresses, labelled outright
 
 OKX signs every address that holds customer funds — over 300,000, nearly all of
@@ -576,7 +725,11 @@ deposit address are identified the moment they arrive, before OKX sweeps them
 onward — which is when a freeze request still has something to freeze. Without
 it, `offramp` only recognises a deposit address after it has forwarded the
 money. Rows without OKX's signature are ignored, and every address is checked
-before it is stored.
+before it is stored. Only networks ChainRecon reads are kept (in the November
+2026 file: Tron, Dogecoin, Ethereum, Solana, Avalanche, Bitcoin, Base, TON,
+Arbitrum, Optimism, Polygon, Litecoin, XRP, Linea — about 567,000 addresses);
+the import says how many rows it skipped on other networks (Aptos, Filecoin,
+Sui… about 112,000), so a network OKX renames shows up as a jump in that number.
 
 ### First-funder (deanonymization)
 
@@ -632,7 +785,7 @@ with an `nfts` column in the CSV. Failed (aborted) NFT transfers are not counted
 
 ### UTXO clustering (common-input ownership)
 
-The UTXO model of Bitcoin, Litecoin and Dogecoin enables the strongest
+The UTXO model of Bitcoin, Litecoin, Dogecoin and Bitcoin Cash enables the strongest
 clustering heuristic in blockchain forensics: if several addresses sign the
 inputs of one transaction, one party almost certainly controls all of them. The
 relation is transitive, so `cluster` follows it: it reads the address's
@@ -661,16 +814,17 @@ chainrecon store clusters                            # stored clusters
   DEX or bridge is kept but not read: co-spending with an exchange wallet makes the
   address the exchange's), "over 2,000 addresses — probably a service's wallet",
   or a member's history longer than what was read.
-- **Confidence.** `high` on Bitcoin when every link came from a transaction with
-  fewer than 20 input addresses; `medium` when a link came from a wider transaction
-  that is not a recognised CoinJoin, and always on Litecoin and Dogecoin (CoinJoins
-  are not detected there). Recognised CoinJoin rounds link nothing.
+- **Confidence.** `high` on Bitcoin and Bitcoin Cash when every link came from a
+  transaction with fewer than 20 input addresses; `medium` when a link came from a
+  wider transaction that is not a recognised CoinJoin, and always on Litecoin and
+  Dogecoin (CoinJoins are not detected there). Recognised CoinJoin rounds
+  (CashFusion included) link nothing.
 - **A lead, not proof.** One wrong link — a PayJoin (indistinguishable on chain),
   an unrecognised CoinJoin, a shared custodial wallet — joins two owners, and the
   closure spreads it; every member shows the transaction that linked it so a
   surprising one can be checked. A cluster never gives any address a label or risk
   points. Members' own labels and risk categories are listed as leads.
-- **Web.** The side panel of a Bitcoin, Litecoin or Dogecoin address shows the
+- **Web.** The side panel of a Bitcoin, Litecoin, Dogecoin or Bitcoin Cash address shows the
   stored cluster (size, confidence, complete or why not) or *Find cluster*; each
   click reads at most 5 member histories (`GET /api/cluster`).
 
@@ -794,6 +948,46 @@ of listing strangers.
 On the Ronin bridge exploiter this finds the 18 laundering wallets it set up
 with 1,000–3,300 ETH each in April 2022; from any one of them, its 17 siblings.
 
+### Flow patterns: fan-out, fan-in, cycles (heuristic)
+
+```bash
+chainrecon profile ADDRESS --chain btc      # the address's own fans
+chainrecon trace ADDRESS --chain eth        # fans of every expanded address, cycles and blocks on the drawing
+chainrecon case patterns my-case            # the same over a case's saved step graphs
+```
+
+Layering has shapes. ChainRecon names seven of them, with the definitions of
+IBM's AML-Data paper (Altman et al., NeurIPS 2023) and thresholds of its own,
+printed with each result:
+
+| Pattern | What it means here |
+|---|---|
+| `fan-out` | one address pays at least 5 different addresses within 24 hours |
+| `fan-in` | at least 5 different addresses pay one address within 24 hours |
+| `gather-scatter` | a fan-in, then within 24 hours a fan-out of at least half its value |
+| `scatter-gather` | at least 3 recipients of one address pay one other address within 24 hours of receiving |
+| `cycle` | payments in time order come back to their first sender through 2–6 addresses within 7 days |
+| `bipartite` | at least 3 senders pay at least 3 other addresses within 24 hours, each sender paying at least 2 of them and each recipient paid by at least 2 of the senders |
+| `stack` | two such blocks in a row: at least 3 recipients of the first are senders of the second, which starts within 24 hours and moves at least half the value |
+
+Each comes with its addresses, time span, value, transactions and a confidence
+(`low`, `medium`, `high`). On the DMM Bitcoin hack address `trace` shows
+"fan-out: 10 recipients in 1 min, 4,502.89 BTC". The trace tree gets a *Flow
+patterns* block, the web page lists them under the graph and in node tooltips,
+case files and reports have a *Flow patterns* part, and graph exports a
+`patterns` node attribute (CSV: `from_patterns`, `to_patterns`).
+
+They are leads, not findings about an owner. Payroll, airdrops, a shop, refunds
+and someone moving coins between their own wallets look the same. A pattern
+never gives an address a label or risk points and never changes where a trace
+goes. An exchange, mixer, bridge, DEX or other service with a label is never the
+centre of a pattern, since fanning in and out is its business; the output says
+how many were skipped. Nothing extra is read: patterns come from the transfers
+the command has already read, without noise rows (dust, fake tokens) or CoinJoin
+rounds. Scatter-gathers, cycles, bipartite blocks and stacks in a trace use only
+the drawn addresses, so what is named can be seen on the graph. A stack is shown
+instead of its two blocks and of the scatter-gathers that run through its middle.
+
 ### Cross-chain tracing (bridges)
 
 When funds cross a bridge the trail ends at the bridge contract and reappears on
@@ -804,8 +998,287 @@ transfer into a known bridge the tool searches every other supported chain for
 an inbound transfer to that address of a similar amount (bridges take a fee)
 within a time window. Matches are reported with amount and delay — a strong
 **lead, not proof**. Recognised bridges: Wormhole, the canonical Optimism /
-Arbitrum / Base bridges, Across, Synapse and Celer cBridge (extend the
-`"bridge"` entries in `labels/known.json`).
+Arbitrum / Base bridges, the L1 bridges of Linea, Mantle, Unichain, Celo,
+Sonic and World Chain, the ZK Stack shared bridge (Abstract, zkSync Era and
+other ZK Stack chains), HyperEVM's HYPE system address (from each project's
+own documentation), Axelar's Gateway, Interchain Token Service and Gas Service
+on 14 EVM chains, its Solana programs and its XRP Ledger account (from Axelar's
+own deployment list; see [Axelar](#axelar-xrp-ledger--xrpl-evm-and-other-chains)), Across, Synapse and Celer cBridge (extend the `"bridge"`
+entries in `labels/known.json`). Berachain, Sei, Monad, Plasma and Stable
+document only third-party bridges (LayerZero, CCIP, Wormhole…); Avalanche's
+docs name only the bridged `.e` tokens, not the Avalanche Bridge's addresses,
+so no Avalanche bridge is labelled.
+
+On Celo and Stable the native coin is also an ERC-20 token (CELO at
+0x471E…a438, USDT0 at 0x779D…3736). A move made by a contract through that
+token shows only as a token transfer, so native history there reads the
+token's transfers too and keeps each move once, compared at the token's
+precision (USDT0 events carry 6 decimals, native values 18); `tokens` does
+not list the coin a second time.
+
+Polygon's POL is also a token at the system contract 0x…1010. A `transfer()`
+call on that contract with the POL as transaction value shows in the native
+lists as two halves (sender → 0x…1010, then 0x…1010 → receiver), so the trail
+used to stop at the contract. Native history on Polygon reads the contract's
+token transfers too and puts the real move (sender → receiver) in place of the
+two halves. On Abstract every ETH move is also an event of the L2BaseToken
+0x…800a; the native lists already hold every move, so that contract is just
+left out of `tokens`. Native histories stored before this fix keep the halves
+until read again with `--refresh`; `tokens` leaves the coin contracts out of
+stored rows at once.
+
+On XRPL EVM, XRP bridged in by Axelar is minted by the chain's bank module: the
+explorer lists it only as a transfer of the token 0xEeee…EEeE from the zero
+address, with no native transaction. Native history there reads that token's
+transfers too, and a mint inside Axelar's ITS `execute` (or a burn when bridging
+out) is shown as coming from (or going to) Axelar's ITS, so the trail stops at the
+bridge; a mint made by anything else stays "minted by the chain". A plain XRP
+send makes no token row, so nothing is counted twice.
+
+### THORChain swaps (cross-chain links)
+
+THORChain swaps coins between chains through its own vaults: a deposit on one
+chain (on Ethereum, BNB Chain and Base through the THORChain router; on
+Bitcoin, Litecoin, Dogecoin and Bitcoin Cash straight to a vault with the memo in an
+OP_RETURN output) and a payout by THORChain's vault on another. THORChain
+records both legs, and its indexer Midgard serves that record. ChainRecon reads
+it, so the other side of a swap is a **link, not a guess**:
+
+```
+├── ──15.92 ETH (1 tx)──▶ 🌉 THORChain: Router
+│   ├── ↳ THORChain swap: 15.92 ETH → 0.43816827 BTC to bc1q… on btc, tx D2CF6930ED87… (success)
+│   ├──   continue there: chainrecon trace bc1q… --chain btc
+│   └── ↳ THORChain router — the swaps are shown on the edge above; …
+```
+
+- **What is recognised, and from what.** A transfer to or from a THORChain
+  router (the shipped list `labels/thorchain_routers.json`: three Ethereum
+  routers since 2021, one on BNB Chain, two on Base; they also show as the
+  label "THORChain: Router"), or a Bitcoin, Litecoin, Dogecoin or Bitcoin Cash transaction
+  whose OP_RETURN starts with a THORChain memo (`=:`, `SWAP:`, `s:` … for
+  deposits; `OUT:`, `REFUND:` for payouts). The same memo marks an XRP payment
+  (its `Memos` field), a Tron transaction (its note, `raw_data.data`: TRX and
+  USDT) and a Solana transaction (an `spl-memo` instruction; THORChain pools only
+  SOL there). MAYAChain (below) uses the same memos.
+- **Tron USDT payouts and the vault list.** A USDT payout reaches the receiver
+  only as a TRC-20 transfer, which carries no note. So a USDT transfer to or from
+  a THORChain vault in the shipped list `labels/thorchain_vaults.json` is read
+  once from TronGrid (`gettransactionbyid`, only the hash is sent; counted
+  against `--max-swaps`, so a busy receiver may need a higher cap) and marked by
+  its memo. The list holds the Tron and
+  Solana vaults THORNode lists now and earlier ones found as the signer of
+  sampled payouts; they also show as the label "THORChain: Vault". A transfer to
+  a vault without a THORChain memo is not a deposit. A USDT payout from a vault
+  missing from the list is not recognised; TRX and SOL payouts always are (by
+  memo). Maintainers refresh the list with
+  `python tools/refresh_thorchain_vaults.py --write` (old vaults are kept).
+- **Solana hashes keep their case.** Midgard finds a Solana signature only as
+  written (base58); hex hashes are sent upper-case.
+- **What is sent, and where.** Only the hashes of transactions recognised that
+  way, to THORChain's Midgard at `gateway.liquify.com` (keyless; Liquify states
+  50,000 requests a day per IP). No address under investigation and no key.
+  `chainrecon thorchain ADDRESS` sends that address, because you ask about it,
+  and says so. `CHAINRECON_MIDGARD_URL` points ChainRecon at another Midgard
+  (your own node, or another public one); its path and query are kept out of
+  error text like an API key.
+- **`trace`** shows each swap under the edge into the router or vault, with
+  the command to go on on the other chain; the trace itself stays on its chain,
+  and a vault is not followed (its history is everyone's swaps). With
+  `--direction in`, a payout edge shows where the swap came from. **`report`**
+  and **`investigate`** list the swaps under "Cross-chain links" (case JSON
+  `cross_chain_links`); no address gets a label or risk points from a swap.
+  **`crosschain`** lists the address's swaps before the bridge-timing guesses.
+- **Statuses.** `success`, `pending` (no payout yet, or a streaming swap still
+  paying out), refunds with Midgard's reason, trade or secured assets that stay
+  on THORChain at a `thor1…` address, and payouts on chains ChainRecon does not
+  read (Avalanche, Cosmos…) are said as such; a payout on XRP gets a `trace … --chain xrp` command.
+- **Limits.** At most 25 Midgard lookups per command (`--max-swaps`, up to
+  200); the rest are said as not looked up. Finished swaps are kept in
+  `transfers.sqlite` and never asked again; pending ones after 10 minutes.
+  `--offline` uses what is stored; `--fresh` asks again. A Midgard failure is
+  said on the line and stops further Midgard requests in that command — never
+  shown as "no swap".
+- Check the payout transaction on the destination chain before relying on it:
+  Midgard is THORChain's record, served by a third-party gateway.
+
+**MAYAChain**, a THORChain fork with its own vaults and its own Midgard, is
+read the same way, and its swaps are shown as MAYAChain's record
+(`MAYAChain swap: 0.0016706 BTC → 0.05953971 ETH to 0x… on eth, …`):
+
+- Its routers on Ethereum and Arbitrum (one each since 2023 and 2024, in the
+  same shipped list, label "MAYAChain: Router") mark its EVM deposits and
+  payouts; only MAYAChain's Midgard is asked about those.
+- A Bitcoin, Litecoin or Dogecoin memo does not say which protocol wrote it.
+  ChainRecon asks THORChain's Midgard first and MAYAChain's only when THORChain
+  has no record; when neither knows it, the line says so for both. A THORChain
+  failure is said as such and is not passed on to MAYAChain.
+- What is sent: the same transaction hashes, to `midgard.mayachain.info`
+  (MAYAChain's own public Midgard, keyless); `CHAINRECON_MAYA_MIDGARD_URL`
+  replaces it. `chainrecon mayachain ADDRESS_OR_TXHASH` asks MAYAChain only
+  (and sends the address when you give one, saying so); `chainrecon thorchain`
+  asks THORChain only.
+- Funds that stay on MAYAChain (trade assets, CACAO, MAYA at a `maya1…`
+  address) are said as such; payouts on chains ChainRecon does not read (Zcash,
+  Dash, Cardano, RUNE on THORChain) carry that note and no trace command.
+  The `--max-swaps` cap counts transactions across both protocols.
+
+**Chainflip** writes no memos; its marks are its vaults and its deposit
+addresses, and its swaps are shown as Chainflip's record from its status API
+(`Chainflip swap: 5000 USDT → 0.08550786 BTC to bc1q… on btc, tx 403e9d4c291d… (completed)`):
+
+- **What is recognised.** A transfer to a Chainflip Vault (Ethereum, Arbitrum,
+  BNB Chain, Tron; shipped list `labels/chainflip_vaults.json`, label
+  "Chainflip: Vault"); a transfer into an address that the trace already
+  reads and that passes the funds on to a Vault (a deposit channel — Chainflip
+  reuses these addresses for many users, so the trace does not follow them);
+  a Bitcoin transaction whose second output is an OP_RETURN starting with
+  Chainflip's version byte (a vault swap). A transfer from a Vault — including
+  a Bitcoin vault — is a Chainflip payout.
+- **Payouts are one-sided.** Chainflip's status API knows swaps by their
+  deposit, not by the payout transaction, so a recipient's trace says "Chainflip
+  payout — the source swap cannot be looked up by payout hash" and sends
+  nothing. The trace forward from the sender is where the link is.
+- **Bitcoin vaults rotate** every Chainflip epoch (about 2.5 days). The list
+  holds the vaults since 2026-09-25 (19 epochs), walked back from a recent payout
+  (`tools/refresh_chainflip_vaults.py`); a payout or channel sweep through an
+  older vault is not recognised. Deposits to EVM and Tron Vaults and Bitcoin
+  vault swaps are unaffected.
+- **Vault-swap addresses.** Each epoch also has several Taproot addresses that
+  Bitcoin vault swaps are paid into and that are spent alone or together with
+  the vault. The list holds them too (kind `btc-vault-swap`, 56 addresses for the 19
+  epochs, 2–5 each, each naming its vault), so a payout spending only one of them is a Chainflip
+  payout and the address is not followed; `labels why` says "Bitcoin vault-swap
+  address of one Chainflip epoch (beside vault …)".
+- **What is sent.** Only the hash of a deposit recognised that way, to
+  `chainflip-swap.chainflip.io` (the backend of Chainflip's own SDK; keyless).
+  Never an address — the API has no address search — and never a key.
+  `CHAINRECON_CHAINFLIP_URL` replaces the host (its path and query are kept out
+  of error text). `chainrecon chainflip HASH|SWAP_ID|CHANNEL_ID` asks about one
+  swap and refuses an address.
+- **Slow on purpose.** The host rate-limits hard (a burst of about 45 requests
+  was blocked for about 12 minutes), so requests are spaced 4 seconds apart
+  (`CHAINRECON_CHAINFLIP_PACE`, at least 1). After a rate limit or failure
+  Chainflip is not asked again in that command, each remaining swap says "not
+  looked up (rate-limited)", and THORChain and MAYAChain lookups go on.
+  Lookups count toward the same `--max-swaps`; finished swaps are kept and not
+  asked again; `--offline` and `--fresh` work as for THORChain.
+- Not covered: Solana as a deposit chain (a payout to Solana is shown and
+  gets a trace command), Polkadot and Assethub legs (named, not read).
+
+### Axelar (XRP Ledger ↔ XRPL EVM and other chains)
+
+XRP moves between the XRP Ledger and XRPL EVM through Axelar, and from XRPL EVM
+on to other chains. Unlike a lock-and-mint bridge seen only from one side, an
+Axelar transfer names its receiver in the source transaction itself, so
+ChainRecon reads the other side from chain data, with no indexer:
+
+- **XRP Ledger → another chain.** A Payment to Axelar's account
+  `rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw` carries memos `type=interchain_transfer`,
+  `destination_chain`, `destination_address` and `gas_fee_amount`. The trace shows
+  the amount sent, the fee, what is left for the receiver, and the receiver:
+
+  ```
+  ──16.4999 XRP (2 tx)──▶ 🌉 rfmS3zqrQr…Mz2Yhw  [Axelar (XRP Ledger multisig)]
+     ↳ Axelar: 12 XRP sent, fee 0.2 XRP, about 11.8 XRP expected there →
+       0xd2f641d990a132f5c20a0beacdd989c4a7030e14 on XRPL EVM — receiver named by the sender
+       continue there: chainrecon trace 0xd2f641d990a132f5c20a0beacdd989c4a7030e14 --chain xrplevm
+  ```
+- **An EVM chain → another chain.** A call to Axelar's Interchain Token Service
+  (ITS, 0xB5FB…9e3C on every chain) `interchainTransfer` names the destination chain
+  and address in its input (an `r…` account for the XRP Ledger, base58 for Solana).
+- **Arrivals.** With `--direction in`, ITS `execute` on an EVM chain carries
+  Axelar's message, which names the source chain and the sender; the trace offers
+  `trace <sender> --chain <chain> --direction in`. On the XRP Ledger a payout from
+  Axelar's account names only Axelar's hub message (`message_id`), not the sender;
+  Axelarscan names it (below).
+
+These are links named by the sender, not heuristics and not labels: no address
+gets risk points from them.
+
+**Axelarscan's record of both legs.** For every leg the trace shows, ChainRecon
+also asks Axelarscan (api.axelarscan.io, Axelar's own indexer, keyless) for the
+messages of that transaction and follows the hop through the Axelar hub, at most
+3 requests a leg. A second line under the leg says what Axelar's record shows:
+
+```
+   ↳ Axelar: 12 XRP sent, fee 0.2 XRP, about 11.8 XRP expected there → 0xd2f6…0e14 on XRPL EVM …
+     Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP
+   ↳ 103× Axelar payouts, 0.602 XRP — the XRP Ledger does not name the sender …
+     Axelarscan: 50 of 103 looked up — 50 arrived (0.3 XRP), 53 not looked up (cap of 50; …);
+     sent by 0x16a4e49030e2d07d1d58590533651b761841f316 on XRPL EVM
+     continue there: chainrecon trace 0x16a4e49030e2d07d1d58590533651b761841f316 --chain xrplevm --direction in
+```
+
+The line says arrived (where, in which transaction, how much), failed, still on its
+way (with Axelar's status), or "not found on Axelarscan", which is not a sign that
+the transfer did not arrive. For a payout on the XRP Ledger, the sender Axelarscan
+names gives the `--direction in` command. Where Axelarscan names another receiver,
+sender or amount than the chain data, both are shown and the trace keeps the chain
+data. Only transaction hashes and Axelar message ids the trace already found are
+sent, never an address search. Answers that are final (arrived, failed) are stored
+for good; "on its way" and "not found" are asked again after an hour; `--offline`
+uses only what is stored. At most 50 legs are looked up per command, apart from the
+50 transaction reads; a new run looks up the next ones. Only transactions to or from an Axelar address are read again (one
+transaction each, from the chain's own history host); XRP Ledger memos come with
+the history read itself. At most 50 such reads per command; the rest are said to be
+not looked up, and since every leg read is stored, running the command again
+reads the next 50. Many transfers to the same receiver are shown as one line
+with their count and sums. Axelar's addresses come from its own deployment list
+(axelar-contract-deployments `mainnet.json`, MIT), refreshed by
+`tools/refresh_axelar.py`. Other Axelar messages (contract calls) and transfers
+made through a token contract instead of ITS are not read. The web page shows the
+same legs in its step-by-step listing and on auto-trace arrows (see
+[Step by step](#web-ui)).
+
+### XRPL EVM's Cosmos side (IBC transfers, bank sends)
+
+XRPL EVM is a Cosmos EVM chain: the same key is a 0x account and an `ethm1…`
+account, and coins also move as Cosmos messages that the EVM explorer does not
+list. For every XRPL EVM address ChainRecon also reads the Cosmos transactions of
+its `ethm1…` spelling from the chain's Cosmos REST API (cosmos-api.xrplevm.org,
+keyless) and puts them into the same history:
+
+- **bank sends** between two accounts are ordinary transfers between their 0x
+  spellings, and a trace follows them;
+- **IBC transfers out and in** are transfers to or from the account on the other
+  chain as the transfer event names it (`osmo1…`), with the channel and the other
+  chain's id read from the channel itself. The trace shows them as a link
+  (`IBC: 11.737 XRP → osmo102vq…w7pl on Osmosis (osmosis-1) over channel-3; fee
+  0.063 XRP`) and stops there: ChainRecon does not read Osmosis or any other
+  Cosmos chain. A refund of a timed-out transfer comes back from the channel's
+  escrow account, which is labelled `IBC escrow (channel-N → chain id)`;
+- **fees** of transactions the account signed count in `verify` but are no
+  counterparty;
+- **staking rewards, stakes and governance deposits** — the coins a staking,
+  distribution or governance message moves between the account and a module
+  account — count in `verify` and are listed, but the module (labelled, e.g.
+  `XRPL EVM distribution module (staking rewards)`) is no counterparty to follow.
+  Votes and validator edits move nothing but their fee. On XRPL EVM validators
+  stake the `poa` token, so delegations move no XRP; rewards are paid in XRP.
+
+Transactions made only of EVM messages (`MsgEthereumTx`, any version) are skipped
+(the explorer has them). Some coins arrive without any transaction: a governance
+deposit's refund, an undelegation's coins at maturity, a community-pool spend. The
+chain pays them in a block's end events, so ChainRecon also asks the chain's
+CometBFT RPC (cosmos-rpc.xrplevm.org, keyless) for the blocks whose end events move
+coins to or from the `ethm1…` account and reads those blocks. Each such transfer is
+a row like the ones above (`gov-deposit`, `stake`, `reward` by the module that paid,
+else a plain transfer), with `block:<height>` in place of a transaction hash; the
+page and the step trace link it to the block on explorer.xrplevm.org. At most 100
+blocks are read per address and command; the rest, and blocks the answering node no
+longer holds, are said to be unread and read by `chainrecon --fresh` or a run after
+24 hours. Only if the block events could not be read does `verify` still name the
+deposits and undelegations whose payout is missing, with their count and amount.
+
+Other IBC tokens (ATOM, INJ…) are listed by `tokens` under their base denom, without
+a price. Each address reads at most 10 pages of 100 transactions per query and
+command; the reads are stored, so a later run asks only for newer ones, and
+`--offline` uses what is stored. Both the REST API and the RPC answer from more than
+one node, and on 2026-12-04 one of them lacked everything older than about block 3.2
+million (42 of an account's 55 transactions, 27 of its 38 payout blocks). So each
+search first asks for its total a few times, keeps the largest, and asks a page
+again while it comes back short of that total; a stored read whose total fell short
+is read again in full.
 
 ### Assets & USD values
 
@@ -830,16 +1303,42 @@ fake tokens named "USDT" to poison wallets, and those are ignored rather than
 traced. Native coins and tokens are also kept strictly separate — summing TRX
 with USDT would be meaningless.
 
-Amounts carry approximate USD values (stablecoins pinned to $1, others priced
-via CoinGecko). If pricing is unavailable, USD shows as `—` rather than a guess.
+Amounts carry approximate USD values: stablecoins pinned to $1, native coins
+priced by CoinGecko, tokens by DefiLlama (`coins.llama.fi`, no key; it receives
+the token contracts, never the address). Prices are cached in `cache.sqlite` for
+an hour; `tokens` asks for up to 100 token contracts per request and prices at
+most 2,000 tokens per command. A token price is the quoted market price, not
+what the amount could be sold for: a large airdrop of a thinly traded token can
+show a large value. With `--offline` no price is requested: a cached price is used,
+whatever its age (`tokens` gives the oldest date), otherwise USD shows as `—`.
+If a price is missing the output says why (not fetched offline, the source has
+no price, the lookup failed, over the cap), and the `tokens` total becomes
+"Total (priced tokens)". A missing price is never counted as 0.
 Only the real stablecoin contract gets the $1 — a token anyone minted and called
 "USDT" is worth nothing.
 
 `tokens` hides spam and counterfeit tokens and leaves them out of the total: a
-"USDT" or "TON" that is not the real contract, a name that is a phishing link
+"USDT" that is not the real contract; a token named after the chain's own coin
+("BNB" on BSC, "POL" or "MATIC" on Polygon, "ETH" on an Ethereum L2, "TON" on
+TON…), except the few contracts that are the coin itself (CELO on Celo, USDT0 on
+Stable, POL's system contract on Polygon, the base-token contract on Abstract,
+legacy ETH on Optimism and MNT on Mantle); a name that is a phishing link
 ("GRAM AT GRAMEVENT.ORG", "USDT - usdtunloсk.соm" with Cyrillic letters in the
 domain), and on TON anything the indexer flags as a scam. `--all` lists them
 with the reason.
+
+Holdings are the net of the transfers read (in − out per token). When nothing is
+left to show, `tokens` says why: no token transfer was found; or N transfers of K
+tokens were read but none leaves a positive balance in that part (what came in
+was sent on, or came in before it — typical of busy exchange wallets); or the
+chain has no tokens (Bitcoin, Litecoin, Dogecoin — `profile` and `trace` read
+the coin). On Bitcoin Cash it says CashTokens are not read.
+
+`tokens` reads the latest 1,000 token transfers that count (`--limit` changes
+it). When the history is longer, a warning above the holdings says how many
+were read and back to which date, so a balance from the part read is not taken
+for the whole; when pages ran out first (`--history-pages`), the history-cut
+line says so instead.
 
 ### Caching & rate limits
 
@@ -847,6 +1346,14 @@ Every API response is cached in SQLite under `~/.chainrecon/`, so re-running a
 trace — or revisiting an address within one trace — costs no requests. Non-EVM
 fetchers additionally throttle per host and retry with exponential backoff on
 HTTP 429, so free endpoints degrade gracefully instead of erroring out.
+
+Transfers already read are kept in `~/.chainrecon/transfers.sqlite` and reused for
+24 hours, and with `--offline`. Token transfers keep the token's name and, on TON,
+the indexer's scam flag (once per token contract), so a token whose name is a
+phishing link or bait is hidden the same way whether its history came from the
+network or from the store. A store written by an older ChainRecon keeps its rows;
+its token histories are read again from the newest transfers on the next online
+run, which fills the names (until then, `--offline` judges those tokens by symbol).
 
 ---
 
@@ -858,8 +1365,10 @@ local DB in `~/.chainrecon/`:
 
 - **ScamSniffer's phishing blacklist** — about 2,500 EVM addresses of
   phishing sites and wallet drainers, kept by a security team whose lists
-  wallets such as Rabby and Phantom use. Updated daily, published with a
-  7-day delay. Labelled `scam`.
+  wallets such as Rabby and Phantom use. Labelled `scam`. ScamSniffer stopped
+  updating this address file in February 2024 (it now publishes domains, see
+  below); the entries are still imported and `labels why` says the list is
+  frozen.
 - **The OFAC SDN list** — sanctioned addresses on every chain ChainRecon
   traces (Bitcoin, Ethereum and EVM chains, Tron, Litecoin, Solana, USDT/USDC
   on any of them); addresses on other chains (Monero, Zcash, …) are counted
@@ -897,6 +1406,46 @@ local DB in `~/.chainrecon/`:
   Locky`; `Unlabeled` when nobody named it). Crowdsourced, so **weak**
   (strength 1), type `scam` for now. The dataset has not changed since
   October 2024. ~6 MB download from zenodo.org.
+- **mempool mining pools** (MIT; github.com/mempool/mining-pools) — the list
+  mempool.space names block miners by: 173 pools, about 220 payout addresses
+  labelled `<Pool> mining pool` (type `service`, category `miner`, **weak**:
+  community-maintained), and the pools' coinbase tags, which name the miner of a
+  block reward (see below). An address listed under two pools gets no label.
+  36 KB from raw.githubusercontent.com.
+- **BitcoinHeist** (`--bitcoinheist`, off by default; CC BY 4.0) — 20,849 Bitcoin
+  addresses of ransomware families (CryptoWall, CryptoLocker, Cerber, Locky, …)
+  seen 2009–2018, collected from the Montreal, Princeton and Padua studies in
+  Akcora et al., "BitcoinHeist: Topological Data Analysis for Ransomware Detection
+  on the Bitcoin Blockchain" (UCI Machine Learning Repository, dataset 526, DOI
+  10.24432/C5BG8V). About 6,600 of them are also in Ransomwhere and GraphSense.
+  The studies grew their lists by clustering, so the labels are **weak**
+  (strength 1), `Ransomware: <Family>` with the study as upstream; they give the
+  `ransomware` risk category. The dataset is frozen, so it is downloaded only when
+  you ask (116 MB from archive.ics.uci.edu; the zip is not kept); a plain
+  `update-labels` keeps it, `update-labels --bitcoinheist --drop` removes it. Cite
+  the paper and UCI if you publish these labels.
+
+**Block rewards.** A coinbase transaction — newly mined coins — has no sender.
+On Bitcoin, Litecoin, Dogecoin and Bitcoin Cash ChainRecon shows one that pays
+the address as "Block reward (<pool>)", naming the pool by the tag in the
+coinbase script or, on Bitcoin only, by its payout address ("unknown miner"
+otherwise). The pool list is Bitcoin's; pools that mine other chains too
+(F2Pool, ViaBTC, AntPool, …) write the same tag there, other pools are "unknown
+miner". Block rewards count as received in `verify` and in
+balances but are never a counterparty, a graph node or a funder: `profile` lists
+them per pool, `funder` says "newly mined coins (block reward, <pool>)" and the
+trail starts there.
+
+**Inputs and outputs without an address.** Some scripts have no address: an old
+pay-to-pubkey (P2PK) output, a bare multisig, a nonstandard script, or an
+OP_RETURN that carries value. On Bitcoin, Litecoin and Bitcoin Cash ChainRecon
+keeps them as rows to or from `script:p2pk`, `script:multisig`,
+`script:op_return` or `script:nonstandard`. These rows count in balances and
+`verify`, and a transaction's shares and fee are worked out over all its inputs
+and outputs. They are never a counterparty, a graph node, a cluster member or a
+funder. `profile` lists them under "Without an address" (for example "From P2PK
+outputs"), the web side panel names them the same way, and when an address's
+first coins came from such an output, `funder` says so and stops there.
 
 Each download replaces that list's previous copy, so an address taken off a
 list loses its label too. A download that fails, comes back empty or cannot
@@ -904,37 +1453,50 @@ be read stores nothing: the previous copy stays, and `update-labels` says how
 many addresses it holds and when it was imported. For every list it prints the
 count, the licence and how many entries were skipped and why, or the error. The
 lists are fetched on your machine rather than shipped with ChainRecon
-(ScamSniffer's is GPL-licensed, and both change daily); run `update-labels` now
-and then. The curated seed wins on conflicts, so richer names survive. Add
+(ScamSniffer's is GPL-licensed, and OFAC's changes often); run `update-labels`
+now and then. The curated seed wins on conflicts, so richer names survive. Add
 sources in `labels/labels.py` → `SOURCES`.
 
 ### Phishing domains (websites, not addresses)
 
 Victims usually name a website, not an address: "I connected my wallet on
-claim-x.app". `update-labels` also downloads **MetaMask's eth-phishing-detect
-list** (github.com/MetaMask/eth-phishing-detect, `src/config.json`; about 121,000
-blocked domains and pages, 59 allowed sites, 8 well-known sites watched for
-look-alikes; updated several times a day; licence DBAD 1.2 — thanks to MetaMask
-and its contributors). It is downloaded on your machine (about 3.6 MB, 8 MB in the
-local database), never shipped, and a failed or truncated download keeps the
-previous copy.
+claim-x.app". `update-labels` also downloads two lists of phishing websites:
+
+- **MetaMask's eth-phishing-detect list** (github.com/MetaMask/eth-phishing-detect,
+  `src/config.json`; about 121,000 blocked domains and pages, 59 allowed sites,
+  8 well-known sites watched for look-alikes; updated several times a day;
+  licence DBAD 1.2 — thanks to MetaMask and its contributors). About 3.6 MB.
+- **ScamSniffer's domain blocklist** (github.com/scamsniffer/scam-database,
+  `blacklist/domains.json`; about 363,000 crypto-phishing hosts, many of them
+  drainer pages on free hosting such as `*.pages.dev` and `*.vercel.app`; updated
+  daily and **published with a 7-day delay**; licence GPL-3.0 — thanks to
+  ScamSniffer). About 9 MB. Only about 10,000 hosts are on both lists.
+
+Both are downloaded on your machine (about 23 MB in the local database together),
+never shipped. Each is checked and replaced on its own: a failed or truncated
+download keeps that list's previous copy and does not touch the other.
 
 ```bash
 chainrecon domain check https://login.claim-x.app/airdrop opensea.xyz
-chainrecon domain check claim-x.app --json     # source, licence, download date, entry matched
+chainrecon domain check claim-x.app --json     # both lists, and per answer which matched, when, which entry
 ```
 
-Answers come from your local copy, by MetaMask's own rules, and no domain is sent
-anywhere:
+Answers come from your local copies, by MetaMask's own rules, and no domain is
+sent anywhere. Every answer names the list(s) behind it and their download date:
 
-- **known phishing domain** — the site or a parent domain is on the blocklist
-  (`login.claim-x.app` matches `claim-x.app`); **known phishing page** — a listed
-  page such as `sites.google.com/view/…`;
+- **known phishing domain** — the site or a parent domain is on a blocklist
+  (`login.claim-x.app` matches `claim-x.app`), naming each list that has it;
+  **known phishing page** — a listed page such as `sites.google.com/view/…`;
 - **looks like opensea.io** — the name without its ending is one letter away from
   a site MetaMask watches (`opensea.xyz`, `opensee.io`), or is that site spelt with
   Cyrillic look-alike letters. A possible impersonation, not a listing;
-- **allowlisted** — MetaMask allows it (this wins over a blocked parent);
-- **not on the list** — which proves nothing: new phishing sites appear every day.
+- **allowlisted** — MetaMask allows it (this wins over a blocked parent on
+  MetaMask's own list);
+- **disputed** — MetaMask allows it but ScamSniffer lists it (on 27 November 2026:
+  `metamask.com`, `opensea.app`, `imtoken.metamask.tools`). Both are shown; check the
+  site yourself. A disputed domain never hides a token;
+- **not on the lists** — which proves nothing: new phishing sites appear every
+  day, and ScamSniffer's public list is a week behind.
 
 The same check runs where ChainRecon meets a website: a token whose name is a link
 (`tokens --all`: "link in its name (usdtunlock.com) — known phishing domain")
@@ -945,9 +1507,11 @@ one the link rule does not know — and the notes of a case (`case show` and
 A listed domain is a fact about a website, with its source and date. It never
 labels an address and never changes a risk score: the wallet that received a
 link-bait token is usually the target, not the sender. If a domain is listed
-wrongly, report it to MetaMask/eth-phishing-detect (its history shows why an entry
-was added: `git log -S example.com -- src/config.json`); the fix arrives with the
-next `update-labels`.
+wrongly, report it to the list that has it: MetaMask/eth-phishing-detect (its
+history shows why an entry was added: `git log -S example.com -- src/config.json`),
+or ScamSniffer with an issue titled `[Legitimate Site Blocked] <domain>` at
+github.com/scamsniffer/scam-database (its JSON is generated, so pull requests are
+overwritten). The fix arrives with the next `update-labels`.
 
 **Sanctions are current, not historical.** Only the latest OFAC download makes an
 address `sanctioned`. GraphSense, eth-labels and wallet-attribution keep old
@@ -1019,9 +1583,26 @@ its date and how the address is tied to it), in `case show` and `case export`
 belong to, with the addresses that tie it, at most 50), and in the reference
 cases.
 
-**An incident is context.** It never labels an address, never changes a label's
-type and never changes a risk score. Coverage is small: an address with no
-incident may still come from a hack.
+**What labels an address and what stays context.** An address that a
+law-enforcement or court document lists for an incident (today the FBI notices
+for Binance 2026, Bybit 2025, Harmony 2022 and Stake.com 2023: 967 addresses) gets
+a label from the built-in dataset `hacks-le`, for example "Bybit hack (2025-02-21)
+— operated by or closely connected to TraderTraitor (FBI)", type `scam`, with the
+notice's page as its source. It ranks with the official lists, after the FBI's
+Lazarus list: a sanctions row or a `known.json` entry of the same address is still
+the label shown. Whatever label is shown, such an address has the risk categories
+`hack` and, when the notice attributes the theft to North Korea, `dprk` (risk
+100), so `profile`, `investigate` and `report` flag every payment to or from it,
+however small. `labels why` marks the incident line "labelled (law-enforcement
+source)" and `hacks show` marks those rows "cited · labels".
+
+Everything else about an incident is context and never labels an address or
+changes a risk score: name links, `known.json` entries that name an incident, and
+addresses listed by a victim or vendor (or in a block marked `"labels": false`).
+Nothing is downloaded for these labels: they come from the shipped `hacks.json`.
+To drop one on your machine, run `chainrecon labels hide ADDRESS --dataset
+hacks-le`. Coverage is small: an address with no incident may still come from a
+hack.
 
 **To add or correct an incident**, open an issue with the primary sources: a
 law-enforcement or court document, or the victim's or vendor's own statement.
@@ -1068,6 +1649,38 @@ data is CC BY-NC 4.0 — free for non-commercial use; commercial use needs a lic
 from OpenSanctions. Every label from it cites "OpenSanctions (CC BY-NC 4.0)" and the
 list's publisher. No address you investigate is sent to OpenSanctions; lookups stay
 local.
+
+### Offshore Leaks names from ICIJ (`--icij`, off by default)
+
+With `chainrecon update-labels --icij` ChainRecon downloads ICIJ's Offshore Leaks
+Database (Panama, Paradise and Pandora Papers, Bahamas Leaks, Offshore Leaks; one
+~73 MB archive from offshoreleaks-data.icij.org, downloaded again only when ICIJ
+publishes a new one) and compares the names of the offshore companies, officers and
+intermediaries in it with the names of the entities ChainRecon knows (GraphSense
+actors, its own records, OpenSanctions holders). The data holds no crypto
+addresses. A match means **the same name only**: "GEMINI LIMITED, Barbados" in the
+Paradise Papers is very likely not the Gemini exchange, and a sanctioned person's
+name on an officer record may be a namesake. Matches are leads to check on the ICIJ
+page, never a label, a type or a risk, and they do not appear in traces, reports or
+evidence packs.
+
+- `chainrecon labels entity gemini` lists up to 20 matches under "Offshore Leaks
+  (ICIJ) — same name only, not a finding", each with its leak, how current the leak
+  is, and its `offshoreleaks.icij.org/nodes/…` page as text; `--json` and
+  `GET /api/entity` carry them as `offshoreLeaks`.
+- `chainrecon labels why ADDRESS` adds one line with the number of matches of the
+  address's entity.
+- Matching is exact after normalising case, accents, punctuation and a trailing
+  legal form (LTD, LIMITED, INC, OÜ, S.A., …). Generic names ("Exchange", "Bank") and
+  names under four letters never match; a person's name needs two words.
+- The archive stays in `~/.chainrecon/icij/` so matches are redone without the
+  network whenever `update-labels` refreshes the entities. `chainrecon update-labels
+  --icij --drop` deletes it and the matches.
+
+**Licence:** the ICIJ Offshore Leaks Database is licensed under the Open Database
+License (ODbL 1.0) and its contents under Creative Commons Attribution-ShareAlike.
+Always cite the International Consortium of Investigative Journalists. If you
+publish matches, cite ICIJ and share them under the same licence.
 
 ### Risk categories
 
@@ -1196,7 +1809,37 @@ victim.
   `heuristic` with its method (`offramp-forwarding`, `bridge-timing`,
   `first-funder`, `gas-funding`, `common-input`) in the terminal, the `/api/*`
   JSON and the case files.
+- **Cross-chain swaps are covered for THORChain, MAYAChain and Chainflip.**
+  Other swap services (instant exchangers) end the trail at their deposit
+  address; a Tron USDT payout from a THORChain vault missing from the shipped
+  list is not recognised; a
+  Chainflip payout cannot be traced back to its swap, and Bitcoin vaults older
+  than the shipped list are not recognised.
 - **Labels are only as good as the database.** Unlabelled ≠ innocent.
+- **Avalanche has a daily allowance.** Routescan serves 10,000 keyless requests a
+  day per IP; a deep trace or a wide `crosschain` search can spend it, and
+  Avalanche cannot be read again until it refills. Gnosis is not supported yet:
+  it has no free history API.
+- **XRPL EVM's Cosmos side is read, other Cosmos chains are not.** IBC transfers
+  to Osmosis, the Cosmos Hub or Injective are shown with the receiver there, but
+  the trail is not followed on that chain. Staking rewards and payouts without a
+  transaction (deposit refunds, matured undelegations) are read. If every answer
+  comes from the chain's shorter node (about 1 search in 16), older moves are
+  missed until the next read after 24 hours or `--fresh`; a burned deposit leaves
+  no trace to read.
+- **Bitcoin Cash depends on one public server.** Haskoin's api.haskoin.com is
+  also its developers' test bench: when it is down ChainRecon says so (the
+  address is not shown as empty); `CHAINRECON_HASKOIN_URL` points at your own.
+- **A P2PK key is not an address.** Coins paid to a public key without an address
+  show as `script:p2pk` and are not followed to where they were spent. The P2PKH
+  address of the same key is not worked out. On Dogecoin, BlockCypher itself
+  shows such a key as that derived address, so it appears as an ordinary
+  counterparty there.
+- **Pools are named from Bitcoin's list.** On Litecoin, Dogecoin and Bitcoin
+  Cash a block reward is named by its coinbase tag only, and a pool missing from
+  mempool's list is an "unknown miner". Dogecoin is merge-mined with Litecoin:
+  the pool's tag sits in the Litecoin block, so most Dogecoin block rewards are
+  "unknown miner".
 - **Recovery depends on others.** ChainRecon can tell you *when* and *where* to
   act; freezing funds depends on exchanges and law enforcement responding.
 
@@ -1208,14 +1851,17 @@ src/chainrecon/
   chains.py        # unified multi-chain adapter (one transfer shape for all)
   config.py        # chains, keys, paths
   fetchers/
-    etherscan.py   # EVM (Etherscan v2) + SQLite cache
-    bitcoin.py     # Bitcoin-family UTXO (mempool.space, litecoinspace, BlockCypher)
+    etherscan.py   # EVM (Etherscan v2; keyless Routescan and Blockscout hosts) + SQLite cache
+    bitcoin.py     # Bitcoin-family UTXO (mempool.space, litecoinspace, BlockCypher, Haskoin)
     tron.py        # Tron / TRC20 (TronGrid) + base58 conversion
     solana.py      # Solana JSON-RPC
     ton.py         # TON + jettons (toncenter v3)
+    xrpl.py        # XRP Ledger JSON-RPC
+    cosmos.py      # XRPL EVM Cosmos REST (tx search, IBC channels, denoms)
     http.py        # shared cache, throttling, 429 backoff
   labels/
     known.json     # curated label DB, one source per claim
+    axelar.json    # Axelar's addresses per chain, from its own deployment list
     hacks.json     # curated hack incidents with their primary sources and cited addresses
     entities.json  # curated entity records
     labels.py      # lookup, source imports, provenance
@@ -1240,6 +1886,8 @@ src/chainrecon/
   poisoning.py     # address poisoning
   freeze.py        # USDT/USDC freeze status
   bridges.py       # cross-chain matching
+  axelar.py        # Axelar transfers: receivers named by memos, calldata and messages
+  ibc.py           # XRPL EVM's Cosmos side: bank sends, IBC transfers, fees, staking rewards as history rows
   watch.py         # watchlist + alerts
   case.py          # investigations as files: addresses, roles, notes, snapshots
   report.py        # HTML, Markdown + JSON reports
@@ -1262,8 +1910,23 @@ openspec/          # specs and change history
 
 - More exchanges on Bitcoin, Tron, Solana (now: Binance, OKX, HTX, Bybit, MEXC),
   TON and the EVM chains (now: Binance, HTX, Bybit, MEXC)
+- Off-chain pivots: OCCRP Aleph (needs an account and API key; terms first)
 - More label sources: Chainabuse (needs an API key), more exchange
-  deposit-address sets (OKX's is in).
+  deposit-address sets (OKX's is in), XBlock (terms not readable yet).
+  RolodETH is not imported: it stopped in 2023 and its sources are Etherscan
+  labels, lists already imported, and NFT minters and DAO voters (not who controls
+  an address).
+- IBM AML-Data (synthetic laundering patterns, CDLA-Sharing) as a benchmark for
+  the flow-pattern detector; the files are on Kaggle behind a login and are
+  downloaded by hand. IBM's `random` shape (a chain of fresh wallets) is not
+  named: every trace path already shows it.
+- CashShuffle rounds on Bitcoin Cash where each player spends one coin (the
+  generic equal-output rule leaves them out); needs a live round to check against.
+- More chains: Gnosis (Etherscan wants a paid plan, and its
+  Blockscout instance now redirects there — waits for an optional Blockscout
+  key).
+- An optional Routescan key for Avalanche (100,000 calls a day instead of
+  10,000).
 
 ## Usage policy and wrong labels
 
@@ -1275,9 +1938,10 @@ licence, dates and strength (`chainrecon labels why ADDRESS`); weak ones are
 marked. Check the source before you act on a label — a wrong label can get
 someone's withdrawal frozen. Heuristic leads — clusters, off-ramps, Tornado Cash
 pairings — are not labels at all: each names its method and confidence, and none
-is evidence on its own. A domain on MetaMask's phishing list is about a website,
-not about any wallet. A hack incident is context too: it names what its sources
-state about a theft and labels no address.
+is evidence on its own. A domain on MetaMask's or ScamSniffer's phishing list is about a website,
+not about any wallet. A hack incident is context too, except that an address a
+law-enforcement or court document lists for it is labelled from that document
+(dataset `hacks-le`).
 
 **If a label is wrong**, open a
 [Wrong label issue](../../issues/new?template=wrong-label.yml) with the address,

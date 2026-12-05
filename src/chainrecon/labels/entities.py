@@ -14,7 +14,7 @@ import re
 from typing import Dict, Iterator, List, Optional, Tuple
 
 from chainrecon import addresses, chains
-from chainrecon.labels import bulk, labels
+from chainrecon.labels import bulk, icij, labels
 
 LIMIT_DEFAULT, LIMIT_MAX = 50, 1000
 CANDIDATES_MAX = 20
@@ -71,8 +71,8 @@ def _original(key: str) -> str:
         except (OSError, ValueError):
             raw = {}
         for k, v in raw.items():
-            if isinstance(v, dict) and v.get("chain") == "ton":
-                k = addresses.ton_friendly(k) or k
+            if isinstance(v, dict) and v.get("chain") in ("ton", "xrp"):
+                k = addresses.canonical(k, v["chain"])
             _ORIGINAL[k.lower()] = k
     return _ORIGINAL.get(key, key)
 
@@ -227,5 +227,7 @@ def describe(query: str, chain: Optional[str] = None, limit: int = LIMIT_DEFAULT
                 r"^https?://", s.get("sourceUrl") or "", re.I) else "")
                 for s in rec.get("sanctions") or []],
             "lastmod": rec.get("lastmod") or "", "dataset": rec.get("dataset") or "",
+            # add-icij-offshore-leaks: same-name ICIJ nodes, leads only; null if never imported
+            "offshoreLeaks": icij.leads([rec["id"]] + list(rec.get("same_as") or [])),
             "counts": counts, "addresses": listed, "shown": len(listed),
             "total": counts["total"], "capped": counts["total"] > len(listed)}

@@ -22,6 +22,8 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
 
   heuristics.py — marks inferred links (never labels)
   coinjoin.py — recognises Bitcoin CoinJoin rounds (heuristic: coinjoin)
+  patterns.py — flow patterns over transfer rows: fan-out, fan-in, gather-scatter,
+                scatter-gather, cycle, bipartite, stack (heuristic: the pattern's name)
   cluster.py — transitive common-input clusters on UTXO chains, stored in
                transfers.sqlite and grown across runs (heuristic: common-input)
   mixers.py — custodial mixers (Blender.io, Sinbad, ChipMixer, Bitcoin Fog): the
@@ -36,7 +38,8 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
              validate, cited addresses (the record's blocks, known.json `incident`)
              and name links from imported hack labels, read per call; incidents
              in `hacks list/show`, `labels why`, cases and reference cases
-             (context only: no label, no risk)
+             (context only) and `le_rows()`: law-enforcement and court
+             address blocks as built-in `hacks-le` rows (label and risk)
   deadend.py — recognises Lightning channels and Monero swap locks on Bitcoin
                (heuristics: lightning-channel, xmr-atomic-swap)
   untrusted.py  — per-format escaping of text ChainRecon did not write
@@ -77,6 +80,47 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
   graph}`; format-1 files without `fanout` and expand steps still open); *Open* reads it
   in the browser with no request, checks its shape and caps and refuses it whole
   otherwise, and draws its text through `esc`/`safeUrl` like chain data.
+- **Axelar legs on the page** (`add-axelar-step-trace`). `steptrace.annotate` gives a
+  row with an Axelar counterparty `axelar` = `axelar.row_info(chain, address, tx)`
+  (`state` found/none/unread, leg and Axelarscan lines, `follow` entries
+  `{chain, address, direction, source}`), from `axelar_links` / `axelarscan_messages`
+  only. `GET /api/axelar?address&chain&tx` (xrp/xrplevm; 400 before any read unless
+  the hash is in `store.load` of the address with an Axelar counterparty) runs
+  `row_info(lookup=True)`: `leg_for` (one read) and `scan` (≤3 Axelarscan requests),
+  stored as in the CLI. `axelar.edge_lines` is the CLI edge's groups as data;
+  `trace._axelar_lines` prints it and `build_graph` puts `axelar: [{lines, follow}]`
+  on edges inside `axelar.stored_only()` (no read, unread legs named), so `/api/trace`
+  stays fast. `before_request` resets the `axelar` and `thorchain` caps per API
+  request. Continue links are `/?address&chain&direction&mode=step` (filled in, not
+  started); saved investigation files drop `axelar`.
+- **Overview flows and direct exposure** (`add-panel-overview-flows`). `exposure.flows`
+  puts `flows` in `/api/profile` (in/out count, total, USD; rows judged by
+  `steptrace.classify`: fakes, lookalikes, self-transfers and CoinJoin left out, dust
+  kept and counted; tokens from `store.load(contract="*")` only, priced by
+  `prices.token_prices(asking=False)` — stablecoins and cached prices, no request).
+  `GET /api/exposure?address&chain` (address checked first; the same `chains.transfers`
+  rows) returns `exposure.group`: per direction, groups by `exposure.CATEGORIES`
+  (sanctioned → scam → mixer → exchange → bridge → mining → service → unknown → none)
+  with value, USD, transfers, counterparties and the top 10; on UTXO chains an
+  unlabelled counterparty takes the category of its stored common-input cluster's
+  mixer or closest labelled member (`via: "cluster"`, store only). The page draws the
+  ring in SVG by hand (`ringSvg`), every text through `esc`. The side panel's width
+  (300 px – 60% of the window) is kept in `localStorage` as `chainrecon.sideWidth`.
+- **Indirect exposure** (`add-indirect-exposure`). `exposure.indirect` starts from the
+  address's rows judged `unknown` (one start per counterparty and direction, earliest
+  time for sent, latest for received) and walks a max-heap by share: each
+  intermediary's history comes from `exposure.read_history` (`chains.transfers`, store
+  first; offline and not stored → `Offline`, which spends no read), its window is its
+  outgoing rows at/after (sent) or incoming rows at/before (received) the time, and the
+  share is spread pro rata by native value (more in than seen → `not_seen`). Rows are
+  judged by `_row_judge` (labels, stored clusters, coinbase → mining, IBC → bridge,
+  CoinJoin → mixer); `unknown` is queued again with the path extended. Stops: `hops`,
+  `small` (< `SMALL` of the base), `loop`, `reads` (`CHAINRECON_EXPOSURE_READS`, default
+  25), `busy` (≥ `BUSY` rows or a cut read), `error`. Per reached counterparty, shares
+  are summed per path and the path with the largest total is returned with `paths`.
+  `exposure.answer` builds what `/api/exposure` (`indirect=1&hops=1–3`, hops checked
+  before any read) and `chainrecon exposure --json` return; the page draws the inner
+  ring with `ringInner` under the Unlabelled segment.
 - **Summary nodes and case graphs** (`add-graph-summaries`, phase-4 item 4.7). The page
   decides summaries each time it draws the journal (`journalGraph`/`drawnSet`;
   `steptrace.drawn` is the same rule in Python): per step, direction and symbol, the
@@ -122,8 +166,12 @@ picks an exact-match label (design.md decision 2):
 1. `labels/known.json` — curated, shipped, each entry with `source` and `source_kind`.
    An entry marked `"disputed"` is shown as "… (disputed)" with type `unknown`, so
    it carries no risk until reviewed.
-2. Imported official lists (`source_kind` `official-list`, e.g. OFAC via 0xB10C).
-3. Self-published addresses: imported, then OKX proof-of-reserves.
+2. Imported official lists (`source_kind` `official-list`, e.g. OFAC via 0xB10C),
+   and the built-in `hacks-le` rows (law-enforcement address blocks of
+   `hacks.json`, after the FBI Lazarus list in `LIST_ORDER`).
+3. Self-published addresses: imported, then OKX proof-of-reserves (`bulk.OKX_NETWORKS`
+   maps each OKX network name one by one, e.g. `ETH_LINEA`, `DOGE`, `LTC`; rows on other
+   networks are counted in the import summary, never named).
 4. Other imported attribution by strength (3 strong … 1 weak), ties by dataset name.
 
 `labels.lookup()` then falls back to partial matches (`partial.json`) and explorer
@@ -144,7 +192,7 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   "listed by OFAC per …; not on the current list" (`bulk.sanctions_notes`).
 - **Heuristics.** `heuristics.py` names the inference methods (off-ramp forwarding,
   bridge timing, first funder, gas funding, common input, coinjoin, lightning-channel,
-  xmr-atomic-swap). Results of `offramp`,
+  xmr-atomic-swap, and the seven flow patterns). Results of `offramp`,
   `funder`, `gascluster` and `bridges` carry `kind = "heuristic"` and `method`; they
   are worded "probably" / "likely" and never written to the label database.
 - **Local hide list.** `labels hide` writes `hidden_labels.json`; hidden imported
@@ -197,12 +245,224 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   lists and breaks ties for the shown row. Licence CC BY-NC 4.0, cited per publisher
   in the provenance note.
 
+- **ICIJ Offshore Leaks name matches** (`add-icij-offshore-leaks`, phase-4 item
+  4.23). `labels/icij.py`. `update-labels --icij` downloads ICIJ's CSV archive
+  (offshoreleaks-data.icij.org, ~73 MB, conditional GET with the stored
+  `Last-Modified`; 200 MB cap; checked for the four node files and their columns,
+  1 GB per member) into `~/.chainrecon/icij/full-oldb.zip`. The names of every
+  entity (GraphSense, curated, OpenSanctions; name and aliases, not hosts) are
+  compared with the names of ICIJ entities, others, intermediaries and officers,
+  streamed row by row: exact equality after normalising case, accents, punctuation
+  and trailing legal forms; generic words and forms under 4 characters never match;
+  `Person` records only against officers and intermediaries, two words at least,
+  "LAST, FIRST" also read as "FIRST LAST". Postal addresses and relationships are
+  never read. Only matches are stored (`offshore_leaks`, at most 100 per entity in
+  archive order; full counts in `offshore_leaks_counts`; dataset row
+  `icij-offshore-leaks` with the build date as version). Every `update-labels`
+  re-matches from the stored archive without network (about 8 s), so matches follow
+  the current entities. `--icij --drop` deletes archive and matches. Shown only in
+  `labels entity` / `GET /api/entity` (`offshoreLeaks`, 20 matches, node page built
+  from the numeric id) and as a count in `labels why`; a match never gives a label,
+  type or risk. Licence ODbL (database) and CC BY-SA (contents), ICIJ cited.
+
+- **BitcoinHeist ransomware addresses** (`add-bitcoinheist-and-mining-pools`,
+  phase-4 item 4.10). `labels/bitcoinheist.py`. `update-labels --bitcoinheist`
+  downloads UCI dataset 526 (archive.ics.uci.edu, 116 MB zip; 300 MB cap, same-host
+  redirects; checked for `BitcoinHeistData.csv`, its header and 1 GB uncompressed)
+  to `~/.chainrecon/bitcoinheist.zip.part`, streams it keeping only rows whose
+  `label` is a ransomware family, and deletes the file. One weak label per address
+  in dataset `bitcoinheist` (`Ransomware: <Family>`, the Montreal, Princeton or
+  Padua study as upstream, last date seen as `lastmod`; at most 100,000 addresses,
+  20,849 on 2026-11-29). The data is frozen and UCI sends no `Last-Modified` or
+  `ETag`, so it is not in `SOURCES`: a plain `update-labels` neither downloads nor
+  replaces it; `--bitcoinheist --drop` removes it. Risk comes from the `ransomware`
+  category rule. Licence CC BY 4.0.
+
+- **Mining pools and block rewards** (`add-bitcoinheist-and-mining-pools`, 4.10).
+  mempool's `pools-v2.json` (raw.githubusercontent.com, 36 KB, MIT) is a `SOURCES`
+  entry: pool payout addresses become weak `miner` labels (dataset
+  `mempool-mining-pools`; an address under two pools gets none) and the pools'
+  names, links, coinbase tags and addresses go to `mining_pools`, replaced with the
+  dataset. `fetchers/bitcoin.transfers` turns a coinbase transaction paying the
+  address into one row `from` `coinbase`, `kind` `coinbase`, with `pool`: the pool
+  whose tag occurs in the coinbase script (literal, case-insensitive; tags are never
+  compiled as patterns), else the pool whose payout address it pays, else empty.
+  `transfers.pool` stores it (store v19 re-reads Bitcoin histories).
+  `add-utxo-block-rewards`: the same row on ltc, doge and bch; `_bc_in` marks
+  BlockCypher's coinbase input (`output_index` -1) as `is_coinbase`, and
+  `coinbase_pool(tx, pools, chain)` matches payout addresses on Bitcoin only (the
+  list's addresses are Bitcoin's). Store v22 re-reads ltc, bch and doge histories.
+  `heuristics.is_payment` (not `coinjoin`, not `coinbase`) keeps block rewards out
+  of every counterparty view; `funder.funding_chain` ends at a block reward
+  ("newly mined coins"); `verify` counts them as received.
+- Inputs and outputs without an address (spec script-outputs): `_in_pairs` /
+  `_out_pairs` yield `script:<type>` (`p2pk`, `multisig`, `op_return`, `nonstandard`)
+  for a valued entry with no address. The type comes from Esplora's `scriptpubkey_type`,
+  from Haskoin's `pkscript` (`_script_type`) or from BlockCypher's `script_type`
+  (BlockCypher names a P2PK key by its derived address, which is kept). `transfers()`
+  takes shares and the fee over every input and output, and its rows to or from a
+  sentinel carry `kind` `script` and `script_type` (`heuristics.NOT_PAYMENTS`).
+  Clusters and pool matching pass `scripts=False`. The store keeps no extra column:
+  the type is read back from the party. Store v21 re-reads btc, ltc, bch and doge
+  histories.
+
+- **Free-tier EVM chains** (`add-free-evm-chains`, phase-4 item 4.9). Linea
+  59144, Mantle 5000, Sonic 146, Unichain 130, Celo 42220 in `config.CHAINS`;
+  `addresses.validate` and `hacks.ADDRESS_CHAINS` take EVM names from there, and
+  a selftest fails when an EVM chain lacks a symbol, explorer, dust level or
+  price id. Etherscan's "Community Free API Limit reached. Resets …" is an
+  `EtherscanError` naming the chain and the reset (or, when that time has
+  passed, "spent again since its reset"), never retried or cached
+  (`config.SHARED_QUOTA_CHAINS` only labels `chains`). On Celo
+  (`chains.NATIVE_TOKEN`) native history is txlist + txlistinternal + tokentx of
+  the CELO contract, a token row kept only when no native row has the same hash,
+  sender, receiver and amount; the all-token history leaves the contract out.
+  Polygon joins `NATIVE_TOKEN` with the POL system contract 0x…1010
+  (`fix-native-token-double-row`): its token rows are `transfer()` calls on the
+  contract, which txlist and txlistinternal show as two halves through it;
+  `_add_native_token` drops a normal or internal row of the same hash and amount
+  that goes sender → contract or contract → receiver and keeps the token row.
+  `chains.COIN_CONTRACT` (every `NATIVE_TOKEN` entry plus Abstract's L2BaseToken
+  0x…800a) is what the all-token history leaves out, read or stored
+  (`_without_coin`); Abstract is not read as native through the token list (its
+  events only repeat native moves plus bootloader fee refunds, and the list times
+  out on busy addresses).
+  Unbounded Etherscan lists ask up to block 9,999,999,999 (`etherscan.OPEN_END`):
+  the old 99,999,999 hid every Mantle row past block 100M.
+
+- **Avalanche C-Chain** (`add-avalanche-chain`, 4.9). Etherscan V2 serves 43114
+  on paid plans only, so `config.KEYLESS_EVM_APIS` (was `ROUTESCAN_CHAINS`) sends
+  `avalanche` to Routescan's keyless Etherscan-compatible API: `etherscan._call` hands
+  it to `_keyless` (same params, no `chainid`, no key, a 0.5 s clock per host URL,
+  same `{chain}:` cache key). Everything above `_call` (paging, 10,000-row window, stores, logs) is
+  shared. 429 is retried honouring `Retry-After`; an answer naming a daily limit
+  is raised at once and never cached. Dust 0.5 AVAX; `spam._NATIVE` calls a
+  token named AVAX a counterfeit. Binance PoR code AVAXC maps here (35 of 35
+  listed addresses have C-Chain history, 2026-12-01); eth-labels 43114, OKX
+  AVAXC, wallet-attribution `avalanche`. Gnosis (100) has no keyless source
+  (gnosis.blockscout.com now redirects to gnosisscan.io) and waits for
+  `add-blockscout-fallback`.
+
+- **XRPL EVM** (`add-xrpl-evm-axelar`). Chainid 1440000 is on neither Etherscan V2
+  nor Routescan; `config.KEYLESS_EVM_APIS["xrplevm"]` sends it to the chain's own
+  Blockscout explorer (`explorer.xrplevm.org/api`, Etherscan params, no key, 0.25 s
+  apart, ~300 calls/min per IP). 429 waits `Retry-After` or Blockscout's
+  `x-ratelimit-reset` (ms, ≤ 60 s); Blockscout status `"2"` (internal transactions
+  not indexed yet) is an error, never cached; a daily-limit text counts only for a
+  host with a `daily` allowance. Blockscout has no `proxy` module, so
+  `etherscan.get_tx` uses `transaction gettxinfo` there (`blockscout: True`) and
+  `proxy eth_getTransactionByHash` elsewhere, cached 30 days. The explorer's balance
+  misses moves on the chain's Cosmos side (IBC, bank sends), so `get_balance` asks
+  `balance_rpc` (rpc.xrplevm.org `eth_getBalance`, not cached).
+
+- **XRPL EVM's Cosmos side** (`add-xrpl-evm-cosmos-side`). `fetchers/cosmos.py` asks
+  `KEYLESS_EVM_APIS["xrplevm"]["cosmos"]["rest"]` (cosmos-api.xrplevm.org, chain-registry
+  REST, keyless, 0.5 s apart through `http.request_json`) for
+  `/cosmos/tx/v1beta1/txs?query=message.sender='ethm1…'` and `transfer.recipient=…`
+  (`limit=100`, `page`, `ORDER_BY_DESC`, to `total`, stop at a stored hash, 10 pages a
+  query), channel client states, transfer channels and denom traces (HTTP cache 30
+  days); errors name the host and are not cached. `ibc.parse` turns one transaction
+  into rows for one account by its events (grouped by `msg_index`): the ante
+  `transfer` to the fee collector (SHA-256("fee_collector")[:20]) is a `kind fee`
+  row; `ibc_transfer` + `send_packet` an IBC out row to the event's receiver;
+  `fungible_token_packet` on `recv_packet` an IBC in row (denom coming home is
+  unescrowed, else `ibc/` + SHA-256 of its path); `timeout_packet` /
+  `acknowledge_packet` with a `transfer` from the escrow (SHA-256("ics20-1\0transfer/
+  channel-N")[:20]) a refund; any other `transfer` touching the account a plain row
+  (bank sends). Transactions made only of messages whose type ends in
+  `.MsgEthereumTx` (also the older `/ethermint.evm.v1.`) are skipped; in staking,
+  distribution and gov messages each `transfer` with the account in a money denom
+  (native or `ibc/`, never `poa`) is a row of kind `reward` / `stake` /
+  `gov-deposit` by the module account on the other end (`ibc.MODULE_KINDS`, labelled
+  as services; kinds in `heuristics.NOT_PAYMENTS`); native undelegations (`unbond`)
+  and gov deposits are `pending` (payout without a transaction)
+  (`add-xrpl-evm-staking-rows`). Rows carry the Cosmos hash (64 hex, no 0x);
+  the IBC details (`ibc`: dir, channel, dst_channel, sequence, chain_id) live in the
+  stored transaction. `chains._evm_native` adds the native rows, `_evm_token("*")`
+  the IBC denom rows (unpriced: `prices.token_prices` never asks for `ibc/…`).
+  `ibc.status` / `status_note` say how the last read went (read, cut, failed,
+  offline) and the pending count and amount; `verify` keeps the `ethm1…` note only
+  when the read was not complete, the block read was cut or failed, or pending moves
+  are left unread (`open_pending`). `trace._ibc_lines` groups legs per
+  (direction, chain id, channel, token) with fees and stops there (link findings,
+  protocol `ibc`, method `ibc-event`, no follow command); `steptrace.annotate` gives
+  IBC and fee rows no counterparty. Escrow labels come from the shipped
+  `ibc.CHANNELS` (13 channels, chain ids read 2026-12-03); `addresses.label_key`
+  turns an `ethm1…` spelling into 0x.
+  Native XRP is also the token 0xEeee…EEeE (`chains.NATIVE_TOKEN`), whose rows appear
+  only for bank mints and burns; `axelar.mark_coin_rows` shows a mint inside ITS
+  `execute` from ITS and a burn of bridged XRP to ITS (by a send to ITS in the same
+  transaction, else one read), others stay from 0x0 with note "minted by the chain".
+  Dust 3 XRP; CoinGecko `ripple`, DefiLlama `xrplevm`.
+
+- **More free-tier EVM chains** (`add-more-free-evm-chains`, 4.9). Abstract 2741,
+  Berachain 80094, World Chain 480 (`worldchain`), Sei 1329, HyperEVM 999,
+  Monad 143, Plasma 9745, Stable 988 (`stable`, gas coin USDT0). Only the EVM
+  side is read. Stable joins `chains.NATIVE_TOKEN`; `NATIVE_TOKEN_DECIMALS`
+  compares a native move with its token event at the token's precision, cut
+  down (Stable 6, Celo 18), since Stable's native values carry 18 decimals and
+  the events 6. Binance PoR codes SEIEVM, BERA, WLD, PLASMA, STABLE, HYPE map to
+  these chains (every listed address has EVM history there, checked
+  2026-11-30).
+
+- **Bitcoin Cash** (`add-bch-chain`, 4.9). `bitcoin.NETWORKS["bch"]` is a third
+  `api` kind, `haskoin`: `stats` reads `/address/{a}/balance` (sent = received −
+  confirmed − unconfirmed), `raw_txs` reads `/address/{a}/transactions/full` with
+  `limit` 100 and growing `offset`, stopping at a short page, the depth asked, or
+  Haskoin's offset limit 50,000 (a warning says the history was cut).
+  `_from_haskoin` turns a transaction into Esplora's shape (coinbase input marked,
+  OP_RETURN data kept as `scriptpubkey_asm` for THORChain memos, unconfirmed time 0),
+  so `transfers`, `change`, `co_inputs`, dead ends and the trace are shared code.
+  A 5xx answer says Haskoin's public server (its test bench) may be restarting and
+  the address is not empty. Addresses: `addresses.bch_cashaddr` (CashAddr codec,
+  legacy base58 → CashAddr) gives one lowercase prefixed spelling; `chains.norm_addr`,
+  `bitcoin.norm`, the CLI (a wrapper on every command taking `address` and `chain`)
+  and the web (`webapp.canon` before each `validate`) apply it, as do `canonical` and
+  `label_key` for labels. `render.shorten` drops the prefix in shortened forms.
+  Clusters: 25 reads, confidence by the Bitcoin rule; CoinJoins: `cashfusion` and
+  `equal-output` (see CoinJoin below). THORChain: `BCH` in its chain map and `UTXO_MEMO_CHAINS`;
+  Midgard's unprefixed BCH addresses become CashAddr in `_leg`. Labels: OFAC ticker
+  BCH, TagPack/OpenSanctions currency BCH, OKX network BCH, wallet-attribution
+  `bitcoin-cash`, Binance PoR BCH (42 of 42 with history, 2026-12-01); `bch` is last
+  in the any-chain fallbacks, so a legacy 1… without a currency stays Bitcoin.
+  Dust 0.01 BCH; CoinGecko `bitcoin-cash`. CashTokens are not read.
+
+- **XRP Ledger** (`add-xrp-chain`, phase-4 item 4.9). `fetchers/xrpl.py` reads
+  `account_info`, `account_lines`, `account_tx` (marker paging), `server_info`
+  (reserve) over JSON-RPC from xrplcluster.com, or `CHAINRECON_XRPL_URL` (an
+  endpoint variable, redacted in errors). xrplcluster.com meters "units" (2,000 per
+  10 s, 10,000 per minute, 500,000 per hour; `account_tx` about 7 per transaction,
+  measured 2026-11-29), so there a page is 200 transactions and pages start 9 s
+  apart; a spent quota (`tooBusy`, "retry in ~N ms") is waited out up to 90 s,
+  twice, and error answers are never cached (cache keys `xrpl-result:…`). Rows are
+  built per account from the metadata: what arrived is `delivered_amount`; what a
+  sender lost is its own balance change minus the fee; `Payment`, `AccountDelete`,
+  `CheckCash`, `EscrowFinish`, `PaymentChannelClaim` make transfers, DEX/AMM
+  balance changes make `kind` `dex` rows against `xrpl-dex` (not payments:
+  `heuristics.NOT_PAYMENTS`). Issued tokens are `<issuer>.<currency>` (the issuer
+  is the side of the trust line that owes). Rows carry `dest_tag`, `source_tag`,
+  `partial`, `delivered`, `memo` (store v20) and, for a THORChain memo, `thorchain`
+  (`thorchain.MEMO_CHAINS`). `chains.shared_deposit` reads `requireDestinationTag`
+  (cached; offline from the cache): such an account stops the trace and the graph,
+  and tagged payments into it are listed like TON memos (`exchange_deposits`,
+  `memo` "tag N", `dest_tag`, findings' `dest_tags`). `funder` asks the oldest
+  transaction (`forward`, one row) and names the account that created the
+  AccountRoot; `verify` sums the metadata's XRP changes against the validated
+  balance (`consistent` at best) and reports the reserve. Labels keep one spelling
+  per account (`addresses.canonical`, `label_key`: an X-address is its classic
+  address).
+
 - **Phishing domains** (`add-phishing-domains`, phase-4 item 4.21). Websites, not
   addresses. `labels/domains.py`; `update-labels` downloads MetaMask's
   `eth-phishing-detect` `src/config.json` (raw.githubusercontent.com, about 3.6 MB,
-  licence DBAD 1.2, never shipped) into `phishing_domains` (source, list `block` |
-  `path` | `allow` | `fuzzy`, domain) and `phishing_sources` (date, count, version,
-  tolerance) of `bulk_labels.sqlite`. It is not a `datasets` row: everything reading
+  licence DBAD 1.2, never shipped) and, since `add-scamsniffer-domains`, ScamSniffer's
+  `blacklist/domains.json` (same host, about 9 MB, licence GPL-3.0, 7-day delay,
+  blocked hosts only) into `phishing_domains` (source, list `block` | `path` |
+  `allow` | `fuzzy`, domain) and `phishing_sources` (one row per source: date, count,
+  version, tolerance) of `bulk_labels.sqlite`; `domains.SOURCES` / `ORDER` describe
+  them. Each source is replaced in its own transaction; one failing never touches
+  the other. A ScamSniffer download that is not a JSON array, has fewer than 100,000
+  entries or fewer than 90 % hosts keeps its previous copy. It is not a `datasets` row: everything reading
   `datasets` means address lists. A download that fails, is over 50 MB, is not version
   2, has a tolerance outside 0–3 or fewer than 10,000 blocked entries keeps the
   previous copy. `domains.check()` answers offline by MetaMask's rules
@@ -211,12 +471,19 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   matched on `host/path` prefixes), then look-alike (the host without its TLD and a
   leading `www.` within the list's tolerance of a fuzzy target without its TLD,
   distance 0 included). A host spelt with look-alike letters (`spam.plain`) is also
-  checked in Latin letters; an allowlisted site so spelt is a look-alike. Used by
+  checked in Latin letters; an allowlisted site so spelt is a look-alike. Across
+  sources: every list that blocks the host is named (`listed_by`); MetaMask's
+  allowlist overrules only MetaMask's blocklist, so a host it allowlists that
+  ScamSniffer lists is `disputed` (never token junk, ranked after look-alikes in a
+  case). Used by
   `domain check` (≤ 1,000 inputs), `spam.verdict` (a token name's link gets the
   verdict; a blocked domain whose TLD `spam._URL` misses makes the token junk) and
   case files (`domains.case_domains`: notes and address notes, ≤ 200 domains,
-  "Domains in notes" in `case show`, HTML, PDF and JSON `domains`). Lists are loaded
-  into sets once per process (0.07 s). A verdict never touches a label, a risk score
+  "Domains in notes" in `case show`, HTML, PDF and JSON `domains`). Blocklists stay
+  in SQLite and are looked up by primary key (`source, list, domain`) on one
+  connection held per process, about 13 µs per lookup; allow, fuzzy and path entries
+  (about 2,000) are loaded into sets once. Both lists add about 23 MB to the
+  database (owner's, 2026-11-27: 120,762 + 363,131 blocked entries). A verdict never touches a label, a risk score
   or `labels why`; no domain is sent anywhere.
 
 - **Hack incidents** (`add-hacks-catalogue`, phase-4 item 4.15). `labels/hacks.json`
@@ -238,11 +505,42 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   `incident` line of `labels why` (`audit.evidence` `incidents`), "Incidents touched"
   in `case show` / `case export` (`hacks.touched` over the case's addresses and its
   step graphs' drawn and summarised addresses) and the reference cases' `incident`.
-  An incident never adds a label, changes a type or a risk score. No hacks list is
+  Name links, `known.json` citations and victim/vendor blocks never add a label,
+  change a type or a risk score. **Law-enforcement citations** (`add-incident-address-labels`):
+  a block whose `source` is one of the record's `law-enforcement`/`court` sources
+  (and not `"labels": false`) gives each address a built-in row of dataset
+  `hacks-le` (`hacks.le_rows`, built once, never written to `bulk_labels.sqlite`),
+  appended by `bulk.imported_rows` (hide list applies, works without a labels
+  database): type `scam`, category `hack`, official tier, name "<incident> hack
+  (<date>) — <role up to ;>", the page as source. `risk.official_entries` gives a
+  non-hidden row `hack` and, when a law-enforcement source attributes the incident
+  to DPRK, `dprk`, whatever label is shown. No hacks list is
   downloaded: DefiLlama's terms (24 June 2025) allow personal non-commercial use
   only and forbid automated access and republishing, its rows cite no sources and
   no addresses; SlowMist Hacked has no API and states no terms.
 
+- **Flow patterns.** `patterns.detect(rows, centres, graph, is_service)` is pure: payment
+  rows (no `kind`, no `noise`, a timestamp, a positive value), grouped by symbol.
+  Fans: a sliding 24 h window per address with at least 5 distinct counterparties, the
+  densest reported; a fan-in followed within 24 h by a fan-out of at least half its
+  value is one `gather-scatter`. With `graph=True`: `scatter-gather` (3 recipients of v
+  pay one u within 24 h) and time-respecting `cycle` (2–6 addresses, 7 days, a DFS
+  bounded at 200,000 steps, then `cut`), `bipartite` (per symbol, each 24 h window's
+  (2,2)-core with sender and recipient as separate vertices, components of at least
+  3 × 3, addresses on both sides dropped; services removed before pruning) and
+  `stack` (two blocks sharing at least 3 middle addresses, the second within 24 h and
+  moving at least half the value; replaces the two blocks and the scatter-gathers
+  inside it); the block search shares the step budget. `is_service` (label type exchange, mixer,
+  bridge, dex, service; THORChain router; Chainflip vault; mixer cluster) keeps
+  services out of every pattern, counted. Callers: `profile`/`investigate`/`/api/profile`
+  (`of_address` over the history read, noise marked by `steptrace.classify`); `trace`
+  and `build_graph` run inside `chains.recording()`, a context variable through which
+  `chains.flows` hands back the rows it read, so `of_graph` uses no extra read —
+  fans for expanded addresses, graph shapes for rows between drawn nodes; tree block,
+  findings (`type` `pattern`, risk 0), graph `patterns` and node `patterns`;
+  `casefile.graph_patterns` for stored step graphs (`case patterns`, `case export`).
+  Exports add `patterns` (GraphML/GEXF) and `from_patterns`/`to_patterns` (CSV, last).
+  The web page keeps them out of saved investigation files.
 - **CoinJoin on Bitcoin.** `coinjoin.detect(tx)` applies the published Dumplings
   rules (Whirlpool, Wasabi 1.x, Wasabi 2.x: confidence `high`; generic
   equal-output / JoinMarket-like: `medium`) to every Bitcoin transaction
@@ -260,6 +558,54 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   rounds and `cli cluster` says how many. No label, no risk, coordinators included.
   Fixtures: `tools/fixtures/coinjoin/` (real rounds and listed false positives,
   Esplora shape), refreshed by hand with `tools/refresh_coinjoin_fixtures.py`.
+- **CoinJoin on Bitcoin Cash** (add-cashfusion-detection). `detect(tx, chain)`:
+  on `bch` first `cashfusion` — at least two inputs and an output of value 0 whose
+  script is exactly 39 bytes `6a 04 46555a00 20 <32 bytes>` (Electron Cash's
+  `FUSE_ID` and session hash; MIT, format only, `licenses-third-party/electron-cash/`),
+  confidence `high`, no denomination — then `equal-output`. Wasabi and Whirlpool are
+  `btc` only; `ltc`/`doge` return None. `_from_haskoin` keeps an OP_RETURN's
+  `pkscript` as `scriptpubkey`, since the data alone loses the push lengths.
+  `transfers`, `co_inputs`, `cluster` and `trace.coinjoin_steps` run on bch as on
+  btc; `cluster._confidence` and the cluster note treat bch like btc. Store v24
+  re-reads bch rows and drops bch common-input clusters (not seeded ones). Fixture:
+  `tools/fixtures/cashfusion/` (raw Haskoin). Store v25 adds `axelar_links (chain,
+  tx_hash, address, kind, payload, fetched_at)` `WITHOUT ROWID` — one decoded Axelar
+  leg per transaction and traced address as JSON (≤ 4 KB), kind `none` for a
+  transaction that is no Axelar transfer; nothing is read again (`add-xrpl-evm-axelar`).
+  Store v26 adds `cosmos_txs (chain, address, tx_hash, height, payload, fetched_at)`
+  `WITHOUT ROWID` — the parsed rows of one Cosmos transaction for one account (JSON,
+  ≤ 20 KB) — and `cosmos_reads (chain, address, state, detail, fetched_at)`; it drops
+  the `fetched` records of `xrplevm` so the next read takes the Cosmos side in
+  (`add-xrpl-evm-cosmos-side`). Store v27 deletes the `xrplevm` rows of
+  `cosmos_txs`, `cosmos_reads`, the Cosmos-side `transfers` (hash without `0x`) and
+  `fetched`, so the Cosmos side is read again with reward rows
+  (`add-xrpl-evm-staking-rows`). Store v28 adds `cosmos_blocks (chain, address,
+  height, payload, fetched_at)` and `cosmos_block_reads (chain, address, state, detail,
+  fetched_at)` and drops the `fetched` records of `xrplevm`, so stored addresses get
+  their block read (`add-xrpl-evm-block-payouts`).
+  Store v29 adds `axelarscan_messages (chain, tx_hash, state, payload, fetched_at)`
+  `WITHOUT ROWID` — Axelarscan's record of one Axelar leg's transaction; nothing is
+  dropped (`add-axelarscan-legs`).
+
+- **XRPL EVM payouts without a transaction** (`add-xrpl-evm-block-payouts`).
+  `fetchers/cosmos.py` asks `KEYLESS_EVM_APIS["xrplevm"]["cosmos"]["rpc"]`
+  (cosmos-rpc.xrplevm.org, chain-registry RPC, keyless, 0.5 s apart) for
+  `block_search?query="transfer.recipient='ethm1…'"` and `transfer.sender=…`
+  (finalize events only, `order_by="desc"`, 100 a page, 5 pages) and
+  `block_results?height=H` (`finalize_block_events`; "height N is not available" is
+  `BlockUnavailable`, asked 3 times, then left unread). `ibc._read_blocks` searches in
+  full on every read and reads only heights not in `cosmos_blocks` (at most 100 per
+  address and command); `ibc.parse_block` turns each `transfer` touching the account
+  in a money denom into a row, kind by `MODULE_KINDS`, hash `block:<h>` (`#n` for a
+  repeat in the block). `ibc.status` carries `blocks` (read, cut, failed, offline);
+  `open_pending` hides the pending count once the blocks were read or partly read;
+  `chains.tx_url` and the page's `txUrl` link `block:` hashes to
+  explorer.xrplevm.org/block/H. Both hosts balance over nodes of different depth, so
+  every search (REST and RPC, `cosmos._paged`) probes its total with a one-entry page
+  up to 4 times until two totals differ, keeps the largest, and asks a page again
+  while it ends short; `account_txs` stops at a stored hash only when the stored
+  per-query total (`cosmos_reads.detail.totals`) plus the new entries reach today's
+  total, else it reads the query in full.
 
 - **Where a Bitcoin trail leaves the chain.** `bitcoin.transfers` (btc only, not
   Litecoin or Dogecoin) asks `bitcoin.dead_end(address, txs)` once per address and
@@ -318,13 +664,17 @@ and filters still read the type).
 
 | Chain | Fetcher | Host | Key |
 |---|---|---|---|
-| eth, bsc, polygon, arbitrum, optimism, base | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan |
+| avalanche | `etherscan.py` (`config.KEYLESS_EVM_APIS`) | api.routescan.io (`/v2/network/mainnet/evm/43114/etherscan/api`, Etherscan params without `chainid`) | none; 0.5 s apart, 10,000 calls/day per IP; no key is sent |
+| xrplevm | `etherscan.py` (`config.KEYLESS_EVM_APIS`) | explorer.xrplevm.org (`/api`, Blockscout, Etherscan params without `chainid`); balance from rpc.xrplevm.org (`eth_getBalance`); Cosmos side from cosmos-api.xrplevm.org (`cosmos.py`: tx search, IBC channels, denom traces); end-block payouts from cosmos-rpc.xrplevm.org (`cosmos.py`: `block_search`, `block_results`) | none; explorer 0.25 s apart, ~300 calls/min per IP; Cosmos REST and RPC 0.5 s apart each; no key is sent |
+| eth, bsc, polygon, arbitrum, optimism, base, linea, mantle, sonic, unichain, celo, abstract, berachain, worldchain, sei, hyperevm, monad, plasma, stable | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan; linea/celo share a daily free quota |
 | optimism without Etherscan's paid plan | `etherscan.py` (`_blockscout`) | api.blockscout.com (`chain_id=10`) with `BLOCKSCOUT_API_KEY`; else explorer.optimism.io | `BLOCKSCOUT_API_KEY`, optional; keyless ≈10 requests per 30 min |
 | btc, ltc | `bitcoin.py` (Esplora) | mempool.space, litecoinspace.org | none |
 | doge | `bitcoin.py` (BlockCypher) | api.blockcypher.com | none, ~100 calls/hour |
+| bch | `bitcoin.py` (Haskoin) | api.haskoin.com (`/bch`) or `CHAINRECON_HASKOIN_URL` | none; 0.25 s apart, no published rate (429 retried); 100 full transactions a call, offset ≤ 50,000 |
 | tron | `tron.py` | api.trongrid.io | `TRONGRID_API_KEY`, optional |
 | sol | `solana.py` | api.mainnet-beta.solana.com or `CHAINRECON_SOLANA_RPC` | none |
 | ton | `ton.py` | toncenter.com | `TONCENTER_API_KEY`, optional |
+| xrp | `xrpl.py` | xrplcluster.com or `CHAINRECON_XRPL_URL` (JSON-RPC, `api_version` 2) | none; 200 transactions a page 9 s apart on xrplcluster.com (its unit quota), 1,000 on an own server |
 
 Optimism goes to Blockscout when there is no `ETHERSCAN_API_KEY` or Etherscan answers
 that the chain needs a paid plan (then for the rest of the run, one stderr line);
@@ -333,10 +683,99 @@ any other Etherscan error does not switch. Blockscout answers are cached in
 are not yet indexed (status 2) is not cached and its read is not stored
 (add-blockscout-fallback). Base's Blockscout is paid-only and BNB Chain has none.
 
-Other hosts: api.coingecko.com (prices), tonapi.io and apilist.tronscanapi.com
+Other hosts: api.coingecko.com (native coin prices, keyless, 2.5 s apart; only the
+coin id is sent) and coins.llama.fi (DefiLlama token prices, keyless, 1.0 s apart,
+`{chain}:{contract}` up to 100 per request, at most 2,000 tokens per command; never the
+address), both through `fetchers/http.py` with one `cache.sqlite` entry per coin for an
+hour and no further request to a service after it failed in the same command; tonapi.io and apilist.tronscanapi.com
 (explorer tags; Tronscan only with `TRONSCAN_API_KEY`), ethereum-rpc.publicnode.com
 or `CHAINRECON_ETH_RPC` (stablecoin freeze checks), api.telegram.org
 (`watch run --telegram` only).
+
+THORChain's Midgard (`fetchers/midgard.py`, spec thorchain-swaps): `gateway.liquify.com`
+under `/chain/thorchain_midgard/v2` by default, or `CHAINRECON_MIDGARD_URL` (an
+endpoint variable, redacted in errors); keyless, 0.5 s apart. During `trace`, `report`,
+`investigate` and `crosschain` it receives only the hashes of transactions the chain data
+shows as THORChain deposits or payouts (`actions?txid=`), at most 25 per command
+(`--max-swaps`, up to 200), and no further request after a failure in the same command.
+`chainrecon thorchain ADDRESS` sends that address (`actions?address=`, 50 per page, 4
+pages by default, `--pages` up to 20, an hour in `cache.sqlite`). Recognition needs no
+request: EVM rows to or from a router in `labels/thorchain_routers.json` (refreshed by the
+maintainer tool `tools/refresh_thorchain_routers.py`), and a THORChain memo marked when
+the history is read: OP_RETURN on btc, ltc, doge and bch, `Memos` on xrp, the note
+(`raw_data.data`) on tron and an `spl-memo` instruction on sol (add-thorchain-tron-solana).
+A Tron USDT call makes no TRX row, so its mark is noted by hash (`thorchain.note_mark`, the
+`thorchain_marks` table) and the TRC-20 row of that hash finds it. A USDT payout reaches the
+receiver only as a TRC-20 row: a row to or from a vault in `labels/thorchain_vaults.json`
+(maintainer tool `tools/refresh_thorchain_vaults.py`: THORNode asgard vaults plus signers of
+sampled payouts) is read once with TronGrid's `wallet/gettransactionbyid` (the hash only,
+within `--max-swaps`, not offline) and its mark — or `none` — stored. `midgard_txid` keeps a
+Solana signature as written (Midgard matches base58 case-sensitively); hex is upper-cased.
+Store v23 re-reads native tron and all sol rows (they had no memo).
+
+MAYAChain's Midgard (same module, spec mayachain-swaps): `midgard.mayachain.info/v2` by
+default (Cloudflare in front, no challenge; Liquify's gateway does not serve it), or
+`CHAINRECON_MAYA_MIDGARD_URL` (an endpoint variable); keyless, 0.5 s apart. It receives
+the hashes of rows to or from a MAYAChain router (eth, arbitrum, same router file), and a
+Bitcoin-like memo hash only after THORChain's Midgard answered that it has no record of
+it. A failure stops further requests to that host only. `chainrecon mayachain ADDRESS`
+sends that address, like `thorchain ADDRESS`. The maintainer tool reads
+`mayanode.mayachain.info` (`--protocol mayachain`); ChainRecon itself never does.
+
+Chainflip's status API (`fetchers/chainflip.py`, `chainflip.py`, spec chainflip-swaps):
+`chainflip-swap.chainflip.io` (`/v2/swaps/{id}`, the backend of Chainflip's SDK) by
+default, or `CHAINRECON_CHAINFLIP_URL` (an endpoint variable); keyless, behind Cloudflare
+with a strict unpublished limit, so requests are spaced `CHAINRECON_CHAINFLIP_PACE`
+seconds apart (default 4, at least 1), never retried, and none follows a failure or a
+429 in the same command. It receives only hashes of deposits recognised from chain data:
+rows to a Chainflip Vault (eth, arbitrum, bsc, tron) or to an address whose already-read
+history passes the funds on to a Vault, and Bitcoin vault swaps (OP_RETURN in output 1
+starting with version byte `0x01`, marked when the history is read). Never an address:
+`chainrecon chainflip` takes a deposit hash, swap id or channel id and refuses an address.
+Payouts (rows from a Vault) are never looked up — the API does not know payout hashes.
+Vaults are shipped in `labels/chainflip_vaults.json`, refreshed by the maintainer tool
+`tools/refresh_chainflip_vaults.py` (status API for one recent BTC payout, then
+mempool.space to walk the rotating Bitcoin vault back through each vault's first transaction; the shipped list reaches 2026-09-25, 19 epochs). Each epoch's
+vault-swap addresses (`btc-vault-swap`, 56 in the list) are found while a vault's history
+is paged: `bc1p` addresses spent in the same transaction as the vault at least twice (a swept
+deposit channel is spent with it once), with at least 20
+transactions, most of whose incoming transactions are vault swaps (`OP_RETURN` 0x01); `--recheck`
+does this for the listed vaults (`add-chainflip-vault-swap-addresses`). The tool asks mempool.space
+(or another Esplora host, `--esplora`) at most once per `--mempool-pace` seconds (default 1.5),
+waits 30, 60, 90… s after a 429, and keeps each paged address in
+`tools/.chainflip_vaults.partial*.json` (git-ignored) so `--resume` goes on after a failure.
+ChainRecon never contacts mempool.space for that at runtime beyond ordinary Bitcoin history reads.
+
+Axelarscan (`fetchers/axelarscan.py`, `add-axelarscan-legs`): one POST to
+api.axelarscan.io/gmp/searchGMP with `{"txHash": …}` or `{"messageId": …}` only
+(never an address), keyless, 0.5 s apart, not cached by `http`. `axelar.record_from`
+follows the hub hop (source → `executed` on `axelar` → the hub tx's message whose
+`parentMessageID` is the first; arrival → `parentMessageID` → `messageId`), at most 3
+requests a leg; `axelar.scan` stores the record in `axelarscan_messages` (arrived,
+failed for good; pending, notfound asked again after an hour), caps lookups at 50 per
+command apart from the chain-read cap, and keeps a failure unstored. `trace` adds the
+record as a line under each leg group and on the link finding (`lines`, `follow`,
+`axelarscan`); chain data stays the trace command when the two differ.
+
+Axelar (`axelar.py`, spec axelar-bridge) adds no other host. A transaction is read again
+only when the history shows it to or from an address in `labels/axelar.json`
+(Gateway, ITS, Gas Service per chain and the XRP Ledger multisig account
+rfmS3zqr…Yhw, built by the maintainer tool `tools/refresh_axelar.py` from Axelar's
+`axelar-contract-deployments` `mainnet.json`, MIT, pinned commit), or as an XRPL EVM
+XRP mint from 0x0: once, from the chain's own history host (`etherscan.get_tx`, or
+xrplcluster `tx` for an XRP Ledger history stored before this change — a history read
+hands Axelar entries to `axelar.note_xrpl`, which decodes and stores the memos at once),
+at most 50 per command (`axelar.reset` per command; the cap counts the mint reads too).
+`xrpl_leg` decodes memos (`interchain_transfer` → `out`, other types → `message`, a
+payment from Axelar's account → `payout` with `message_id`); `evm_leg` decodes ITS
+`interchainTransfer` (0xda081c73) as `out` and ITS `execute` (0x49160658) whose
+message is type 4 (from the hub) wrapping type 0 (transfer) to the traced address as
+`in`; any other ITS call is `call`. Amounts are coins for XRP's ITS token id, raw units
+otherwise. Axelar chain names (`axelarId`) map to ChainRecon chains by chainId; a
+receiver is followed only on a read chain and when valid there (32 bytes → base58 on
+Solana). `trace._axelar_lines` groups legs per receiver, adds `kind: link` findings
+(`axelar-memo`, `axelar-calldata`, `axelar-payload`; protocol `axelar`), and does not
+expand the Axelar address.
 
 `tornado sync` uses Etherscan with the same key: `getLogs` for the four Tornado Cash
 ETH pools and the three routers' `EncryptedNote` events, `txlist` of the pools, and
@@ -345,12 +784,14 @@ investigation, and is the only command that reads pool events from the network.
 
 `update-labels` only downloads; it sends no address. It contacts
 raw.githubusercontent.com (ScamSniffer, OFAC/0xB10C, eth-labels, wallet-attribution,
-MetaMask eth-phishing-detect's domain list),
+MetaMask eth-phishing-detect's and ScamSniffer's domain lists),
 github.com and its redirect codeload.github.com (GraphSense TagPacks zip),
-zenodo.org (Ransomwhere), www.okx.com / static.okx.com (`--okx` only) and
+zenodo.org (Ransomwhere), archive.ics.uci.edu (`--bitcoinheist` only: one GET for
+the BitcoinHeist zip), www.okx.com / static.okx.com (`--okx` only) and
 data.opensanctions.org (`--opensanctions` only: the catalog, six `index.json` files
 and, when a source's version changed, its `entities.ftm.json`; plain GETs, an artifact
-URL on another host is refused).
+URL on another host is refused) and offshoreleaks-data.icij.org (`--icij` only: one
+GET for the Offshore Leaks archive, conditional once a copy is stored).
 
 ## Local data
 
@@ -359,8 +800,10 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | File | Written by | Holds |
 |---|---|---|
 | `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
-| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from; 14: the Tornado tables are rebuilt from their own rows in a compact layout, then the file is compacted once with `VACUUM` — one stderr line, nothing read again, cursors kept, and ChainRecon versions before it cannot open the store); tables `tornado_events` (key `(chain, tx, log_index)`, no commitment or nullifier hash), `tornado_senders` (`WITHOUT ROWID`), `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
-| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only); MetaMask's phishing domain list (`phishing_domains`, `phishing_sources`, written by `labels/domains.py`, about 8 MB) |
+| `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from; 14: the Tornado tables are rebuilt from their own rows in a compact layout, then the file is compacted once with `VACUUM` — one stderr line, nothing read again, cursors kept, and ChainRecon versions before it cannot open the store; 15: table `token_meta (chain, contract, name, flagged, seen_at)` `WITHOUT ROWID`, one row per token contract, written by `store.save` (a non-empty name replaces, an empty one never erases; only a flagging source such as TON sets the flag; names cut at 1,000 characters) and left-joined by `store.load`, so stored token rows carry `name` and `flagged` like network rows; on upgrade every token fetch record is made stale with `newest_block`/`newest_ts` cleared, so its next online read starts from the top and fills names — nothing is deleted, `keep-token-names`; 16: tables `thorchain_marks (chain, tx_hash, kind)` — a THORChain deposit, payout or other memo seen in a Bitcoin-like transaction's OP_RETURN when its history was read — and `thorchain_swaps (txid, status, fetched_at, payload)` — Midgard's actions for one inbound or outbound hash (upper-case, no `0x`), at most 64 KB, `success`/`refund`/`failed` kept, `pending` asked again after 10 minutes — both `WITHOUT ROWID` and emptied by `store clear`; 17: `thorchain_swaps.protocol` (`thorchain` or `mayachain`, default `thorchain` for rows stored before); on upgrade native btc/ltc/doge fetch records get `fetched_at` 0, so the next online read marks their memos, and `--offline` says such a history has no marks — `add-thorchain-swaps`; 18: table `chainflip_swaps (deposit_hash, swap_id, state, answer, fetched_at)` `WITHOUT ROWID` — Chainflip's status answer trimmed to the fields shown, under the deposit hash (`0x` on EVM, bare hex elsewhere) or the id asked, at most 64 KB, only `completed`/`refund`/`failed` kept, emptied by `store clear`; Bitcoin vault swaps share `thorchain_marks` under kind `chainflip`; on upgrade native btc fetch records get `fetched_at` 0 so the next online read marks them — `add-chainflip-swaps`; 20: `transfers.dest_tag`, `source_tag`, `partial`, `delivered` for XRP Ledger rows, added in place with nothing dropped — `add-xrp-chain`; 21: btc, ltc, bch and doge rows dropped and read again for rows without an address — `fix-addressless-scripts`; 22: ltc, bch and doge rows dropped and read again for block rewards — `add-utxo-block-rewards`); tables `tornado_events` (key `(chain, tx, log_index)`, no commitment or nullifier hash), `tornado_senders` (`WITHOUT ROWID`), `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
+| `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only); MetaMask's phishing domain list (`phishing_domains`, `phishing_sources`, written by `labels/domains.py`, about 8 MB); ICIJ Offshore Leaks name matches (`offshore_leaks`, `offshore_leaks_counts`, written by `labels/icij.py`, `--icij` only); BitcoinHeist (`bitcoinheist` dataset, `--bitcoinheist` only); mempool's mining pools (`mining_pools`, with the `mempool-mining-pools` dataset) |
+| `icij/full-oldb.zip`, `icij/full-oldb.zip.last-modified` | `labels/icij.py` (`update-labels --icij`) | ICIJ's Offshore Leaks CSV archive as downloaded (~73 MB) and its `Last-Modified`, kept so that matching is redone offline when entities change; removed by `update-labels --icij --drop` |
+| `bitcoinheist.zip.part` | `labels/bitcoinheist.py` (`update-labels --bitcoinheist`) | the BitcoinHeist zip while it is read; deleted after every import, whether it succeeded or not |
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
 | `tonapi_names.json`, `tronscan_tags.json` | `labels/tonapi.py`, `labels/tronscan.py` | explorer tags, cached for 7 days |
@@ -379,6 +822,22 @@ already work this way: `trace` has `--depth` and `--branching`, history reads ta
 `--limit` (1000 by default), `gascluster.cluster` has `max_checks`, `cluster.grow`
 has `max_addresses` and `max_reads` (below), and fetched
 transfers are kept in `transfers.sqlite` (current for 24 h, `store.DEFAULT_MAX_AGE`).
+
+**THORChain swap lookups** (`add-thorchain-swaps`). One Midgard request per recognised
+THORChain transaction, at most 25 per command (`--max-swaps`, 0–200; past it the line
+says "not looked up (cap 25 reached; --max-swaps)" and the command ends with the count);
+`thorchain ADDRESS` reads 4 pages of 50 by default (`--pages`, up to 20) and says when
+more exist. Largest structure in memory: at most 1,000 Midgard actions. Results go to
+`thorchain_swaps`; `--offline` reads only that table, `--fresh` asks again. On EVM chains
+only an edge into or out of a router reads the transfer rows again (from the store), so no
+other edge costs anything; a THORChain vault is never expanded. MAYAChain lookups
+(`add-mayachain-swaps`) count toward the same cap, one per transaction even when a memo
+hash is asked of both Midgards (at most two requests), and share the table. Chainflip
+lookups (`add-chainflip-swaps`) count toward the same cap, at most one request each, 4 s
+apart; a trace reads a history again only on an edge into or out of a Vault, or into an
+address whose own top flows (read once per trace and reused when it is expanded) include
+a Vault, and only while that address is within `--depth`. A Vault or a deposit channel is
+never expanded. Results go to `chainflip_swaps`.
 
 **EVM native history pages** (`add-evm-history-paging`). Etherscan returns an
 address's newest transactions first, so a burst of dust sent to an address after
@@ -421,7 +880,12 @@ USDT and fake "USDT" tokens fill the newest `tokentx` page. One-token reads
 counts when its value is positive, `spam.verdict` does not mark it junk, and either
 the address sent it or it is at least `spam.dust_threshold` for that asset (0 for an
 unknown token; 1 unit for stablecoins); zero-value and fake-token rows never count,
-even with `from` = address. All rows are still returned and stored, so poisoning
+even with `from` = address. A fake token is one whose folded ticker matches a known
+token's symbol but not its contract, or matches the chain's own coin in
+`spam._NATIVE` (every `config.CHAINS` chain plus tron, ton, xrp; Polygon POL and
+MATIC) from a contract not in `spam._NATIVE_CONTRACTS` (the coin's own contracts:
+`chains.NATIVE_TOKEN` for Celo and Stable, Polygon 0x…1010, Optimism and Mantle
+0xdead…0000, Abstract 0x…800a; fix-okx-linea-native-spam). All rows are still returned and stored, so poisoning
 checks see them. The cap is the same `--history-pages`: per address and asset at
 most pages requests and pages × limit rows. A cut token history is reported where a
 native one is, in token words and numbers only — "history cut: read 5 pages (5000
@@ -431,7 +895,16 @@ The record is stored under the asset key (contract, or `*` for all tokens) in th
 same version-10 columns, with the same incremental, `--fresh` and `--offline`
 rules; `chains.history_cut(address, chain, asset_key)` answers it. `token_holdings`
 reads through `transfers(asset=*)` (store reuse), and `tokens` prints the cut line
-when that read was cut.
+when that read was cut. `token_holdings` is a wrapper over `token_summary`, which
+also returns the transfers and distinct tokens read, so an empty `tokens` can tell
+"nothing read" from "read, but no positive net in the part read"; on UTXO chains
+`tokens` answers without a read (`fix-tokens-empty-message`). `chains.history_record`
+gives the record of every read (this process's `_READS`, then the store), cut or not;
+`history_cut` and `history_stopped` sit on top of it. A token read that stopped because
+`--limit` rows counted is neither cut nor complete: `tokens` then prints "read the latest
+N token transfers, back to <date> — older ones not read (the read stops at --limit)"
+(`chains.limit_note`) where the cut line would be, and takes `--limit`
+(`fix-tokens-cut-note`).
 
 **TRC-20 token history pages** (`add-trc20-history-paging`). The same poisoning
 fills Tron histories. One-token reads send `contract_address` (the base58 contract
@@ -603,14 +1076,17 @@ records shipped), loaded once per process; the cited-address index is built once
 text, no index) for the hack-typed rows: 430 rows on the owner's database on 2026-11-27,
 about 1.5 s on a cold database and 0.1 s warm. `hacks show` prints or returns at most
 1,000 address rows, then "and N more"; a case lists at most 50 incidents, then
-counts the rest.
+counts the rest. The `hacks-le` index (967 addresses today) is built once per
+process in about 75 ms; each `imported_rows` call adds one dict lookup.
 
-**Phishing domains** (`add-phishing-domains`, phase-4 item 4.21). One download per
-`update-labels`, streamed and refused above 50 MB; checked before it replaces the
+**Phishing domains** (`add-phishing-domains`, phase-4 item 4.21; `add-scamsniffer-domains`).
+One download per source per `update-labels`, streamed and refused above 50 MB; checked before it replaces the
 stored copy in one transaction. Lookups are local: at most 1,000 inputs per
 `domain check`, at most 20 domains taken from one piece of text, at most 200 listed
 per case (the rest counted); a look-alike check is at most 8 edit-distance
-comparisons. Largest structure in memory: the list as sets, about 121k strings.
+comparisons. Blocklists (about 480k hosts) are not held in memory: each host costs
+one primary-key query per stored list over its parents. In memory: the allow,
+fuzzy and path entries, about 2,000 strings.
 
 - **4.6 Clustering.** Cluster growth is bounded by addresses and by fetches per
   run (an exchange cluster is never expanded in full); a cluster that hit the cap is
@@ -627,10 +1103,32 @@ comparisons. Largest structure in memory: the list as sets, about 121k strings.
   runs on that table. The first download reports progress, can be interrupted and
   resumed, and respects the source's rate limit. Candidate pairs per deposit are
   capped and ranked by confidence (done in `add-tornado-linking`, see above).
+- **4.10 BitcoinHeist and mining pools.** No graph walk. The BitcoinHeist download
+  is capped at 300 MB and its CSV at 1 GB uncompressed, read as a stream; memory holds
+  the ransomware addresses (~21 k; import fails above 100,000). The zip is deleted
+  after import. Coinbase rows add nothing to fetch: the pool is named from the
+  transaction already read and the local `mining_pools` table. `--offline` reads the
+  stored `pool`.
+- **4.23 ICIJ Offshore Leaks.** No graph walk. The archive download is capped at
+  200 MB and each member at 1 GB uncompressed; members are read as streams, so
+  memory holds the entity-name index (~12 k forms) and the matches. At most 100
+  matches are stored per entity (the full count is kept and shown); `labels entity`
+  shows 20. `--offline` gives the same output (lookups read SQLite); `--fresh` does
+  not apply.
+
+- **4.9 XRP Ledger.** No graph walk beyond the trace's own caps; a shared deposit
+  account (one that requires destination tags) is never expanded. History pages are
+  bounded by `--history-pages` (1–20): 200 transactions each on xrplcluster.com, 9 s
+  apart, so the default 5 pages take about 40 s and stay under its per-minute quota;
+  1,000 each on an own server. `account_info` answers are cached 5 minutes, newest
+  history pages 1 minute, older pages an hour. `--offline` reads stored rows and the
+  cached `account_info` (shared deposit flag); `verify` needs the network.
 
 ## Global modes
 
 - `--offline` (`chains.OFFLINE`): answer only from `transfers.sqlite`; never fetch.
+  Prices come only from `cache.sqlite` (any age) or are unknown and said so
+  (`prices.price_note`); balances and tonapi/Tronscan enrichment still fetch.
 - `--fresh` (`chains.FORCE_FRESH`, `http.FRESH`): skip the store and HTTP caches,
   still store what is fetched. `watch` and `case refresh` always read fresh.
 

@@ -37,9 +37,67 @@ CHAINS = {
     "arbitrum": 42161,
     "optimism": 10,
     "base": 8453,
+    "linea": 59144,
+    "mantle": 5000,
+    "sonic": 146,
+    "unichain": 130,
+    "celo": 42220,
+    # add-more-free-evm-chains (checked live 2026-11-30)
+    "abstract": 2741,
+    "berachain": 80094,
+    "worldchain": 480,
+    "sei": 1329,
+    "hyperevm": 999,
+    "monad": 143,
+    "plasma": 9745,
+    "stable": 988,
+    # add-avalanche-chain: read through Routescan, not Etherscan (checked live 2026-12-01)
+    "avalanche": 43114,
+    # add-xrpl-evm-axelar: read through the chain's own Blockscout explorer (checked live 2026-12-02)
+    "xrplevm": 1440000,
+}
+# EVM chains read from a keyless Etherscan-compatible API instead of Etherscan
+# (add-xrpl-evm-axelar decision 2; Avalanche since add-avalanche-chain). Same
+# parameters and answers; no chainid and no key are sent. Per chain: the service
+# name used in notes and errors, its URL, the spacing of requests in seconds, and
+# its daily allowance (None when it has none).
+#   Routescan: 2 requests a second and 10,000 a day per IP keyless (docs.routescan.io,
+#   read 2026-12-01). XRPL EVM's Blockscout explorer: 300 a minute per IP
+#   (x-ratelimit-limit, read 2026-12-02).
+KEYLESS_EVM_APIS = {
+    "avalanche": {"name": "Routescan (api.routescan.io)",
+                  "url": "https://api.routescan.io/v2/network/mainnet/evm/43114/etherscan/api",
+                  "interval": 0.5, "daily": "10,000 calls a day per IP"},
+    "xrplevm": {"name": "XRPL EVM explorer (explorer.xrplevm.org)",
+                "url": "https://explorer.xrplevm.org/api",
+                "interval": 0.25, "daily": None,
+                # Blockscout has no `proxy` module: one transaction is read with
+                # module=transaction&action=gettxinfo (checked live 2026-12-03)
+                "blockscout": True,
+                # the explorer's balance misses moves on the chain's Cosmos side (IBC
+                # transfers, bank sends): 11.802 XRP shown for an account the chain says
+                # holds 0.002 (2026-12-03), so the balance is asked from the chain's own
+                # JSON-RPC (cosmos/chain-registry xrplevm/chain.json evm-http-jsonrpc)
+                "balance_rpc": "https://rpc.xrplevm.org",
+                # the Cosmos-side spelling of an account and where to look it up; its
+                # bank sends, IBC transfers and fees are read from the chain's Cosmos REST
+                # API (cosmos/chain-registry xrplevm/chain.json apis.rest, Peersyst;
+                # keyless, checked live 2026-12-03; add-xrpl-evm-cosmos-side)
+                "cosmos": {"hrp": "ethm", "explorer": "https://governance.xrplevm.org/xrplevm/accounts/{}",
+                           "tx_explorer": "https://governance.xrplevm.org/xrplevm/tx/{}",
+                           "rest": "https://cosmos-api.xrplevm.org", "denom": "axrp", "decimals": 18,
+                           # the chain's CometBFT RPC (cosmos/chain-registry xrplevm/chain.json
+                           # apis.rpc; keyless, checked live 2026-12-04): block events, where
+                           # deposit refunds and matured undelegations are paid without a
+                           # transaction (add-xrpl-evm-block-payouts)
+                           "rpc": "https://cosmos-rpc.xrplevm.org"}},
 }
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
 PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}
+# on the free plan, but every free key shares one daily allowance per chain; once
+# it is spent Etherscan says so with a reset time (add-free-evm-chains decision 5).
+# Only labels `chainrecon chains`: the error itself follows Etherscan's answer.
+SHARED_QUOTA_CHAINS = {"linea", "celo"}
 
 # Keyless Etherscan-compatible APIs (Blockscout) for chains Etherscan's free plan
 # leaves out, used without a key or after Etherscan's paid-plan answer
@@ -69,7 +127,9 @@ WEI = 10 ** 18
 SECRET_VARS = ("ETHERSCAN_API_KEY", "BLOCKSCOUT_API_KEY", "TRONGRID_API_KEY", "TONCENTER_API_KEY", "TONAPI_KEY",
                "TRONSCAN_API_KEY", "CHAINRECON_TG_TOKEN")
 # user-supplied endpoints whose path and query may hold a key
-ENDPOINT_VARS = ("CHAINRECON_SOLANA_RPC", "CHAINRECON_ETH_RPC")
+ENDPOINT_VARS = ("CHAINRECON_SOLANA_RPC", "CHAINRECON_ETH_RPC", "CHAINRECON_MIDGARD_URL",
+                 "CHAINRECON_MAYA_MIDGARD_URL", "CHAINRECON_CHAINFLIP_URL", "CHAINRECON_XRPL_URL",
+                 "CHAINRECON_HASKOIN_URL")
 MIN_SECRET_LEN = 6          # shorter values would mangle ordinary text
 REDACTED = "***"
 

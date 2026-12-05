@@ -26,7 +26,12 @@ MIN_INTERVAL = {
     "mempool.space": 0.25,
     "litecoinspace.org": 0.25,
     "api.blockcypher.com": 0.4,       # free tier: 3 a second, ~100 an hour
+    "api.haskoin.com": 0.25,          # Bitcoin Cash: no published number, 429 when too fast
     "api.mainnet-beta.solana.com": 0.3,
+    "api.coingecko.com": 2.5,         # keyless: a few calls a minute; native prices only
+    "coins.llama.fi": 1.0,            # token prices, up to 100 a request (prices.py)
+    "gateway.liquify.com": 0.5,       # THORChain Midgard: 50,000 a day per IP (thorchain.py)
+    "midgard.mayachain.info": 0.5,    # MAYAChain Midgard (no published limit; paced like THORChain's)
 }
 DEFAULT_INTERVAL = 0.25
 
@@ -67,6 +72,22 @@ def cache_get(key: str, max_age: int) -> Optional[dict]:
         return None
 
 
+def cache_entry(key: str):
+    """(stored_at, payload) for a cached answer of any age, or None (used offline)."""
+    try:
+        conn = _db()
+        row = conn.execute("SELECT ts, payload FROM cache WHERE key=?", (key,)).fetchone()
+        conn.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        return int(row[0]), json.loads(row[1])
+    except (TypeError, ValueError):
+        return None
+
+
 def cache_put(key: str, payload) -> None:
     try:
         conn = _db()
@@ -89,10 +110,13 @@ def _throttle(host: str) -> None:
 
 def request_json(url: str, params: dict = None, *, body: dict = None,
                  cache_key: str = None, ttl: int = 3600, retries: int = 3,
-                 timeout: int = 30, headers: dict = None):
-    """GET (or POST when `body` is given) returning JSON, cached and rate-limited."""
+                 timeout: int = 30, headers: dict = None, cache: bool = True):
+    """GET (or POST when `body` is given) returning JSON, cached and rate-limited.
+
+    `cache=False` neither reads nor writes the response cache: the caller stores
+    the answer itself (prices.py keeps one entry per coin)."""
     key = cache_key or (url + ("?" + urlencode(sorted(params.items())) if params else ""))
-    hit = None if FRESH else cache_get(key, ttl)
+    hit = None if (FRESH or not cache) else cache_get(key, ttl)
     if hit is not None:
         return hit
 
@@ -137,7 +161,8 @@ def request_json(url: str, params: dict = None, *, body: dict = None,
         except ValueError as e:
             last_err = e
             raise
-        cache_put(key, data)
+        if cache:
+            cache_put(key, data)
         return data
 
     if last_err:

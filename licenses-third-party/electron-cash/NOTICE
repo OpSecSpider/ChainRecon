@@ -1,0 +1,9 @@
+Electron Cash (https://github.com/Electron-Cash/Electron-Cash), MIT (LICENSE-MIT, the
+repository's LICENCE file). The CashFusion files carry "Copyright (C) 2020 Mark B. Lundeberg".
+
+Used: the byte format of the CashFusion marker only — electroncash_plugins/fusion/protocol.py
+`FUSE_ID = b'FUZ\x00'` and electroncash_plugins/fusion/util.py `tx_from_components`, which
+puts an output of value 0 with script OP_RETURN, push 4 bytes FUZ\0, push 32 bytes (session
+hash) into every fusion transaction (branch master, util.py last changed in commit
+5c4e69e5a05b4ccab5fde6daf775996d023416bf, 2023-05-20). ChainRecon re-implements the check in
+src/chainrecon/coinjoin.py in its own words. No code is copied.

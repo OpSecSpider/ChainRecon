@@ -53,6 +53,8 @@
   input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(77,157,255,.16);transform:translateY(-1px)}
   input#addr{flex:1;min-width:340px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.2px}
   select{cursor:pointer}
+  .axline{font-size:11.5px;line-height:1.4;margin-top:2px;overflow-wrap:anywhere}
+  .axarrow{margin:6px 0;padding:6px 8px;border-left:2px solid #4dd0e1}
   textarea.note{width:100%;box-sizing:border-box;min-height:74px;resize:vertical;color:var(--text);font:13px/1.45 -apple-system,Segoe UI,sans-serif;
     border-radius:10px;padding:8px 10px;background:var(--glass-2);border:1px solid var(--stroke);outline:none}
   textarea.note:focus{border-color:var(--accent)}
@@ -94,6 +96,23 @@
   .vfy-partial{color:#ffc857;background:rgba(255,200,87,.10)}
   .vfy-mismatch{color:var(--red);background:rgba(255,107,96,.12)}
   .vfy-unchecked,.vfy-unavailable{color:var(--dim);background:rgba(147,161,181,.10)}
+  /* counterparties ring (add-panel-overview-flows decision 7) */
+  .ring{display:block;margin:4px auto 6px;max-width:240px}
+  .ring .ringseg{cursor:pointer;transition:opacity .15s}
+  .ring .ringseg:hover,.ring .ringseg.on{opacity:.75}
+  .ring text{fill:var(--dim);font-size:11px}
+  .exphead{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:10px 0 2px}
+  a.expseg,.expun{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12.5px;color:var(--text);text-decoration:none}
+  a.expseg.on{color:#fff;font-weight:650}
+  a.expseg .sw,.expun .sw{flex:0 0 10px;height:10px;border-radius:3px}
+  a.expseg .t,.expun .t{flex:1 1 auto;min-width:0}
+  a.expseg .n,.expun .n{color:var(--dim);white-space:nowrap}
+  .expind{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 2px}
+  .expind button{font-size:12px;padding:7px 10px}
+  .expind select{font-size:12px;padding:4px 6px}
+  .exppath{font-size:11.5px;color:var(--dim);margin:-2px 0 4px}
+  a.expcp{color:var(--accent);text-decoration:none}
+  a.expcp:hover{text-decoration:underline}
   .vfy-note{font-size:12px;color:var(--dim);line-height:1.55;margin-top:9px}
 
   /* assessment: a stated conclusion and what it rests on */
@@ -154,6 +173,9 @@
   .hint.hide{opacity:0}
   .cutbanner{position:absolute;top:10px;left:14px;right:14px;z-index:2;padding:8px 12px;border-radius:12px;
     background:rgba(40,32,8,.82);border:1px solid rgba(255,200,87,.35);line-height:1.45}
+  .patbanner{position:absolute;bottom:40px;left:14px;max-width:60%;max-height:30%;overflow:auto;z-index:2;
+    padding:8px 12px;border-radius:12px;background:rgba(36,16,48,.85);border:1px solid rgba(196,120,255,.35);
+    line-height:1.45;font-size:12px}
   .loader{position:absolute;top:0;left:0;height:2px;width:0;background:linear-gradient(90deg,var(--accent),var(--purple));
     box-shadow:0 0 12px var(--accent);transition:width .4s ease;border-radius:2px}
 
@@ -171,6 +193,14 @@
     background:var(--glass);backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);
     border:1px solid var(--stroke);box-shadow:0 12px 40px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.10);
     animation:rise .6s .08s cubic-bezier(.22,1,.36,1) both}
+  .side{flex:0 0 auto}
+  /* the panel's left edge: drag or ←/→ to resize, double-click resets (add-panel-overview-flows decision 1) */
+  .sidegrip{flex:0 0 10px;margin:0 -13px;align-self:stretch;cursor:col-resize;position:relative;z-index:2;
+    border-radius:6px;outline:none;touch-action:none}
+  .sidegrip::after{content:"";position:absolute;left:4px;top:30%;bottom:30%;width:2px;border-radius:2px;
+    background:var(--stroke-2);opacity:0;transition:opacity .2s}
+  .sidegrip:hover::after,.sidegrip:focus-visible::after,.sidegrip.dragging::after{opacity:1}
+  body.resizing{cursor:col-resize;user-select:none}
   .side::-webkit-scrollbar{width:8px}
   .side::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:10px}
   @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
@@ -244,7 +274,10 @@
     <option value="eth">eth</option><option value="bsc">bsc</option>
     <option value="polygon">polygon</option><option value="arbitrum">arbitrum</option>
     <option value="optimism">optimism</option><option value="base">base</option>
-    <option value="btc">btc</option><option value="ltc">ltc</option><option value="doge">doge</option><option value="tron">tron</option><option value="sol">sol</option><option value="ton">ton</option>
+    <option value="linea">linea</option><option value="mantle">mantle</option><option value="sonic">sonic</option>
+    <option value="unichain">unichain</option><option value="celo">celo</option>
+    <option value="abstract">abstract</option><option value="berachain">berachain</option><option value="worldchain">worldchain</option><option value="sei">sei</option><option value="hyperevm">hyperevm</option><option value="monad">monad</option><option value="plasma">plasma</option><option value="stable">stable</option><option value="avalanche">avalanche</option><option value="xrplevm">xrplevm</option>
+    <option value="btc">btc</option><option value="ltc">ltc</option><option value="doge">doge</option><option value="bch">bch</option><option value="tron">tron</option><option value="sol">sol</option><option value="ton">ton</option><option value="xrp">xrp</option>
   </select>
   <select id="asset" title="Asset to trace">
     <option value="native">ETH (native)</option>
@@ -302,6 +335,7 @@
     <div class="loader" id="loader"></div>
     <div id="graph"></div>
     <div class="cutbanner warn" id="cutBanner" hidden></div>
+    <div class="patbanner" id="patBanner" hidden></div>
     <div class="hint" id="hint">Paste an address above and hit <b style="color:var(--text);margin:0 4px">Investigate</b><br>
       — flow runs left → right. Click a node to inspect it, click a transfer line to open it on the explorer (a line of several lists them).</div>
     <div class="view" id="v-assess"></div>
@@ -319,6 +353,8 @@
     </div>
   </div>
  </div>
+  <div class="sidegrip" id="sideGrip" role="separator" aria-orientation="vertical" aria-controls="side"
+       aria-label="Panel width" tabindex="0" title="Drag to resize the panel · double-click resets"></div>
   <div class="side" id="side">
     <div class="card"><h3>How it works</h3>
       <div class="muted">The graph maps where funds moved, hop by hop. Nodes are coloured by what
@@ -339,13 +375,18 @@ const cjNode=id=>String(id).startsWith('coinjoin:')?(lastGraph.nodes||[]).find(n
 const deNode=id=>(lastGraph.nodes||[]).find(n=>n.id===id&&n.deadend)||null;
 const btcTx=h=>`https://mempool.space/tx/${h}`;
 const EXPLORER={eth:'https://etherscan.io',bsc:'https://bscscan.com',polygon:'https://polygonscan.com',
-  arbitrum:'https://arbiscan.io',optimism:'https://optimistic.etherscan.io',base:'https://basescan.org'};
+  arbitrum:'https://arbiscan.io',optimism:'https://optimistic.etherscan.io',base:'https://basescan.org',
+  linea:'https://lineascan.build',mantle:'https://mantlescan.xyz',sonic:'https://sonicscan.org',
+  unichain:'https://uniscan.xyz',celo:'https://celoscan.io',
+  abstract:'https://abscan.org',berachain:'https://berascan.com',worldchain:'https://worldscan.org',sei:'https://seiscan.io',hyperevm:'https://hyperevmscan.io',monad:'https://monadscan.com',plasma:'https://plasmascan.to',stable:'https://stablescan.xyz',avalanche:'https://snowtrace.io',xrplevm:'https://explorer.xrplevm.org'};
 const NON_EVM={btc:a=>`https://mempool.space/address/${a}`,
                ltc:a=>`https://litecoinspace.org/address/${a}`,
                doge:a=>`https://blockchair.com/dogecoin/address/${a}`,
+               bch:a=>`https://blockchair.com/bitcoin-cash/address/${a}`,
                tron:a=>`https://tronscan.org/#/address/${a}`,
                sol:a=>`https://solscan.io/account/${a}`,
-               ton:a=>`https://tonviewer.com/${a}`};
+               ton:a=>`https://tonviewer.com/${a}`,
+               xrp:a=>`https://xrpscan.com/account/${a}`};
 const $=s=>document.querySelector(s);
 let network=null, lastGraph=null, drawnGraph=null, rootId=null;
 
@@ -408,9 +449,15 @@ const edgeUrl=(f,t)=>NON_EVM[chain()]?NON_EVM[chain()](t):`${explorer()}/advance
 // one transaction on the chain's explorer (as chains.TX_EXPLORER)
 const TX_EXPLORER={eth:'https://etherscan.io/tx/',bsc:'https://bscscan.com/tx/',polygon:'https://polygonscan.com/tx/',
   arbitrum:'https://arbiscan.io/tx/',optimism:'https://optimistic.etherscan.io/tx/',base:'https://basescan.org/tx/',
-  btc:'https://mempool.space/tx/',ltc:'https://litecoinspace.org/tx/',doge:'https://blockchair.com/dogecoin/transaction/',
-  tron:'https://tronscan.org/#/transaction/',sol:'https://solscan.io/tx/',ton:'https://tonviewer.com/transaction/'};
-const txUrl=(h,c)=>(TX_EXPLORER[c]||TX_EXPLORER.eth)+encodeURIComponent(String(h??''));
+  btc:'https://mempool.space/tx/',ltc:'https://litecoinspace.org/tx/',doge:'https://blockchair.com/dogecoin/transaction/',bch:'https://blockchair.com/bitcoin-cash/transaction/',
+  tron:'https://tronscan.org/#/transaction/',sol:'https://solscan.io/tx/',ton:'https://tonviewer.com/transaction/',
+  xrp:'https://xrpscan.com/tx/',linea:'https://lineascan.build/tx/',mantle:'https://mantlescan.xyz/tx/',
+  sonic:'https://sonicscan.org/tx/',unichain:'https://uniscan.xyz/tx/',celo:'https://celoscan.io/tx/',
+  abstract:'https://abscan.org/tx/',berachain:'https://berascan.com/tx/',worldchain:'https://worldscan.org/tx/',sei:'https://seiscan.io/tx/',hyperevm:'https://hyperevmscan.io/tx/',monad:'https://monadscan.com/tx/',plasma:'https://plasmascan.to/tx/',stable:'https://stablescan.xyz/tx/',avalanche:'https://snowtrace.io/tx/',xrplevm:'https://explorer.xrplevm.org/tx/'};
+const txUrl=(h,c)=>{const b=TX_EXPLORER[c]||TX_EXPLORER.eth,t=String(h??'');
+  // a payout in a block's end events has no transaction: link the block (add-xrpl-evm-block-payouts)
+  if(/^block:\d+(#\d+)?$/.test(t)&&b.endsWith('/tx/')) return b.slice(0,-3)+'block/'+t.slice(6).split('#')[0];
+  return b+encodeURIComponent(t);};
 
 function setStatus(t,err,busy){
   const s=$('#status');
@@ -430,7 +477,7 @@ async function api(path){
 }
 const fmtUsd=v=>v==null?'—':(Math.abs(v)>=1e6?'$'+(v/1e6).toFixed(2)+'M':Math.abs(v)>=1e3?'$'+(v/1e3).toFixed(1)+'K':'$'+v.toFixed(2));
 const fmtTs=t=>t?new Date(t*1000).toISOString().slice(0,16).replace('T',' '):'—';
-const short=a=>a.slice(0,10)+'…'+a.slice(-6);
+const short=a=>{ a=String(a??''); if(a.startsWith('bitcoincash:')) a=a.slice(12); return a.slice(0,10)+'…'+a.slice(-6); };
 // Everything from the backend is data: token symbols and names come straight
 // from the chain, where anyone can deploy a token called whatever they like.
 const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
@@ -455,6 +502,20 @@ function renderCutBanner(g){
     +(cuts.length>3?`<div>… and ${esc(cuts.length-3)} more</div>`:''):'';
 }
 
+// Flow patterns of the auto trace (spec flow-patterns): leads, never labels or risk.
+// Lines come from the server's rules with addresses shortened; shown escaped.
+let PATTERNS=[];
+function patternsOf(id){
+  return PATTERNS.filter(p=>p.centre===id||(p.members||[]).includes(id));
+}
+function renderPatterns(){
+  const b=$('#patBanner');
+  b.hidden=!PATTERNS.length;
+  b.innerHTML=PATTERNS.length?`<b>Flow patterns</b> <span class="muted">(heuristic — leads, not labels; no risk points)</span>`
+    +PATTERNS.slice(0,8).map(p=>`<div title="${esc(p.description)}">• ${esc(p.line)}</div>`).join('')
+    +(PATTERNS.length>8?`<div>… and ${esc(PATTERNS.length-8)} more in the case file</div>`:''):'';
+}
+
 // A node's tooltip (plain text: vis-network writes a string title as text, never as markup)
 function nodeTitle(n){
   if(n.group) return groupTitle(n);
@@ -463,7 +524,7 @@ function nodeTitle(n){
     ?`${n.label}\ntrail obscured, not followed — heuristic: coinjoin, confidence ${n.confidence}\n(click for the round transactions)`
     :n.deadend
     ?`${n.note}\n${n.id}\n(click for the transactions · double-click opens explorer)`
-    :`${n.label||n.type}\n${n.id}${factLine(n.id)}${n.history_cut?'\n⚠ '+n.history_cut.note:''}${noteOf(n.id)?'\n✎ '+noteOf(n.id):''}\n(click to inspect · double-click opens explorer)`;
+    :`${n.label||n.type}\n${n.id}${factLine(n.id)}${n.history_cut?'\n⚠ '+n.history_cut.note:''}${patternsOf(n.id).map(p=>'\n◇ '+p.line).join('')}${noteOf(n.id)?'\n✎ '+noteOf(n.id):''}\n(click to inspect · double-click opens explorer)`;
 }
 // g: what is drawn (groups applied); raw: the same graph before grouping, which every
 // lookup by address (sumNode, graphNode, notes) keeps reading (add-graph-groups decision 2)
@@ -506,9 +567,10 @@ function renderGraph(g,raw){
   const edges=g.edges.map((e,i)=>({
     id:'e'+i, from:e.from,to:e.to,arrows:{to:{enabled:true,scaleFactor:.7}},
     label:e.heuristic?heurLabel(e):arrowLabel(e,g.symbol),
-    title:e.heuristic?heurTitle(e):`${e.value} ${e.symbol||g.symbol} in ${arrowCount(e)} tx${e.memo?' · deposit memo '+e.memo:''} — `+
+    title:e.heuristic?heurTitle(e):`${e.value} ${e.symbol||g.symbol} in ${arrowCount(e)} tx${e.memo?' · deposit memo '+e.memo:''}`+
+          (e.axelar&&e.axelar.length?`\n${e.axelar[0].lines[0]}\n`:' ')+'— '+
           (e.summary?'click to list the addresses':
-           arrowCount(e)>1&&!cjNode(e.to)&&!cjNode(e.from)?'click to list the transactions':'click to open on explorer'),
+           (arrowCount(e)>1||e.axelar)&&!cjNode(e.to)&&!cjNode(e.from)?'click to list the transactions':'click to open on explorer'),
     dashes:e.heuristic?[6,6]:!!e.summary,
     font:{color:'#93a1b5',size:10.5,strokeWidth:4,strokeColor:'rgba(8,11,18,.85)',align:'horizontal'},
     color:e.heuristic?{color:'#c084fc',highlight:'#c084fc',hover:'#c084fc'}:{color:'rgba(255,255,255,.18)',highlight:'#4d9dff',hover:'#4d9dff'},
@@ -554,7 +616,7 @@ function renderGraph(g,raw){
       if(sm){ inspectSummary(sm); return; }
       const cj=cjNode(e.to)||cjNode(e.from);
       if(cj){ window.open(btcTx(cj.txids[0]),'_blank','noopener'); return; }
-      if(arrowCount(e)>1){ inspectArrow(e); return; }
+      if(arrowCount(e)>1||e.axelar){ inspectArrow(e); return; }     // Axelar: the other side is in the panel
       const h=(e.rows||[]).map(r=>r.hash).find(Boolean);
       window.open(h?txUrl(h,journal?journal.chain:chain()):edgeUrl(e.from,e.to),'_blank','noopener');
     }
@@ -588,7 +650,7 @@ async function inspectArrow(e){
   const c=journal?journal.chain:chain(), sym=e.symbol||(lastGraph&&lastGraph.symbol)||'';
   // an untouched auto trace is drawn as /api/trace returned it: its arrows have no rows
   const auto=!!e.auto||!e.rows;
-  const show=(rows,extra)=>{ if(seq===arrowSeq) $('#side').innerHTML=arrowHtml({...e,auto,symbol:sym},rows,c,extra); };
+  const show=(rows,extra)=>{ if(seq===arrowSeq) $('#side').innerHTML=arrowHtml({...e,auto,symbol:sym},rows,c,{...extra,offered:offeredChains()}); };
   if(!auto){ show(e.rows); return; }
   const fromHeavy=heavyNode(e.from), toHeavy=heavyNode(e.to);
   const s=fromHeavy&&!toHeavy?{addr:e.to,direction:'in',counterparty:e.from}
@@ -621,6 +683,8 @@ function arrowHtml(e,rows,c,x){
   let h=`<div class="muted"><span class="mono" title="${esc(e.from)}">${esc(shortCp(e.from))}</span> → `+
         `<span class="mono" title="${esc(e.to)}">${esc(shortCp(e.to))}</span></div>`+
         kv('total',`${esc(fmtVal(e.value))} ${sym}`)+kv('transactions',esc(n));
+  if(e.axelar&&e.axelar.length) h+=`<div class="axarrow"><b>Axelar</b> — funds cross chains here`+
+    e.axelar.map(a=>axelarHtml({lines:a.lines,follow:a.follow},x.offered||[])).join('')+'</div>';
   if(x.busy) h+=`<div class="muted"><span class="spin"></span>${esc(x.busy)}</div>`;
   if(x.error) h+=`<div class="err">${esc(x.error)}</div>`;
   if(x.note) h+=`<div class="warn">${esc(x.note)}</div>`;
@@ -1096,9 +1160,12 @@ async function inspect(addr){
       `<a class="btnlink" href="${safeUrl(addrUrl(addr))}" target="_blank" rel="noopener">Open on explorer ↗</a>`);
     h+=card('Profile',
       kv('balance',`${esc(p.balance)} ${esc(p.symbol||'')} ≈ ${fmtUsd(p.balance_usd)}`)+
+      (p.price_note?kv('USD',esc(p.price_note)):'')+
       kv('transfers',p.txs)+
+      flowsHtml(p.flows,p.symbol)+
       kv('first seen',fmtTs(p.first_seen))+
       kv('last seen',fmtTs(p.last_seen)));
+    h+=`<div id="exposureCard">${card('Counterparties (direct)','<div class="muted"><span class="spin"></span>Grouping counterparties…</div>')}</div>`;
     if(p.deposits && p.deposits.length){
       h+=card('🏦 Exchange deposits with a memo',
         `<div class="muted">The memo names one account at the exchange, which holds its KYC — quote it
@@ -1127,19 +1194,215 @@ async function inspect(addr){
     }
     if(f.hops&&f.hops.length){
       h+=card('First-funder chain (heuristic: first-funder)',
-        f.hops.map(x=>kv('◀ funded by',
+        f.hops.map(x=>x.coinbase
+          ?kv('◀ newly mined',`${esc('block reward, '+(x.pool||'unknown miner'))} · ${x.value.toFixed(3)} — the trail starts here`)
+          :x.script
+          ?kv('◀ funded from',`${esc('an output without an address ('+(SCRIPT_NAME[x.script]||'nonstandard')+')')} · ${x.value.toFixed(3)} — the trail stops here`)
+          :kv('◀ funded by',
           `<span class="mono">${esc(short(x.funder))}</span> · ${x.value.toFixed(3)} ${x.terminal?pill(x.funder_type,x.funder_label||x.funder_type):''}`)).join(''));
     }
     if(cl) h+=`<div id="clusterCard">${clusterHtml(cl)}</div>`;
     if(tl) h+=tornadoHtml(tl,!!journal&&journal.chain==='eth');
     if(seq!==inspectSeq) return;
     $('#sideOverview').innerHTML=h;
+    loadExposure(addr,c,seq);
     if(cl) bindCluster(addr,c,seq);
     if(tl) bindTornado(addr,tl);
   }catch(e){ if(seq===inspectSeq) $('#sideOverview').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
 }
 
 // ---------- Tornado Cash candidates (add-tornado-linking decision 8) ----------
+// Profile rows for incoming and outgoing transfers (add-panel-overview-flows decisions 2, 3).
+// Pure: f the `flows` of /api/profile (absent on an older server: nothing shown), sym the native symbol.
+const flowAmt=v=>Number(v||0).toLocaleString('en-US',{maximumFractionDigits:6});
+function flowsHtml(f,sym){
+  if(!f||!f.in||!f.out) return '';
+  const side=(s,dust)=>`<b>${esc(s.count)}</b> · ${esc(flowAmt(s.value))} ${esc(sym||'')}${s.usd!=null?' ≈ '+esc(fmtUsd(s.usd)):''}`+
+    (dust?` <span class="muted">(${esc(dust)} dust)</span>`:'');
+  const left=[[f.self,'self-transfer'],[f.fake,'fake / lookalike'],[f.coinjoin,'CoinJoin']]
+    .filter(([n])=>n>0).map(([n,t])=>`${esc(n)} ${t}`).join(' · ');
+  let h=kv('incoming',side(f.in,f.dust_in))+kv('outgoing',side(f.out,f.dust_out));
+  if(left) h+=kv('left out',`<span class="muted">${left}</span>`);
+  if(!f.tokens_read){
+    h+=kv('tokens','<span class="muted">not read yet — trace a token (the asset menu) to read them</span>');
+  }else if(!(f.tokens||[]).length){
+    h+=kv('tokens','<span class="muted">none stored'+(f.token_fake?` (${esc(f.token_fake)} fake left out)`:'')+'</span>');
+  }else{
+    const u=v=>v!=null?' ≈ '+esc(fmtUsd(v)):'';
+    h+=f.tokens.map(t=>kv(esc(t.symbol||'token'),
+      `<span title="${esc(t.contract)}">in ${esc(flowAmt(t.in))}${u(t.in_usd)} · out ${esc(flowAmt(t.out))}${u(t.out_usd)}</span>`)).join('');
+    const more=(f.tokens_total||0)-f.tokens.length;
+    if(more>0||f.token_fake) h+=kv('','<span class="muted">'+[more>0?`+${esc(more)} more tokens`:'',
+      f.token_fake?`${esc(f.token_fake)} fake token rows left out`:''].filter(Boolean).join(' · ')+'</span>');
+  }
+  if(f.cut) h+=`<div class="vfy-note" style="color:#ffc857">Counts cover the latest ${esc(f.rows)} transfers read;
+    the history goes further back.</div>`;
+  return h;
+}
+
+// ---------- counterparties ring: direct exposure (add-panel-overview-flows decision 7) ----------
+const EXP_COLOR={sanctioned:'#ff4d4d',scam:'#ff8a3d',mixer:'#b36bff',exchange:'#3ddc97',bridge:'#4d9dff',
+  mining:'#ffc857',service:'#5ad1e6',unknown:'#8b949e',none:'#4b5563'};
+const EXP_SIDE={in:'Received from',out:'Sent to'};
+// Pure: the weight a group is drawn by — USD when priced, else the native value.
+const expWeight=(x,g)=>Math.max(0,Number(x.priced&&g.usd!=null?g.usd:g.value)||0);
+// Pure: a share as text; a non-zero share under 0.5% reads <1%, not 0%.
+const expPct=(w,tot)=>!(tot>0)?'0%':(w>0&&Math.round(100*w/tot)<1)?'<1%':Math.round(100*w/tot)+'%';
+// Pure: the SVG path of an annular sector from angle a0 to a1 (degrees, 0 = right, 90 = down).
+function ringArc(cx,cy,R,r,a0,a1){
+  const p=(rad,a)=>[(cx+rad*Math.cos(a*Math.PI/180)).toFixed(2),(cy+rad*Math.sin(a*Math.PI/180)).toFixed(2)];
+  const big=(a1-a0)>180?1:0, [x0,y0]=p(R,a0), [x1,y1]=p(R,a1), [x2,y2]=p(r,a1), [x3,y3]=p(r,a0);
+  return `M${x0} ${y0}A${R} ${R} 0 ${big} 1 ${x1} ${y1}L${x2} ${y2}A${r} ${r} 0 ${big} 0 ${x3} ${y3}Z`;
+}
+// Pure: the ring as SVG — left half received (bottom → top), right half sent (top → bottom),
+// each split by its groups' weight. x the /api/exposure answer. Every text through esc.
+function ringSvg(x){
+  const cx=110, cy=110, R=100, r=62, gap=2;
+  let out='';
+  for(const [dir,start] of [['in',90],['out',-90]]){
+    const gs=x[dir]||[], tot=gs.reduce((a,g)=>a+expWeight(x,g),0);
+    const a0=start+gap, span=180-2*gap;
+    if(!(tot>0)){
+      out+=`<path d="${ringArc(cx,cy,R,r,a0,a0+span)}" fill="rgba(255,255,255,.06)"><title>${esc(EXP_SIDE[dir])}: nothing</title></path>`;
+      continue;
+    }
+    let a=a0;
+    for(const g of gs){
+      const w=expWeight(x,g); if(!(w>0)) continue;
+      const sw=span*w/tot, pct=expPct(w,tot);
+      out+=`<path class="ringseg" data-dir="${dir}" data-cat="${esc(g.category)}" d="${ringArc(cx,cy,R,r,a,a+Math.max(sw,0.01))}"
+        fill="${EXP_COLOR[g.category]||EXP_COLOR.unknown}"><title>${esc(EXP_SIDE[dir])} · ${esc(g.text)} · ${esc(pct)}</title></path>`;
+      if(g.category==='unknown'&&x.indirect) out+=ringInner(x.indirect[dir],dir,cx,cy,a,a+sw);
+      a+=sw;
+    }
+  }
+  return `<svg class="ring" viewBox="0 0 220 220" role="img" aria-label="Counterparties: received on the left, sent on the right">${out}
+    <text x="${cx-12}" y="${cy+4}" text-anchor="end">← in</text><text x="${cx+12}" y="${cy+4}">out →</text></svg>`;
+}
+// Pure: the inner ring (add-indirect-exposure decision 7) — under the Unlabelled segment
+// from angle a0 to a1, split by where that value was traced to and the unresolved rest.
+const EXP_UNRESOLVED='#2f3744';
+const expIndParts=side=>side?(side.groups||[]).map(g=>({cat:g.category,text:g.text,value:g.value}))
+  .concat((side.unresolved||[]).length?[{cat:'unresolved',text:'Unresolved',
+    value:side.unresolved.reduce((a,u)=>a+(Number(u.value)||0),0)}]:[]):[];
+function ringInner(side,dir,cx,cy,a0,a1){
+  const parts=expIndParts(side), tot=parts.reduce((a,p)=>a+Math.max(0,Number(p.value)||0),0);
+  if(!(tot>0)||!(a1>a0)) return '';
+  let a=a0, out='';
+  for(const p of parts){
+    const w=Math.max(0,Number(p.value)||0); if(!(w>0)) continue;
+    const sw=(a1-a0)*w/tot;
+    out+=`<path class="ringseg" data-ring="ind" data-dir="${dir}" data-cat="${esc(p.cat)}" d="${ringArc(cx,cy,58,38,a,a+Math.max(sw,0.01))}"
+      fill="${p.cat==='unresolved'?EXP_UNRESOLVED:(EXP_COLOR[p.cat]||EXP_COLOR.unknown)}"><title>${esc(EXP_SIDE[dir])} · indirect · ${esc(p.text)} · ${esc(expPct(w,tot))}</title></path>`;
+    a+=sw;
+  }
+  return out;
+}
+// Pure: the amount of a group or counterparty, "1.5 XRP ≈ $1.2K".
+const expAmt=(v,sym)=>`${esc(flowAmt(v.value))} ${esc(sym||'')}${v.usd!=null?' ≈ '+esc(fmtUsd(v.usd)):''}`;
+// Pure: the card's body — ring, legend per side (clickable), notes, and the open group's list.
+function exposureHtml(x,sym,open){
+  if(!x||x.error) return `<div class="err">${esc(x?x.error:'no answer')}</div>`;
+  if(!(x.in||[]).length&&!(x.out||[]).length) return '<div class="muted">No transfers to group.</div>';
+  let h=ringSvg(x);
+  for(const dir of ['in','out']){
+    const gs=x[dir]||[], tot=gs.reduce((a,g)=>a+expWeight(x,g),0);
+    h+=`<div class="exphead">${esc(EXP_SIDE[dir])}</div>`;
+    if(!gs.length){ h+='<div class="muted">nothing</div>'; continue; }
+    h+=gs.map(g=>{
+      const on=open&&!open.ind&&open.dir===dir&&open.cat===g.category;
+      const pct=expPct(expWeight(x,g),tot);
+      return `<a href="#" class="expseg${on?' on':''}" data-dir="${dir}" data-cat="${esc(g.category)}">
+        <span class="sw" style="background:${EXP_COLOR[g.category]||EXP_COLOR.unknown}"></span>
+        <span class="t">${esc(g.text)} <span class="muted">${esc(pct)}</span></span>
+        <span class="n">${expAmt(g,sym)} · ${esc(g.txs)} tx</span></a>`+(on?expListHtml(g,sym):'');
+    }).join('');
+  }
+  const left=[[x.self,'self-transfers'],[x.fake,'fake / lookalike rows'],[x.coinjoin,'CoinJoin rows']]
+    .filter(([n])=>n>0).map(([n,t])=>`${esc(n)} ${t}`).join(', ');
+  h+=x.indirect?expIndirectHtml(x.indirect,sym,open)
+    :`<div class="vfy-note">Direct counterparties only — who this address paid or was paid by, not where the money went next.
+    Sized by ${x.priced?'USD at today\'s price':'amount (no price)'}${left?'; left out: '+left:''}.</div>`;
+  if(x.indirect&&left) h+=`<div class="vfy-note">Left out: ${left}.</div>`;
+  const unl=['in','out'].some(d=>(x[d]||[]).some(g=>g.category==='unknown'));
+  if(!x.indirect&&unl) h+=`<div class="expind"><button class="ghost" id="expMore" type="button">Look further (indirect)</button>
+    <label class="muted">hops <select id="expHops">${[1,2,3].map(n=>`<option${n===2?' selected':''}>${n}</option>`).join('')}</select></label>
+    <span class="muted">follows unlabelled counterparties to the next labelled one — reads one history each</span></div>`;
+  if(x.cut) h+=`<div class="vfy-note" style="color:#ffc857">Covers the latest ${esc(x.rows)} transfers read; the history goes further back.</div>`;
+  return h;
+}
+// Pure: the indirect section — per side, where the unlabelled value was traced to (clickable)
+// and why the rest is unresolved; the method named (add-indirect-exposure decision 7).
+const expShort=a=>`<a href="#" class="expcp mono" data-a="${esc(a)}" title="${esc(a)}">${esc(short(a))}</a>`;
+function expIndirectHtml(ind,sym,open){
+  let h=`<div class="exphead" style="margin-top:14px">Indirect — heuristic, ${esc(ind.method)}</div>`;
+  for(const dir of ['in','out']){
+    const side=ind[dir]||{};
+    h+=`<div class="exphead">${esc(EXP_SIDE[dir])} unlabelled · ${expAmt({value:side.base||0,usd:side.usd},sym)}</div>`;
+    if(!(side.base>0)){ h+='<div class="muted">no unlabelled counterparties</div>'; continue; }
+    h+=(side.groups||[]).map(g=>{
+      const on=open&&open.ind&&open.dir===dir&&open.cat===g.category;
+      return `<a href="#" class="expseg${on?' on':''}" data-ring="ind" data-dir="${dir}" data-cat="${esc(g.category)}">
+        <span class="sw" style="background:${EXP_COLOR[g.category]||EXP_COLOR.unknown}"></span>
+        <span class="t">${esc(g.text)} <span class="muted">${esc(expPct(g.value,side.base))} · ${esc(g.min_hops)} hop${g.min_hops>1?'s':''}</span></span>
+        <span class="n">${expAmt(g,sym)}</span></a>`+(on?expIndListHtml(g,sym):'');
+    }).join('');
+    h+=(side.unresolved||[]).map(u=>`<div class="expun"><span class="sw" style="background:${EXP_UNRESOLVED}"></span>
+      <span class="t muted">unresolved: ${esc(u.text)} ${esc(expPct(u.value,side.base))}</span><span class="n">${expAmt(u,sym)}</span></div>`).join('');
+  }
+  h+=`<div class="vfy-note">Unlabelled counterparties followed up to ${esc(ind.hops)} hop${ind.hops>1?'s':''}: sent money forward after each receipt,
+    received money back before each payment, shared pro rata at each hop — a model, not a fact. ${esc(ind.reads)} of at most ${esc(ind.reads_max)} histories read;
+    paths under ${esc(Math.round((ind.small||0)*100))}% stop; addresses with ${esc(ind.busy)}+ transfers are not crossed.</div>`;
+  for(const e of ind.errors||[]) h+=`<div class="vfy-note" style="color:#ffc857">read failed: ${esc(e)}</div>`;
+  return h;
+}
+// Pure: the counterparties an indirect group reached, each with the intermediaries on its path.
+function expIndListHtml(g,sym){
+  const rows=(g.top||[]).map(c=>{
+    const name=c.label?esc(c.label):`<span class="mono">${esc(short(c.address||''))}</span>`;
+    const who=(c.address&&!c.foreign)?`<a href="#" class="expcp" data-a="${esc(c.address)}" title="${esc(c.address)}">${name}</a>`
+      :c.address?`<span title="${esc(c.address)}">${name}</span>`:name;
+    const via=c.via==='cluster'?` <span class="muted" title="${esc(c.member||'')}">via cluster (heuristic)</span>`:'';
+    return kv(who+via,`${expAmt(c,sym)} · ${esc(c.hops)} hop${c.hops>1?'s':''}`)+
+      `<div class="exppath">${c.paths>1?'mostly ':''}via ${(c.path||[]).map(expShort).join(' → ')}${c.paths>1?` <span title="the path that carried the largest share is shown">(${esc(c.paths)} paths)</span>`:''}</div>`;
+  }).join('');
+  const more=(g.reached||0)-(g.top||[]).length;
+  return `<div style="margin:2px 0 8px 17px">${rows}${more>0?`<div class="muted">+${esc(more)} more</div>`:''}</div>`;
+}
+// Pure: the counterparties of one group; an address on this chain links to its Overview.
+function expListHtml(g,sym){
+  const rows=(g.top||[]).map(c=>{
+    const name=c.label?esc(c.label):`<span class="mono">${esc(short(c.address||''))}</span>`;
+    const who=(c.address&&!c.foreign)?`<a href="#" class="expcp" data-a="${esc(c.address)}" title="${esc(c.address)}">${name}</a>`
+      :c.address?`<span title="${esc(c.address)}">${name}</span>`:name;
+    const via=c.via==='cluster'?` <span class="muted" title="${esc(c.member||'')}">via cluster (heuristic)</span>`:'';
+    return kv(who+via,`${expAmt(c,sym)} · ${esc(c.txs)} tx`);
+  }).join('');
+  const more=(g.counterparties||0)-(g.top||[]).length;
+  return `<div style="margin:2px 0 8px 17px">${rows}${more>0?`<div class="muted">+${esc(more)} more</div>`:''}</div>`;
+}
+async function loadExposure(addr,c,seq,hops){
+  let x;
+  const url=`/api/exposure?address=${q(addr)}&chain=${c}`+(hops?`&indirect=1&hops=${hops}`:'');
+  try{ x=await api(url); }catch(e){ x={error:e.message}; }
+  if(seq!==inspectSeq) return;
+  const draw=open=>{
+    const el=$('#exposureCard'); if(!el) return;
+    el.innerHTML=card(x.indirect?'Counterparties (direct + indirect)':'Counterparties (direct)',exposureHtml(x,x.symbol,open));
+    const pick=(ind,dir,cat)=>draw(open&&!!open.ind===ind&&open.dir===dir&&open.cat===cat?null:{ind,dir,cat});
+    el.querySelectorAll('.ringseg,a.expseg').forEach(s=>s.addEventListener('click',e=>{ e.preventDefault();
+      if(s.dataset.cat==='unresolved') return; pick(s.dataset.ring==='ind',s.dataset.dir,s.dataset.cat); }));
+    el.querySelectorAll('a.expcp').forEach(a=>a.onclick=e=>{ e.preventDefault(); inspect(a.dataset.a); });
+    const more=el.querySelector('#expMore');
+    if(more) more.onclick=()=>{
+      const n=Number(el.querySelector('#expHops').value)||2;
+      more.parentNode.innerHTML=`<span class="muted"><span class="spin"></span>Following unlabelled counterparties (up to ${n} hop${n>1?'s':''})…</span>`;
+      loadExposure(addr,c,seq,n);
+    };
+  };
+  draw(null);
+}
+
 // The Overview card. Pure: r the /api/tornado-links answer, canAdd whether a step graph
 // on Ethereum is open. Nothing when the address has no pool deposit or withdrawal.
 function tornadoHtml(r,canAdd){
@@ -1190,7 +1453,7 @@ function leadsHtml(hs){
   return (hs||[]).map(h=>kv('lead',`<span style="color:#c084fc;overflow-wrap:anywhere">${esc(h.text||'')}</span> <span class="muted">— a lead, not a label</span>`)).join('');
 }
 // ---------- clusters (spec address-clusters) ----------
-const UTXO=['btc','ltc','doge'];
+const UTXO=['btc','ltc','doge','bch'];
 // The Overview's cluster card as HTML. Pure: r the /api/cluster answer ({cluster}, or {error}).
 function clusterHtml(r){
   const k=r&&r.cluster, mx=k&&k.seeded_from,
@@ -1356,6 +1619,51 @@ function redrawKeepView(){
   });
 }
 
+// ---------- side panel width (add-panel-overview-flows decision 1) ----------
+// Pure: the panel width kept within [300, 60% of the window] (never under 300).
+const SIDE_W={def:352,min:300,share:0.6,step:24,key:'chainrecon.sideWidth'};
+function sideClamp(w,winW){
+  const hi=Math.max(SIDE_W.min,Math.floor(winW*SIDE_W.share));
+  return Math.round(Math.min(Math.max(Number(w)||SIDE_W.def,SIDE_W.min),hi));
+}
+// Pure: the stored width (a string from localStorage, or null) as a clamped number.
+function sideStored(v,winW){
+  const n=(typeof v==='string'&&/^\d{2,5}$/.test(v.trim()))?Number(v):SIDE_W.def;
+  return sideClamp(n,winW);
+}
+function setSideWidth(w,save){
+  const side=$('#side'), grip=$('#sideGrip'); if(!side||!grip) return;
+  const v=sideClamp(w,window.innerWidth);
+  side.style.width=v+'px';
+  grip.setAttribute('aria-valuenow',String(v)); grip.setAttribute('aria-valuemin',String(SIDE_W.min));
+  grip.setAttribute('aria-valuemax',String(sideClamp(1e9,window.innerWidth)));
+  if(save){ try{ localStorage.setItem(SIDE_W.key,String(v)); }catch{} }
+  if(network){ network.setSize('100%','100%'); network.redraw(); }   // the view (zoom) stays
+}
+function bindSideGrip(){
+  const grip=$('#sideGrip'); if(!grip) return;
+  let stored=null; try{ stored=localStorage.getItem(SIDE_W.key); }catch{}
+  setSideWidth(sideStored(stored,window.innerWidth),false);
+  let drag=null;
+  grip.addEventListener('pointerdown',e=>{
+    drag={x:e.clientX,w:$('#side').getBoundingClientRect().width};
+    grip.setPointerCapture(e.pointerId); grip.classList.add('dragging'); document.body.classList.add('resizing');
+    e.preventDefault();
+  });
+  grip.addEventListener('pointermove',e=>{ if(drag) setSideWidth(drag.w+(drag.x-e.clientX),false); });
+  const end=()=>{ if(!drag) return; drag=null; grip.classList.remove('dragging'); document.body.classList.remove('resizing');
+    setSideWidth($('#side').getBoundingClientRect().width,true); };
+  grip.addEventListener('pointerup',end); grip.addEventListener('pointercancel',end);
+  grip.addEventListener('dblclick',()=>setSideWidth(SIDE_W.def,true));
+  grip.addEventListener('keydown',e=>{
+    const d=e.key==='ArrowLeft'?SIDE_W.step:e.key==='ArrowRight'?-SIDE_W.step:0;
+    if(!d) return; e.preventDefault();
+    setSideWidth($('#side').getBoundingClientRect().width+d,true);
+  });
+  window.addEventListener('resize',()=>setSideWidth($('#side').getBoundingClientRect().width,false));
+}
+bindSideGrip();
+
 // ---------- side panel: Overview / Transfers (add-step-trace-ui decision 5) ----------
 // The Transfers tab lists /api/transfers for the clicked address: by time or by
 // counterparty, filters, paging, hidden noise counted by reason. Exchanges, mixers,
@@ -1424,6 +1732,29 @@ async function loadTransfers(){
   el.innerHTML=txControls(s)+transfersHtml(r,s,pickState());
   bindTransfers();
 }
+// Look the given transactions up one at a time, putting each answer on its rows in the
+// cached listing; stop at the first error. The listing state is replaced, never mutated.
+async function lookUpAxelar(s,hashes){
+  const url=transfersUrl(s);
+  for(let i=0;i<hashes.length;i++){
+    if(txs!==s) return;
+    txMsg(`looking up Axelar leg ${i+1} of ${hashes.length}…`,false,true);
+    let a;
+    try{
+      a=await api('/api/axelar?'+new URLSearchParams({address:s.addr,chain:chain(),tx:hashes[i]}));
+    }catch(e){ txMsg(e.message,true); return; }
+    const r=txCache.get(url)||txShown;
+    if(!r) return;
+    const r2={...r,rows:(r.rows||[]).map(x=>x.axelar&&x.axelar.tx===hashes[i]?{...x,axelar:a}:x)};
+    cacheTx(url,r2);
+    if(txs!==s) return;
+    txShown=r2;
+    $('#sideTransfers').innerHTML=txControls(s)+transfersHtml(r2,s,pickState());
+    bindTransfers();
+    if(i+1<hashes.length) await new Promise(ok=>setTimeout(ok,AX_LOOK_MS));
+  }
+  txMsg(hashes.length>1?`${hashes.length} Axelar legs looked up`:'');
+}
 function cacheTx(url,r){
   txCache.set(url,r);
   if(txCache.size>TX_CACHE_MAX) txCache.delete(txCache.keys().next().value);
@@ -1450,6 +1781,9 @@ function bindTransfers(){
     if(b.checked&&g) picks.groups.set(id,g); else picks.groups.delete(id);
     syncAddButton();
   });
+  document.querySelectorAll('#sideTransfers a.axlook').forEach(a=>a.onclick=e=>{
+    e.preventDefault(); lookUpAxelar(s,[a.dataset.tx]); });
+  on('axLookPage','click',()=>lookUpAxelar(s,axUnread(txShown&&txShown.rows).slice(0,AX_LOOK_MAX)));
   on('txAdd','click',addPicked);
   on('txAllOut','click',()=>addAll('out'));
   on('txAllIn','click',()=>addAll('in'));
@@ -1466,17 +1800,55 @@ function txControls(s){
     `</div>`;
 }
 const fmtVal=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:8});
-const shortCp=a=>{ a=String(a??''); return a.length>14?a.slice(0,7)+'…'+a.slice(-5):a; };
+const shortCp=a=>{ a=String(a??''); if(a.startsWith('bitcoincash:')) a=a.slice(12); return a.length>14?a.slice(0,7)+'…'+a.slice(-5):a; };
 // noise rows by reason: hidden by default, listed and marked when noise is shown
+// scripts without an address (spec script-outputs), as render.SCRIPT_NAMES
+const SCRIPT_NAME={p2pk:'P2PK',multisig:'bare multisig',op_return:'OP_RETURN',nonstandard:'nonstandard'};
 function hiddenText(h,shown){
   const parts=Object.entries(h||{}).filter(([,n])=>Number(n)>0).map(([k,n])=>`${Number(n)} ${NOISE_NAME[k]||k}`);
   return parts.length?(shown?'noise shown: ':'hidden: ')+parts.join(', '):'';
 }
 // a counterparty cell; clicking it lists only the transfers with that address
 function cpCell(x){
-  if(!x.counterparty) return '<span class="muted">CoinJoin round</span>';
+  if(!x.counterparty) return x.kind==='coinbase'?`<span class="muted">${esc(x.block_reward||'Block reward')}</span>`
+    :x.kind==='dex'?`<span class="muted">${esc(x.dex_trade||'DEX trade')}</span>`
+    :x.kind==='script'?`<span class="muted">${esc(x.script_output||'Output without an address')}</span>`
+    :x.kind==='fee'?`<span class="muted">${esc(x.fee_text||'Fee')}</span>`
+    :x.module_text?`<span class="muted">${esc(x.module_text)}</span>`
+    :x.ibc_leg?`<span class="muted">${esc(x.ibc_leg)}</span>`
+    :'<span class="muted">CoinJoin round</span>';
   const tag=x.cp_label?pill(x.cp_type,x.cp_label):(x.cp_type&&x.cp_type!=='unknown'?pill(x.cp_type):'');
-  return `<a href="#" class="txcp mono" data-cp="${esc(x.counterparty)}" title="${esc(x.counterparty)}">${esc(shortCp(x.counterparty))}</a> ${tag}`;
+  // XRP Ledger: the destination tag names one customer at a shared deposit account
+  const dtag=(x.dest_tag!=null?` <span class="muted">tag ${esc(x.dest_tag)}</span>`:'')+
+    (x.partial?' <span class="muted">partial payment</span>':'');
+  return `<a href="#" class="txcp mono" data-cp="${esc(x.counterparty)}" title="${esc(x.counterparty)}">${esc(shortCp(x.counterparty))}</a> ${tag}${dtag}`+
+    (x.axelar?axelarHtml(x.axelar,offeredChains()):'');
+}
+// ---------- Axelar legs (add-axelar-step-trace) ----------
+// A row with an Axelar counterparty carries `axelar` from the store: the leg, Axelarscan's
+// line and where to continue. Unread ones are looked up on request through /api/axelar.
+const offeredChains=()=>[...document.querySelectorAll('#chain option')].map(o=>o.value);
+const AX_LOOK_MAX=50, AX_LOOK_MS=700;       // rows per "Look up this page"; at most ~2 Axelarscan requests a second
+// A link that fills in a step-by-step investigation of the other side; it does not start it
+function continueUrl(f){
+  return '/?'+new URLSearchParams({address:f.address,chain:f.chain,direction:f.direction==='in'?'in':'out',mode:'step'});
+}
+// The lines of one row's (or arrow group's) Axelar leg as HTML. Pure: a the `axelar` field
+// ({state, leg, scan, scan_state, follow, reason, tx}) or {lines, follow}; offered the chains the page reads.
+function axelarHtml(a,offered){
+  if(!a) return '';
+  const lines=a.lines||[a.leg,a.scan].filter(Boolean);
+  let h=lines.map(l=>`<div class="muted axline">${esc(l)}</div>`).join('');
+  if(a.reason) h+=`<div class="muted axline">Axelar leg not looked up: ${esc(a.reason)}</div>`;
+  for(const f of (a.follow||[])){
+    const where=`${esc(f.address)} on ${esc(f.chain)}${f.direction==='in'?' (where it came from)':''}`;
+    h+=(offered||[]).includes(f.chain)
+      ?`<div class="axline">continue there: <a class="mono" href="${esc(continueUrl(f))}" target="_blank" rel="noopener" title="${esc(f.source||'')}">${where} ↗</a></div>`
+      :`<div class="muted axline">continue there: ${where} (not read here)</div>`;
+  }
+  if(a.tx&&(a.state==='unread'||a.scan_state==='unread'))
+    h+=`<div class="axline"><a href="#" class="axlook" data-tx="${esc(a.tx)}">Look up the Axelar leg</a></div>`;
+  return h;
 }
 // One page of the listing as HTML. Pure: r is the /api/transfers response, s the state,
 // pk the ticks ({on, rows, groups}: keys on the graph, ticked keys, ticked group ids).
@@ -1508,6 +1880,8 @@ function transfersHtml(r,s,pk){
         box('txpick','data-k',x.key,on.has(x.key),tickedRows.has(x.key)):''}</td><td>${esc(fmtTs(x.timestamp).slice(2,10))}</td>
         <td>${dir(x.direction)} ${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
         <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b>${esc(fmtVal(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td></tr>`).join('')+'</table>';
+  const unread=axUnread(items);
+  if(unread.length) h+=`<div class="txadd"><button class="ghost" id="axLookPage" title="one request to this server per transaction; it reads the transaction and asks Axelarscan">Look up this page's Axelar legs (${unread.length>AX_LOOK_MAX?AX_LOOK_MAX+' of ':''}${unread.length}, about ${Math.ceil(Math.min(unread.length,AX_LOOK_MAX)*2)} s)</button></div>`;
   const n=Number(r.pages_total)||1, p=Number(r.page)||1;
   if(n>1) h+=`<div class="txpager"><button class="ghost" id="txPrev"${p<=1?' disabled':''}>← ${groups?'Previous':'Newer'}</button>
     <span>page ${p} of ${n}</span><button class="ghost" id="txNext"${p>=n?' disabled':''}>${groups?'Next':'Older'} →</button></div>`;
@@ -1518,6 +1892,9 @@ function transfersHtml(r,s,pk){
     <div id="txMsg" class="muted"></div>`;
   return card('Transfers',h);
 }
+// the transactions of a page whose Axelar leg or record is not stored yet, once each
+const axUnread=items=>[...new Set((items||[]).filter(x=>x.axelar&&x.axelar.tx&&(x.axelar.state==='unread'||x.axelar.scan_state==='unread'))
+  .map(x=>x.axelar.tx))];
 const addLabel=n=>'Add to graph'+(n?` (${n})`:'');
 const groupId=g=>`${g.direction}|${g.counterparty}`;
 
@@ -1607,13 +1984,16 @@ async function run(){
   $('#v-timeline').innerHTML=''; $('#v-victims').innerHTML=''; $('#v-assess').innerHTML=''; $('#v-poison').innerHTML='';
   journal=null; syncUndo();        // a new investigation starts a new journal
   UNGROUPED.clear();
+  PATTERNS=[]; renderPatterns();
   if(mode()==='step'){ startSteps(a); return; }
   setStatus('tracing the chain…',false,true); loader(35);
   try{
     const dir=$('#direction').value;
     const g=await api(`/api/trace?address=${q(a)}&chain=${chain()}&depth=${$('#depth').value}&asset=${q($('#asset').value)}&direction=${dir}`);
+    PATTERNS=(g.patterns&&g.patterns.items)||[]; renderPatterns();
     loader(80); showGraph(withAutoSummaries(g));
-    setStatus(`${g.nodes.length} addresses · ${g.edges.length} transfers`);
+    setStatus(`${g.nodes.length} addresses · ${g.edges.length} transfers`
+              +(PATTERNS.length?` · ${PATTERNS.length} flow pattern${PATTERNS.length===1?'':'s'} (heuristic)`:''));
     // the auto trace is step 0 of a journal, so it can be continued and undone back to
     const seed=(g.nodes.find(x=>x.root)||{}).id||(NON_EVM[chain()]?a:a.toLowerCase());
     journal={seed,chain:chain(),asset:$('#asset').value,fanout:LIMITS.fanout,steps:[{auto:true,address:seed,graph:g}],
@@ -1641,9 +2021,11 @@ async function syncAssets(){
   $('#addr').placeholder = c==='btc' ? 'bc1… / 1… / 3…  Bitcoin address'
     : c==='ltc'  ? 'L… / M… / ltc1…  Litecoin address'
     : c==='doge' ? 'D…  Dogecoin address'
+    : c==='bch'  ? 'bitcoincash:q… / 1…  Bitcoin Cash address'
     : c==='tron' ? 'T…  Tron address'
     : c==='sol'  ? 'Solana account address'
     : c==='ton'  ? 'UQ… / EQ…  TON address'
+    : c==='xrp'  ? 'r… / X…  XRP Ledger address'
     : '0x…  paste an address to investigate';
   try{
     const r=await api(`/api/assets?chain=${c}`);
@@ -2010,7 +2392,10 @@ function investigationFile(J){
   for(const [a,t] of Object.entries(J.notes||{})) if(on.has(a)&&t.trim()) notes[a]=t;   // an undone address takes its note away
   return {chainrecon_steps:INV_FORMAT, chain:J.chain, asset:J.asset, seed:J.seed, fanout:J.fanout||LIMITS.fanout,
           saved:new Date().toISOString().replace(/\.\d+Z$/,'Z'),
-          steps:J.steps.map(s=>s.auto?{auto:true,address:s.address,graph:s.graph}
+          // flow patterns are derived, like facts: not written into the file (spec flow-patterns)
+          steps:J.steps.map(s=>s.auto?{auto:true,address:s.address,graph:{...s.graph,patterns:undefined,
+                                     nodes:s.graph.nodes.map(n=>({...n,patterns:undefined})),
+                                     edges:(s.graph.edges||[]).map(e=>({...e,axelar:undefined}))}}   // from the store, not the file
                               :s.expand?{expand:s.expand,addresses:s.addresses}
                               :s.heuristic?{heuristic:{...s.heuristic}}
                                      :{address:s.address,keys:s.keys,edges:s.edges}),
@@ -2147,7 +2532,7 @@ function openInvestigation(text,name){
   loaded={}; $('#v-timeline').innerHTML=''; $('#v-victims').innerHTML=''; $('#v-assess').innerHTML=''; $('#v-poison').innerHTML='';
   inspectSeq++; arrowSeq++; txs=null;        // answers still on their way for the old graph are dropped
   showView('graph');
-  journal=J; redraw();
+  journal=J; PATTERNS=[]; renderPatterns(); redraw();
   $('#side').innerHTML=openedHtml(J,r.saved,name);
   return true;
 }

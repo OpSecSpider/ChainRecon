@@ -1,0 +1,770 @@
+{
+ "source": "Chainflip Vaults: EVM and Tron contracts from https://docs.chainflip.io/protocol/supported-chains-assets/mainnet-addresses; Bitcoin vaults from the change output of a recent BTC payout recorded by Chainflip's status API (https://chainflip-swap.chainflip.io/v2/swaps), earlier ones walked back through each vault's first transaction (the input with at least half its value is the previous vault) on mempool.space, 19 epochs; each epoch's vault-swap addresses (spent with the vault at least twice, their incoming transactions mostly Bitcoin vault swaps with OP_RETURN 0x01), 56 found; tools/refresh_chainflip_vaults.py",
+ "fetched": "2026-11-29",
+ "vaults": [
+  {
+   "chain": "eth",
+   "address": "0xf5e10380213880111522dd0efd3dbb45b9f62bcc",
+   "kind": "vault-contract",
+   "found_by": "docs",
+   "current": true
+  },
+  {
+   "chain": "arbitrum",
+   "address": "0x79001a5e762f3befc8e5871b42f6734e00498920",
+   "kind": "vault-contract",
+   "found_by": "docs",
+   "current": true
+  },
+  {
+   "chain": "bsc",
+   "address": "0x79001a5e762f3befc8e5871b42f6734e00498920",
+   "kind": "vault-contract",
+   "found_by": "docs",
+   "current": true
+  },
+  {
+   "chain": "tron",
+   "address": "TEcDijvKSXcfWT7S6rd44H5vNgufm7Y4XC",
+   "kind": "vault-contract",
+   "found_by": "docs",
+   "current": true
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p2tknaj5e37t96pzvwpl2grl3pl7sph2fn99tcperhkh6nwym3wvq239rrn",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-19 00:36",
+   "last_seen": "2026-11-21 16:32",
+   "tx_count": 35,
+   "found_by": "spent with vault bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94 in 10 transactions; 18 of 18 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p9g3pr02fczp92evusdl2kx8y92wc0z9x9lvalda7xhs9jp5ujlksd39z9e",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-18 23:41",
+   "last_seen": "2026-11-21 07:45",
+   "tx_count": 81,
+   "found_by": "spent with vault bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94 in 13 transactions; 42 of 42 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pu3gsxc78ufgsrytzxll2959z4mkmfjrrcph0luep5zup3hpy8w2smnmlpj",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-18 22:40",
+   "last_seen": "2026-11-19 07:09",
+   "tx_count": 20,
+   "found_by": "spent with vault bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94 in 3 transactions; 11 of 11 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pz608jj4uj4z2ev2eccm06yvaftc7p0u24dxz82fepyu63nlnyr6qjwmkfe",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-18 22:16",
+   "last_seen": "2026-11-21 16:32",
+   "tx_count": 1412,
+   "found_by": "spent with vault bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94 in 112 transactions; 892 of 892 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pcch8cqtylkk22f6ufjwsd2lmwrqr6703kh3frjmzlav3ztmyhntswf63vt",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-18 22:16",
+   "last_seen": "2026-11-20 12:14",
+   "tx_count": 389,
+   "found_by": "spent with vault bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94 in 48 transactions; 215 of 215 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-18 21:54",
+   "last_seen": "2026-11-21 11:24",
+   "tx_count": 1845,
+   "found_by": "change of a recent BTC payout",
+   "current": true
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pluvcxzpfnnu8nfym8vwuzjhyttc699swwc2c7993ehg6csde9hrqp62fms",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-15 23:06",
+   "last_seen": "2026-11-18 19:43",
+   "tx_count": 35,
+   "found_by": "spent with vault bc1px306unwflsc02w3zmclkdg2lk9t96jzn7jn28d7kvdu4tq6lam5qs3nspa in 4 transactions; 19 of 19 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1px306unwflsc02w3zmclkdg2lk9t96jzn7jn28d7kvdu4tq6lam5qs3nspa"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pfn680xg8flgnsun8v58s4fcu0rqat2lcx84uyyjkntv8nce8myms90jgxt",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-15 22:16",
+   "last_seen": "2026-11-18 21:56",
+   "tx_count": 2240,
+   "found_by": "spent with vault bc1px306unwflsc02w3zmclkdg2lk9t96jzn7jn28d7kvdu4tq6lam5qs3nspa in 117 transactions; 1461 of 1461 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1px306unwflsc02w3zmclkdg2lk9t96jzn7jn28d7kvdu4tq6lam5qs3nspa"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pufsa9j7smhgm5s94vlvljw7f9f3tr0mkpxuwr9z9vg2cfzsqldrsr774qx",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-15 22:16",
+   "last_seen": "2026-11-18 21:01",
+   "tx_count": 246,
+   "found_by": "spent with vault bc1px306unwflsc02w3zmclkdg2lk9t96jzn7jn28d7kvdu4tq6lam5qs3nspa in 42 transactions; 140 of 140 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1px306unwflsc02w3zmclkdg2lk9t96jzn7jn28d7kvdu4tq6lam5qs3nspa"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pxr0909zs6pmd5y9v8gj574977fqgqgw3e2dudr0ylg6hlfa6thcsv6sflr",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-15 22:16",
+   "last_seen": "2026-11-18 21:56",
+   "tx_count": 67,
+   "found_by": "spent with vault bc1px306unwflsc02w3zmclkdg2lk9t96jzn7jn28d7kvdu4tq6lam5qs3nspa in 9 transactions; 34 of 34 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1px306unwflsc02w3zmclkdg2lk9t96jzn7jn28d7kvdu4tq6lam5qs3nspa"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1px306unwflsc02w3zmclkdg2lk9t96jzn7jn28d7kvdu4tq6lam5qs3nspa",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-15 21:49",
+   "last_seen": "2026-11-18 21:54",
+   "tx_count": 1841,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p7v4lnc6hg5vcl430gyzhyhgd0cqy9ke4kxw2vxqs234tw2hw866qsps6ef",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-13 04:10",
+   "last_seen": "2026-11-15 19:36",
+   "tx_count": 24,
+   "found_by": "spent with vault bc1pa5e6znudfa229g8h4k70zdnj6kwtpv8m2ak45mmk4r4wnmxlsavs9gxs5l in 6 transactions; 12 of 12 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pa5e6znudfa229g8h4k70zdnj6kwtpv8m2ak45mmk4r4wnmxlsavs9gxs5l"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1przqk9zch2hq4astc6cr670t4l3jh8wquyjn3pvkcrg26evrxr2ksc4d3j0",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-12 22:41",
+   "last_seen": "2026-11-15 17:01",
+   "tx_count": 66,
+   "found_by": "spent with vault bc1pa5e6znudfa229g8h4k70zdnj6kwtpv8m2ak45mmk4r4wnmxlsavs9gxs5l in 6 transactions; 34 of 34 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pa5e6znudfa229g8h4k70zdnj6kwtpv8m2ak45mmk4r4wnmxlsavs9gxs5l"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pnxm2thlw2vd7s6n42ztg22h35jvsj8g7fq6s5mtsjncfkrw9kdlqed7mwl",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-12 21:43",
+   "last_seen": "2026-11-15 20:42",
+   "tx_count": 312,
+   "found_by": "spent with vault bc1pa5e6znudfa229g8h4k70zdnj6kwtpv8m2ak45mmk4r4wnmxlsavs9gxs5l in 48 transactions; 182 of 183 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pa5e6znudfa229g8h4k70zdnj6kwtpv8m2ak45mmk4r4wnmxlsavs9gxs5l"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pa5e6znudfa229g8h4k70zdnj6kwtpv8m2ak45mmk4r4wnmxlsavs9gxs5l",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-12 21:33",
+   "last_seen": "2026-11-21 04:08",
+   "tx_count": 2498,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pmdlzzv6y6sz0nakjltwpmjk67pcf6gsx00ljyhsf7vrz8vfxzjxsmqf4xn",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-12 21:29",
+   "last_seen": "2026-11-15 21:52",
+   "tx_count": 1419,
+   "found_by": "spent with vault bc1pa5e6znudfa229g8h4k70zdnj6kwtpv8m2ak45mmk4r4wnmxlsavs9gxs5l in 83 transactions; 946 of 946 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pa5e6znudfa229g8h4k70zdnj6kwtpv8m2ak45mmk4r4wnmxlsavs9gxs5l"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1patxagak2mrm8pc4fl83f7u2zq7lkfudm2z8grk0s627kwkaplwpse8gg2t",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-09 22:43",
+   "last_seen": "2026-11-12 19:31",
+   "tx_count": 322,
+   "found_by": "spent with vault bc1p5zp6adfmnu6xp25evtjh3xvjcpzpzd0q8rtge8h7dr0pf7j3mq5q2jlvph in 67 transactions; 203 of 204 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p5zp6adfmnu6xp25evtjh3xvjcpzpzd0q8rtge8h7dr0pf7j3mq5q2jlvph"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1phluu9yapuf4uusm72n3y5pvvz7vmk5jpgd5vz07248f2jxma6g4sz754lk",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-09 22:15",
+   "last_seen": "2026-11-12 21:43",
+   "tx_count": 2041,
+   "found_by": "spent with vault bc1p5zp6adfmnu6xp25evtjh3xvjcpzpzd0q8rtge8h7dr0pf7j3mq5q2jlvph in 107 transactions; 1668 of 1668 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p5zp6adfmnu6xp25evtjh3xvjcpzpzd0q8rtge8h7dr0pf7j3mq5q2jlvph"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pjzqfpyh0jav837cnusvtjd8h6efpaq0yjghs0f74uvnm4kdyrazsfjhyzq",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-09 22:15",
+   "last_seen": "2026-11-12 21:13",
+   "tx_count": 45,
+   "found_by": "spent with vault bc1p5zp6adfmnu6xp25evtjh3xvjcpzpzd0q8rtge8h7dr0pf7j3mq5q2jlvph in 9 transactions; 23 of 23 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p5zp6adfmnu6xp25evtjh3xvjcpzpzd0q8rtge8h7dr0pf7j3mq5q2jlvph"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p5zp6adfmnu6xp25evtjh3xvjcpzpzd0q8rtge8h7dr0pf7j3mq5q2jlvph",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-09 21:29",
+   "last_seen": "2026-11-12 21:33",
+   "tx_count": 1619,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1px0kmlcal00v6h5m25rp3l9pg26n0z53hmdrkwy332aj0kuuqaf3s78rjcq",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-07 04:51",
+   "last_seen": "2026-11-09 19:41",
+   "tx_count": 649,
+   "found_by": "spent with vault bc1p7r9xr5ygd268hvdy3jwa0qlsfvhdt59jxxqts8ej48rjhw5zc2fsnrcj6j in 38 transactions; 484 of 484 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p7r9xr5ygd268hvdy3jwa0qlsfvhdt59jxxqts8ej48rjhw5zc2fsnrcj6j"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pfr9ux7jyz4rhu53nutpwk7fzemmdmxma92c8gmedeuevrx7le7as9j0a6f",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-06 22:25",
+   "last_seen": "2026-11-09 18:45",
+   "tx_count": 36,
+   "found_by": "spent with vault bc1p7r9xr5ygd268hvdy3jwa0qlsfvhdt59jxxqts8ej48rjhw5zc2fsnrcj6j in 6 transactions; 18 of 18 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p7r9xr5ygd268hvdy3jwa0qlsfvhdt59jxxqts8ej48rjhw5zc2fsnrcj6j"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pcgdztcje5rtcx8kzjlqrulsdvggarmxcleww3ks3wqjjnvawdxsqqym8r3",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-06 21:35",
+   "last_seen": "2026-11-08 16:43",
+   "tx_count": 38,
+   "found_by": "spent with vault bc1p7r9xr5ygd268hvdy3jwa0qlsfvhdt59jxxqts8ej48rjhw5zc2fsnrcj6j in 10 transactions; 19 of 19 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p7r9xr5ygd268hvdy3jwa0qlsfvhdt59jxxqts8ej48rjhw5zc2fsnrcj6j"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p7r9xr5ygd268hvdy3jwa0qlsfvhdt59jxxqts8ej48rjhw5zc2fsnrcj6j",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-06 21:19",
+   "last_seen": "2026-11-09 21:29",
+   "tx_count": 1441,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1phvu5zfmqjr6jpg7anem0ysavjwn0m0rxr38r8zrmw0euwlvyvrvqcstc7y",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-06 21:19",
+   "last_seen": "2026-11-09 23:28",
+   "tx_count": 444,
+   "found_by": "spent with vault bc1p7r9xr5ygd268hvdy3jwa0qlsfvhdt59jxxqts8ej48rjhw5zc2fsnrcj6j in 101 transactions; 262 of 262 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p7r9xr5ygd268hvdy3jwa0qlsfvhdt59jxxqts8ej48rjhw5zc2fsnrcj6j"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pscumsqseprrp80kkfka6tevzkavx0vruav6v4dsh4zfzutdzj69q0tfkj6",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-03 22:20",
+   "last_seen": "2026-11-06 18:43",
+   "tx_count": 219,
+   "found_by": "spent with vault bc1pv86xm4y4e83z0vhwwk66fgy8qdcsn303u7en5awysldu6qyp8pnskdcz5h in 15 transactions; 156 of 156 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pv86xm4y4e83z0vhwwk66fgy8qdcsn303u7en5awysldu6qyp8pnskdcz5h"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p8u7xrxmy6wt7t6ml5xd5ahj6ept5emq2v0dgueavcpemua252s5sj8nw4v",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-03 22:00",
+   "last_seen": "2026-11-06 10:30",
+   "tx_count": 47,
+   "found_by": "spent with vault bc1pv86xm4y4e83z0vhwwk66fgy8qdcsn303u7en5awysldu6qyp8pnskdcz5h in 11 transactions; 24 of 24 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pv86xm4y4e83z0vhwwk66fgy8qdcsn303u7en5awysldu6qyp8pnskdcz5h"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p4a7vam9l33zfn6vgchx63ka2ql84ecvlmrc67p5xzgqk5szyxxsq5u4pp6",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-03 21:48",
+   "last_seen": "2026-11-06 21:35",
+   "tx_count": 371,
+   "found_by": "spent with vault bc1pv86xm4y4e83z0vhwwk66fgy8qdcsn303u7en5awysldu6qyp8pnskdcz5h in 70 transactions; 227 of 227 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pv86xm4y4e83z0vhwwk66fgy8qdcsn303u7en5awysldu6qyp8pnskdcz5h"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pv86xm4y4e83z0vhwwk66fgy8qdcsn303u7en5awysldu6qyp8pnskdcz5h",
+   "kind": "btc-vault",
+   "first_seen": "2026-11-03 21:21",
+   "last_seen": "2026-11-06 21:19",
+   "tx_count": 1651,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pske0hr4ne5xajxdd6gz25m6sdsy6xva0aly9phgl0xy0frj9rl0qc94fxv",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-01 03:50",
+   "last_seen": "2026-11-03 17:26",
+   "tx_count": 176,
+   "found_by": "spent with vault bc1p5xpat5mspwuwcd88ut28492dpsf8pgpphg8n004f0f9p7pt028ms0uqt6f in 10 transactions; 124 of 124 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p5xpat5mspwuwcd88ut28492dpsf8pgpphg8n004f0f9p7pt028ms0uqt6f"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pydnksul9fh3ws68eerq24nt4vxj8z4dh8a683qpwklewezlp2ygqd4r64j",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-11-01 01:04",
+   "last_seen": "2026-11-03 14:53",
+   "tx_count": 30,
+   "found_by": "spent with vault bc1p5xpat5mspwuwcd88ut28492dpsf8pgpphg8n004f0f9p7pt028ms0uqt6f in 9 transactions; 16 of 16 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p5xpat5mspwuwcd88ut28492dpsf8pgpphg8n004f0f9p7pt028ms0uqt6f"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p6gj8r5ghesc2cx6x8kuf97qaw76nav7djyuqn07cgztvp3j822hslajg8w",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-31 21:45",
+   "last_seen": "2026-11-03 21:27",
+   "tx_count": 59,
+   "found_by": "spent with vault bc1p5xpat5mspwuwcd88ut28492dpsf8pgpphg8n004f0f9p7pt028ms0uqt6f in 9 transactions; 30 of 30 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p5xpat5mspwuwcd88ut28492dpsf8pgpphg8n004f0f9p7pt028ms0uqt6f"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p5xpat5mspwuwcd88ut28492dpsf8pgpphg8n004f0f9p7pt028ms0uqt6f",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-31 20:49",
+   "last_seen": "2026-11-03 21:21",
+   "tx_count": 1789,
+   "found_by": "single input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pgkp282jr50fznt83js5q238lg2mlxc0cz2v07gtp4t5vfd5ru9nq6qd0v8",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-31 20:49",
+   "last_seen": "2026-11-03 20:17",
+   "tx_count": 305,
+   "found_by": "spent with vault bc1p5xpat5mspwuwcd88ut28492dpsf8pgpphg8n004f0f9p7pt028ms0uqt6f in 55 transactions; 182 of 182 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p5xpat5mspwuwcd88ut28492dpsf8pgpphg8n004f0f9p7pt028ms0uqt6f"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pea8pudqdxcykq66z00gucezpg9304z5kqre5qp8adrwj8q0uuy7sfwkysv",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-29 12:32",
+   "last_seen": "2026-10-31 21:19",
+   "tx_count": 171,
+   "found_by": "spent with vault bc1py8jm4r2ze2pt6w7zut0vqr4270364hmuus7jqqmdhkyvyewxgu2qmv0l4q in 14 transactions; 121 of 121 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1py8jm4r2ze2pt6w7zut0vqr4270364hmuus7jqqmdhkyvyewxgu2qmv0l4q"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p8wdgkq5s0k2n0snfgn8gvgxya0xf4839hkv627837tkddrev660qgqjg9j",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-28 22:41",
+   "last_seen": "2026-10-31 20:19",
+   "tx_count": 38,
+   "found_by": "spent with vault bc1py8jm4r2ze2pt6w7zut0vqr4270364hmuus7jqqmdhkyvyewxgu2qmv0l4q in 9 transactions; 22 of 22 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1py8jm4r2ze2pt6w7zut0vqr4270364hmuus7jqqmdhkyvyewxgu2qmv0l4q"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pzkm6mdpkuh0982jhvza6l2r62pdsga9gv6vg0c5nmsy8kugcd5hqal726p",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-28 21:57",
+   "last_seen": "2026-10-31 16:00",
+   "tx_count": 79,
+   "found_by": "spent with vault bc1py8jm4r2ze2pt6w7zut0vqr4270364hmuus7jqqmdhkyvyewxgu2qmv0l4q in 16 transactions; 41 of 41 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1py8jm4r2ze2pt6w7zut0vqr4270364hmuus7jqqmdhkyvyewxgu2qmv0l4q"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1py8jm4r2ze2pt6w7zut0vqr4270364hmuus7jqqmdhkyvyewxgu2qmv0l4q",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-28 20:22",
+   "last_seen": "2026-10-31 20:49",
+   "tx_count": 1484,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pftgh3cgs9cn94kw82lkfljk4xwqaq964h92m855kvcuwcnpzc75scp0xhw",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-28 20:22",
+   "last_seen": "2026-10-31 21:19",
+   "tx_count": 584,
+   "found_by": "spent with vault bc1py8jm4r2ze2pt6w7zut0vqr4270364hmuus7jqqmdhkyvyewxgu2qmv0l4q in 103 transactions; 369 of 369 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1py8jm4r2ze2pt6w7zut0vqr4270364hmuus7jqqmdhkyvyewxgu2qmv0l4q"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1psg7nt8as46wwn7k98yaw2978xpgrn3kfpuns4lr257dxx32nencs0ppncn",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-25 23:17",
+   "last_seen": "2026-10-28 20:36",
+   "tx_count": 56,
+   "found_by": "spent with vault bc1p0u399h7qy9rwllnsfpalfxmjteqj4vj4ksd8tyf6v88rvqyqk5lsewm74j in 17 transactions; 29 of 29 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p0u399h7qy9rwllnsfpalfxmjteqj4vj4ksd8tyf6v88rvqyqk5lsewm74j"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pvxvhdm0ywrs8gg7rkf0j5htqfythe8k8ced0nrmcc2nfs6ffhf3sy5nwnx",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-25 20:16",
+   "last_seen": "2026-10-28 20:42",
+   "tx_count": 413,
+   "found_by": "spent with vault bc1p0u399h7qy9rwllnsfpalfxmjteqj4vj4ksd8tyf6v88rvqyqk5lsewm74j in 90 transactions; 249 of 249 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p0u399h7qy9rwllnsfpalfxmjteqj4vj4ksd8tyf6v88rvqyqk5lsewm74j"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p0u399h7qy9rwllnsfpalfxmjteqj4vj4ksd8tyf6v88rvqyqk5lsewm74j",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-25 19:59",
+   "last_seen": "2026-10-28 20:22",
+   "tx_count": 818,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pt84867qlpd5f9sy0y2yet60r8q3gcvf7v6rgrgkx7najcvdxx3hqua4vwd",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-25 19:51",
+   "last_seen": "2026-10-28 19:44",
+   "tx_count": 258,
+   "found_by": "spent with vault bc1p0u399h7qy9rwllnsfpalfxmjteqj4vj4ksd8tyf6v88rvqyqk5lsewm74j in 24 transactions; 178 of 178 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p0u399h7qy9rwllnsfpalfxmjteqj4vj4ksd8tyf6v88rvqyqk5lsewm74j"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pxshtaxrfn9ccvdfmgcckwntzx3h6sqm73ff7ygpm9nzylqa6dapq07zvpy",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-23 16:28",
+   "last_seen": "2026-10-25 19:59",
+   "tx_count": 190,
+   "found_by": "spent with vault bc1pueetejlser8lr03d6ntv6spt2wvj3kg49zswxklvtvq9hde585aqrk95rx in 7 transactions; 146 of 146 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pueetejlser8lr03d6ntv6spt2wvj3kg49zswxklvtvq9hde585aqrk95rx"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pssv42f7v42je2g0nun32xlr0v6umfparve8nuudvzz4hyl3cdaxqm7j2wz",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-22 21:19",
+   "last_seen": "2026-10-25 19:59",
+   "tx_count": 63,
+   "found_by": "spent with vault bc1pueetejlser8lr03d6ntv6spt2wvj3kg49zswxklvtvq9hde585aqrk95rx in 16 transactions; 33 of 33 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pueetejlser8lr03d6ntv6spt2wvj3kg49zswxklvtvq9hde585aqrk95rx"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pueetejlser8lr03d6ntv6spt2wvj3kg49zswxklvtvq9hde585aqrk95rx",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-22 19:26",
+   "last_seen": "2026-10-25 19:59",
+   "tx_count": 868,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1phgflt9mtmgpaqsnfsp5n7c872cpwwr4qd6ewe6mme7sf4xzkyzlqg03qr3",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-22 19:26",
+   "last_seen": "2026-10-25 18:41",
+   "tx_count": 289,
+   "found_by": "spent with vault bc1pueetejlser8lr03d6ntv6spt2wvj3kg49zswxklvtvq9hde585aqrk95rx in 72 transactions; 162 of 162 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pueetejlser8lr03d6ntv6spt2wvj3kg49zswxklvtvq9hde585aqrk95rx"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pg0ykzypahnhyngk6a8znx4wutt4dgrpzk8u7fvctztlgz9y98ggs6t5c9n",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-19 19:45",
+   "last_seen": "2026-10-22 19:37",
+   "tx_count": 411,
+   "found_by": "spent with vault bc1pmcxflw2sawv0qmpc74zewzr04q3dwcrvw2hjy0du6s886wv02uuqzyud04 in 91 transactions; 250 of 250 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pmcxflw2sawv0qmpc74zewzr04q3dwcrvw2hjy0du6s886wv02uuqzyud04"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1py70kzqaqu884zp2dq3frmnhh7rlcy0rxj7r7fakw29dm4hz805zse308uz",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-19 19:39",
+   "last_seen": "2026-10-22 19:01",
+   "tx_count": 103,
+   "found_by": "spent with vault bc1pmcxflw2sawv0qmpc74zewzr04q3dwcrvw2hjy0du6s886wv02uuqzyud04 in 19 transactions; 55 of 55 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pmcxflw2sawv0qmpc74zewzr04q3dwcrvw2hjy0du6s886wv02uuqzyud04"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pmcxflw2sawv0qmpc74zewzr04q3dwcrvw2hjy0du6s886wv02uuqzyud04",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-19 18:50",
+   "last_seen": "2026-10-22 19:26",
+   "tx_count": 720,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pgtdh3aanyr02ljecm4yxswt3nz8d97pqnwk7ncrg8d00q5s4pr3seamxaz",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-16 19:37",
+   "last_seen": "2026-10-19 17:12",
+   "tx_count": 48,
+   "found_by": "spent with vault bc1pq0drsyjxxwu6tt0vt7m0e3x9k0rad6l7xlwm4xrnch95wzk3td2sek22cj in 10 transactions; 24 of 25 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pq0drsyjxxwu6tt0vt7m0e3x9k0rad6l7xlwm4xrnch95wzk3td2sek22cj"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pzhwjcn79lcmsavks8n5xq8jasy7d5pcvph27kj40vmesdsf5u2wst6uwlx",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-16 18:34",
+   "last_seen": "2026-10-19 19:07",
+   "tx_count": 467,
+   "found_by": "spent with vault bc1pq0drsyjxxwu6tt0vt7m0e3x9k0rad6l7xlwm4xrnch95wzk3td2sek22cj in 89 transactions; 288 of 288 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pq0drsyjxxwu6tt0vt7m0e3x9k0rad6l7xlwm4xrnch95wzk3td2sek22cj"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pq0drsyjxxwu6tt0vt7m0e3x9k0rad6l7xlwm4xrnch95wzk3td2sek22cj",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-16 18:31",
+   "last_seen": "2026-10-19 18:50",
+   "tx_count": 668,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p30tz0kwdr05pae3fh50d8w8agyfry0fuhnaqfw3kgrqhkzy0eg3s35r392",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-13 18:53",
+   "last_seen": "2026-10-16 18:36",
+   "tx_count": 663,
+   "found_by": "spent with vault bc1p6qsa5fn28z9x8lvuku5rnpg3fxqxv3lvg47crtf3g0qv75t726zsd9g37l in 131 transactions; 421 of 421 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p6qsa5fn28z9x8lvuku5rnpg3fxqxv3lvg47crtf3g0qv75t726zsd9g37l"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pr9zz2cu6fa2zmv2uv3ty4tyysp9903kadduap99x8d2a27mv88dqu97y8z",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-13 18:27",
+   "last_seen": "2026-10-16 17:08",
+   "tx_count": 169,
+   "found_by": "spent with vault bc1p6qsa5fn28z9x8lvuku5rnpg3fxqxv3lvg47crtf3g0qv75t726zsd9g37l in 37 transactions; 92 of 92 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p6qsa5fn28z9x8lvuku5rnpg3fxqxv3lvg47crtf3g0qv75t726zsd9g37l"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p6qsa5fn28z9x8lvuku5rnpg3fxqxv3lvg47crtf3g0qv75t726zsd9g37l",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-13 18:18",
+   "last_seen": "2026-10-16 18:31",
+   "tx_count": 777,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p9fn050cs3v9y0c0dvcwd58gwfg9mq2670g7t25ky02n2zrg6t23spspqlu",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-10 17:53",
+   "last_seen": "2026-10-13 19:10",
+   "tx_count": 225,
+   "found_by": "spent with vault bc1pnh8k7fx4cqdg2rz6x0rehdhydxr9069575ldr9s707yc6qzwcgcss9jpqw in 50 transactions; 125 of 125 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pnh8k7fx4cqdg2rz6x0rehdhydxr9069575ldr9s707yc6qzwcgcss9jpqw"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pc3y8z7c90kseg3nu6lq32re5fk0gytjfucn90qqa2yku7qlnnj7s3veev3",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-10 17:45",
+   "last_seen": "2026-10-13 12:15",
+   "tx_count": 62,
+   "found_by": "spent with vault bc1pnh8k7fx4cqdg2rz6x0rehdhydxr9069575ldr9s707yc6qzwcgcss9jpqw in 18 transactions; 33 of 33 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pnh8k7fx4cqdg2rz6x0rehdhydxr9069575ldr9s707yc6qzwcgcss9jpqw"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pnh8k7fx4cqdg2rz6x0rehdhydxr9069575ldr9s707yc6qzwcgcss9jpqw",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-10 17:30",
+   "last_seen": "2026-10-13 18:18",
+   "tx_count": 508,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pytsfycy02d24ucfuzyzxyd5yfc9rjj0zt6f67p2568zwz9sn4exqddfhyc",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-07 19:06",
+   "last_seen": "2026-10-10 15:45",
+   "tx_count": 67,
+   "found_by": "spent with vault bc1p4ggkralmd5mn82n3pc82u6ecvwyra53u4qggc7qhej6a8jksgzystu7vcu in 15 transactions; 34 of 34 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p4ggkralmd5mn82n3pc82u6ecvwyra53u4qggc7qhej6a8jksgzystu7vcu"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p0zkqsew88eaxfsvqhy48eeewtvnllp8t5htn39g8wly8xe4tcs5srdn2j7",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-07 17:07",
+   "last_seen": "2026-10-10 17:45",
+   "tx_count": 214,
+   "found_by": "spent with vault bc1p4ggkralmd5mn82n3pc82u6ecvwyra53u4qggc7qhej6a8jksgzystu7vcu in 56 transactions; 121 of 122 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p4ggkralmd5mn82n3pc82u6ecvwyra53u4qggc7qhej6a8jksgzystu7vcu"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p4ggkralmd5mn82n3pc82u6ecvwyra53u4qggc7qhej6a8jksgzystu7vcu",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-07 16:03",
+   "last_seen": "2026-10-10 17:30",
+   "tx_count": 561,
+   "found_by": "main input of the next vault's first transaction",
+   "previous_by": "109.40061081 BTC of 113.34250851 in its first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p6mpt5sxz23mcqln2camanycra0twjs5efxlzq863zw5ymh9x3lfq9n7hn4",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-04 15:56",
+   "last_seen": "2026-10-07 16:25",
+   "tx_count": 420,
+   "found_by": "spent with vault bc1p0q3v245h9tl9e8xfl6r46c4slucmv5v3pr2mdgyw4gdwqv6s5qtqnx5ntk in 101 transactions; 255 of 255 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p0q3v245h9tl9e8xfl6r46c4slucmv5v3pr2mdgyw4gdwqv6s5qtqnx5ntk"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p42tt4wv86dauuxr7hfkhtt2acmdfpx5glsn2qleykm6he3cschcqn4v6kp",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-04 15:18",
+   "last_seen": "2026-10-07 15:45",
+   "tx_count": 223,
+   "found_by": "spent with vault bc1p0q3v245h9tl9e8xfl6r46c4slucmv5v3pr2mdgyw4gdwqv6s5qtqnx5ntk in 49 transactions; 130 of 130 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p0q3v245h9tl9e8xfl6r46c4slucmv5v3pr2mdgyw4gdwqv6s5qtqnx5ntk"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p0q3v245h9tl9e8xfl6r46c4slucmv5v3pr2mdgyw4gdwqv6s5qtqnx5ntk",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-04 15:06",
+   "last_seen": "2026-10-07 16:03",
+   "tx_count": 652,
+   "found_by": "main input of the next vault's first transaction",
+   "previous_by": "110.70996196 BTC of 110.71618800 in its first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p69h2cwp5ft29mhmnx0f99xlq5vfxe5sngujwuefqsmvjxxjajjcsn6emag",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-01 15:00",
+   "last_seen": "2026-10-04 15:06",
+   "tx_count": 308,
+   "found_by": "spent with vault bc1phfhrxamqeqagjc6ckuy2m9vz4sgc6vx6mxkwmfypuu2fnnr3jcssmjuq5k in 61 transactions; 180 of 180 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1phfhrxamqeqagjc6ckuy2m9vz4sgc6vx6mxkwmfypuu2fnnr3jcssmjuq5k"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pqlzf50umwx0les9muzw2hdkus78mdw84kc325wqadxk3advmkyvsvpy4y0",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-10-01 14:52",
+   "last_seen": "2026-10-04 15:51",
+   "tx_count": 335,
+   "found_by": "spent with vault bc1phfhrxamqeqagjc6ckuy2m9vz4sgc6vx6mxkwmfypuu2fnnr3jcssmjuq5k in 78 transactions; 192 of 192 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1phfhrxamqeqagjc6ckuy2m9vz4sgc6vx6mxkwmfypuu2fnnr3jcssmjuq5k"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1phfhrxamqeqagjc6ckuy2m9vz4sgc6vx6mxkwmfypuu2fnnr3jcssmjuq5k",
+   "kind": "btc-vault",
+   "first_seen": "2026-10-01 14:51",
+   "last_seen": "2026-10-04 15:06",
+   "tx_count": 697,
+   "found_by": "main input of the next vault's first transaction",
+   "previous_by": "120.99769606 BTC of 120.99769606 in its first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1ppk0xad4mempehfrj0emadj9z2m52n7rae0dlkfaut9l83tv9hngs79qvf2",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-09-29 11:29",
+   "last_seen": "2026-10-01 12:01",
+   "tx_count": 20,
+   "found_by": "spent with vault bc1p5s9yjaezydcxq6v35ce9asr2mghxv7s9rg3l6772x3ex2359ysxshf5ke0 in 5 transactions; 10 of 10 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p5s9yjaezydcxq6v35ce9asr2mghxv7s9rg3l6772x3ex2359ysxshf5ke0"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1psw2ryd5h4rrzhhe7kx2d9m24xsm8fnsl04l4vpjq5guhtfjw35yqkus5vl",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-09-28 15:42",
+   "last_seen": "2026-10-01 15:00",
+   "tx_count": 100,
+   "found_by": "spent with vault bc1p5s9yjaezydcxq6v35ce9asr2mghxv7s9rg3l6772x3ex2359ysxshf5ke0 in 17 transactions; 56 of 56 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p5s9yjaezydcxq6v35ce9asr2mghxv7s9rg3l6772x3ex2359ysxshf5ke0"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1paqkn7pllazlzgwfv543hh2s9zrlfm9ur9j4cmjh2qqhu3428prmq8arjwh",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-09-28 14:48",
+   "last_seen": "2026-10-01 20:37",
+   "tx_count": 362,
+   "found_by": "spent with vault bc1p5s9yjaezydcxq6v35ce9asr2mghxv7s9rg3l6772x3ex2359ysxshf5ke0 in 75 transactions; 205 of 205 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1p5s9yjaezydcxq6v35ce9asr2mghxv7s9rg3l6772x3ex2359ysxshf5ke0"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p5s9yjaezydcxq6v35ce9asr2mghxv7s9rg3l6772x3ex2359ysxshf5ke0",
+   "kind": "btc-vault",
+   "first_seen": "2026-09-28 14:18",
+   "last_seen": "2026-10-01 14:51",
+   "tx_count": 1145,
+   "found_by": "main input of the next vault's first transaction",
+   "previous_by": "2.25597978 BTC of 2.25597978 in its first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1p8jr9wnarfcjkjtdqv0wz6yfa5yrwwuvg7fvn7hhlqlqj8gpszqtshhfctt",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-09-25 18:04",
+   "last_seen": "2026-09-27 18:29",
+   "tx_count": 40,
+   "found_by": "spent with vault bc1pydlqtjmqusweey82ga0an976dh7730lutlf9ylm6nm8ucw00gn0qcuauwa in 9 transactions; 21 of 21 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pydlqtjmqusweey82ga0an976dh7730lutlf9ylm6nm8ucw00gn0qcuauwa"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pydlqtjmqusweey82ga0an976dh7730lutlf9ylm6nm8ucw00gn0qcuauwa",
+   "kind": "btc-vault",
+   "first_seen": "2026-09-25 13:52",
+   "last_seen": "2026-09-28 14:18",
+   "tx_count": 788,
+   "found_by": "main input of the next vault's first transaction"
+  },
+  {
+   "chain": "btc",
+   "address": "bc1pqnhxcqzg592qefujmamqetlae932mvtck4wrz2q2a9argkyutg0qfpkry4",
+   "kind": "btc-vault-swap",
+   "first_seen": "2026-09-25 13:52",
+   "last_seen": "2026-09-28 14:18",
+   "tx_count": 219,
+   "found_by": "spent with vault bc1pydlqtjmqusweey82ga0an976dh7730lutlf9ylm6nm8ucw00gn0qcuauwa in 49 transactions; 126 of 126 incoming transactions are vault swaps (OP_RETURN 0x01)",
+   "vault": "bc1pydlqtjmqusweey82ga0an976dh7730lutlf9ylm6nm8ucw00gn0qcuauwa"
+  }
+ ]
+}

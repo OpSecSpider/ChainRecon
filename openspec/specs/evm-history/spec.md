@@ -6,8 +6,11 @@ How much of an EVM address's native-coin history ChainRecon reads, so that dust 
 ## Requirements
 
 ### Requirement: Dust does not use up the history limit
-When ChainRecon reads an EVM address's native-coin history (normal and internal transactions), `--limit` SHALL count only rows sent by the address itself and rows carrying at least the chain's dust level (0.002 ETH on Ethereum, Arbitrum, Optimism and Base; 0.005 BNB on BSC; 5 MATIC on Polygon). Incoming dust, failed transactions and zero-value calls SHALL still be returned and stored, but SHALL NOT count toward `--limit`.
+When ChainRecon reads an EVM address's native-coin history (normal and internal transactions), `--limit` SHALL count only rows sent by the address itself and rows carrying at least the chain's dust level (about USD 3 of its native coin; the levels are listed in the scenario below). Incoming dust, failed transactions and zero-value calls SHALL still be returned and stored, but SHALL NOT count toward `--limit`.
 
+#### Scenario: Dust level per chain
+- **WHEN** an incoming native transfer is smaller than its chain's dust level: 0.002 ETH on Ethereum, Arbitrum, Optimism, Base, Linea, Unichain, Abstract and World Chain; 0.005 BNB on BSC; 5 MATIC on Polygon; 10 MNT on Mantle; 100 S on Sonic; 50 CELO on Celo; 40 BERA on Berachain; 80 SEI on Sei; 0.05 HYPE on HyperEVM; 300 MON on Monad; 70 XPL on Plasma; 1 USDT0 on Stable; 0.5 AVAX on Avalanche; 3 XRP on XRPL EVM
+- **THEN** it is stored and returned but does not count toward `--limit`
 #### Scenario: Payouts older than a burst of dust are traced
 - **WHEN** an Ethereum address sent 40 transfers of 10,000 ETH and afterwards received 982 incoming transfers of 0.0001 ETH, and `trace` is run on it with the default `--limit 1000` and `--history-pages 5`
 - **THEN** the tree lists payout recipients as outflows of the address, and no history-cut note is shown for it
@@ -19,6 +22,10 @@ When ChainRecon reads an EVM address's native-coin history (normal and internal 
 #### Scenario: The address's own small sends count
 - **WHEN** the address sent 0.0001 ETH to another address
 - **THEN** that row counts toward `--limit` and `trace` can follow it like any other outflow
+
+#### Scenario: Dust level on a newly added chain
+- **WHEN** a Sonic address received 300 incoming transfers of 1 S and earlier sent 5 transfers of 50,000 S, and `trace` is run with `--limit 100`
+- **THEN** the 300 transfers of 1 S do not count toward the limit and the 5 outgoing transfers are traced
 
 ### Requirement: History is read in pages
 ChainRecon SHALL read an EVM address's normal and internal transactions, each list separately, newest first in pages of `--limit` rows (at most 1,000 per page, the most Etherscan returns in one call). It SHALL read an older page only while the last page was full and fewer than `--limit` counting rows have been read. A page that brings no row not already read SHALL end that list.
@@ -195,3 +202,108 @@ ChainRecon SHALL treat an Etherscan page that holds at least 90 % of the rows it
 #### Scenario: An ordinary address still costs one request
 - **WHEN** an address has 300 normal transactions
 - **THEN** ChainRecon makes one `txlist` request for it
+
+### Requirement: A native coin that is also a token is read once as native
+On a chain whose native coin is also a token contract (Celo's CELO, Stable's USDT0, Polygon's POL at 0x…1010, XRPL EVM's XRP at 0xEeee…EEeE), native history SHALL include that contract's token transfers, each kept only when no normal or internal row has the same hash, sender, receiver and amount at the token's precision, and shown as the native coin. The all-token history SHALL leave the contract out.
+
+#### Scenario: CELO sent through the token interface
+- **WHEN** a Celo address calls a contract with transaction value 0 that moves 80 CELO from it through the CELO token contract
+- **THEN** its native history shows 80 CELO sent in that transaction
+
+#### Scenario: CELO seen in both lists
+- **WHEN** a Celo address sends 120 CELO in a transaction that Etherscan lists both as a native transaction and as a CELO token transfer
+- **THEN** its native history shows 120 CELO sent once and its token holdings do not list the CELO contract
+
+#### Scenario: USDT0 on Stable seen in both lists
+- **WHEN** a Stable address sends 25 USDT0 natively, which Etherscan lists as a native transaction of 25 and as a USDT0 token transfer of 25 (6 decimals)
+- **THEN** its native history shows 25 USDT0 sent once and its token holdings do not list USDT0
+
+#### Scenario: POL sent through the system contract
+- **WHEN** a Polygon address A calls `transfer(B, 79)` on 0x…1010 with 79 POL as transaction value, which Etherscan lists as A → 0x…1010 for A, as an internal 0x…1010 → B for B, and as a POL token transfer A → B
+- **THEN** the native history of A and of B each shows 79 POL from A to B once, no row to or from 0x…1010, and their token holdings do not list 0x…1010
+
+#### Scenario: XRP bridged to XRPL EVM
+- **WHEN** an XRPL EVM address received 11.8 XRP through Axelar, which the explorer lists only as an XRP token transfer from 0x0000000000000000000000000000000000000000 in a transaction that calls `execute` on Axelar's ITS contract
+- **THEN** its native history shows 11.8 XRP received from Axelar's ITS contract (0xB5FB4BE02232B1bBA4dC8f81dc24C26980dE9e3C), and its token holdings do not list the XRP contract
+
+#### Scenario: XRP minted outside Axelar
+- **WHEN** an XRPL EVM address received XRP as a token transfer from 0x0000000000000000000000000000000000000000 in a transaction not sent to Axelar's ITS contract
+- **THEN** its native history shows that XRP received from 0x0000000000000000000000000000000000000000 and the trace line says it was minted by the chain
+
+### Requirement: A move through the coin contract shows its real counterpart
+When the coin's token contract carries a move, normal or internal rows of the same hash and amount that go from the token row's sender to the contract or from the contract to its receiver SHALL be replaced by the token row.
+
+#### Scenario: A contract sends POL through the system contract
+- **WHEN** contract C sends 3 POL to B by calling `transfer(B, 3)` on 0x…1010 inside another call, which Etherscan lists as internal C → 0x…1010 and 0x…1010 → B and as a POL token transfer C → B
+- **THEN** the native history of C shows one row, 3 POL from C to B
+
+#### Scenario: A half of another amount
+- **WHEN** a Polygon transaction holds an internal 0x…1010 → D of 1 POL and a POL token transfer A → D of 2 POL
+- **THEN** both rows are kept
+
+### Requirement: Token holdings say why none are shown
+When `tokens` has no holding to show, it SHALL say which case applies: no token transfer was read; token transfers were read but none leaves a positive balance in the part read, with the number of transfers and tokens read; or the chain has no tokens (Bitcoin, Litecoin, Dogecoin), in which case nothing is read. The line SHALL contain only ChainRecon's own counts, no token name or symbol from the chain.
+
+#### Scenario: Only outgoing transfers read
+- **WHEN** `tokens` runs on an address whose read token history holds 1,000 outgoing USDT0 transfers and no incoming one
+- **THEN** the output says 1,000 token transfers of 1 token were read and none leaves a positive balance, and does not say that no token transfers were found
+
+#### Scenario: No token transfers
+- **WHEN** `tokens` runs on an address with no token transfer
+- **THEN** the output says no token transfers were found for the address on that chain
+
+#### Scenario: A chain without tokens
+- **WHEN** `tokens --chain btc` runs
+- **THEN** the output says the chain has no tokens and no history request is made
+
+### Requirement: Token holdings say when the read stopped at the limit
+When the token read for `tokens` stopped at `--limit` (not at the history's end, not cut at the page cap), `tokens` SHALL first warn that only the latest N token transfers back to a date were read and older ones were not, naming `--limit`. A cut read SHALL show only the history-cut line. The warning SHALL hold only ChainRecon's own counts and date.
+
+#### Scenario: Read stopped at the limit
+- **WHEN** `tokens` runs on an address whose token history has more than 1,000 transfers and the read stops at 1,000 under the page cap
+- **THEN** the output warns that the latest 1,000 token transfers were read back to the oldest date read, that older ones were not read, and names `--limit`
+
+#### Scenario: Whole history read
+- **WHEN** `tokens` runs on an address whose whole token history fits in the read
+- **THEN** no limit warning and no history-cut line are printed
+
+#### Scenario: Read cut at the page cap
+- **WHEN** the token history read for `tokens` is cut at `--history-pages`
+- **THEN** only the history-cut line is printed, not the limit warning
+
+### Requirement: Token holdings read up to --limit transfers
+`tokens` SHALL take `--limit` (default 1,000): how many token transfers that count are read. Pages stay capped by `--history-pages`.
+
+#### Scenario: A larger limit
+- **WHEN** `tokens --limit 5000` runs
+- **THEN** the token history read asks for up to 5,000 transfers that count
+
+### Requirement: A token named after its chain's coin is a counterfeit
+On every chain ChainRecon reads, a token whose symbol (look-alike letters folded) equals the ticker of that chain's own coin SHALL be marked a counterfeit and hidden from `tokens` holdings, unless it comes from a contract that is the coin's own token on that chain.
+
+#### Scenario: A fake BNB on BSC
+- **WHEN** `tokens` runs on a BSC address that received a token with symbol "BNB" from an unknown contract
+- **THEN** the token is hidden as a counterfeit BNB and kept out of the total
+
+#### Scenario: A fake ETH on an Ethereum L2
+- **WHEN** `tokens` runs on a Base address that received a token with symbol "ETH"
+- **THEN** the token is hidden as a counterfeit ETH
+
+#### Scenario: The coin's own token contract
+- **WHEN** `tokens` runs on a Celo address holding CELO from the CELO token contract
+- **THEN** CELO is shown as a holding, not as a counterfeit
+
+#### Scenario: Every chain has its coin
+- **WHEN** a chain is added to ChainRecon's EVM chains
+- **THEN** the selftest fails until the chain's coin ticker is listed
+
+### Requirement: A coin contract that only mirrors native moves is left out of tokens
+On Abstract, whose ETH L2BaseToken 0x000000000000000000000000000000000000800a emits a token event for every ETH move that the native lists already hold, the all-token history (read or stored) SHALL leave the contract out, and native history SHALL be read from the normal and internal lists only.
+
+#### Scenario: ETH on Abstract
+- **WHEN** `tokens` runs on an Abstract address whose token history holds 438 L2BaseToken rows
+- **THEN** no ETH token is listed next to the native balance, and its native history read makes no request for the L2BaseToken list
+
+#### Scenario: The contract asked for by name
+- **WHEN** the token history of an Abstract address is read for the token 0x…800a
+- **THEN** its rows are returned

@@ -48,3 +48,9 @@ Owner will add `BLOCKSCOUT_API_KEY` to ~/.zshrc later. Open: 2.1, 2.2 (live, wit
 ## Resumed (2026-12-05)
 
 Owner added `BLOCKSCOUT_API_KEY` (and CHAINABUSE_KEY, ROUTESCAN_KEY) to ~/.zshrc and asked to write the key-gated work up as tasks. Live probe with the key: api.blockscout.com `chain_id=10` txlist 200 with rows; `chain_id=100` 200 "No transactions found" for an OP address — the free key covers Optimism and Gnosis. Proposal revised: merge `main` first (336 commits behind; 7 files conflict in a dry merge), add Gnosis (tasks 1.4, 1.5, 2.3; design 10, 11; network-access "Gnosis only with a key"). Waiting for the owner's go.
+Owner's go 2026-12-05 (picked this change first of the four proposed).
+
+## 1.4 Merge main (2026-12-05)
+
+`main` 35df8a5 merged. Conflicts: `etherscan.py` (module doc; `_call` checks `KEYLESS_EVM_APIS` first, then `uses_blockscout`; `Rows` kept beside `OPEN_END`; `source_name` from both — keyless API name, Blockscout host, else Etherscan), `chains.py` (main's native-token list for Celo/Stable/Polygon/Optimism/Mantle now carries `indexing` too), `cli.py` (`chains`: main's keyless/shared-quota rows plus the Blockscout note), `selftest.py` (branch sections 187–189 → 325–327 after main's 324, variable suffixes renamed), README, architecture.md, security.md, ЛОКАЛЬНІ-ЗМІНИ.md (branch section moved to the end). Also: the paid-plan switch line now names the host actually used ("api.blockscout.com … with BLOCKSCOUT_API_KEY" when the key is set; it said "explorer.optimism.io … no key sent" before). network-access MODIFIED "API keys go only to their own service" rewritten from main's text (Avalanche scenario kept, XRPL EVM explorer gets no Blockscout key). Selftest 327: +3 checks (xrplevm, avalanche with the Blockscout key set; switch line). Selftest offline without keys 2830/0; validate --strict passes.
+

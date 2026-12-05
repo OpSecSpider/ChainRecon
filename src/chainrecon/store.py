@@ -17,6 +17,7 @@ Rows are deduplicated by content, so fetching the same transaction from both
 ends of it stores one copy.
 """
 import hashlib
+import json
 import sqlite3
 import sys
 import time
@@ -109,6 +110,105 @@ def _conn() -> sqlite3.Connection:
             PRIMARY KEY (chain, address)
         );
 
+        -- THORChain deposits and payouts recognised from a Bitcoin-like transaction's
+        -- OP_RETURN memo when its history was read (spec thorchain-swaps): a fact
+        -- about the transaction, so stored rows find it again under --offline
+        CREATE TABLE IF NOT EXISTS thorchain_marks (
+            chain   TEXT NOT NULL,
+            tx_hash TEXT NOT NULL,
+            kind    TEXT NOT NULL,             -- deposit | payout | other
+            PRIMARY KEY (chain, tx_hash)
+        ) WITHOUT ROWID;
+
+        -- THORChain and MAYAChain swaps as their Midgard returned them, one row per
+        -- inbound or outbound hash (upper-case, no 0x); success/refund are final,
+        -- pending is asked again; `protocol` (added in version 17) says whose record
+        CREATE TABLE IF NOT EXISTS thorchain_swaps (
+            txid       TEXT PRIMARY KEY,
+            status     TEXT,
+            fetched_at INTEGER,
+            payload    TEXT
+        ) WITHOUT ROWID;
+
+        -- Chainflip swaps as its status API returned them, trimmed (add-chainflip-swaps
+        -- decision 6), under the deposit hash looked up (0x on EVM, bare hex elsewhere)
+        -- or the swap / channel id asked; only final states are kept (version 18)
+        CREATE TABLE IF NOT EXISTS chainflip_swaps (
+            deposit_hash TEXT PRIMARY KEY,
+            swap_id      TEXT,
+            state        TEXT,
+            answer       TEXT,
+            fetched_at   INTEGER
+        ) WITHOUT ROWID;
+
+        -- Axelar legs (spec axelar-bridge, version 25): what one transaction to or from
+        -- an Axelar address names for one traced address, as decoded (JSON, untrusted
+        -- text already cut); kind `none` when the transaction is no Axelar transfer, so
+        -- it is not read again
+        CREATE TABLE IF NOT EXISTS axelar_links (
+            chain      TEXT NOT NULL,
+            tx_hash    TEXT NOT NULL,
+            address    TEXT NOT NULL,
+            kind       TEXT NOT NULL,          -- out | in | payout | message | call | none
+            payload    TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, tx_hash, address)
+        ) WITHOUT ROWID;
+
+        -- XRPL EVM's Cosmos side (spec xrplevm-cosmos-side, version 26): the rows one
+        -- Cosmos transaction gives one account (JSON: rows with their IBC details, pending
+        -- count), so a later read asks only newer pages and the trace finds a leg's
+        -- channel and chain again; cosmos_reads says how the last read of an account went
+        CREATE TABLE IF NOT EXISTS cosmos_txs (
+            chain      TEXT NOT NULL,
+            address    TEXT NOT NULL,
+            tx_hash    TEXT NOT NULL,
+            height     INTEGER,
+            payload    TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, address, tx_hash)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS cosmos_reads (
+            chain      TEXT NOT NULL,
+            address    TEXT NOT NULL,
+            state      TEXT NOT NULL,          -- read | cut | failed
+            detail     TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, address)
+        ) WITHOUT ROWID;
+        -- XRPL EVM block events (add-xrpl-evm-block-payouts, version 28): the rows one
+        -- block's end events give one account (JSON, an empty list too, so a block is
+        -- read once); cosmos_block_reads says how the last block read went
+        CREATE TABLE IF NOT EXISTS cosmos_blocks (
+            chain      TEXT NOT NULL,
+            address    TEXT NOT NULL,
+            height     INTEGER NOT NULL,
+            payload    TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, address, height)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS cosmos_block_reads (
+            chain      TEXT NOT NULL,
+            address    TEXT NOT NULL,
+            state      TEXT NOT NULL,          -- read | cut | failed
+            detail     TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, address)
+        ) WITHOUT ROWID;
+
+        -- Axelarscan's record of an Axelar leg (spec axelar-bridge, version 29): one row
+        -- per looked-up transaction (JSON record, untrusted text already cut, or {} when
+        -- Axelarscan holds no message); arrived and failed are final, pending and
+        -- notfound are asked again after an hour
+        CREATE TABLE IF NOT EXISTS axelarscan_messages (
+            chain      TEXT NOT NULL,
+            tx_hash    TEXT NOT NULL,
+            state      TEXT NOT NULL,          -- arrived | failed | pending | notfound
+            payload    TEXT,
+            fetched_at INTEGER,
+            PRIMARY KEY (chain, tx_hash)
+        ) WITHOUT ROWID;
+
         -- heuristic address clusters (spec address-clusters): never labels, kept so a
         -- cluster is grown from where it stopped instead of recomputed
         CREATE TABLE IF NOT EXISTS clusters (
@@ -144,6 +244,17 @@ def _conn() -> sqlite3.Connection:
             PRIMARY KEY (chain, method, address)
         );
         CREATE INDEX IF NOT EXISTS ix_cluster_members ON cluster_members(cluster_id, distance);
+
+        -- a token's name and the indexer's scam flag, once per contract (keep-token-names):
+        -- a name belongs to the contract, so one read fills it for every stored row of it
+        CREATE TABLE IF NOT EXISTS token_meta (
+            chain    TEXT NOT NULL,
+            contract TEXT NOT NULL,            -- lower-case, as matched against transfers.contract
+            name     TEXT,                     -- as the source gave it (untrusted), at most NAME_MAX
+            flagged  INTEGER,                  -- 1/0 from a source that flags (TON); NULL: never said
+            seen_at  INTEGER,
+            PRIMARY KEY (chain, contract)
+        ) WITHOUT ROWID;
 """ + _TORNADO_TABLES.format(events="tornado_events", senders="tornado_senders") + """
         CREATE TABLE IF NOT EXISTS tornado_sync (
             chain      TEXT NOT NULL,
@@ -262,8 +373,137 @@ def _conn() -> sqlite3.Connection:
         c.commit()
     if c.execute("PRAGMA user_version").fetchone()[0] < 14:
         _tornado_compact(c)
+    if c.execute("PRAGMA user_version").fetchone()[0] < 15:
+        # token names and scam flags are kept (keep-token-names decision 4): rows stored
+        # before have none. Nothing is deleted; every token history is made stale and
+        # read from the top on its next online read, which fills token_meta.
+        _add_history_columns(c)        # a store some test or tool built by hand may lack them
+        c.execute("UPDATE fetched SET fetched_at=0, newest_block=NULL, newest_ts=NULL WHERE asset!=''")
+        c.execute("PRAGMA user_version=15")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 16:
+        # THORChain memos are marked when a Bitcoin-like history is read (add-thorchain-swaps
+        # decision 2); histories stored before carry none. Nothing is deleted: they are made
+        # stale, so the next online read marks them; offline, fetched_at=0 says they predate it.
+        c.execute("UPDATE fetched SET fetched_at=0 WHERE asset='' AND chain IN ('btc','ltc','doge')")
+        c.execute("PRAGMA user_version=16")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 17:
+        # MAYAChain swaps share the table (add-mayachain-swaps decision 5); rows stored
+        # before are THORChain's, which the column's default says
+        _add_swap_protocol(c)
+        c.execute("PRAGMA user_version=17")
+        c.commit()
+    else:
+        _add_swap_protocol(c)          # a store some test or tool built by hand may lack it
+    if c.execute("PRAGMA user_version").fetchone()[0] < 18:
+        # Chainflip (add-chainflip-swaps): the chainflip_swaps table is created above; Bitcoin
+        # vault swaps are marked when a history is read, so stored Bitcoin histories are made
+        # stale (nothing deleted) and the next online read marks them
+        c.execute("UPDATE fetched SET fetched_at=0 WHERE asset='' AND chain='btc'")
+        c.execute("PRAGMA user_version=18")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 19:
+        # Coinbase transactions on Bitcoin (spec mining-pools): rows stored before
+        # never held block rewards, so the Bitcoin history is read again
+        cols = [r[1] for r in c.execute("PRAGMA table_info(transfers)")]
+        if "pool" not in cols:
+            c.execute("ALTER TABLE transfers ADD COLUMN pool TEXT")
+        c.execute("DELETE FROM transfers WHERE chain='btc'")
+        c.execute("DELETE FROM fetched WHERE chain='btc'")
+        c.execute("PRAGMA user_version=19")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 20:
+        # XRP Ledger (add-xrp-chain): destination and source tags, partial payments and
+        # what a cross-currency payment delivered. Only XRP rows use them; no other
+        # chain's rows are touched.
+        cols = [r[1] for r in c.execute("PRAGMA table_info(transfers)")]
+        for col, typ in (("dest_tag", "INTEGER"), ("source_tag", "INTEGER"),
+                         ("partial", "INTEGER"), ("delivered", "TEXT")):
+            if col not in cols:
+                c.execute(f"ALTER TABLE transfers ADD COLUMN {col} {typ}")
+        c.execute("PRAGMA user_version=20")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 21:
+        # Inputs and outputs without an address (fix-addressless-scripts): rows stored
+        # before left them out, so UTXO histories are read again (spec script-outputs)
+        c.execute("DELETE FROM transfers WHERE chain IN ('btc','ltc','bch','doge')")
+        c.execute("DELETE FROM fetched WHERE chain IN ('btc','ltc','bch','doge')")
+        c.execute("PRAGMA user_version=21")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 22:
+        # Coinbase rows on Litecoin, Dogecoin and Bitcoin Cash (add-utxo-block-rewards):
+        # rows stored before never held block rewards, so those histories are read
+        # again; Bitcoin has had them since version 19 and is kept
+        c.execute("DELETE FROM transfers WHERE chain IN ('ltc','bch','doge')")
+        c.execute("DELETE FROM fetched WHERE chain IN ('ltc','bch','doge')")
+        c.execute("PRAGMA user_version=22")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 23:
+        # THORChain memos on Tron and Solana (add-thorchain-tron-solana): native Tron rows
+        # and Solana rows stored before carry no memo and no mark, so they are read again;
+        # Tron TRC-20 rows are kept (their marks come with the native read)
+        c.execute("DELETE FROM transfers WHERE chain='tron' AND (contract IS NULL OR contract='')")
+        c.execute("DELETE FROM fetched WHERE chain='tron' AND asset=''")
+        c.execute("DELETE FROM transfers WHERE chain='sol'")
+        c.execute("DELETE FROM fetched WHERE chain='sol'")
+        c.execute("PRAGMA user_version=23")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 24:
+        # CashFusion and equal-output rounds on Bitcoin Cash (add-cashfusion-detection):
+        # rows stored before carry no CoinJoin mark, so they are read again; common-input
+        # clusters may hold members linked through a round, so they are dropped and a
+        # later `cluster` run rebuilds them (seeded mixer clusters are kept)
+        c.execute("DELETE FROM transfers WHERE chain='bch'")
+        c.execute("DELETE FROM fetched WHERE chain='bch'")
+        gone = "SELECT id FROM clusters WHERE chain='bch' AND method='common-input' AND seed_entity IS NULL"
+        c.execute(f"DELETE FROM cluster_members WHERE cluster_id IN ({gone})")
+        c.execute(f"DELETE FROM clusters WHERE id IN ({gone})")
+        c.execute("PRAGMA user_version=24")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 25:
+        # Axelar legs (add-xrpl-evm-axelar decision 11): a new table only, no history is
+        # read again
+        c.execute("PRAGMA user_version=25")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 26:
+        # XRPL EVM's Cosmos side (add-xrpl-evm-cosmos-side decision 9): new tables only;
+        # stored XRPL EVM histories lack the Cosmos-side rows, so their fetch records are
+        # dropped and the next read takes them in (the EVM rows stay stored)
+        c.execute("DELETE FROM fetched WHERE chain='xrplevm'")
+        c.execute("PRAGMA user_version=26")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 27:
+        # staking rows (add-xrpl-evm-staking-rows decision 7): stored Cosmos-side reads
+        # lack reward rows and may hold older-type EVM transactions as rows, so they are
+        # dropped with their rows in `transfers` (hashes without 0x) and the next read
+        # takes the Cosmos side in again; EVM rows stay
+        c.execute("DELETE FROM cosmos_txs WHERE chain='xrplevm'")
+        c.execute("DELETE FROM cosmos_reads WHERE chain='xrplevm'")
+        c.execute("DELETE FROM transfers WHERE chain='xrplevm' AND tx_hash NOT LIKE '0x%'")
+        c.execute("DELETE FROM fetched WHERE chain='xrplevm'")
+        c.execute("PRAGMA user_version=27")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 28:
+        # block events (add-xrpl-evm-block-payouts decision 7): new tables; a stored
+        # XRPL EVM history is served from the store while fresh and would never get its
+        # block read, so its fetch records are dropped (rows stay) and the next read
+        # takes the block events in
+        c.execute("DELETE FROM fetched WHERE chain='xrplevm'")
+        c.execute("PRAGMA user_version=28")
+        c.commit()
+    if c.execute("PRAGMA user_version").fetchone()[0] < 29:
+        # Axelarscan's record (add-axelarscan-legs decision 6): a new table only
+        c.execute("PRAGMA user_version=29")
+        c.commit()
     c.executescript(_TORNADO_INDEXES)
     return c
+
+
+def _add_swap_protocol(c: sqlite3.Connection) -> None:
+    cols = [r[1] for r in c.execute("PRAGMA table_info(thorchain_swaps)")]
+    if "protocol" not in cols:
+        c.execute("ALTER TABLE thorchain_swaps ADD COLUMN protocol TEXT NOT NULL DEFAULT 'thorchain'")
 
 
 # The version-14 upgrade (shrink-tornado-tables decision 5): the Tornado tables as
@@ -309,6 +549,33 @@ def _tornado_compact(c: sqlite3.Connection) -> None:
             c.execute("VACUUM")
         except sqlite3.Error as e:              # e.g. no room for the copy: correct, just not smaller
             print(f"could not compact transfers.sqlite ({e}); the data is intact", file=sys.stderr)
+
+
+# a stored token name is cut to this many characters (keep-token-names decision 2)
+NAME_MAX = 1000
+
+
+def _token_meta(rows: List[dict]) -> Dict[str, tuple]:
+    """Per lower-case contract: (name or None, flag 1/0 or None when the source never flags).
+    The first non-empty name of the batch wins; Solana's old "spl" placeholder is skipped."""
+    out: Dict[str, tuple] = {}
+    for r in rows:
+        con = (r.get("contract") or "").lower()
+        if not con or con == "spl":
+            continue
+        name = (r.get("name") or "")[:NAME_MAX] or None
+        flag = (1 if r["flagged"] else 0) if "flagged" in r else None
+        old = out.get(con, (None, None))
+        out[con] = (old[0] or name, flag if flag is not None else old[1])
+    return {k: v for k, v in out.items() if v != (None, None)}
+
+
+_TOKEN_META_UPSERT = (
+    "INSERT INTO token_meta(chain, contract, name, flagged, seen_at) VALUES (?,?,?,?,?) "
+    "ON CONFLICT(chain, contract) DO UPDATE SET "
+    "name = COALESCE(excluded.name, token_meta.name), "          # an empty name never erases one
+    "flagged = COALESCE(excluded.flagged, token_meta.flagged), "  # only a flagging source says
+    "seen_at = excluded.seen_at")
 
 
 # what a paged read covered (chains.History), kept beside the fetch record
@@ -365,15 +632,25 @@ def save(chain: str, address: str, rows: List[dict], asset_key: str = "",
         c.executemany(
             "INSERT OR REPLACE INTO transfers"
             "(id,chain,tx_hash,from_addr,to_addr,value,symbol,contract,ts,fee_share,memo,kind,internal,"
-            "coinjoin,confidence,denomination)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "coinjoin,confidence,denomination,pool,dest_tag,source_tag,partial,delivered)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [(_row_id(chain, r), chain, r.get("hash", ""), r.get("from", ""),
               r.get("to", ""), float(r.get("value", 0) or 0), r.get("symbol", ""),
               r.get("contract", ""), int(r.get("timestamp", 0) or 0),
               float(r.get("fee_share", 0) or 0), r.get("memo") or None,
               r.get("kind") or None, 1 if r.get("internal") else None,
               r.get("coinjoin") or None, r.get("confidence") or None,
-              r.get("denomination")) for r in rows])
+              r.get("denomination"), r.get("pool") or None, r.get("dest_tag"), r.get("source_tag"),
+              1 if r.get("partial") else None, r.get("delivered") or None) for r in rows])
+        now = int(time.time())
+        c.executemany(_TOKEN_META_UPSERT, [(chain, con, name, flag, now)
+                                           for con, (name, flag) in _token_meta(rows).items()])
+        marks = [(chain, r["hash"], r["thorchain"]) for r in rows if r.get("thorchain") and r.get("hash")]
+        # a Bitcoin vault swap of Chainflip's shares the marks table under its own kind
+        marks += [(chain, r["hash"], "chainflip") for r in rows
+                  if r.get("chainflip") and not r.get("thorchain") and r.get("hash")]
+        if marks:
+            c.executemany("INSERT OR REPLACE INTO thorchain_marks(chain,tx_hash,kind) VALUES (?,?,?)", marks)
         if not asset_key:
             # the latest read of the address decides; rows of an address carry one mark
             mark = next((r for r in rows if r.get("deadend")), None)
@@ -445,26 +722,29 @@ def is_complete(chain: str, address: str, asset_key: str = "") -> bool:
 def load(chain: str, address: str, contract: str = "", native_symbol: str = "") -> List[dict]:
     """Every stored transfer touching this address, newest first."""
     c = _conn()
-    cols = ("SELECT from_addr,to_addr,value,symbol,contract,ts,tx_hash,fee_share,memo,kind,internal,"
-            "coinjoin,confidence,denomination FROM transfers")
+    # token names and scam flags live once per contract in token_meta (keep-token-names)
+    cols = ("SELECT t.from_addr,t.to_addr,t.value,t.symbol,t.contract,t.ts,t.tx_hash,t.fee_share,t.memo,t.kind,"
+            "t.internal,t.coinjoin,t.confidence,t.denomination,m.name,m.flagged,t.pool,"
+            "t.dest_tag,t.source_tag,t.partial,t.delivered FROM transfers t"
+            " LEFT JOIN token_meta m ON m.chain=t.chain AND m.contract=lower(t.contract)")
     try:
         if contract == "*":
             # every token, whatever its contract (address-poisoning checks need fakes too)
             # (Solana rows filed as "spl" by 0.5-0.10 name token accounts, not wallets)
-            q = (f"{cols} WHERE chain=? AND (from_addr=? OR to_addr=?)"
-                 " AND contract IS NOT NULL AND contract!='' AND contract!='spl'"
-                 " ORDER BY ts DESC")
+            q = (f"{cols} WHERE t.chain=? AND (t.from_addr=? OR t.to_addr=?)"
+                 " AND t.contract IS NOT NULL AND t.contract!='' AND t.contract!='spl'"
+                 " ORDER BY t.ts DESC")
             args = (chain, address, address)
         elif contract:
-            q = (f"{cols} WHERE chain=? AND (from_addr=? OR to_addr=?)"
-                 " AND lower(contract)=lower(?) ORDER BY ts DESC")
+            q = (f"{cols} WHERE t.chain=? AND (t.from_addr=? OR t.to_addr=?)"
+                 " AND lower(t.contract)=lower(?) ORDER BY t.ts DESC")
             args = (chain, address, address, contract)
         else:
             # native asset: rows carry no contract. Older stores filed Solana
             # SPL rows without one too, so the symbol is checked as well.
-            q = (f"{cols} WHERE chain=? AND (from_addr=? OR to_addr=?)"
-                 " AND (contract IS NULL OR contract='')"
-                 + (" AND symbol=?" if native_symbol else "") + " ORDER BY ts DESC")
+            q = (f"{cols} WHERE t.chain=? AND (t.from_addr=? OR t.to_addr=?)"
+                 " AND (t.contract IS NULL OR t.contract='')"
+                 + (" AND t.symbol=?" if native_symbol else "") + " ORDER BY t.ts DESC")
             args = (chain, address, address) + ((native_symbol,) if native_symbol else ())
         # Stores written before 0.5.0 hold Tron Approval events read as transfers of
         # ~1e59 tokens (an unlimited allowance). No real transfer comes near 1e30.
@@ -475,11 +755,16 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
     finally:
         c.close()
     out = []
-    for f, t, v, sym, con, ts, h, fee, memo, kind, internal, cj, conf, denom in rows:
+    for (f, t, v, sym, con, ts, h, fee, memo, kind, internal, cj, conf, denom, name, flagged, pool,
+         dtag, stag, partial, delivered) in rows:
         r = {"from": f, "to": t, "value": v, "symbol": sym,
              "timestamp": ts, "hash": h}
         if con:
             r["contract"] = con
+            if name:
+                r["name"] = name
+            if flagged:
+                r["flagged"] = True
         if fee:
             r["fee_share"] = fee
         if memo:
@@ -490,6 +775,20 @@ def load(chain: str, address: str, contract: str = "", native_symbol: str = "") 
             r["internal"] = True
         if cj:
             r.update(coinjoin=cj, confidence=conf, denomination=denom)
+        if kind == "coinbase":
+            r["pool"] = pool or ""
+        if kind == "script":
+            # the type is the sentinel's suffix, script:<type> (spec script-outputs)
+            party = f if (f or "").startswith("script:") else (t or "")
+            r["script_type"] = party.split(":", 1)[-1]
+        if dtag is not None:
+            r["dest_tag"] = int(dtag)
+        if stag is not None:
+            r["source_tag"] = int(stag)
+        if partial:
+            r["partial"] = True
+        if delivered:
+            r["delivered"] = delivered
         if dead:
             r.update(deadend=dead[0], deadend_confidence=dead[1])
         out.append(r)
@@ -569,10 +868,99 @@ def clear() -> None:
     c = _conn()
     try:
         c.executescript("DELETE FROM transfers; DELETE FROM fetched; DELETE FROM deadends; "
-                        "DELETE FROM cluster_members; DELETE FROM clusters;")
+                        "DELETE FROM cluster_members; DELETE FROM clusters; "
+                        "DELETE FROM thorchain_marks; DELETE FROM thorchain_swaps; "
+                        "DELETE FROM chainflip_swaps;")
         c.commit()
     finally:
         c.close()
+
+
+# ---------------------------------------------------------------- THORChain
+# Marks and swaps (spec thorchain-swaps). A row of the swap table is the JSON list of
+# Midgard actions for one hash, at most SWAP_PAYLOAD_MAX bytes.
+
+SWAP_PAYLOAD_MAX = 64 * 1024
+
+
+def thorchain_mark(chain: str, tx_hash: str) -> Optional[str]:
+    """`deposit`, `payout` or `other` for a marked transaction, else None."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT kind FROM thorchain_marks WHERE chain=? AND tx_hash=?",
+                            (chain, tx_hash)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    return row[0] if row else None
+
+
+def thorchain_mark_put(chain: str, tx_hash: str, kind: str) -> None:
+    """Store one mark that came with no row (a Tron USDT call's memo, a memo read for a
+    TRC-20 row from a THORChain vault; add-thorchain-tron-solana)."""
+    try:
+        c = _conn()
+        try:
+            c.execute("INSERT OR REPLACE INTO thorchain_marks(chain,tx_hash,kind) VALUES (?,?,?)",
+                      (chain, tx_hash, kind))
+            c.commit()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        pass
+
+
+def thorchain_unmarked(chain: str, address: str) -> bool:
+    """True when the address's stored native history predates THORChain marks (version 16)."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT fetched_at FROM fetched WHERE chain=? AND address=? AND asset=''",
+                            (chain, address)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return False
+    return bool(row) and not row[0]
+
+
+def swap_get(txid: str) -> Optional[Dict[str, Any]]:
+    """{status, fetched_at, actions, protocol} stored for a Midgard hash, or None."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT status, fetched_at, payload, protocol FROM thorchain_swaps WHERE txid=?",
+                            (txid,)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        actions = json.loads(row[2] or "[]")
+    except ValueError:
+        return None
+    return {"status": row[0], "fetched_at": row[1], "actions": actions, "protocol": row[3] or "thorchain"}
+
+
+def swap_put(txids: List[str], status: str, actions: List[dict], protocol: str = "thorchain") -> bool:
+    """Store the actions under every hash given; False when the payload is over the cap."""
+    payload = json.dumps(actions, separators=(",", ":"))
+    if len(payload.encode("utf-8")) > SWAP_PAYLOAD_MAX:
+        return False
+    now = int(time.time())
+    c = _conn()
+    try:
+        c.executemany("INSERT OR REPLACE INTO thorchain_swaps(txid,status,fetched_at,payload,protocol) "
+                      "VALUES (?,?,?,?,?)",
+                      [(t, status, now, payload, protocol) for t in dict.fromkeys(x for x in txids if x)])
+        c.commit()
+    finally:
+        c.close()
+    return True
 
 
 # ---------------------------------------------------------------- clusters
@@ -965,3 +1353,296 @@ def tornado_withdrawals_to(chain: str, recipients: List[str]) -> Dict[str, List[
     finally:
         c.close()
     return out
+
+
+# ---------------------------------------------------------------- Chainflip
+# Swaps (spec chainflip-swaps): one row per deposit hash or id, the trimmed answer as JSON,
+# at most SWAP_PAYLOAD_MAX bytes.
+
+def chainflip_get(key: str) -> Optional[Dict[str, Any]]:
+    """{state, swap_id, fetched_at, answer} stored for a deposit hash or id, or None."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT state, swap_id, fetched_at, answer FROM chainflip_swaps WHERE deposit_hash=?",
+                            (key,)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        answer = json.loads(row[3] or "{}")
+    except ValueError:
+        return None
+    return {"state": row[0], "swap_id": row[1], "fetched_at": row[2], "answer": answer}
+
+
+def chainflip_put(keys: List[str], swap_id: str, state: str, answer: dict) -> bool:
+    """Store a finished swap under every key given; False when the answer is over the cap."""
+    payload = json.dumps(answer, separators=(",", ":"))
+    if len(payload.encode("utf-8")) > SWAP_PAYLOAD_MAX:
+        return False
+    now = int(time.time())
+    c = _conn()
+    try:
+        c.executemany("INSERT OR REPLACE INTO chainflip_swaps(deposit_hash,swap_id,state,answer,fetched_at) "
+                      "VALUES (?,?,?,?,?)", [(k, swap_id, state, payload, now) for k in dict.fromkeys(keys) if k])
+        c.commit()
+    finally:
+        c.close()
+    return True
+
+
+# ---------------------------------------------------------------- Axelar
+# Legs (spec axelar-bridge): one row per (chain, transaction, traced address).
+
+AXELAR_PAYLOAD_MAX = 4_000
+
+
+def axelar_get(chain: str, tx_hash: str, address: str) -> Optional[Dict[str, Any]]:
+    """The stored leg ({"kind": "none"} for a transaction that is no Axelar transfer), or
+    None when it was never read."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT kind, payload FROM axelar_links WHERE chain=? AND tx_hash=? AND address=?",
+                            (chain, tx_hash, address)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        leg = json.loads(row[1] or "{}")
+    except ValueError:
+        return None
+    leg["kind"] = row[0]
+    return leg
+
+
+def axelar_put(chain: str, tx_hash: str, address: str, leg: Optional[Dict[str, Any]]) -> bool:
+    """Store a decoded leg, or that the transaction is none (leg None)."""
+    kind = (leg or {}).get("kind") or "none"
+    payload = json.dumps(leg or {}, separators=(",", ":"))
+    if len(payload.encode("utf-8")) > AXELAR_PAYLOAD_MAX:
+        return False
+    c = _conn()
+    try:
+        c.execute("INSERT OR REPLACE INTO axelar_links(chain,tx_hash,address,kind,payload,fetched_at) "
+                  "VALUES (?,?,?,?,?,?)", (chain, tx_hash, address, kind, payload, int(time.time())))
+        c.commit()
+    finally:
+        c.close()
+    return True
+
+
+def axelarscan_get(chain: str, tx_hash: str) -> Optional[Dict[str, Any]]:
+    """The stored Axelarscan record of a leg's transaction ({"state", "fetched_at", …};
+    state `notfound` with no other fields when Axelarscan held no message), or None."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT state, payload, fetched_at FROM axelarscan_messages WHERE chain=? AND tx_hash=?",
+                            (chain, tx_hash)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        rec = json.loads(row[1] or "{}")
+    except ValueError:
+        return None
+    if not isinstance(rec, dict):
+        return None
+    rec.update(state=row[0], fetched_at=row[2] or 0)
+    return rec
+
+
+def axelarscan_put(chain: str, tx_hash: str, record: Optional[Dict[str, Any]]) -> bool:
+    """Store Axelarscan's record of a leg (None: Axelarscan held no message)."""
+    state = (record or {}).get("state") or "notfound"
+    payload = json.dumps({k: v for k, v in (record or {}).items() if k not in ("state", "fetched_at")},
+                         separators=(",", ":"))
+    if len(payload.encode("utf-8")) > AXELAR_PAYLOAD_MAX:
+        return False
+    c = _conn()
+    try:
+        c.execute("INSERT OR REPLACE INTO axelarscan_messages(chain,tx_hash,state,payload,fetched_at) "
+                  "VALUES (?,?,?,?,?)", (chain, tx_hash, state, payload, int(time.time())))
+        c.commit()
+    finally:
+        c.close()
+    return True
+
+
+# ---------------------------------------------------------------- Cosmos side
+# XRPL EVM's bank sends, IBC transfers and fees (spec xrplevm-cosmos-side).
+
+COSMOS_PAYLOAD_MAX = 20_000
+
+
+def cosmos_put(chain: str, address: str, infos: List[Dict[str, Any]]) -> int:
+    """Store parsed Cosmos transactions of one account ({hash, height, rows, pending, pending_value})."""
+    now = int(time.time())
+    vals = []
+    for i in infos:
+        payload = json.dumps({"rows": i.get("rows") or [], "pending": int(i.get("pending") or 0),
+                              "pending_value": float(i.get("pending_value") or 0)}, separators=(",", ":"))
+        if len(payload.encode("utf-8")) <= COSMOS_PAYLOAD_MAX and i.get("hash"):
+            vals.append((chain, address, i["hash"], int(i.get("height") or 0), payload, now))
+    c = _conn()
+    try:
+        c.executemany("INSERT OR REPLACE INTO cosmos_txs(chain,address,tx_hash,height,payload,fetched_at) "
+                      "VALUES (?,?,?,?,?,?)", vals)
+        c.commit()
+    finally:
+        c.close()
+    return len(vals)
+
+
+def cosmos_load(chain: str, address: str) -> List[Dict[str, Any]]:
+    """Stored Cosmos transactions of one account, newest first ({hash, height, rows, pending, pending_value})."""
+    try:
+        c = _conn()
+        try:
+            got = c.execute("SELECT tx_hash, height, payload FROM cosmos_txs WHERE chain=? AND address=? "
+                            "ORDER BY height DESC", (chain, address)).fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return []
+    out = []
+    for h, height, payload in got:
+        try:
+            p = json.loads(payload or "{}")
+        except ValueError:
+            continue
+        out.append({"hash": h, "height": height, "rows": p.get("rows") or [], "pending": p.get("pending") or 0,
+                "pending_value": p.get("pending_value") or 0.0})
+    return out
+
+
+def cosmos_tx(chain: str, tx_hash: str, address: str) -> Optional[Dict[str, Any]]:
+    """One stored Cosmos transaction of one account, or None."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT height, payload FROM cosmos_txs WHERE chain=? AND address=? AND tx_hash=?",
+                            (chain, address, tx_hash)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        p = json.loads(row[1] or "{}")
+    except ValueError:
+        return None
+    return {"hash": tx_hash, "height": row[0], "rows": p.get("rows") or [], "pending": p.get("pending") or 0,
+                "pending_value": p.get("pending_value") or 0.0}
+
+
+def cosmos_read_put(chain: str, address: str, state: str, detail: Optional[Dict[str, Any]] = None) -> None:
+    c = _conn()
+    try:
+        c.execute("INSERT OR REPLACE INTO cosmos_reads(chain,address,state,detail,fetched_at) VALUES (?,?,?,?,?)",
+                  (chain, address, state, json.dumps(detail or {}, separators=(",", ":")), int(time.time())))
+        c.commit()
+    finally:
+        c.close()
+
+
+def cosmos_blocks_put(chain: str, address: str, infos: List[Dict[str, Any]]) -> int:
+    """Store parsed blocks of one account ({height, rows}); a block without rows too."""
+    now = int(time.time())
+    vals = []
+    for i in infos:
+        payload = json.dumps({"rows": i.get("rows") or []}, separators=(",", ":"))
+        if len(payload.encode("utf-8")) <= COSMOS_PAYLOAD_MAX and i.get("height"):
+            vals.append((chain, address, int(i["height"]), payload, now))
+    c = _conn()
+    try:
+        c.executemany("INSERT OR REPLACE INTO cosmos_blocks(chain,address,height,payload,fetched_at) "
+                      "VALUES (?,?,?,?,?)", vals)
+        c.commit()
+    finally:
+        c.close()
+    return len(vals)
+
+
+def cosmos_blocks_load(chain: str, address: str) -> List[Dict[str, Any]]:
+    """Stored blocks of one account, newest first ({hash, height, rows})."""
+    try:
+        c = _conn()
+        try:
+            got = c.execute("SELECT height, payload FROM cosmos_blocks WHERE chain=? AND address=? "
+                            "ORDER BY height DESC", (chain, address)).fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return []
+    out = []
+    for height, payload in got:
+        try:
+            p = json.loads(payload or "{}")
+        except ValueError:
+            continue
+        out.append({"hash": f"block:{height}", "height": height, "rows": p.get("rows") or []})
+    return out
+
+
+def cosmos_block_read_put(chain: str, address: str, state: str, detail: Optional[Dict[str, Any]] = None) -> None:
+    c = _conn()
+    try:
+        c.execute("INSERT OR REPLACE INTO cosmos_block_reads(chain,address,state,detail,fetched_at) "
+                  "VALUES (?,?,?,?,?)",
+                  (chain, address, state, json.dumps(detail or {}, separators=(",", ":")), int(time.time())))
+        c.commit()
+    finally:
+        c.close()
+
+
+def cosmos_block_read_get(chain: str, address: str) -> Optional[Dict[str, Any]]:
+    """How the last block-event read of an account went: {state, fetched_at, …detail}."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT state, detail, fetched_at FROM cosmos_block_reads WHERE chain=? AND address=?",
+                            (chain, address)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        d = json.loads(row[1] or "{}")
+    except ValueError:
+        d = {}
+    return dict(d, state=row[0], fetched_at=row[2])
+
+
+def cosmos_read_get(chain: str, address: str) -> Optional[Dict[str, Any]]:
+    """How the last Cosmos-side read of an account went: {state, fetched_at, …detail}."""
+    try:
+        c = _conn()
+        try:
+            row = c.execute("SELECT state, detail, fetched_at FROM cosmos_reads WHERE chain=? AND address=?",
+                            (chain, address)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        d = json.loads(row[1] or "{}")
+    except ValueError:
+        d = {}
+    return dict(d, state=row[0], fetched_at=row[2])

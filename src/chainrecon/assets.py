@@ -8,6 +8,8 @@ wrong asset (fake "USDT" tokens are routinely airdropped to poison wallets).
 """
 from typing import Optional, Dict
 
+from chainrecon import config
+
 # chain -> symbol -> {contract, symbol, stable}
 TOKENS: Dict[str, Dict[str, dict]] = {
     "eth": {
@@ -27,6 +29,12 @@ TOKENS: Dict[str, Dict[str, dict]] = {
         "usdt": {"contract": "0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe",
                  "symbol": "USDT", "stable": True, "decimals": 6},
     },
+    # XRP Ledger: a token is its issuer plus its currency code (fetchers/xrpl.py).
+    # RLUSD's issuer checked live 2026-11-29: Domain ripple.com, ~729M RLUSD issued.
+    "xrp": {
+        "rlusd": {"contract": "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De.524C555344000000000000000000000000000000",
+                  "symbol": "RLUSD", "stable": True},
+    },
     "sol": {
         "usdc": {"contract": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "symbol": "USDC", "stable": True},
         "usdt": {"contract": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "symbol": "USDT", "stable": True},
@@ -34,7 +42,7 @@ TOKENS: Dict[str, Dict[str, dict]] = {
 }
 
 # chains where token tracing is supported at all
-TOKEN_CHAINS = set(TOKENS) | {"bsc", "polygon", "arbitrum", "optimism", "base"}
+TOKEN_CHAINS = set(TOKENS) | set(config.CHAINS)
 
 
 def tokens_for(chain: str) -> Dict[str, dict]:
@@ -49,7 +57,7 @@ def resolve_asset(asset: Optional[str], chain: str = "eth") -> Optional[dict]:
     Accepts 'eth'/'native'/None, a known symbol on that chain, or a raw contract
     address (0x… on EVM, base58 on Tron/Solana).
     """
-    if asset is None or asset.lower() in ("eth", "native", "btc", "trx", "sol", "bnb", "matic", "ton"):
+    if asset is None or asset.lower() in ("eth", "native", "btc", "trx", "sol", "bnb", "matic", "ton", "xrp", "avax"):
         return None
 
     a = asset.lower()
@@ -63,12 +71,20 @@ def resolve_asset(asset: Optional[str], chain: str = "eth") -> Optional[dict]:
         p = addresses.ton_parse(asset)
         if p:
             return {"contract": f"{p[0]}:{p[1].hex()}", "symbol": "JETTON", "stable": False}
+    elif chain == "xrp":                    # <issuer>.<currency>, the issuer checked
+        from chainrecon import addresses
+        issuer, _, cur = asset.partition(".")
+        if cur and addresses.check_xrp_classic(issuer)[0]:
+            from chainrecon.fetchers.xrpl import currency_symbol
+            return {"contract": asset, "symbol": currency_symbol(cur), "stable": False}
     elif chain in ("tron", "sol"):
         if len(asset) >= 32 and not asset.startswith("0x"):
             return {"contract": asset, "symbol": asset[:6].upper(), "stable": False}
     elif a.startswith("0x") and len(a) == 42:
         return {"contract": a, "symbol": asset.upper()[:8], "stable": False}
 
+    if chain == "bch":
+        raise ValueError("Bitcoin Cash tokens (CashTokens) are not read — omit --asset (or use --asset bch).")
     if chain in ("btc", "ltc", "doge"):
         raise ValueError(f"{chain.upper()} has no tokens — omit --asset (or use --asset {chain}).")
 

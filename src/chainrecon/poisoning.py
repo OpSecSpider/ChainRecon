@@ -23,7 +23,7 @@ import math
 from collections import defaultdict
 from typing import Dict, List, Optional, Tuple
 
-from chainrecon import analysis, assets, chains
+from chainrecon import analysis, assets, chains, heuristics
 from chainrecon.labels import labels
 
 # How closely two addresses must match at the ends (after "0x", "T", "bc1q"…).
@@ -58,6 +58,10 @@ def _body(address: str, chain: str) -> str:
     """The part of an address that varies — what a shortened display shows."""
     if chain == "ton":
         return chains.norm_addr(address, chain)[2:]     # drop the "UQ" flag bytes
+    if chain == "xrp":
+        return chains.norm_addr(address, chain)[1:]     # every classic address starts with r
+    if chain == "bch":                                  # wallets show CashAddr without its prefix
+        return chains.norm_addr(address, chain).split(":", 1)[-1][1:]   # and q/p is the type
     a = address if chains.case_sensitive(chain) else address.lower()
     for p in ("0x", "bc1q", "bc1p", "bc1", "tb1q", "T"):
         if a.startswith(p) and (p != "T" or chain == "tron"):
@@ -95,7 +99,7 @@ def _history(address: str, chain: str, limit: int) -> List[dict]:
     """Native and every-token transfers, fakes included — they are the bait."""
     # a CoinJoin round's rows are mixing, not transfers to strangers: its many tiny
     # shares would otherwise look like dust sent to many wallets (spec coinjoin-detection)
-    rows = [r for r in chains.transfers(address, chain, limit) if r.get("kind") != "coinjoin"]
+    rows = [r for r in chains.transfers(address, chain, limit) if heuristics.is_payment(r)]
     if not chains.is_utxo(chain):
         try:
             rows += chains.transfers(address, chain, limit, asset=_ALL_TOKENS)

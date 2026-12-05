@@ -15,7 +15,7 @@ It catches the two failure modes that matter:
 """
 from typing import Dict, List, Optional
 
-from chainrecon import chains
+from chainrecon import chains, config
 from chainrecon.fetchers import bitcoin
 
 # how far computed and reported totals may drift before we complain
@@ -38,6 +38,8 @@ def reconcile(address: str, chain: str = "btc", asset: Optional[dict] = None,
     """Compare our parsed totals with the chain's own aggregates."""
     me = chains.norm_addr(address, chain)
     notes: List[str] = []
+    if chain == "xrp" and asset is None:
+        return _reconcile_xrp(address, me)
 
     try:
         rows = chains.transfers(address, chain, limit, asset=asset)
@@ -122,6 +124,20 @@ def reconcile(address: str, chain: str = "btc", asset: Optional[dict] = None,
         if not ok:
             notes.append("net flow differs from the current balance; on account-based "
                          "chains gas costs explain small gaps, large ones do not")
+            cosmos = (config.KEYLESS_EVM_APIS.get(chain) or {}).get("cosmos")
+            from chainrecon import ibc as _ibc
+            st = _ibc.status(me, chain) if cosmos else None
+            if cosmos and (st is None or st.get("state") not in ("read",) or _ibc.open_pending(st)
+                           or (st.get("blocks") or {}).get("state") in ("cut", "failed")):
+                # the Cosmos side is read with the history (spec xrplevm-cosmos-side); the note
+                # stays only when that read was cut, failed, not made, or left moves that settle
+                # outside transactions unread (block events cut or failed; add-xrpl-evm-block-payouts)
+                from chainrecon import addresses as _addrs
+                alt = _addrs.cosmos_address(me, cosmos["hrp"])
+                why = _ibc.status_note(me, chain) or "the Cosmos side was not read"
+                notes.append(f"on {chain} the same account also moves coins on the chain's Cosmos side "
+                             f"(IBC transfers, bank sends, staking) — {why}; look up "
+                             f"{alt} at {cosmos['explorer'].format(alt)}")
 
     failed = [c for c in checks if not c[3]]
     strong = ref_in is not None or ref_out is not None   # gross totals from the chain
@@ -154,6 +170,56 @@ def reconcile(address: str, chain: str = "btc", asset: Optional[dict] = None,
         "checks": [{"name": n, "computed": g, "chain": r, "ok": o} for n, g, r, o in checks],
         "notes": notes,
     }
+
+
+def _reconcile_xrp(address: str, me: str) -> Dict:
+    """XRP Ledger: the balance of the validated ledger against what the history read
+    explains — XRP received and sent in transfer rows, fees, and the other balance
+    moves the metadata records (escrows, offers, AMM). The ledger publishes no gross
+    totals, so a match is `consistent`, never `verified`. The reserve is locked in
+    the balance, not missing (add-xrp-chain decision 9)."""
+    from chainrecon.fetchers import xrpl
+    base = {"address": address, "chain": "xrp", "chain_tx_count": None, "chain_received": None,
+            "chain_sent": None}
+    if chains.OFFLINE:
+        return {**base, "status": "unchecked", "analysed": 0, "complete": False, "checks": [],
+                "notes": ["the XRP Ledger check reads the history's metadata online; run without --offline"]}
+    try:
+        txs, more = xrpl.account_tx(me, pages=chains.history_pages())
+        info = xrpl.account_info(me)
+    except xrpl.XrplError as e:
+        return {**base, "status": "unavailable", "notes": [str(e)], "analysed": 0}
+    rows = xrpl.transfers(me, txs)
+    native = [r for r in rows if not r.get("contract") and r.get("kind") != "dex"]
+    got_in = sum(r["value"] for r in native if r.get("to") == me)
+    got_out = sum(r["value"] for r in native if r.get("from") == me)
+    moves = xrpl.balance_moves(me, txs)
+    other = round(moves["total"] - (got_in - got_out - moves["fees"]), 6)
+    bal = int(info["account_data"].get("Balance") or 0) / xrpl.DROPS
+    owner = int(info["account_data"].get("OwnerCount") or 0)
+    r_base, r_inc = xrpl.reserve()
+    locked = r_base + owner * r_inc
+    notes = [f"{locked:g} XRP of the balance is the reserve ({r_base:g} XRP base + {owner} ledger "
+             f"object(s) × {r_inc:g} XRP) — locked, not missing",
+             f"fees paid: {moves['fees']:.6f} XRP; other balance moves (escrows, offers, AMM): {other + 0.0:.6f} XRP"]
+    checks = []
+    if more:
+        status = "partial"
+        notes.insert(0, f"history cut after {xrpl.LAST_PAGES} page(s) — raise --history-pages to check the balance")
+    else:
+        ok = abs(moves["total"] - bal) <= ABS_TOLERANCE
+        checks.append(("net vs balance", moves["total"], bal, ok))
+        status = "consistent" if ok else "mismatch"
+        if ok:
+            notes.append("the XRP Ledger publishes no independent gross totals, so only the balance "
+                         "could be checked")
+        else:
+            notes.append(f"net vs balance: computed {moves['total']:.6f}, ledger reports {bal:.6f}")
+    return {**base, "status": status, "analysed": len(txs), "complete": not more,
+            "computed_received": got_in, "computed_sent": got_out, "fees": moves["fees"],
+            "chain_balance": bal, "reserve": locked, "other_moves": other,
+            "checks": [{"name": n, "computed": g, "chain": r, "ok": o} for n, g, r, o in checks],
+            "notes": notes}
 
 
 def headline(v: Dict) -> str:

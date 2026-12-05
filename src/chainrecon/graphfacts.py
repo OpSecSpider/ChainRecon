@@ -12,7 +12,7 @@ from chainrecon import chains, store
 from chainrecon.labels import labels
 
 MAX_ADDRESSES = 100          # per /api/graph-facts request
-CLUSTER_CHAINS = ("btc", "ltc", "doge")
+CLUSTER_CHAINS = ("btc", "ltc", "doge", "bch")
 CLUSTER_METHOD = "common-input"
 
 

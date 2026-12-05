@@ -1,0 +1,95 @@
+{
+ "close_time_iso": "2026-12-02T21:03:32Z",
+ "ctid": "C67AFC9F002D0000",
+ "hash": "99FA7EA43B40BE50597B6AA2CC022047C48A39E71BB96EFE4F7BF69CDF6B1E24",
+ "ledger_hash": "DC4813DC7D22D47142500283AAF69EFC06B1CBA2C0A4E1A8A23E90094ED804F7",
+ "ledger_index": 108723359,
+ "meta": {
+  "AffectedNodes": [
+   {
+    "ModifiedNode": {
+     "FinalFields": {
+      "Account": "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum",
+      "Balance": "1000030",
+      "Flags": 0,
+      "OwnerCount": 0,
+      "Sequence": 108723124
+     },
+     "LedgerEntryType": "AccountRoot",
+     "LedgerIndex": "BB8C6627E4E19C0B621B5B1222C92F3B6CA4B8C28D487B9015B811B1C46E4B71",
+     "PreviousFields": {
+      "Balance": "13000050",
+      "Sequence": 108723123
+     },
+     "PreviousTxnID": "328DFFF7E0AADC429A0B80E3B02B06DDB772717CB8A21205664B392498A28186",
+     "PreviousTxnLgrSeq": 108723357
+    }
+   },
+   {
+    "ModifiedNode": {
+     "FinalFields": {
+      "Account": "rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw",
+      "Balance": "1629789661113",
+      "Domain": "6178656C61722E666F756E646174696F6E",
+      "Flags": 481296384,
+      "OwnerCount": 211,
+      "Sequence": 95724299,
+      "TickSize": 6,
+      "TicketCount": 207
+     },
+     "LedgerEntryType": "AccountRoot",
+     "LedgerIndex": "D3EED9DF13D46F55C5975FB5AD8EDC6DCEAF48B3E4445B7DB043E75AF237E851",
+     "PreviousFields": {
+      "Balance": "1629777661113"
+     },
+     "PreviousTxnID": "2B54860C510DC86441370011F38E57B0E20F2F9FF813F4E3EF0A165F03D69654",
+     "PreviousTxnLgrSeq": 108723142
+    }
+   }
+  ],
+  "TransactionIndex": 45,
+  "TransactionResult": "tesSUCCESS",
+  "delivered_amount": "12000000"
+ },
+ "tx_json": {
+  "Account": "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum",
+  "DeliverMax": "12000000",
+  "Destination": "rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw",
+  "Fee": "20",
+  "LastLedgerSequence": 108723397,
+  "Memos": [
+   {
+    "Memo": {
+     "MemoData": "696E746572636861696E5F7472616E73666572",
+     "MemoType": "74797065"
+    }
+   },
+   {
+    "Memo": {
+     "MemoData": "64326636343164393930613133326635633230613062656163646439383963346137303330653134",
+     "MemoType": "64657374696E6174696F6E5F61646472657373"
+    }
+   },
+   {
+    "Memo": {
+     "MemoData": "7872706C2D65766D",
+     "MemoType": "64657374696E6174696F6E5F636861696E"
+    }
+   },
+   {
+    "Memo": {
+     "MemoData": "323030303030",
+     "MemoType": "6761735F6665655F616D6F756E74"
+    }
+   }
+  ],
+  "Sequence": 108723123,
+  "SigningPubKey": "ED4D13B213410093137B91905BC18FA4E9CDA148FF1A0C8B81B4E3ECDEC4DBFBAA",
+  "TransactionType": "Payment",
+  "TxnSignature": "F28DB78548407EC6E2E1711C1FAAA81E9726140D6D291FC1AD49763FB9F788FEF16A06F7195F5F8E5F146E27F1E9EB7F6CCAD1DA6ABF2DD1708CA8EF96A74E0B",
+  "date": 849560612,
+  "ledger_index": 108723359
+ },
+ "validated": true,
+ "status": "success"
+}

@@ -17,7 +17,7 @@ from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
 from chainrecon import trace as trace_mod, funder as funder_mod, offramp as offramp_mod
 from chainrecon import assets, prices, config, chains
-from chainrecon import risk as risk_mod
+from chainrecon import risk as risk_mod, patterns as patterns_mod
 
 _WEB_DIR = Path(__file__).parent / "web"
 
@@ -51,7 +51,17 @@ def validate(address: str, chain: str):
         from chainrecon import addresses as _a
         if not _a.validate(a, "ton")[0]:
             return f"'{a[:14]}…' is not a TON address (expected UQ…/EQ…, 48 chars)."
+    elif chain == "xrp":
+        from chainrecon import addresses as _a
+        ok, why = _a.validate(a, "xrp")
+        if not ok:
+            return f"'{a[:14]}…' is not an XRP address: {why}."
     return None
+
+
+def canon(address: str, chain: str) -> str:
+    """One spelling per Bitcoin Cash address (prefixed CashAddr); others as given."""
+    return chains.norm_addr(address.strip(), chain) if chain == "bch" else address
 
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -73,6 +83,8 @@ def history_pages_arg():
     return n, None
 
 
+# chains with Axelar legs on the page, and the shape of a transaction hash there
+AXELAR_CHAINS = {"xrp": r"[0-9A-Fa-f]{64}", "xrplevm": r"0x[0-9A-Fa-f]{64}"}
 PER_PAGE = (1, 200)       # rows or groups per page of /api/transfers
 CLUSTER_PAGE = 200        # members per page of /api/cluster
 WEB_CLUSTER_READS = 5     # member histories per /api/cluster?grow=1: a busy member takes about a minute
@@ -110,6 +122,12 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
 
     @app.before_request
     def _same_origin_only():
+        prices.reset_status()      # why a price is unknown is said per request
+        # lookup caps are per command in the CLI; in `serve` every API request is one
+        # (add-axelar-step-trace decision 4), not the server's whole life
+        from chainrecon import axelar as _axelar, thorchain as _thorchain
+        _thorchain.reset()
+        _axelar.reset()
         # Any web page in the browser can send requests to 127.0.0.1. Each API call
         # spends the user's API-key quota and is logged by the upstream services, so
         # only the page this server itself serves may make them.
@@ -237,7 +255,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         chain = request.args.get("chain", "")
         if chain not in chains.ALL_CHAINS:
             return jsonify({"error": "unknown chain"}), 400
-        addrs = graphfacts.split(request.args.get("addresses", ""))
+        addrs = [canon(a, chain) for a in graphfacts.split(request.args.get("addresses", ""))]
         if not addrs:
             return jsonify({"error": "no addresses"}), 400
         if len(addrs) > graphfacts.MAX_ADDRESSES:
@@ -263,24 +281,40 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             return jsonify({"error": "no entity matches"}), 404
         return jsonify(d)
 
+    def _flows(addr, chain, rows, price, cut):
+        """In/out counts and totals for Overview (add-panel-overview-flows decisions 2, 3):
+        native from the profile's rows, tokens only as far as the store holds them."""
+        from chainrecon import exposure, store as store_mod
+        tok = None
+        if chains.USE_STORE and not chains.is_utxo(chain):
+            tok = store_mod.load(chain, chains.norm_addr(addr, chain), contract="*",
+                                 native_symbol=chains.symbol(chain)) or None
+        tp = prices.token_prices(({"contract": r.get("contract") or "", "symbol": r.get("symbol") or ""}
+                                  for r in tok or () if r.get("contract")), chain, asking=False) if tok else {}
+        return exposure.flows(addr, chain, rows, tok, price, tp, cut=cut)
+
     @app.route("/api/profile")
     def api_profile():
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
         try:
             bal = chains.balance(addr, chain)
             rows = chains.transfers(addr, chain, limit=1000)
+            cut = trace_mod.history_cut(addr, chain)
         except _KNOWN_ERRORS as e:
             return jsonify({"error": str(e)}), 400
         price = prices.native_price(chain)
         hit = labels.lookup(addr)
         return jsonify({
+            "flows": _flows(addr, chain, rows, price, cut),
             "address": addr, "chain": chain,
             "balance": round(bal, 8),
             "balance_usd": prices.usd(bal, price),
+            "price_note": prices.price_note(chain),
             "symbol": chains.symbol(chain),
             # rows of CoinJoin rounds are mixing, not transfers to counterparties
             "txs": sum(1 for r in rows if r.get("kind") != "coinjoin"),
@@ -296,9 +330,40 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "risk_categories": labels.risk_categories(addr),
             "screening": risk_mod.screening(),
             "heuristics": _mixer_leads(addr, chain),
+            "patterns": patterns_mod.as_json(patterns_mod.of_address(addr, chain, rows)),
             "explorer": chains.explorer_url(addr, chain),
             "deposits": chains.exchange_deposits(addr, chain)[:5],
         })
+
+    @app.route("/api/exposure")
+    def api_exposure():
+        """Direct exposure: the address's native transfers grouped by counterparty
+        category and direction (add-panel-overview-flows decision 6). The rows are
+        those /api/profile reads (from the store after it); clusters from the store only.
+        With indirect=1&hops=N (1–3) also indirect exposure: one history read per
+        unlabelled intermediary, bounded (add-indirect-exposure)."""
+        from chainrecon import exposure
+        addr = request.args.get("address", "")
+        chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
+        bad = validate(addr, chain)
+        if bad:
+            return jsonify({"error": bad}), 400
+        want = request.args.get("indirect", "") in ("1", "true", "yes")
+        hops = None
+        if want:     # add-indirect-exposure decision 1: checked before any request
+            try:
+                hops = int(request.args.get("hops", exposure.DEFAULT_HOPS))
+            except ValueError:
+                hops = 0
+            if not 1 <= hops <= exposure.MAX_HOPS:
+                return jsonify({"error": f"hops must be 1–{exposure.MAX_HOPS}"}), 400
+        try:
+            rows = chains.transfers(addr, chain, limit=1000)
+            cut = trace_mod.history_cut(addr, chain)
+        except _KNOWN_ERRORS as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify(exposure.answer(addr, chain, rows, prices.native_price(chain), cut, hops))
 
     @app.route("/api/trace")
     def api_trace():
@@ -310,6 +375,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         direction = request.args.get("direction", "out")
         if direction not in ("out", "in"):
             direction = "out"
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         pages, bad_pages = history_pages_arg()
         if bad or bad_pages:
@@ -339,6 +405,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         args = request.args
         addr = args.get("address", "")
         chain = args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         pages, bad_pages = history_pages_arg()
         page, bad_page = _int_arg("page", 1, 1, None)
@@ -348,7 +415,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         picked = {k: args.get(k) or v[0] for k, v in choice.items()}
         bad_choice = next((f"{k} must be one of {', '.join(choice[k])}"
                            for k, v in picked.items() if v not in choice[k]), None)
-        only = (args.get("counterparty") or "").strip() or None
+        only = canon((args.get("counterparty") or "").strip(), chain) or None
         bad_cp = validate(only, chain) if only else None
         err = bad or bad_pages or bad_page or bad_per or bad_choice or bad_cp
         if err:
@@ -379,6 +446,39 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             res["note"] = "offline: nothing stored for this address"
         return jsonify(res)
 
+    @app.route("/api/axelar")
+    def api_axelar():
+        """One Axelar leg of a listed row, looked up on request (add-axelar-step-trace
+        decision 3): the transaction must be in the address's stored history with an
+        Axelar counterparty; one chain read and at most three Axelarscan requests."""
+        import re
+        from chainrecon import axelar, store as store_mod
+        args = request.args
+        chain = args.get("chain", "")
+        if chain not in AXELAR_CHAINS:
+            return jsonify({"error": "Axelar legs are looked up on xrp and xrplevm only"}), 400
+        addr = canon(args.get("address", ""), chain)
+        bad = validate(addr, chain)
+        if bad:
+            return jsonify({"error": bad}), 400
+        tx = (args.get("tx") or "").strip()
+        if not re.fullmatch(AXELAR_CHAINS[chain], tx, flags=re.ASCII):
+            return jsonify({"error": f"tx is not a {chain} transaction hash"}), 400
+        me = chains.norm_addr(addr, chain)
+        row = None
+        for r in store_mod.load(chain, me) if chains.USE_STORE else []:
+            if (r.get("hash") or "").lower() != tx.lower():
+                continue
+            frm, to = chains.norm_addr(r.get("from") or "", chain), chains.norm_addr(r.get("to") or "", chain)
+            other = to if frm == me else frm if to == me else ""
+            if other and axelar.is_axelar(other, chain):
+                row = r
+                break
+        if row is None:
+            return jsonify({"error": "that transaction is not in this address's stored history "
+                                     "with an Axelar address; list its transfers first"}), 400
+        return jsonify(axelar.row_info(chain, me, row["hash"], lookup=True))
+
     def _mixer_address(addr, chain):
         """A custodial mixer's seed or a member of its stored cluster (local lookups only)."""
         from chainrecon import mixers, store as store_mod
@@ -395,6 +495,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         chain = args.get("chain", "btc")
         if not chains.is_utxo(chain):
             return jsonify({"error": "clusters are built on Bitcoin, Litecoin and Dogecoin only"}), 400
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         offset, bad_off = _int_arg("offset", 0, 0, None)
         grow = args.get("grow", "0")
@@ -446,6 +547,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
         asset_arg = request.args.get("asset", "native")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -470,6 +572,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
         asset_arg = request.args.get("asset", "native")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -487,6 +590,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         from chainrecon import drain
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -503,6 +607,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
         lang = request.args.get("lang", "en")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad or lang not in ev.T:
             return jsonify({"error": bad or "lang must be en or ru"}), 400
@@ -533,6 +638,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         depth = int(request.args.get("depth", 1))
         asset_arg = request.args.get("asset", "native")
         include_dust = request.args.get("dust") == "1"
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -567,6 +673,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         asset_arg = request.args.get("asset", "native")
         buckets = int(request.args.get("buckets", 24))
         include_dust = request.args.get("dust") == "1"
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -592,6 +699,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
     def api_funder():
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         if validate(addr, chain):
             return jsonify({"hops": []})
         try:
@@ -604,6 +712,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
     def api_poisoning():
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -620,6 +729,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         """The HTML case file, built in memory and handed over as a download."""
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         pages, bad_pages = history_pages_arg()
         if bad or bad_pages:
@@ -640,6 +750,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
     def api_freeze():
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         bad = validate(addr, chain)
         if bad:
             return jsonify({"error": bad}), 400
@@ -651,6 +762,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
     def api_offramp():
         addr = request.args.get("address", "")
         chain = request.args.get("chain", "eth")
+        addr = canon(addr, chain)
         if validate(addr, chain):
             return jsonify({"offramp": None})
         try:

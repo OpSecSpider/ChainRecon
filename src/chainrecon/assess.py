@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass, field, asdict
 from typing import Dict, List, Optional
 
-from chainrecon import analysis, chains, freeze, poisoning
+from chainrecon import analysis, chains, freeze, heuristics, poisoning
 from chainrecon.labels import labels
 
 
@@ -250,9 +250,10 @@ def assess(address: str, chain: str = "eth", asset: Optional[dict] = None,
         return {"address": address, "chain": chain, "error": str(e),
                 "signals": [], "risk": 0, "confidence": "none"}
 
-    # a CoinJoin round is mixing, not payments in or out (spec coinjoin-detection)
-    inbound = [r for r in rows if r.get("to") == me and r.get("kind") != "coinjoin"]
-    outbound = [r for r in rows if r.get("from") == me and r.get("kind") != "coinjoin"]
+    # a CoinJoin round is mixing and a block reward is newly mined, not payments in or
+    # out (specs coinjoin-detection, mining-pools)
+    inbound = [r for r in rows if r.get("to") == me and heuristics.is_payment(r)]
+    outbound = [r for r in rows if r.get("from") == me and heuristics.is_payment(r)]
     received = sum(r.get("value", 0) for r in inbound)
     sent = sum(r.get("value", 0) for r in outbound)
 

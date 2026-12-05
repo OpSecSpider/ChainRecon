@@ -1,0 +1,18 @@
+ICIJ Offshore Leaks Database (https://offshoreleaks.icij.org), International
+Consortium of Investigative Journalists (ICIJ).
+
+The database is licensed under the Open Database License (ODbL 1.0,
+https://opendatacommons.org/licenses/odbl/1-0/) and its contents under the
+Creative Commons Attribution-ShareAlike license
+(https://creativecommons.org/licenses/by-sa/4.0/). Always cite the International
+Consortium of Investigative Journalists when using this data.
+
+ChainRecon ships none of this data. `chainrecon update-labels --icij` downloads,
+on the user's machine and only when asked, ICIJ's public CSV archive
+(https://offshoreleaks-data.icij.org/offshoreleaks/csv/full-oldb.LATEST.zip),
+keeps it in ~/.chainrecon/icij/ and stores in ~/.chainrecon/bulk_labels.sqlite
+only the nodes whose name equals the name of an entity ChainRecon knows (node id,
+kind, name, jurisdiction, countries, leak, validity note). That table is a
+derived database under ODbL: it stays on the user's machine. Anyone who publishes
+it, or matches taken from it, must cite ICIJ and offer it under the ODbL, with
+contents under CC BY-SA.

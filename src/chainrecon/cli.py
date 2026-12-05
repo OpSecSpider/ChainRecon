@@ -6,6 +6,7 @@ funds went.
 """
 import json
 import sys
+import sqlite3
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +24,7 @@ from chainrecon.labels import labels
 import time
 
 from chainrecon import render, trace as trace_mod, report as report_mod, assets, prices, funder as funder_mod, offramp as offramp_mod, bridges as bridges_mod, watch as watch_mod, heuristics
+from chainrecon import thorchain as thorchain_mod, patterns as patterns_mod, axelar as axelar_mod
 
 ASSET_OPT = typer.Option(
     "eth", "--asset", "-a",
@@ -30,6 +32,26 @@ ASSET_OPT = typer.Option(
 )
 
 app = typer.Typer(add_completion=False, help=__doc__)
+
+
+def _max_swaps(n: int) -> int:
+    if not 0 <= n <= thorchain_mod.MAX_CAP:
+        raise typer.BadParameter(f"must be from 0 to {thorchain_mod.MAX_CAP} (got {n})")
+    thorchain_mod.set_cap(n)
+    return n
+
+
+MAX_SWAPS_OPT = typer.Option(
+    thorchain_mod.DEFAULT_CAP, "--max-swaps", callback=_max_swaps,
+    help=f"THORChain/MAYAChain/Chainflip swaps to look up in this command (0–{thorchain_mod.MAX_CAP}); "
+         "only transactions the chain shows as theirs are sent, never an address")
+
+
+def _swaps_unasked_note() -> None:
+    n = thorchain_mod.unasked()
+    if n:
+        console.print(f"[yellow]{n} THORChain/MAYAChain/Chainflip swap(s) not looked up: cap {thorchain_mod._state['cap']} "
+                      "reached (--max-swaps).[/yellow]")
 
 # Output redirected to a file or run from Task Scheduler on Windows gets the ANSI
 # code page (e.g. cp1251), and the first arrow or emoji would crash the command.
@@ -66,6 +88,9 @@ def _main(
     chains_mod.FORCE_FRESH = fresh
     chains_mod.OFFLINE = offline
     chains_mod.HISTORY_PAGES = history_pages
+    prices.reset_status()          # why a price is unknown is said per command
+    thorchain_mod.reset()          # THORChain/MAYAChain/Chainflip lookups are counted and capped per command
+    axelar_mod.reset()             # Axelar transaction reads too (add-xrpl-evm-axelar decision 11)
 
 from chainrecon import chains as chains_mod
 
@@ -83,6 +108,7 @@ def investigate(
     depth: int = typer.Option(3, "--depth", "-d", help="How many hops to follow"),
     out: Path = typer.Option(Path.home() / "chainrecon-reports", "--out", "-o",
                              help="Where to save the case file"),
+    max_swaps: int = MAX_SWAPS_OPT,
 ):
     """Start here. Runs the whole investigation and tells you what to do next."""
     from chainrecon import investigate as inv
@@ -112,11 +138,14 @@ def investigate(
     if usd is not None:
         bal += f"  ≈ {prices.fmt_usd(usd)}"
     console.print(f"  Balance still on this address: {bal}")
+    note = prices.price_note(chain)
+    if note and r["balance"] and note not in r["errors"]:
+        console.print(f"  [dim]{note}[/dim]")
     console.print(f"  Transfers analysed: {r['transfers']}")
     if r["label"]:
         console.print(f"  This address is known: [bold red]{_t(r['label'])}[/bold red]")
 
-    if r["tree"] is not None and r["findings"]:
+    if r["tree"] is not None and (r["findings"] or r.get("links")):
         console.print("\n[bold]Where the money went[/bold]")
         console.print(r["tree"])
     elif r["tree"] is not None:
@@ -125,12 +154,22 @@ def investigate(
     if r["findings"]:
         console.print("\n[bold]Key destinations[/bold]")
         for f in r["findings"]:
+            if f.get("type") == "pattern":
+                continue                       # listed under the tree, not a destination
             colour = {"exchange": "green", "offramp": "green", "mixer": "magenta",
                       "sanctioned": "red", "bridge": "cyan"}.get(f["type"], "white")
             amount = f"{f['value_reached']} {f.get('symbol','')}"
             if f.get("usd_reached") is not None:
                 amount += f" ≈ {prices.fmt_usd(f['usd_reached'])}"
             console.print(f"  [{colour}]{_t(f['label'])}[/{colour}] — {_t(amount)}")
+    if r.get("links"):
+        console.print("\n[bold]Cross-chain links[/bold] [dim](THORChain's own record, read from Midgard)[/dim]")
+        for f in r["links"]:
+            for line in report_mod._link_lines(f):
+                console.print(f"  [magenta]{_t(line)}[/magenta]")
+    _swaps_unasked_note()
+    if r.get("patterns") and r["tree"] is None:
+        _print_patterns(r["patterns"])       # otherwise the tree's own block shows them
 
     # --- guidance ---
     g = r["guidance"]
@@ -174,6 +213,15 @@ def profile(
     console.print(render.profile_rows_table(address, chain, bal, rows,
                                             prices.native_price(chain),
                                             chains_mod.symbol(chain)))
+    if prices.price_note(chain):
+        console.print(f"[dim]{prices.price_note(chain)}[/dim]")
+    if chain == "xrp":
+        _profile_xrp(address)
+    if chain == "bch":
+        from chainrecon.fetchers import bitcoin as bitcoin_mod
+        note = bitcoin_mod.prefork_note(rows)
+        if note:
+            console.print(f"[dim]{note}[/dim]")
     from chainrecon import mixers as mixers_mod
     lead = mixers_mod.lead(address, chain)
     if lead:
@@ -185,7 +233,78 @@ def profile(
             console.print(render.deposits_table(deposits))
     else:
         console.print("[dim]No transactions found for this address on this chain.[/dim]")
+    _print_patterns(patterns_mod.of_address(address, chain, rows))
     _profile_tornado(address, chain, rows)
+
+
+@app.command()
+def exposure(
+    address: str = typer.Argument(..., help="Address to group by counterparty"),
+    chain: str = CHAIN_OPT,
+    indirect: bool = typer.Option(False, "--indirect",
+                                  help="Also follow unlabelled counterparties to the next labelled one "
+                                       "(one history read per intermediary, bounded)"),
+    hops: int = typer.Option(2, "--hops", help="Intermediaries to follow with --indirect (1–3)"),
+    as_json: bool = typer.Option(False, "--json", help="Print the answer as JSON (as /api/exposure)"),
+):
+    """Who an address deals with: native transfers grouped by counterparty category
+    (direct exposure) and, with --indirect, where unlabelled counterparties lead."""
+    from chainrecon import exposure as exposure_mod, webapp as webapp_mod
+    address = webapp_mod.canon(address, chain)
+    bad = webapp_mod.validate(address, chain)
+    if bad:
+        console.print(f"[red]Error:[/red] {bad}")
+        raise typer.Exit(1)
+    if indirect and not 1 <= hops <= exposure_mod.MAX_HOPS:
+        console.print(f"[red]Error:[/red] --hops must be 1–{exposure_mod.MAX_HOPS}")
+        raise typer.Exit(1)
+    try:
+        rows = chains_mod.transfers(address, chain, limit=1000)
+        cut = trace_mod.history_cut(address, chain)
+        res = exposure_mod.answer(address, chain, rows, prices.native_price(chain), cut,
+                                  hops if indirect else None)
+    except (chains_mod.ChainError, etherscan.EtherscanError, ValueError) as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return
+    for line in render.exposure_lines(res):
+        console.print(line)
+
+
+def _print_patterns(res: dict, short=None) -> None:
+    """Flow patterns as leads (spec flow-patterns); chain text escaped."""
+    if not res["patterns"] and not patterns_mod.notes(res):
+        return
+    console.print(Text("Flow patterns (heuristic — leads, not labels)", style="bold magenta"))
+    for p in res["patterns"]:
+        console.print(Text(untrusted.plain(f"  ↳ {patterns_mod.line(p, short or render.shorten)}"), style="magenta"))
+    for n in patterns_mod.notes(res):
+        console.print(Text(f"  {n}", style="dim"))
+
+
+def _profile_xrp(address: str):
+    """The tag an X-address carries, and whether the account is a shared deposit
+    account (add-xrp-chain decision 5)."""
+    from chainrecon import addresses as addr_mod
+    _classic, tag = addr_mod.xrp_split(address)
+    if tag is not None:
+        console.print(f"  Destination tag in the X-address: [bold]{tag}[/bold] — the customer you asked about "
+                      "at this account")
+    from chainrecon.fetchers import xrpl as xrpl_mod
+    try:
+        info = xrpl_mod.account_info(_classic) if not chains_mod.OFFLINE else None
+    except xrpl_mod.XrplError:
+        info = None
+    if info:
+        bal = int(info["account_data"].get("Balance") or 0) / xrpl_mod.DROPS
+        base, inc = xrpl_mod.reserve()
+        locked = base + int(info["account_data"].get("OwnerCount") or 0) * inc
+        console.print(f"  Reserved: {locked:g} XRP (locked by the ledger) · spendable: {max(0.0, bal - locked):,.6f} XRP")
+    if chains_mod.shared_deposit(address, "xrp"):
+        console.print("  [cyan]This account requires destination tags: likely a shared deposit account of a "
+                      "service; a tag identifies one customer there.[/cyan]")
 
 
 def _profile_tornado(address: str, chain: str, rows: list):
@@ -270,6 +389,7 @@ def trace(
     export: Optional[Path] = typer.Option(None, "--export", "-o",
                                           help="Also save the graph: .gexf (Gephi), .graphml (yEd, "
                                                "Cytoscape) or .csv (Maltego, Neo4j, spreadsheets)"),
+    max_swaps: int = MAX_SWAPS_OPT,
 ):
     """Trace where funds moved, hop by hop, as a coloured tree (ETH or a token)."""
     try:
@@ -290,11 +410,15 @@ def trace(
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
     console.print(tree)
+    if prices.price_note(chain, asset_desc):
+        console.print(f"[dim]{prices.price_note(chain, asset_desc)}[/dim]")
     console.print(
         "\n[dim]Legend: \U0001F7E2 exchange  \U0001F7E3 mixer  \U0001F534 sanctioned/scam"
         "  \U0001F309 bridge  \U0001F504 DEX  \U0001F537 service  ⚪ unknown"
-        "  ↳ CoinJoin = trail obscured (heuristic)[/dim]"
+        "  ↳ CoinJoin = trail obscured (heuristic)  ↳ THORChain/MAYAChain/Chainflip swap = the protocol's own record  "
+        "↳ Axelar, IBC = the receiver the transfer names[/dim]"
     )
+    _swaps_unasked_note()
     if export:
         from chainrecon import export as export_mod
         try:
@@ -316,23 +440,47 @@ def tokens(
     address: str = typer.Argument(..., help="Address to inspect (0x…)"),
     chain: str = CHAIN_OPT,
     show_all: bool = typer.Option(False, "--all", help="Also list spam and counterfeit tokens"),
+    limit: int = typer.Option(1000, "--limit", min=1, help="How many token transfers to read"),
 ):
     """Show an address's token holdings (approx from transfer history) with USD.
 
     Spam and counterfeit tokens — a fake "USDT", a name that is a phishing link —
     are hidden and never priced; --all lists them with the reason."""
+    if chains_mod.is_utxo(chain):
+        from chainrecon.fetchers import bitcoin as bitcoin_mod
+        if chain == "bch":
+            console.print("[dim]Bitcoin Cash tokens (CashTokens) are not read; `profile` and `trace` "
+                          "read BCH only.[/dim]")
+        else:
+            console.print(f"[dim]{bitcoin_mod.NETWORKS[chain]['name']} has no tokens; `profile` and `trace` "
+                          "read its coin.[/dim]")
+        return
     try:
-        holdings = chains_mod.token_holdings(address, chain)
+        summary = chains_mod.token_summary(address, chain, limit)
     except (chains_mod.ChainError, etherscan.EtherscanError) as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
+    holdings = summary["holdings"]
     cut = chains_mod.history_cut(address, chain, "*")
     if cut:
         # numbers and dates formatted by ChainRecon only — no chain text
         console.print(f"[yellow]⚠ {chains_mod.cut_summary(cut, token=True)['note']}[/yellow] "
                       "[dim](holdings below are from the part that was read)[/dim]")
+    else:
+        stopped = chains_mod.history_stopped(address, chain, "*")
+        if stopped:
+            # numbers and dates formatted by ChainRecon only — no chain text
+            console.print(f"[yellow]⚠ {chains_mod.limit_note(stopped)}[/yellow] "
+                          "[dim](holdings below are from the part that was read)[/dim]")
     if not holdings:
-        console.print("[dim]No token transfers found for this address on this chain.[/dim]")
+        if not summary["transfers"]:
+            console.print("[dim]No token transfers found for this address on this chain.[/dim]")
+        else:
+            # ChainRecon's own counts only — no token name or symbol from the chain
+            n, k = summary["transfers"], summary["tokens"]
+            console.print(f"[dim]Read {n:,} token transfer{'s' if n != 1 else ''} of {k:,} "
+                          f"token{'s' if k != 1 else ''}; none leaves a positive balance in the part read "
+                          "(what came in was sent on, or came in before it).[/dim]")
         return
     console.print(render.holdings_table(address, chain, holdings, show_all))
 
@@ -348,6 +496,7 @@ def report(
         Path.home() / "chainrecon-reports", "--out", "-o",
         help="Folder to save the report in",
     ),
+    max_swaps: int = MAX_SWAPS_OPT,
 ):
     """Run a full investigation and save it as an HTML case file (plus Markdown and JSON)."""
     try:
@@ -361,6 +510,7 @@ def report(
     except (chains_mod.ChainError, etherscan.EtherscanError) as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
+    _swaps_unasked_note()
     console.print(f"[green]✓ Case file saved:[/green] {paths['html']}")
     console.print("[dim]  One self-contained page: open it in a browser, print it to PDF, or "
                   "send it as it is.[/dim]")
@@ -369,12 +519,44 @@ def report(
 
 @app.command()
 def crosschain(
-    address: str = typer.Argument(..., help="Address that may have bridged funds (0x…)"),
+    address: str = typer.Argument(..., help="Address that may have moved funds to another chain"),
     chain: str = CHAIN_OPT,
     window: int = typer.Option(48, "--window", "-w", help="Hours after a bridge-out to search"),
     tol: float = typer.Option(0.05, "--tol", help="Amount tolerance (0.05 = 5%, for bridge fees)"),
+    max_swaps: int = MAX_SWAPS_OPT,
 ):
-    """Follow funds across bridges: find likely arrivals of the same address on other chains."""
+    """Follow funds across chains: THORChain, MAYAChain and Chainflip swaps from the protocols'
+    own records, then likely arrivals after bridges (EVM chains, heuristic)."""
+    from chainrecon import chainflip as chainflip_mod
+    try:
+        swaps = thorchain_mod.history_txs(address, chain)
+        cf_swaps = chainflip_mod.history_txs(address, chain)
+    except (chains_mod.ChainError, etherscan.EtherscanError) as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1)
+    if swaps or cf_swaps:
+        console.print("[bold]Cross-chain swaps[/bold] [dim](protocol records: THORChain's and MAYAChain's "
+                      "Midgard, Chainflip's status API)[/dim]")
+        for h, kind, proto in swaps:
+            res = thorchain_mod.lookup(h, proto)
+            f = thorchain_mod.finding(address, chain, h, kind, res)
+            console.print(f"  [dim]{_t(chains_mod.tx_url(h, chain))}[/dim]")
+            for line in report_mod._link_lines(f):
+                console.print(f"    [magenta]{_t(line)}[/magenta]")
+        for h, kind in cf_swaps:
+            res = chainflip_mod.lookup(h, chain) if kind == chainflip_mod.DEPOSIT else None
+            f = chainflip_mod.finding(address, chain, h, kind, res)
+            console.print(f"  [dim]{_t(chains_mod.tx_url(h, chain))}[/dim]")
+            for line in report_mod._link_lines(f):
+                console.print(f"    [magenta]{_t(line)}[/magenta]")
+        _swaps_unasked_note()
+        console.print()
+    swaps = swaps or cf_swaps
+    if not chains_mod.is_evm(chain):
+        if not swaps:
+            console.print("[dim]No THORChain, MAYAChain or Chainflip swap found in this address's history; bridge matching "
+                          "covers EVM chains only.[/dim]")
+        return
     unread = {}
     try:
         results = bridges_mod.trace_cross(address, chain, tol=tol, window_h=window, unread=unread)
@@ -385,6 +567,7 @@ def crosschain(
         console.print("[dim]No transfers into known bridge contracts found for this "
                       "address on this chain.[/dim]")
         return
+    console.print("[bold]Bridge-timing guesses[/bold] [dim](heuristic)[/dim]")
     console.print(render.crosschain_tree(address, chain, results))
     if unread:
         console.print(f"\n[yellow]Not searched:[/yellow] {', '.join(sorted(unread))} — "
@@ -392,6 +575,147 @@ def crosschain(
                       f"({next(iter(unread.values()))})")
     console.print(f"\n[dim]{heuristics.describe('bridge-timing')} "
                   "Verify each candidate before relying on it.[/dim]")
+
+
+@app.command(name="thorchain")
+def thorchain_cmd(
+    target: str = typer.Argument(..., help="A transaction hash, or an address on any chain THORChain knows"),
+    pages: int = typer.Option(4, "--pages", help="Pages of 50 swaps to read for an address (1–20)"),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON"),
+):
+    """Ask THORChain's Midgard about one transaction or one address.
+
+    An address is sent to Midgard (gateway.liquify.com, or CHAINRECON_MIDGARD_URL) because
+    you ask about it; a transaction hash sends only the hash."""
+    _swap_query(target, pages, as_json, thorchain_mod.THORCHAIN)
+
+
+@app.command(name="mayachain")
+def mayachain_cmd(
+    target: str = typer.Argument(..., help="A transaction hash, or an address on any chain MAYAChain knows"),
+    pages: int = typer.Option(4, "--pages", help="Pages of 50 swaps to read for an address (1–20)"),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON"),
+):
+    """Ask MAYAChain's Midgard about one transaction or one address.
+
+    An address is sent to MAYAChain's Midgard (midgard.mayachain.info, or
+    CHAINRECON_MAYA_MIDGARD_URL) because you ask about it; a transaction hash sends only the hash."""
+    _swap_query(target, pages, as_json, thorchain_mod.MAYACHAIN)
+
+
+def _swap_query(target: str, pages: int, as_json: bool, protocol: str) -> None:
+    """`thorchain` / `mayachain`: the named protocol's Midgard only, no fall-through."""
+    from chainrecon.fetchers import midgard
+    name, source = thorchain_mod.pname(protocol), thorchain_mod.source_text(protocol)
+    target = target.strip()
+    if not 1 <= pages <= 20:
+        console.print("[red]Error:[/red] --pages must be from 1 to 20")
+        raise typer.Exit(1)
+    if thorchain_mod.looks_like_hash(target):
+        res = thorchain_mod.lookup(target, protocol)
+        out = {"query": "txid", "protocol": protocol, "txid": res["txid"], "host": res["host"],
+               "status": res["status"], "reason": res["reason"], "swaps": res["swaps"], "source": source}
+        if as_json:
+            print(json.dumps(out, indent=2, ensure_ascii=False))
+            return
+        console.print(f"[dim]Asking {name}'s Midgard ({_t(res['host'])}) about this transaction hash.[/dim]")
+        if res["status"] == "found":
+            for sw in res["swaps"]:
+                console.print(f"  [magenta]{_t(thorchain_mod.swap_text(sw))}[/magenta]")
+                for leg in sw["out"]:
+                    cmd = thorchain_mod.follow_command(leg)
+                    if cmd:
+                        console.print(f"    [dim]continue there: {_t(cmd)}[/dim]")
+        elif res["status"] == "none":
+            console.print(f"  {_t(res['reason'])}")
+        else:
+            console.print(f"  [yellow]{_t(thorchain_mod.not_looked_up_text(res))}[/yellow]")
+        return
+    host = midgard.host(protocol)
+    if not as_json:
+        console.print(f"[yellow]Asking {name}'s Midgard ({_t(host)}) about this address: the address "
+                      "is sent to that host.[/yellow]")
+    if chains_mod.OFFLINE:
+        msg = "not asked: working offline (address lookups are not stored)"
+        if as_json:
+            print(json.dumps({"query": "address", "protocol": protocol, "address": target,
+                              "status": "not_looked_up", "reason": "offline"}, indent=2))
+        else:
+            console.print(f"  [yellow]{msg}[/yellow]")
+        return
+    try:
+        got = midgard.actions_by_address(target, pages, protocol)
+    except midgard.MidgardError as e:
+        if as_json:
+            print(json.dumps({"query": "address", "protocol": protocol, "address": target,
+                              "status": "not_looked_up", "reason": str(e)}, indent=2))
+        else:
+            console.print(f"  [yellow]not looked up ({_t(str(e))})[/yellow]")
+        raise typer.Exit(1)
+    acts = [a for a in got["actions"] if a.get("type") in ("swap", "refund")]
+    thorchain_mod.remember(acts, protocol)
+    swaps = [thorchain_mod.legs(a, protocol) for a in acts]
+    if as_json:
+        print(json.dumps({"query": "address", "protocol": protocol, "address": target, "host": host,
+                          "status": "found", "more": got["more"], "read": len(got["actions"]),
+                          "swaps": swaps, "source": source}, indent=2, ensure_ascii=False))
+        return
+    if not swaps:
+        console.print("  Midgard lists no swap for this address.")
+    for sw in swaps:
+        when = datetime.utcfromtimestamp(sw["date"]).strftime("%Y-%m-%d %H:%M") if sw["date"] else "?"
+        console.print(f"  {when}  [magenta]{_t(thorchain_mod.swap_text(sw))}[/magenta]")
+    if got["more"]:
+        console.print(f"[yellow]More swaps exist ({len(got['actions'])} read; use --pages).[/yellow]")
+
+
+@app.command(name="chainflip")
+def chainflip_cmd(
+    target: str = typer.Argument(..., help="A deposit transaction hash, a swap id or a deposit channel id "
+                                           "(e.g. 15781253-Ethereum-49488)"),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON"),
+):
+    """Ask Chainflip's status API about one swap.
+
+    Sends only what you give: a deposit transaction hash, a swap id or a channel id, to
+    chainflip-swap.chainflip.io (or CHAINRECON_CHAINFLIP_URL). It does not take an address:
+    the API cannot search by address, and no address is ever sent to Chainflip. A payout
+    hash is not known to the API."""
+    from chainrecon import chainflip as chainflip_mod
+    target = target.strip()
+    kind = chainflip_mod.looks_like_id(target)
+    if kind is None:
+        msg = ("not sent: give a deposit transaction hash (64 hex, 0x for EVM), a swap id (a number) or a "
+               "deposit channel id (<block>-<Chain>-<n>); an address is not accepted")
+        if as_json:
+            print(json.dumps({"query": None, "protocol": "chainflip", "status": "refused", "reason": msg}, indent=2))
+        else:
+            console.print(f"[red]Error:[/red] {msg}")
+        raise typer.Exit(1)
+    if kind == "hash":
+        h = target[2:] if target[:2].lower() == "0x" else target
+        ident = ("0x" + h.lower()) if target[:2].lower() == "0x" else h.lower()
+    else:
+        ident = target
+    res = chainflip_mod.lookup("", None, ident=ident)
+    out = {"query": kind, "protocol": "chainflip", "id": ident, "host": res["host"], "status": res["status"],
+           "reason": res["reason"], "swaps": res["swaps"], "source": chainflip_mod.SOURCE}
+    if as_json:
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+        return
+    what = {"hash": "this transaction hash", "swap": "this swap id", "channel": "this deposit channel id"}[kind]
+    console.print(f"[dim]Asking Chainflip's status API ({_t(res['host'])}) about {what}.[/dim]")
+    if res["status"] == "found":
+        for sw in res["swaps"]:
+            console.print(f"  [magenta]{_t(thorchain_mod.swap_text(sw))}[/magenta]")
+            for leg in sw["out"]:
+                cmd = thorchain_mod.follow_command(leg)
+                if cmd:
+                    console.print(f"    [dim]continue there: {_t(cmd)}[/dim]")
+    elif res["status"] == "none":
+        console.print(f"  {_t(res['reason'])}")
+    else:
+        console.print(f"  [yellow]{_t(chainflip_mod.not_looked_up_text(res))}[/yellow]")
 
 
 @app.command()
@@ -525,7 +849,7 @@ def funder(
     if chain_hops and chain_hops[-1]["terminal"] and chain_hops[-1]["funder_type"] == "exchange":
         console.print("\n[green]➜ Funding chain reaches an exchange — a KYC identification "
                       "point. A legal request to that exchange can reveal the owner.[/green]")
-    if chain_hops:
+    if chain_hops and not chain_hops[0].get("coinbase") and not chain_hops[0].get("script"):
         console.print(f"\n[dim]{heuristics.describe('first-funder')} Labels shown are the funders' own.[/dim]")
 
 
@@ -654,7 +978,7 @@ def labels_why(
         if any(inc["link"] == "name" for inc in incs):
             console.print(f"  [dim]{escape(hacks_mod.LINK_CAVEAT)}[/dim]")
         if incs:
-            console.print("  [dim]an incident is context: it adds no label and no risk; "
+            console.print(f"  [dim]{escape(hacks_mod.CONTEXT_NOTE)}; "
                           "`chainrecon hacks show ID` lists its sources[/dim]")
     def sources():
         # every source that knows the address, the shown one first; imported text
@@ -734,6 +1058,12 @@ def labels_why(
                 console.print(f"            website: {escape(ent['website'])}")
             console.print(f"            record: {escape(ent.get('source') or 'no source recorded')}"
                           + (f", {escape(ent['lastmod'])}" if ent.get("lastmod") else ""))
+            # add-icij-offshore-leaks: the count only; the matches are in `labels entity`
+            from chainrecon.labels import icij as _icij
+            n_icij = _icij.count_for([ent["id"]] + list(ent.get("same_as") or []))
+            if n_icij:
+                console.print(f"            ICIJ Offshore Leaks: {n_icij} same-name records for "
+                              f"{escape(ent['name'])} — `chainrecon labels entity {escape(ent['id'])}`")
         else:
             console.print("  entity  : [dim]none named by the label's source[/dim]")
         if e.get("entities_disagree"):
@@ -791,6 +1121,27 @@ def labels_hide(
                   "report it to the dataset's maintainers too.[/dim]")
 
 
+def _print_offshore_leaks(ol: Optional[dict]) -> None:
+    """add-icij-offshore-leaks: the same-name ICIJ nodes of an entity, as text."""
+    from rich.markup import escape
+    if not ol or not ol.get("count"):
+        return
+    console.print(f"\n  [bold]Offshore Leaks (ICIJ) — same name only, not a finding: "
+                  f"{ol['count']}[/bold]")
+    for m in ol["matches"]:
+        where = m["jurisdiction"] or m["countries"]
+        console.print("  " + escape(" · ".join(x for x in (
+            m["name"], m["kind"], where, m["leak"], m["validUntil"]) if x)))
+        console.print(f"    [dim]{escape(m['url'] or 'no ICIJ page')}"
+                      f"{'' if m['matchedOn'] == '' else ' — matched on ' + escape(m['matchedOn'])}[/dim]")
+    if ol["count"] > ol["shown"]:
+        console.print(f"  [yellow]showing {ol['shown']} of {ol['count']:,} ICIJ matches"
+                      f"{' (100 stored per entity)' if ol['count'] > 100 else ''}[/yellow]")
+    console.print(f"  [dim]Source: {escape(ol['source'])}"
+                  + (f", archive built {escape(ol['generated'])}" if ol.get("generated") else "")
+                  + "[/dim]")
+
+
 @labels_app.command("entity")
 def labels_entity(
     query: str = typer.Argument(..., help="Entity id (binance, cr:htx), name or website host"),
@@ -840,6 +1191,7 @@ def labels_entity(
         console.print("  sanction: " + escape("; ".join(x for x in (
             s["list"], s["authority"], f"programme {s['program']}" if s["program"] else "",
             f"since {s['startDate']}" if s["startDate"] else "", url) if x)))
+    _print_offshore_leaks(d.get("offshoreLeaks"))
     c = d["counts"]
     console.print(f"\n  [bold]addresses known on this machine: {c['total']}[/bold]"
                   + (f" on {escape(chain)}" if chain else ""))
@@ -921,9 +1273,35 @@ def update_labels(
         help="Also import crypto wallets from OpenSanctions (US OFAC, UK, France, Japan, "
              "Israel NBCTF, FBI Lazarus) from data.opensanctions.org, with the listed holders. "
              "CC BY-NC 4.0: non-commercial use only; off by default"),
+    icij_: bool = typer.Option(
+        False, "--icij",
+        help="Also download ICIJ's Offshore Leaks archive (~73 MB, offshoreleaks-data.icij.org) "
+             "and match its names against entity names: same-name leads, never labels. "
+             "ODbL / CC BY-SA, cite ICIJ; off by default"),
+    bitcoinheist_: bool = typer.Option(
+        False, "--bitcoinheist",
+        help="Also download BitcoinHeist (~116 MB zip from archive.ics.uci.edu, CC BY 4.0) and "
+             "store its ~21k ransomware addresses (2009–2018) as weak labels; the zip is not kept, "
+             "and a plain update-labels keeps them; off by default"),
+    drop_: bool = typer.Option(
+        False, "--drop",
+        help="With --icij or --bitcoinheist: delete that stored dataset, and do nothing else"),
 ):
     """Download the latest label lists (OFAC sanctions, etc.) into the local DB."""
     from chainrecon.labels import bulk
+    from chainrecon.labels import icij as _icij
+    from chainrecon.labels import bitcoinheist as _bh
+    if drop_:
+        if not (icij_ or bitcoinheist_):
+            console.print("[red]--drop works only with --icij or --bitcoinheist[/red]")
+            raise typer.Exit(2)
+        if icij_:
+            had, gone = _icij.drop()
+            console.print(f"ICIJ Offshore Leaks: deleted {'the archive and ' if had else ''}"
+                          f"{gone} stored matches")
+        if bitcoinheist_:
+            console.print(f"BitcoinHeist: deleted {_bh.drop()} stored ransomware addresses")
+        return
     console.print("Updating label database…")
     if etherscan_derived:
         console.print(f"  [yellow]Including Etherscan-derived labels.[/yellow] "
@@ -938,15 +1316,16 @@ def update_labels(
             console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] addresses")
         if note:
             console.print(f"    [dim]{_t(note)}[/dim]")
-    # add-phishing-domains: MetaMask's list of phishing sites (domains, not addresses)
+    # add-phishing-domains, add-scamsniffer-domains: lists of phishing sites
+    # (domains, not addresses), each downloaded and kept on its own
     from chainrecon.labels import domains as _domains
-    name, cnt, err, note = _domains.update()
-    if err:
-        console.print(f"  [red]✗[/red] {name}: {_t(err)}")
-    else:
-        console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] blocked domains")
-    if note:
-        console.print(f"    [dim]{_t(note)}[/dim]")
+    for name, cnt, err, note in _domains.update_all():
+        if err:
+            console.print(f"  [red]✗[/red] {name}: {_t(err)}")
+        else:
+            console.print(f"  [green]✓[/green] {name}: [bold]{cnt}[/bold] blocked domains")
+        if note:
+            console.print(f"    [dim]{_t(note)}[/dim]")
     if opensanctions_:
         from chainrecon.labels import opensanctions
         console.print(f"  [yellow]{_t(opensanctions.LICENCE_NOTE)}[/yellow]")
@@ -962,6 +1341,18 @@ def update_labels(
         line = opensanctions.compare_line()
         if line:
             console.print(f"  {_t(line)}")
+    # add-bitcoinheist-and-mining-pools: frozen dataset, downloaded only on request;
+    # a plain update keeps what is stored
+    if bitcoinheist_:
+        console.print(f"  [yellow]BitcoinHeist: {_bh.LICENCE}; cite {_t(_bh.CITATION)}[/yellow]")
+        try:
+            with console.status("Downloading BitcoinHeist (~116 MB)…"):
+                n, note = _bh.import_dataset()
+            console.print(f"  [green]✓[/green] {_t(_bh.TITLE)}: [bold]{n}[/bold] addresses")
+            if note:
+                console.print(f"    [dim]{_t(note)}[/dim]")
+        except (requests.RequestException, ValueError, OSError, sqlite3.Error) as e:
+            console.print(f"  [red]✗[/red] {_t(_bh.TITLE)}: {_t(str(e))}; {_t(labels._kept_dataset(_bh.DATASET))}")
     if okx or okx_file:
         try:
             n, snap = bulk.import_okx(str(okx_file) if okx_file else None,
@@ -971,6 +1362,13 @@ def update_labels(
         except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile) as e:
             console.print(f"  [red]✗[/red] OKX signed addresses: {e}")
     console.print(f"  {_t(labels.entities_summary())}")
+    # add-icij-offshore-leaks: download with --icij; otherwise only re-match the
+    # stored archive against the entities just replaced (no network)
+    if icij_:
+        console.print(f"  [yellow]{_t(_icij.LICENCE_NOTE)}[/yellow]")
+    for status, text in _icij.refresh(fetch=icij_):
+        mark = {"ok": "[green]✓[/green]", "err": "[red]✗[/red]"}.get(status, "[dim]–[/dim]")
+        console.print(f"  {mark} {_t(text)}")
     console.print(f"[green]Done.[/green] {labels.count()} curated and imported labels loaded"
                   + (f", plus {sum(s['count'] for s in bulk.sets().values())} exchange addresses"
                      if bulk.sets() else "") + ".")
@@ -1170,7 +1568,7 @@ def verify(
 
 @app.command()
 def cluster(
-    address: str = typer.Argument(..., help="Bitcoin (bc1…/1…/3…), Litecoin, Dogecoin or EVM (0x…) address"),
+    address: str = typer.Argument(..., help="Bitcoin (bc1…/1…/3…), Litecoin, Dogecoin, Bitcoin Cash or EVM (0x…) address"),
     chain: Optional[str] = typer.Option(None, "--chain", "-c",
                                         help="btc, ltc, doge, or an EVM chain (eth, bsc, …); guessed from the address"),
     checks: int = typer.Option(60, "--checks", help="EVM: how many of the funder's wallets to check"),
@@ -1185,7 +1583,7 @@ def cluster(
 ):
     """Addresses likely owned by the same party.
 
-    Bitcoin, Litecoin, Dogecoin: common-input ownership, followed transitively and
+    Bitcoin, Litecoin, Dogecoin, Bitcoin Cash: common-input ownership, followed transitively and
     stored, so the next run grows the cluster from where it stopped. EVM: gas funding —
     wallets whose first funding came from the same wallet, and wallets this one funded first."""
     chain = chain or ("btc" if not address.lower().startswith("0x") else "eth")
@@ -1203,7 +1601,7 @@ def cluster(
                       "funding from an exchange, mixer, bridge or any contract links nothing. A lead, not proof.[/dim]")
         return
     if not chains_mod.is_utxo(chain):
-        console.print("[red]Error:[/red] cluster works on Bitcoin, Litecoin, Dogecoin and EVM chains")
+        console.print("[red]Error:[/red] cluster works on Bitcoin, Litecoin, Dogecoin, Bitcoin Cash and EVM chains")
         raise typer.Exit(1)
     from chainrecon import cluster as cluster_mod
     try:
@@ -1324,12 +1722,13 @@ def tornado_link(
     console.print(render.tornado_link_report(res))
 
 
-domain_app = typer.Typer(help="Websites: is a domain on MetaMask's phishing list? Offline; "
-                              "no domain is sent anywhere.")
+domain_app = typer.Typer(help="Websites: is a domain on MetaMask's or ScamSniffer's phishing list? "
+                              "Offline; no domain is sent anywhere.")
 app.add_typer(domain_app, name="domain")
 
 _DOMAIN_STYLE = {"blocked": "bold red", "blocked-page": "bold red", "lookalike": "yellow",
-                 "allowlisted": "green", "unlisted": "dim", "no-list": "yellow", "not-a-domain": "dim"}
+                 "disputed": "yellow", "allowlisted": "green", "unlisted": "dim", "no-list": "yellow",
+                 "not-a-domain": "dim"}
 
 
 @domain_app.command("check")
@@ -1337,9 +1736,9 @@ def domain_check(
     inputs: List[str] = typer.Argument(..., help="Domains or URLs, e.g. claim-x.app or https://claim-x.app/airdrop"),
     as_json: bool = typer.Option(False, "--json", help="Print as JSON"),
 ):
-    """Is this website a known phishing site? Answers from the list `update-labels` downloaded
-    (MetaMask eth-phishing-detect). A site missing from the list may still be phishing; a match
-    is about the website, never a label on an address."""
+    """Is this website a known phishing site? Answers from the lists `update-labels` downloaded
+    (MetaMask eth-phishing-detect, ScamSniffer), naming each list that matched. A site missing
+    from them may still be phishing; a match is about the website, never a label on an address."""
     from chainrecon.labels import domains as domains_mod
     if len(inputs) > domains_mod.MAX_INPUTS:
         console.print(f"[red]At most {domains_mod.MAX_INPUTS:,} domains per run[/red] "
@@ -1347,8 +1746,7 @@ def domain_check(
         raise typer.Exit(2)
     results = [domains_mod.check(x) for x in inputs]
     if as_json:
-        typer.echo(json.dumps({"source": domains_mod.TITLE, "url": domains_mod.URL,
-                               "licence": domains_mod.LICENCE, "results": results}, indent=2))
+        typer.echo(json.dumps({"sources": domains_mod.sources_info(), "results": results}, indent=2))
         return
     for r in results:
         shown = r["host"] + (f"/{r['path']}" if r["path"] else "") if r["host"] else r["input"]
@@ -1514,7 +1912,8 @@ def mixers_grow(
 
 
 hacks_app = typer.Typer(help="Hack incidents: a curated catalogue with primary sources and the addresses they cite. "
-                              "Context only: an incident never adds a label or changes a risk score.")
+                              "Law-enforcement and court citations label their addresses (dataset hacks-le); "
+                              "name links and other citations are context only.")
 app.add_typer(hacks_app, name="hacks")
 
 
@@ -1617,7 +2016,8 @@ def hacks_show(
                 frm = f"{r['via']}: {r['role']} — {r['source']}"
             else:
                 frm = f"{r['via']} \"{r['upstream_name']}\""
-            t.add_row(Text(untrusted.plain(r["address"])), "cited" if r["link"] == "cited" else "linked by name",
+            link = ("cited · labels" if r.get("labels") else "cited") if r["link"] == "cited" else "linked by name"
+            t.add_row(Text(untrusted.plain(r["address"])), link,
                       Text(untrusted.plain(frm)))
         console.print(t)
     if more:
@@ -1627,7 +2027,7 @@ def hacks_show(
     if ad["ambiguous"]:
         console.print(Text(f"  {ad['ambiguous']:,} hack labels match this incident and another by name; "
                            "linked to neither", style="dim"))
-    console.print(Text("  Context only: an incident adds no label and changes no risk score.", style="dim"))
+    console.print(Text(f"  {hacks_mod.CONTEXT_NOTE}.", style="dim"))
 
 
 store_app = typer.Typer(help="Inspect and manage locally stored chain data.")
@@ -1713,18 +2113,28 @@ def chains():
     """List supported chains."""
     console.print("[bold]EVM[/bold] (Etherscan v2, needs ETHERSCAN_API_KEY):")
     for name, cid in config.CHAINS.items():
-        paid = "  (paid Etherscan plan only)" if name in config.PAID_PLAN_CHAINS else ""
+        if name in config.KEYLESS_EVM_APIS:
+            continue
+        paid = ("  (paid Etherscan plan only)" if name in config.PAID_PLAN_CHAINS
+                else "  (free, shared daily quota)" if name in config.SHARED_QUOTA_CHAINS else "")
         if name in config.BLOCKSCOUT_API:
             paid = ("  (paid Etherscan plan, or Blockscout: api.blockscout.com with BLOCKSCOUT_API_KEY, "
                     "else " + config.BLOCKSCOUT_API[name].split("/")[2] + ")")
         console.print(f"  {name:<10} chainid {cid}{paid}")
+    if config.KEYLESS_EVM_APIS:
+        console.print("\n[bold]EVM[/bold] (no API key needed):")
+        for name, api in config.KEYLESS_EVM_APIS.items():
+            limit = f"; {api['daily']}" if api.get("daily") else ""
+            console.print(f"  {name:<10} chainid {config.CHAINS[name]} — {api['name']}{limit}")
     console.print("\n[bold]Non-EVM[/bold] (no API key needed):")
     console.print("  btc        Bitcoin — mempool.space (UTXO)")
     console.print("  ltc        Litecoin — litecoinspace.org (UTXO)")
     console.print("  doge       Dogecoin — BlockCypher (UTXO; free tier ~100 requests an hour)")
+    console.print("  bch        Bitcoin Cash — Haskoin, api.haskoin.com (UTXO; CashAddr)")
     console.print("  tron       Tron — TronGrid (TRX + USDT-TRC20)")
     console.print("  sol        Solana — public JSON-RPC")
     console.print("  ton        TON — toncenter (TON + jettons such as USDT)")
+    console.print("  xrp        XRP Ledger — xrplcluster.com (XRP + issued tokens)")
 
 
 @app.command()
@@ -2043,6 +2453,32 @@ def case_export(name: str = CASE_ARG,
     console.print(f"[dim]SHA-256 of the JSON: {r['digest']} · nothing was fetched[/dim]")
 
 
+@case_app.command("patterns")
+def case_patterns(name: str = CASE_ARG,
+                  graph: List[int] = typer.Option([], "--graph", "-g", help="Graph number (repeat; default: all)")):
+    """Flow patterns (fan-out, fan-in, gather-scatter, scatter-gather, cycle, bipartite,
+    stack) in the case's step graphs — leads, not labels. Nothing is fetched."""
+    from chainrecon import case as case_mod, casefile
+    case = _case_call(case_mod.load, name)
+    chosen = _case_call(casefile._choose, case, graph or None)
+    if not chosen:
+        console.print("[dim]The case has no step graphs.[/dim]")
+        return
+    for g in chosen:
+        d = _case_call(casefile.graph_data, g)
+        console.print(Text(untrusted.plain(f"Graph {d['n']}" + (f" — {d['title']}" if d["title"] else "")
+                                           + f" ({d['chain']}, {d['transfers']} transfers)"), style="bold"))
+        pj = d["patterns"]
+        if not pj["items"]:
+            console.print("  [dim]No flow pattern found.[/dim]")
+        for x in pj["items"]:
+            console.print(Text(untrusted.plain(f"  ↳ {x['line']}"), style="magenta"))
+        for n in pj["notes"]:
+            console.print(Text(f"  {n}", style="dim"))
+    console.print("[dim]Leads, not labels: no address gets a label or risk points from a pattern. "
+                  "Nothing was fetched.[/dim]")
+
+
 @case_app.command("drop-graph")
 def case_drop_graph(name: str = CASE_ARG, n: int = typer.Argument(..., help="Graph number, as `case show` lists it")):
     """Remove a step graph from the case (the other numbers stay)."""
@@ -2070,6 +2506,42 @@ def case_refresh(name: str = CASE_ARG):
     console.print(f"\n[bold]{len(moved)}[/bold] of {len(rep)} address(es) changed since the last refresh."
                   if any(r["previous"] for r in rep) else "\nFirst snapshot taken; the next refresh "
                   "will say what changed.")
+
+
+def _bch_canonical_args(typer_app) -> None:
+    """Every command taking an address and a chain sees a Bitcoin Cash address in its one
+    spelling, the prefixed CashAddr, whatever the user typed (legacy 1…/3…, bare q…/p…).
+    Other chains pass through unchanged. Applied once, after all commands are defined."""
+    import functools
+    import inspect
+    for info in typer_app.registered_commands:
+        fn = info.callback
+        if fn is None or getattr(fn, "_bch_canon", False):
+            continue
+        params = inspect.signature(fn).parameters
+        names = [n for n in ("address", "addresses", "counterparty") if n in params]
+        if "chain" not in params or not names:
+            continue
+
+        def wrap(fn=fn, names=names):
+            @functools.wraps(fn)
+            def inner(*args, **kwargs):
+                if kwargs.get("chain") == "bch":
+                    for n in names:
+                        v = kwargs.get(n)
+                        if isinstance(v, str):
+                            kwargs[n] = chains_mod.norm_addr(v, "bch")
+                        elif isinstance(v, list):
+                            kwargs[n] = [chains_mod.norm_addr(x, "bch") if isinstance(x, str) else x for x in v]
+                return fn(*args, **kwargs)
+            inner._bch_canon = True
+            return inner
+        info.callback = wrap()
+    for group in typer_app.registered_groups:
+        _bch_canonical_args(group.typer_instance)
+
+
+_bch_canonical_args(app)
 
 
 if __name__ == "__main__":

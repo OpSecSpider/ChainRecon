@@ -1,0 +1,9 @@
+{
+ "identified_client_state": {
+  "client_id": "07-tendermint-3",
+  "client_state": {
+   "@type": "/ibc.lightclients.tendermint.v1.ClientState",
+   "chain_id": "osmosis-1"
+  }
+ }
+}

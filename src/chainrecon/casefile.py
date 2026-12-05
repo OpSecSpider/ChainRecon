@@ -76,6 +76,16 @@ def _transfers(f: dict) -> List[dict]:
     return rows
 
 
+def graph_patterns(chain: str, rows: List[dict], drawn: List[str]) -> dict:
+    """The seven flow patterns over a stored graph's transfers (spec flow-patterns): every
+    drawn address may be a centre. Local only — labels for services, no request."""
+    from chainrecon import patterns
+    norm = lambda a: chains.norm_addr(a or "", chain)
+    own = [dict(r, **{"from": norm(r.get("from")), "to": norm(r.get("to"))}) for r in rows]
+    return patterns.detect(own, centres={norm(a) for a in drawn}, graph=True,
+                           is_service=lambda a: patterns.is_service(a, chain))
+
+
 def graph_data(entry: dict, group: str = "none") -> dict:
     """One stored graph checked again, drawn, with facts for its drawn and summarised addresses."""
     try:
@@ -105,7 +115,14 @@ def graph_data(entry: dict, group: str = "none") -> dict:
             "chain": f["chain"], "asset": f["asset"], "seed": f["seed"], "saved": f.get("saved") or "",
             "addresses": r["addresses"], "transfers": r["transfers"], "steps": r["steps"],
             "fanout": f.get("fanout"), "group": group, "notes": dict(f.get("notes") or {}),
-            "facts": facts, "drawn": drawn, "summaries": summaries, "rows": _transfers(f)}
+            "facts": facts, "drawn": drawn, "summaries": summaries, "rows": _transfers(f),
+            "patterns": _patterns_json(graph_patterns(f["chain"], _transfers(f), addrs))}
+
+
+def _patterns_json(res: dict) -> dict:
+    from chainrecon import patterns, render
+    return dict(patterns.as_json(res, render.shorten), rules={m: patterns.describe({"method": m, "rule": r})
+                                                               for m, r in patterns.RULES.items()})
 
 
 def places(case: dict, numbers: Optional[List[int]] = None) -> List[dict]:
@@ -295,6 +312,7 @@ def _graph_html(g: dict, json_name: str) -> List[str]:
         P.append("<h3>Notes on addresses</h3><table><tr><th>address</th><th>note</th></tr>")
         P += [f"<tr><td>{_addr_link(a, c)}</td><td class='note'>{_e(t)}</td></tr>" for a, t in g["notes"].items()]
         P.append("</table>")
+    P += _patterns_html(g.get("patterns") or {})
     drawn_ids = [n["id"] for n in g["drawn"]["nodes"] if not n.get("sum") and not n.get("group")]
     grouped = [m for n in g["drawn"]["nodes"] if n.get("group") for m in n["group"]["members"]]
     P.append("<h3>Addresses on the graph</h3><table><tr><th>address</th><th>label</th><th>entity</th>"
@@ -334,6 +352,24 @@ def _graph_html(g: dict, json_name: str) -> List[str]:
     return P
 
 
+PATTERNS_INTRO = ("Shapes of the flows on this graph (spec flow-patterns). Each is a lead, not an "
+                  "attribution: no address gets a label or risk points from it.")
+
+
+def _patterns_html(pj: dict) -> List[str]:
+    items, notes = pj.get("items") or [], pj.get("notes") or []
+    if not items and not notes:
+        return []
+    from chainrecon import heuristics
+    P = [f"<h3>Flow patterns</h3><p class='muted'>{_e(PATTERNS_INTRO)}</p>"]
+    for m in dict.fromkeys(p["method"] for p in items):
+        P.append(f"<p><span class='pill'>{_e(heuristics.tag(m))}</span> {_e(pj['rules'][m])}.</p>")
+    if items:
+        P.append("<ul>" + "".join(f"<li>{_e(p['line'])}</li>" for p in items) + "</ul>")
+    P += [f"<p class='muted'>{_e(n)}</p>" for n in notes]
+    return P
+
+
 def _domains_lines(dd: dict) -> List[tuple]:
     """(domain, verdict text, where found) per domain in the notes, for HTML and PDF."""
     return [(r["domain"], r["text"], ", ".join(domains_mod.where_text(w, _when) for w in r["found_in"]))
@@ -343,9 +379,11 @@ def _domains_lines(dd: dict) -> List[tuple]:
 def _domains_note(dd: dict) -> str:
     if not dd.get("list"):
         return domains_mod.NO_LIST
-    return (f"Checked against {dd['source']} (downloaded {dd['downloaded']}, licence {dd['licence']}) on this "
-            "machine. A listed site is a fact about the website; it labels no address. A site missing from "
-            "the list may still be phishing.")
+    lists = "; ".join(f"{s['title']} (downloaded {s['downloaded']}, licence {s['licence']})"
+                      for s in dd.get("sources") or [])
+    return (f"Checked against {lists} on this machine. A listed site is a fact about the website; it "
+            "labels no address. A site missing from the lists may still be phishing; ScamSniffer's public "
+            "list lags by 7 days.")
 
 
 def _domains_html(dd: dict) -> List[str]:
@@ -364,12 +402,13 @@ def _domains_html(dd: dict) -> List[str]:
 
 def _tie_html(t: dict) -> str:
     """How a case address is tied to an incident; upstream names escaped, the source URL through _safe_url."""
+    from chainrecon import hacks
     if t["link"] == "cited" and t["via"] == "known.json":
         return "cited in known.json"
     if t["link"] == "cited":
         src = str(t.get("source") or "")
         return (f"cited in the catalogue: {_e(t.get('role'))}, per <a href=\"{_e(_safe_url(src))}\" target=\"_blank\" "
-                f"rel=\"noopener\">{_e(src)}</a>")
+                f"rel=\"noopener\">{_e(src)}</a>" + (f" — {_e(hacks.LABELS_NOTE)}" if t.get("labels") else ""))
     return (f"linked by name from {_e(t['via'])} &quot;{_e(t.get('upstream_name'))}&quot; "
             "<span class='muted'>(not checked against a post-mortem)</span>")
 
@@ -652,6 +691,16 @@ def render_pdf(d: dict) -> bytes:
             for a, t in g["notes"].items():
                 mono(a, 7)
                 text("   " + t, 8)
+        pj = g.get("patterns") or {}
+        if pj.get("items") or pj.get("notes"):
+            text("Flow patterns", 10, True, 6)
+            text(PATTERNS_INTRO, 8)
+            for m in dict.fromkeys(x["method"] for x in pj.get("items") or []):
+                text(pj["rules"][m], 7.5, h=3.8)
+            for x in pj.get("items") or []:
+                text("   " + x["line"], 8, h=3.8)
+            for n in pj.get("notes") or []:
+                text(n, 7.5, h=3.8)
         for s in g["summaries"]:
             text(f"+{s['count']} addresses ({s['direction']} of {s['address'][:12]}..., {_amount(s['value'])} {s['symbol']})",
                  8.5, True)
@@ -680,7 +729,11 @@ def write_graph(name: str, n: int, fmt: str, out_dir: Path, group: str = "none")
         raise case_mod.CaseError(f"--group must be one of: {', '.join(steptrace.GROUP_MODES)}")
     case = case_mod.load(name)
     g = graph_data(_choose(case, [n])[0], group)
-    text = export.render(export.prepare(g["drawn"], g["chain"], facts=g["facts"]), g["chain"], fmt)
+    from chainrecon import patterns
+    on = patterns.by_address({"patterns": g["patterns"]["items"]})
+    drawn = dict(g["drawn"], nodes=[dict(n, patterns=on[n["id"]]) if n["id"] in on else n
+                                    for n in g["drawn"]["nodes"]])
+    text = export.render(export.prepare(drawn, g["chain"], facts=g["facts"]), g["chain"], fmt)
     stem = re.sub(r"[^A-Za-z0-9._-]", "_", str(case.get("name") or "case")).lstrip(".") or "case"
     out_dir.mkdir(parents=True, exist_ok=True)
     p = out_dir / f"{stem}-graph{n}.{fmt}"

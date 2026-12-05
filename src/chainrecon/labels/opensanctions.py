@@ -65,15 +65,22 @@ CURRENCY_CHAINS: Dict[str, Tuple[str, ...]] = {
     "TRX": ("tron",), "TRON": ("tron",),
     "LTC": ("ltc",), "LITECOIN": ("ltc",),
     "DOGE": ("doge",), "DOGECOIN": ("doge",),
+    "BCH": ("bch",), "BITCOIN CASH": ("bch",), "BITCOINCASH": ("bch",),
     "SOL": ("sol",), "SOLANA": ("sol",),
     "TON": ("ton",),
+    "XRP": ("xrp",), "RIPPLE": ("xrp",),
     "BSC": ("bsc",), "BNB": ("bsc",),
     "POLYGON": ("polygon",), "MATIC": ("polygon",),
     "ARBITRUM": ("arbitrum",), "OPTIMISM": ("optimism",), "BASE": ("base",),
+    "LINEA": ("linea",), "MANTLE": ("mantle",), "MNT": ("mantle",), "SONIC": ("sonic",),
+    "UNICHAIN": ("unichain",), "CELO": ("celo",),
+    "BERA": ("berachain",), "BERACHAIN": ("berachain",), "SEI": ("sei",), "HYPE": ("hyperevm",),
+    "MON": ("monad",), "MONAD": ("monad",), "XPL": ("plasma",), "PLASMA": ("plasma",),
+    "AVAX": ("avalanche",), "AVAXC": ("avalanche",), "AVALANCHE": ("avalanche",),
     "USDT": ("tron", "eth"), "USDC": ("eth", "tron"),
 }
 # every chain tried when the currency is missing or names no traced chain
-ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton")
+ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton", "xrp", "bch")   # bch last: legacy 1… stays btc
 
 # holder properties kept (decision 7); everything else is dropped while reading
 HOLDER_SCHEMAS = {"Person", "Organization", "Company", "LegalEntity", "PublicBody"}
@@ -235,6 +242,7 @@ def parse(path: Path, today: Optional[str] = None) -> dict:
             if chain is None:
                 skipped[why] = skipped.get(why, 0) + 1
                 continue
+            key = addresses.canonical(key, chain)
             if key.lower() in seen:
                 continue
             seen.add(key.lower())

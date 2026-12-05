@@ -202,3 +202,83 @@ Clicking a summary node SHALL list its counterparties in the panel with count, t
 #### Scenario: Raised caps
 - **WHEN** the server runs with `--graph-nodes 600`
 - **THEN** `/api/limits` returns `nodes` 600 and the page refuses additions only past 600 addresses
+
+### Requirement: Axelar legs in the transfer listing
+`/api/transfers` SHALL add to each row with an Axelar counterparty a field `axelar`: `state` (`found`, `none` or `unread`), the leg as `trace` names it, Axelarscan's stored line, and `follow` entries (chain, address, direction, source). It SHALL come from the store only, with no Axelar or Axelarscan request. The counterparty, label and type SHALL stay as before; the panel SHALL show both lines under the counterparty, escaped.
+
+#### Scenario: Payment to Axelar already traced
+- **GIVEN** `chainrecon trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp` ran online after add-axelarscan-legs
+- **WHEN** the page lists the transfers of rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum on xrp
+- **THEN** the row of 99FA7EA43B40BE50597B6AA2CC022047C48A39E71BB96EFE4F7BF69CDF6B1E24 shows 12 XRP to 0xd2f641d990a132f5c20a0beacdd989c4a7030e14 on XRPL EVM and that Axelarscan shows it arrived, 11.8 XRP
+- **AND** no request is made to the XRP Ledger or api.axelarscan.io
+
+#### Scenario: Gas refund
+- **WHEN** a listed row comes from the Axelar Gas Service and its transaction holds no Axelar transfer
+- **THEN** its `axelar.state` is `none` and no lookup is offered
+
+### Requirement: Axelar leg looked up on request
+An `unread` row SHALL offer *Look up*, and the panel *Look up this page* (at most 50 rows per press, count and time named first). Both SHALL use `GET /api/axelar?address&chain&tx`, which SHALL answer with the same `axelar` field after at most one chain read and three Axelarscan requests, store what it found, and use only the store when offline.
+
+#### Scenario: Looking up one payout
+- **GIVEN** a payout row of rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk from rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw with nothing stored
+- **WHEN** the user presses *Look up* on it
+- **THEN** the row shows the payout and the sender Axelarscan names, and a second listing shows them without a request
+
+### Requirement: Axelar lookup route checks its input
+Before any upstream request, `/api/axelar` SHALL refuse with 400 a chain other than `xrp` or `xrplevm`, a malformed hash, or a transaction not in the address's stored history with an Axelar counterparty.
+
+#### Scenario: A transaction the address never made
+- **WHEN** the page requests `/api/axelar` for rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk with a hash not in its stored history
+- **THEN** the response is 400 and nothing is requested upstream
+
+### Requirement: Continue on the other chain
+A `follow` entry whose chain ChainRecon reads and whose address is valid there SHALL be shown as a link that fills in a step-by-step investigation of that address, chain and direction in a new tab and does not start it. An entry on a chain ChainRecon does not read SHALL be named without a link.
+
+#### Scenario: From the XRP Ledger to XRPL EVM
+- **WHEN** the user clicks the continue link of the 99FA7EA4…1E24 row
+- **THEN** a new tab opens with 0xd2f641d990a132f5c20a0beacdd989c4a7030e14, chain xrplevm and *Step by step* filled in
+- **AND** no request is made until the user presses Investigate
+
+### Requirement: Resizable side panel
+The side panel SHALL be resizable by dragging its left edge and by the keyboard on that edge, between 300 px and 60% of the window width, and SHALL keep the width in the browser across reloads. Double-clicking the edge SHALL reset it to 352 px. The graph SHALL redraw in the remaining space without changing its zoom.
+
+#### Scenario: Widening the panel
+- **WHEN** the user drags the panel's edge 200 px to the left and reloads the page
+- **THEN** the panel is 200 px wider than before, within the limits, and the graph fills the rest
+
+#### Scenario: Stored width out of range
+- **WHEN** the stored width is not a number or is wider than 60% of the window
+- **THEN** the panel opens at the clamped width and no error is shown
+
+### Requirement: Incoming and outgoing flows in Overview
+The *Profile* card SHALL show the number of incoming and outgoing transfers and the totals received and sent of the native asset, with USD when priced, and the same per token for token rows already in the store, from the rows `/api/profile` reads. When the read was cut, the card SHALL say the numbers cover the latest transfers only. Overview SHALL start no token read.
+
+#### Scenario: XRP address from the store
+- **GIVEN** the owner's store with rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk on xrp
+- **WHEN** the page opens its Overview offline
+- **THEN** Profile shows 480 incoming (203.41 XRP, 477 of them dust) and 421 outgoing (159.58 XRP)
+
+#### Scenario: Tokens not read
+- **WHEN** no token rows of the address are stored
+- **THEN** Profile says tokens are not read yet and no token request is made
+
+### Requirement: What the flow totals leave out
+Fake tokens, lookalike transfers, self-transfers and CoinJoin rows SHALL be left out of the flow totals and their counts named. Dust SHALL stay in the totals and its count SHALL be named.
+
+#### Scenario: Self-transfer
+- **WHEN** the address sent 9 ETH to itself
+- **THEN** neither total includes it and the card names one self-transfer
+
+### Requirement: Counterparties ring in Overview
+Overview SHALL show a *Counterparties (direct)* card with a ring whose left half is received and right half sent, split by counterparty category from `/api/exposure`, sized by USD or by native value when unpriced, with a legend of shares and amounts. Selecting a segment SHALL list its counterparties; selecting one SHALL open its Overview. All chain-derived text SHALL be escaped.
+
+#### Scenario: Label with markup
+- **WHEN** a counterparty's label is `<img src=x onerror=alert(1)>`
+- **THEN** the ring's list shows it as text and no script runs
+
+### Requirement: Indirect ring in Overview
+The counterparties card SHALL offer a *Look further (indirect)* action with a hop count of 1–3 that asks `/api/exposure` with `indirect=1` and draws the answer as an inner ring split by category, unresolved value in grey, marked heuristic pro-rata, with hop counts in the legend. Selecting an indirect segment SHALL list the reached counterparties with their intermediary path and share, and the unresolved reasons; each address SHALL open its Overview. All chain-derived text SHALL be escaped.
+
+#### Scenario: Path with markup in a label
+- **WHEN** an intermediary on a path is labelled `<img src=x onerror=alert(1)>`
+- **THEN** the path list shows it as text and no script runs

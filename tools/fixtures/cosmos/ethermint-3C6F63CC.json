@@ -1,0 +1,489 @@
+{
+ "height": "3611888",
+ "txhash": "3C6F63CC4DA2B43989B42259AA0AC3FA1B4D48AAADE2C7600453E502E612134F",
+ "codespace": "",
+ "code": 0,
+ "data": "12730A272F65746865726D696E742E65766D2E76312E4D7367457468657265756D5478526573706F6E736512480A423078333765323132653665666463626561663333316537633930356363323835323036316465323566653264333864303831656631636364326563323739356434342888A401",
+ "raw_log": "",
+ "logs": [],
+ "info": "",
+ "gas_wanted": "21000",
+ "gas_used": "21000",
+ "tx": {
+  "@type": "/cosmos.tx.v1beta1.Tx",
+  "body": {
+   "messages": [
+    {
+     "@type": "/ethermint.evm.v1.MsgEthereumTx",
+     "data": {
+      "@type": "/ethermint.evm.v1.DynamicFeeTx",
+      "chain_id": "1440000",
+      "nonce": "0",
+      "gas_tip_cap": "275000000000",
+      "gas_fee_cap": "275000000000",
+      "gas": "21000",
+      "to": "0xD255ffeB30202A0049D65Ef4783c64675b65F3AF",
+      "value": "4958027250000000000",
+      "data": null,
+      "accesses": [],
+      "v": "AQ==",
+      "r": "EMl/iidXgJLjEcnYXYDec2qYbcsFRcGtafSWmI0BwPA=",
+      "s": "RGxFDjtTPVDNWzYMB+CeX10KhVe5dHzVE8W4GEHj55Y="
+     },
+     "size": 0,
+     "hash": "0x37e212e6efdcbeaf331e7c905cc2852061de25fe2d38d081ef1ccd2ec2795d44",
+     "from": ""
+    }
+   ],
+   "memo": "",
+   "timeout_height": "0",
+   "unordered": false,
+   "timeout_timestamp": null,
+   "extension_options": [
+    {
+     "@type": "/ethermint.evm.v1.ExtensionOptionsEthereumTx"
+    }
+   ],
+   "non_critical_extension_options": []
+  },
+  "auth_info": {
+   "signer_infos": [],
+   "fee": {
+    "amount": [
+     {
+      "denom": "axrp",
+      "amount": "5775000000000000"
+     }
+    ],
+    "gas_limit": "21000",
+    "payer": "",
+    "granter": ""
+   },
+   "tip": null
+  },
+  "signatures": []
+ },
+ "timestamp": "2025-12-17T09:41:55Z",
+ "events": [
+  {
+   "type": "coin_spent",
+   "attributes": [
+    {
+     "key": "spender",
+     "value": "ethm1u0f7l86ecrwgfxkwnhhygm6s282ejsfsnylnuz",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "5775000000000000axrp",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coin_received",
+   "attributes": [
+    {
+     "key": "receiver",
+     "value": "ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "5775000000000000axrp",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "transfer",
+   "attributes": [
+    {
+     "key": "recipient",
+     "value": "ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl",
+     "index": true
+    },
+    {
+     "key": "sender",
+     "value": "ethm1u0f7l86ecrwgfxkwnhhygm6s282ejsfsnylnuz",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "5775000000000000axrp",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "attributes": [
+    {
+     "key": "sender",
+     "value": "ethm1u0f7l86ecrwgfxkwnhhygm6s282ejsfsnylnuz",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "tx",
+   "attributes": [
+    {
+     "key": "fee",
+     "value": "5775000000000000axrp",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "ethereum_tx",
+   "attributes": [
+    {
+     "key": "ethereumTxHash",
+     "value": "0x37e212e6efdcbeaf331e7c905cc2852061de25fe2d38d081ef1ccd2ec2795d44",
+     "index": true
+    },
+    {
+     "key": "txIndex",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "attributes": [
+    {
+     "key": "action",
+     "value": "/ethermint.evm.v1.MsgEthereumTx",
+     "index": true
+    },
+    {
+     "key": "sender",
+     "value": "ethm1u0f7l86ecrwgfxkwnhhygm6s282ejsfsnylnuz",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coin_received",
+   "attributes": [
+    {
+     "key": "receiver",
+     "value": "ethm1vqu8rska6swzdmnhf90zuv0xmelej4lqkutkh2",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "4958027250000000000axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coinbase",
+   "attributes": [
+    {
+     "key": "minter",
+     "value": "ethm1vqu8rska6swzdmnhf90zuv0xmelej4lqkutkh2",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "4958027250000000000axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coin_spent",
+   "attributes": [
+    {
+     "key": "spender",
+     "value": "ethm1vqu8rska6swzdmnhf90zuv0xmelej4lqkutkh2",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "4958027250000000000axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coin_received",
+   "attributes": [
+    {
+     "key": "receiver",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "4958027250000000000axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "transfer",
+   "attributes": [
+    {
+     "key": "recipient",
+     "value": "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l",
+     "index": true
+    },
+    {
+     "key": "sender",
+     "value": "ethm1vqu8rska6swzdmnhf90zuv0xmelej4lqkutkh2",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "4958027250000000000axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "attributes": [
+    {
+     "key": "sender",
+     "value": "ethm1vqu8rska6swzdmnhf90zuv0xmelej4lqkutkh2",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coin_spent",
+   "attributes": [
+    {
+     "key": "spender",
+     "value": "ethm1u0f7l86ecrwgfxkwnhhygm6s282ejsfsnylnuz",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "4958027250000000000axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coin_received",
+   "attributes": [
+    {
+     "key": "receiver",
+     "value": "ethm1vqu8rska6swzdmnhf90zuv0xmelej4lqkutkh2",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "4958027250000000000axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "transfer",
+   "attributes": [
+    {
+     "key": "recipient",
+     "value": "ethm1vqu8rska6swzdmnhf90zuv0xmelej4lqkutkh2",
+     "index": true
+    },
+    {
+     "key": "sender",
+     "value": "ethm1u0f7l86ecrwgfxkwnhhygm6s282ejsfsnylnuz",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "4958027250000000000axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "attributes": [
+    {
+     "key": "sender",
+     "value": "ethm1u0f7l86ecrwgfxkwnhhygm6s282ejsfsnylnuz",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "coin_spent",
+   "attributes": [
+    {
+     "key": "spender",
+     "value": "ethm1vqu8rska6swzdmnhf90zuv0xmelej4lqkutkh2",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "4958027250000000000axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "burn",
+   "attributes": [
+    {
+     "key": "burner",
+     "value": "ethm1vqu8rska6swzdmnhf90zuv0xmelej4lqkutkh2",
+     "index": true
+    },
+    {
+     "key": "amount",
+     "value": "4958027250000000000axrp",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "ethereum_tx",
+   "attributes": [
+    {
+     "key": "amount",
+     "value": "4958027250000000000",
+     "index": true
+    },
+    {
+     "key": "ethereumTxHash",
+     "value": "0x37e212e6efdcbeaf331e7c905cc2852061de25fe2d38d081ef1ccd2ec2795d44",
+     "index": true
+    },
+    {
+     "key": "txIndex",
+     "value": "0",
+     "index": true
+    },
+    {
+     "key": "txGasUsed",
+     "value": "21000",
+     "index": true
+    },
+    {
+     "key": "txHash",
+     "value": "3c6f63cc4da2b43989b42259aa0ac3fa1b4d48aaade2c7600453e502e612134f",
+     "index": true
+    },
+    {
+     "key": "recipient",
+     "value": "0xD255ffeB30202A0049D65Ef4783c64675b65F3AF",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "tx_log",
+   "attributes": [
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  },
+  {
+   "type": "message",
+   "attributes": [
+    {
+     "key": "module",
+     "value": "evm",
+     "index": true
+    },
+    {
+     "key": "sender",
+     "value": "0xE3D3Ef9f59C0dc849ACe9dEE446F5051D5994130",
+     "index": true
+    },
+    {
+     "key": "txType",
+     "value": "2",
+     "index": true
+    },
+    {
+     "key": "msg_index",
+     "value": "0",
+     "index": true
+    }
+   ]
+  }
+ ]
+}

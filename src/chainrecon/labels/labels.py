@@ -10,7 +10,8 @@ Two layers:
      phishing blacklist) into the labels
      SQLite database (bulk.py), one row per (address, dataset) with provenance.
      They are fetched on the user's machine rather than shipped: ScamSniffer's
-     list is GPL-licensed, and both change daily. GraphSense's public TagPacks
+     list is GPL-licensed (and frozen upstream since February 2024), OFAC's
+     changes often. GraphSense's public TagPacks
      are imported too when PyYAML is installed (`pip install -e ".[labels]"`), and
      eth-labels' EVM account labels (scraped from Etherscan-family explorers,
      stored as weak: strength 1), and wallet-attribution's rows from upstreams
@@ -34,7 +35,7 @@ from typing import Optional, Dict, List
 
 import requests
 
-from chainrecon import addresses, config
+from chainrecon import addresses, config, untrusted
 from chainrecon import risk
 from chainrecon.labels import bulk, tonapi, tronscan
 
@@ -61,7 +62,10 @@ SOURCES: List[dict] = [
         "label": "Phishing (ScamSniffer blacklist)",
         "type": "scam",
         "source": ("ScamSniffer phishing address blacklist (github.com/scamsniffer/scam-database, "
-                   "blacklist/address.json; published with a 7-day delay)"),
+                   "blacklist/address.json; not updated upstream since February 2024)"),
+        # add-scamsniffer-domains decision 7: ScamSniffer's README says address.json
+        # is no longer updated; the entries were reports when made, so they stay
+        "upstream_note": "not updated upstream since February 2024 (ScamSniffer now publishes domains only)",
         "source_kind": "research",
         "dataset": "scamsniffer",
         "chain": "evm",
@@ -173,6 +177,26 @@ SOURCES: List[dict] = [
         "strength": 1,
         "kind": "attribution",
     },
+    {
+        "name": "mempool mining pools — pool payout addresses (BTC, weak)",
+        # github.com/mempool/mining-pools: the list mempool.space names block miners by
+        "url": "https://raw.githubusercontent.com/mempool/mining-pools/master/pools-v2.json",
+        "format": "mempool-pools-json",
+        "label": "",
+        "type": "service",
+        "source": ("mempool/mining-pools pools-v2.json (github.com/mempool/mining-pools): payout "
+                   "addresses and coinbase tags of mining pools, as mempool.space uses them to name "
+                   "a block's miner; community-maintained"),
+        "source_kind": "community",
+        "dataset": "mempool-mining-pools",
+        "chain": "btc",
+        "category": "miner",
+        "licence": "MIT",
+        "upstream": "mempool/mining-pools",
+        "confidence": "",
+        "strength": 1,
+        "kind": "attribution",
+    },
 ]
 
 # GraphSense confidence (graphsense-lib tagpack/db/confidence.csv) → ChainRecon
@@ -209,27 +233,28 @@ TAGPACK_SKIP = {"black_list"}
 TAGPACK_CURRENCIES: Dict[str, tuple] = {
     "BTC": ("btc",), "ETH": ("eth",), "TRX": ("tron",), "LTC": ("ltc",), "SOL": ("sol",),
     "DOGE": ("doge",), "BSC": ("bsc",), "BEP20": ("bsc",), "MATIC": ("polygon",),
-    "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"),
+    "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"), "XRP": ("xrp",),
+    "BCH": ("bch",),
 }
 
 # 0xB10C publishes one list per ticker (lists/sanctioned_addresses_<TICKER>.txt).
 # Each ticker maps to the chains ChainRecon traces whose address format it may
 # use, tried in order; a token list (USDT, USDC) mixes chains, so each address
 # takes the first chain it validates for. Tickers with no chain here (XMR, ZEC,
-# DASH, XVG, BTG, BSV, ETC, BCH, XRP) are downloaded only to be counted as
+# DASH, XVG, BTG, BSV, ETC) are downloaded only to be counted as
 # skipped. Order matters: an address on two lists keeps the first ticker's chain.
 OFAC_TICKERS: Dict[str, tuple] = {
     "XBT": ("btc",), "ETH": ("eth",), "TRX": ("tron",), "LTC": ("ltc",), "SOL": ("sol",),
     "ARB": ("arbitrum",), "BSC": ("bsc",),
     "USDT": ("eth", "tron", "btc"), "USDC": ("eth", "tron", "sol"),
     "XMR": (), "ZEC": (), "DASH": (), "XVG": (), "BTG": (), "BSV": (), "ETC": (),
-    "BCH": (), "XRP": (),
+    "BCH": ("bch",), "XRP": ("xrp",),
 }
 # An SDN entry is sometimes filed under the wrong ticker (a Tron "T…" address
 # under XBT). For a traced ticker, an address that fits none of its chains is
 # tried against every traced chain before it is skipped: a sanctions list
 # should fail closed.
-OFAC_ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton")
+OFAC_ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton", "xrp", "bch")   # bch last: a legacy 1… stays btc
 
 # eth-labels chainId → (ChainRecon chain, the explorer whose label cloud it is),
 # in the order an address on several chains picks its row. Other chainIds are
@@ -237,9 +262,17 @@ OFAC_ANY_CHAIN = ("eth", "tron", "btc", "ltc", "doge", "sol", "ton")
 ETHLABELS_CHAINS: Dict[int, tuple] = {
     1: ("eth", "etherscan.io"), 56: ("bsc", "bscscan.com"), 137: ("polygon", "polygonscan.com"),
     42161: ("arbitrum", "arbiscan.io"), 10: ("optimism", "optimistic.etherscan.io"),
-    8453: ("base", "basescan.org"),
+    8453: ("base", "basescan.org"), 59144: ("linea", "lineascan.build"),
+    5000: ("mantle", "mantlescan.xyz"), 146: ("sonic", "sonicscan.org"),
+    130: ("unichain", "uniscan.xyz"), 42220: ("celo", "celoscan.io"),
+    2741: ("abstract", "abscan.org"), 80094: ("berachain", "berascan.com"),
+    480: ("worldchain", "worldscan.org"), 1329: ("sei", "seiscan.io"),
+    999: ("hyperevm", "hyperevmscan.io"), 143: ("monad", "monadscan.com"),
+    9745: ("plasma", "plasmascan.to"), 988: ("stable", "stablescan.xyz"),
+    43114: ("avalanche", "snowtrace.io"),
+    1440000: ("xrplevm", "explorer.xrplevm.org"),
 }
-ETHLABELS_UNTRACED = {43114: "avalanche", 480: "worldchain", 42220: "celo", 100: "gnosis"}
+ETHLABELS_UNTRACED = {100: "gnosis"}
 # Etherscan label slug → ChainRecon type. Only slugs that name a category map;
 # the hundreds of service names (bitget, deribit, 0x-protocol…) stay `unknown`
 # with their name: most of their rows are deposit addresses without the
@@ -273,6 +306,9 @@ ETHERSCAN_OPT_IN = "Etherscan-derived; run update-labels --etherscan-derived to 
 WA_ETHERSCAN = {"etherscan-labels"}
 _ETHERSCAN_LABEL_PAGE = re.compile(
     r"(?:etherscan\.io|bscscan\.com|polygonscan\.com|arbiscan\.io|basescan\.org|"
+    r"lineascan\.build|mantlescan\.xyz|sonicscan\.org|uniscan\.xyz|celoscan\.io|"
+    r"abscan\.org|berascan\.com|worldscan\.org|seiscan\.io|hyperevmscan\.io|monadscan\.com|"
+    r"plasmascan\.to|stablescan\.xyz|"
     r"ftmscan\.com|snowtrace\.io)/(?:accounts/label|labelcloud|tokens/label)", re.I)
 
 
@@ -285,7 +321,12 @@ def _etherscan_tag(pack_name: str, source: str) -> bool:
 # wallet-attribution network → ChainRecon chain; other networks are counted and skipped.
 WA_NETWORKS = {"ethereum": "eth", "bsc": "bsc", "polygon": "polygon", "arbitrum": "arbitrum",
                "optimism": "optimism", "base": "base", "tron": "tron", "bitcoin": "btc",
-               "litecoin": "ltc", "dogecoin": "doge", "solana": "sol", "ton": "ton"}
+               "litecoin": "ltc", "dogecoin": "doge", "solana": "sol", "ton": "ton", "ripple": "xrp",
+               "xrp": "xrp", "linea": "linea", "mantle": "mantle", "sonic": "sonic",
+               "unichain": "unichain", "celo": "celo", "abstract": "abstract",
+               "berachain": "berachain", "worldchain": "worldchain", "world chain": "worldchain",
+               "sei": "sei", "hyperevm": "hyperevm", "monad": "monad", "plasma": "plasma", "stable": "stable",
+               "avalanche": "avalanche", "bitcoin-cash": "bch"}
 # wallet-attribution category → ChainRecon type. `sanctioned` never makes an
 # address sanctioned (decision 12); darknet, terrorism, extremism, mev and
 # entity keep their name with type unknown until the risk engine adds types.
@@ -389,9 +430,87 @@ def _load() -> None:
         chain = v.get("chain") if isinstance(v, dict) else None
         ok = addresses.validate(k, chain)[0] if chain else _valid(k.lower())
         if ok:
-            if chain == "ton":        # lookups use the canonical "UQ…" spelling; an "EQ…" key never matched
-                k = addresses.ton_friendly(k) or k
+            # lookups use one spelling: TON's "UQ…" (an "EQ…" key never matched), XRP's classic
+            k = addresses.canonical(k, chain) if chain else k
             merged[k.lower()] = v
+    # THORChain and MAYAChain routers (specs thorchain-swaps, mayachain-swaps): curated
+    # bridge labels from the shipped router list, unless known.json already says something
+    # about the address. Entities are GraphSense ActorPack ids.
+    from chainrecon import thorchain
+    entity = {thorchain.THORCHAIN: "thorchain", thorchain.MAYACHAIN: "mayaprotocol"}
+    for r in thorchain.router_entries():
+        a = str(r.get("address") or "").lower()
+        proto = r.get("protocol") or thorchain.THORCHAIN
+        if a not in merged and _valid(a) and proto in entity:
+            seen = f"seen {r['first_seen']} to {r['last_seen']}" if r.get("first_seen") else ""
+            cur = "current router" if r.get("current") else ""
+            merged[a] = {"name": f"{thorchain.pname(proto)}: Router", "type": "bridge", "chain": r.get("chain"),
+                         "entity": entity[proto], "source_kind": "research",
+                         "source": "; ".join(x for x in (thorchain.router_source(proto), seen, cur) if x),
+                         "added": thorchain._router_doc.get("fetched") or ""}
+    # THORChain vaults on Tron and Solana (add-thorchain-tron-solana decision 8): bridge
+    # labels from the shipped vault list, checked with the chain's validator on the
+    # original case (a lower-cased Solana key may not look like one)
+    for v in thorchain.vault_entries():
+        raw = str(v.get("address") or "")
+        a = raw.lower()
+        if a and a not in merged and addresses.validate(raw, v.get("chain"))[0]:
+            seen = f"seen paying out {v['first_seen']} to {v['last_seen']}" if v.get("first_seen") else ""
+            now = f"THORNode asgard {v['asgard']}" if v.get("asgard") else ""
+            merged[a] = {"name": "THORChain: Vault", "type": "bridge", "chain": v.get("chain"),
+                         "entity": "thorchain", "source_kind": "research",
+                         "source": "; ".join(x for x in (thorchain.vault_source(), seen, now) if x),
+                         "added": thorchain.vault_fetched()}
+    # Chainflip Vaults (spec chainflip-swaps): curated bridge labels from the shipped list,
+    # entity "chainflip" of GraphSense's ActorPack
+    from chainrecon import chainflip
+    for v in chainflip.vault_entries():
+        a = str(v.get("address") or "").lower()
+        if a and a not in merged and _valid(a):
+            seen = f"seen {v['first_seen']} to {v['last_seen']}" if v.get("first_seen") else ""
+            how = chainflip.vault_how(v)
+            merged[a] = {"name": "Chainflip: Vault", "type": "bridge", "chain": v.get("chain"),
+                         "entity": "chainflip", "source_kind": "research",
+                         "source": "; ".join(x for x in (chainflip.vault_source(), how, seen) if x),
+                         "added": chainflip._doc.get("fetched") or ""}
+    # Axelar (add-xrpl-evm-axelar decision 6): Gateway, ITS and Gas Service on every
+    # chain Axelar's own deployment list names, and its XRP Ledger multisig account. One
+    # address is often the same contract on many chains, so the chains go in the source.
+    from chainrecon import axelar
+    for e in axelar.entries():
+        raw = str(e.get("address") or "")
+        chains = e.get("chains") or []
+        one = chains[0] if len(chains) == 1 else None
+        a = raw.lower()
+        ok = addresses.validate(raw, one)[0] if one in ("xrp", "sol") else _valid(a)
+        if a and a not in merged and ok:
+            merged[a] = {"name": e.get("name") or "Axelar", "type": "bridge", "chain": one,
+                         "entity": "cr:axelar", "source_kind": "self-published",
+                         "source": f"{axelar.source()}; {', '.join(e.get('contracts', []))} on "
+                                   f"{', '.join(chains)}; fetched {axelar.fetched()}",
+                         "added": axelar.fetched()}
+    # IBC escrow accounts on XRPL EVM (add-xrpl-evm-cosmos-side decision 5): derived from
+    # each channel's name as ICS-20 defines it, named by the counterparty chain id
+    from chainrecon import ibc
+    for e in ibc.escrow_labels("xrplevm"):
+        a = e["address"]
+        if a not in merged:
+            merged[a] = {"name": e["label"], "type": "bridge", "chain": "xrplevm",
+                         "source_kind": "research",
+                         "source": f"derived from the channel name (ICS-20): escrow of {e['channel']}; "
+                                   f"counterparty chain {e['chain_id']} read from the channel's client "
+                                   f"state on cosmos-api.xrplevm.org, {ibc.CHANNELS_READ}",
+                         "added": ibc.CHANNELS_READ}
+    # Cosmos SDK module accounts on XRPL EVM (add-xrpl-evm-staking-rows decision 4):
+    # derived from the module name; rows with them are fees, rewards, stakes, deposits
+    for e in ibc.module_labels("xrplevm"):
+        a = e["address"]
+        if a not in merged:
+            merged[a] = {"name": e["label"], "type": "service", "chain": "xrplevm",
+                         "source_kind": "research",
+                         "source": "derived from the module name (Cosmos SDK module account: "
+                                   "first 20 bytes of SHA-256 of the name)",
+                         "added": "2026-12-04"}
     _KNOWN = merged
     _PARTIAL = _load_partials()
 
@@ -522,8 +641,10 @@ def _fetch_ofac(src: dict, today: str, timeout: int) -> tuple:
                 misfiled += chain is not None
             if chain is None:
                 invalid += 1
-            elif a.lower() not in rows:
-                rows[a.lower()] = _row(src, a.lower(), today, chain)
+            else:
+                a = addresses.canonical(a, chain)
+                if a.lower() not in rows:
+                    rows[a.lower()] = _row(src, a.lower(), today, chain)
     parts = []
     if skipped:
         parts.append(f"skipped {sum(skipped.values())} on chains ChainRecon does not trace ("
@@ -597,6 +718,7 @@ def _tagpack_rows(packs: Dict[str, str], src: dict, today: str, yaml,
             if chain is None:
                 invalid += 1
                 continue
+            addr = addresses.canonical(addr, chain)
             confidence = str(t.get("confidence") or "")
             strength = CONFIDENCE_STRENGTH.get(confidence, 0)
             kind = "attribution" if confidence in CONFIDENCE_STRENGTH and strength > 0 \
@@ -893,8 +1015,7 @@ def _wa_rows(text: str, src: dict, today: str, etherscan: bool = False) -> tuple
         if not addresses.validate(addr, chain)[0]:
             invalid += 1
             continue
-        if chain == "ton":
-            addr = addresses.ton_friendly(addr) or addr
+        addr = addresses.canonical(addr, chain)
         name = (r.get("label") or "").strip() or (r.get("entity") or "").strip()
         if not name:
             invalid += 1
@@ -1040,17 +1161,68 @@ def _fetch_ransomwhere(src: dict, today: str, timeout: int) -> tuple:
     return rows, note, None
 
 
+def _pools_rows(text: str, src: dict, today: str) -> tuple:
+    """mempool's pools-v2.json → (label rows, note, pools) (design decision 3).
+    A payout address listed under two pools gets no label: it is not known
+    whose it is. Names, links and tags are untrusted text."""
+    data = json.loads(text)
+    if not isinstance(data, list) or not data:
+        raise ValueError("expected a JSON list of pools")
+    pools, owners = [], {}
+    invalid = 0
+    for p in data:
+        if not isinstance(p, dict) or not isinstance(p.get("id"), int) or not str(p.get("name") or "").strip():
+            raise ValueError("a pool without an id or a name")
+        name = untrusted.plain(str(p["name"])).strip()[:100]
+        tags = [str(x) for x in p.get("tags") or [] if isinstance(x, str) and x.strip()][:50]
+        addrs = []
+        for a in p.get("addresses") or []:
+            a = str(a).strip()
+            if not addresses.validate(a, "btc")[0]:
+                invalid += 1
+                continue
+            addrs.append(a)
+            owners.setdefault(a.lower(), set()).add(name)
+        pools.append({"id": p["id"], "name": name, "link": str(p.get("link") or "")[:300],
+                      "tags": tags, "addresses": addrs})
+    shared = {a for a, names in owners.items() if len(names) > 1}
+    rows = [{**_row(src, a, today), "name": f"{p['name']} mining pool"}
+            for p in pools for a in p["addresses"] if a.lower() not in shared]
+    parts = [f"{len(pools)} pools"]
+    if shared:
+        parts.append(f"skipped {len(shared)} addresses listed under two pools")
+    if invalid:
+        parts.append(f"skipped {invalid} that are not valid Bitcoin addresses")
+    return rows, "; ".join(parts), pools
+
+
+def _fetch_pools(src: dict, today: str, timeout: int) -> tuple:
+    """mempool's pool list → (rows, note, error, None, None, pools); a failure keeps the previous copy."""
+    try:
+        resp = requests.get(src["url"], timeout=timeout)
+        resp.raise_for_status()
+        rows, note, pools = _pools_rows(resp.text, src, today)
+    except (requests.RequestException, ValueError) as e:
+        return [], "", f"{e}"
+    return rows, note, None, None, None, pools
+
+
 FETCHERS = {"ofac-tickers": _fetch_ofac, "tagpacks": _fetch_tagpacks,
             "eth-labels-csv": _fetch_ethlabels, "wallet-attribution-csv": _fetch_wa,
-            "ransomwhere-json": _fetch_ransomwhere}
+            "ransomwhere-json": _fetch_ransomwhere, "mempool-pools-json": _fetch_pools}
 # fetchers whose sources mix Etherscan-derived rows with others
 ETHERSCAN_MIXED = {"tagpacks", "wallet-attribution-csv"}
 
 
 def _kept(src: dict) -> str:
     """What a failed or empty download leaves in place for this source."""
+    return _kept_dataset(src["dataset"])
+
+
+def _kept_dataset(dataset: str) -> str:
+    """What a failed or empty download leaves in place for this dataset."""
     try:
-        prev = bulk.datasets().get(src["dataset"])
+        prev = bulk.datasets().get(dataset)
     except sqlite3.Error:
         prev = None
     if prev and prev.get("count"):
@@ -1076,7 +1248,7 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
     results = []
     rematch = False
     for src in SOURCES:
-        note, facts, ents = "", None, None
+        note, facts, ents, pools = "", None, None, None
         if src.get("etherscan_derived") and not etherscan_derived:
             try:
                 gone = bulk.drop_dataset(src["dataset"])
@@ -1094,6 +1266,7 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
             fresh, note, err = got[:3]
             facts = got[3] if len(got) > 3 else None
             ents = got[4] if len(got) > 4 else None
+            pools = got[5] if len(got) > 5 else None
             if err:
                 results.append((src["name"], 0, f"{err}; {_kept(src)}", ""))
                 continue
@@ -1118,12 +1291,13 @@ def update(timeout: int = 30, etherscan_derived: bool = False) -> List[tuple]:
         # the list replaces its previous copy: an address taken off it (a false
         # positive corrected) loses the label here too
         try:
-            n = bulk.replace_dataset(_dataset_meta(src, today), fresh, facts, ents)
+            n = bulk.replace_dataset(_dataset_meta(src, today), fresh, facts, ents, pools=pools)
         except sqlite3.Error as e:
             results.append((src["name"], 0, f"could not store the list: {e}; {_kept(src)}", note))
             continue
         results.append((src["name"], n, None,
-                        f"licence: {src['licence']}" + (f"; {note}" if note else "")))
+                        f"licence: {src['licence']}" + (f"; {note}" if note else "")
+                        + (f"; {src['upstream_note']}" if src.get("upstream_note") else "")))
         if src["dataset"] in ("graphsense-tagpacks", WA_DATASET):
             rematch = True
     global LAST_MATCH
@@ -1344,8 +1518,7 @@ def describe_dispute(info: dict) -> str:
 def known_entry(address: str) -> Optional[dict]:
     """The curated known.json entry for an address, as recorded (not disputed-adjusted)."""
     _load()
-    if len(address) == 48 or ":" in address:          # TON, in whatever spelling
-        address = addresses.ton_friendly(address) or address
+    address = addresses.label_key(address)          # TON spellings, XRP X-addresses
     return _KNOWN.get(address.lower())
 
 
@@ -1357,8 +1530,7 @@ def attribution(address: str) -> Optional[dict]:
     and explorer tags are not considered. A disputed curated entry is still
     shown, marked, with type `unknown` (decision 14)."""
     _load()
-    if len(address) == 48 or ":" in address:          # TON, in whatever spelling
-        address = addresses.ton_friendly(address) or address
+    address = addresses.label_key(address)          # TON spellings, XRP X-addresses
     hit = _KNOWN.get(address.lower())
     if hit:
         out = dict(as_disputed(hit))
@@ -1426,8 +1598,7 @@ def lookup(address: str) -> Optional[dict]:
     """The one label shown for an address: an exact attribution, else a partial
     (truncated) match from partial.json, else a cached explorer tag."""
     _load()
-    if len(address) == 48 or ":" in address:          # TON, in whatever spelling
-        address = addresses.ton_friendly(address) or address
+    address = addresses.label_key(address)          # TON spellings, XRP X-addresses
     found = attribution(address)
     if found:
         return with_sanctions(address, found)

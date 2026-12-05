@@ -28,6 +28,7 @@ import io
 import json
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 import zipfile
@@ -48,20 +49,48 @@ _OKX_FILE = re.compile(r"https://static\.okx\.com/cdn/okx/por/chain/por_csv_(\d{
 # OKX network name -> chainrecon chain (only the chains chainrecon can trace)
 OKX_NETWORKS = {"BTC": "btc", "TRON": "tron", "SOL": "sol", "ETH": "eth", "BSC": "bsc",
                 "POLYGON": "polygon", "ARBITRUM": "arbitrum", "OPTIMISM": "optimism",
-                "BASE": "base", "TON": "ton"}
+                "BASE": "base", "TON": "ton", "XRP": "xrp", "LINEA": "linea", "MANTLE": "mantle",
+                "SONIC": "sonic", "UNICHAIN": "unichain", "CELO": "celo", "ABSTRACT": "abstract",
+                "BERACHAIN": "berachain", "BERA": "berachain", "WORLDCHAIN": "worldchain", "SEI": "sei",
+                "SEIEVM": "sei", "HYPEREVM": "hyperevm", "MONAD": "monad", "PLASMA": "plasma",
+                "STABLE": "stable", "AVAXC": "avalanche",
+                # fix-okx-linea-native-spam 1.1 (file por_csv_2026110100): Linea is spelled
+                # ETH_LINEA; Dogecoin and Litecoin were read chains never mapped. Names are
+                # mapped one by one: no ETH_ prefix stripping (ETH-ROBINHOOD is another chain)
+                "ETH_LINEA": "linea", "DOGE": "doge", "LTC": "ltc",
+                # add-bch-chain 2.1 (file por_csv_2026110100): 21 signed BCH rows, legacy 3…
+                "BCH": "bch"}
 
-_conn: Optional[sqlite3.Connection] = None
+# fix-sqlite-threads: one connection per thread. The web server answers each
+# request in its own thread; one connection shared across them gave SQLITE_MISUSE
+# ("bad parameter or other API misuse") when graph facts ran beside a profile.
+# _reset() bumps the generation, so every thread reopens on its next lookup.
+_local = threading.local()
+_lock = threading.Lock()
+_gen = 0
+_upgraded = -1          # the generation whose store _upgrade last ran on
 
 
 def _db() -> Optional[sqlite3.Connection]:
-    """Open the store lazily; None when no set has been downloaded."""
-    global _conn
-    if _conn is None:
-        if not DB_PATH.exists():
-            return None
-        _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-        _upgrade(_conn)
-    return _conn
+    """This thread's connection to the store, opened lazily; None when no set
+    has been downloaded."""
+    global _upgraded
+    held = getattr(_local, "conn", None)
+    if held is not None and _local.gen == _gen:
+        return held
+    if held is not None:
+        held.close()
+        _local.conn = None
+    if not DB_PATH.exists():
+        return None
+    gen = _gen
+    c = sqlite3.connect(DB_PATH)
+    with _lock:
+        if _upgraded != gen:
+            _upgrade(c)
+            _upgraded = gen
+    _local.conn, _local.gen = c, gen
+    return c
 
 
 def _create(c: sqlite3.Connection) -> None:
@@ -104,6 +133,12 @@ _FREEZES_SQL = ("CREATE TABLE IF NOT EXISTS freezes (key TEXT NOT NULL, chain TE
                 "issuer TEXT NOT NULL, token TEXT, dataset TEXT NOT NULL, as_of TEXT, "
                 "imported_at TEXT, upstream TEXT, "
                 "PRIMARY KEY (key, chain, issuer, dataset)) WITHOUT ROWID")
+
+# add-bitcoinheist-and-mining-pools (design decision 3): mempool's pool list —
+# names, links, coinbase tags and payout addresses — replaced with its dataset
+_POOLS_SQL = ("CREATE TABLE IF NOT EXISTS mining_pools (id INTEGER PRIMARY KEY, name TEXT, "
+              "link TEXT, tags TEXT, addresses TEXT) WITHOUT ROWID")
+POOLS_DATASET = "mempool-mining-pools"
 
 
 def _upgrade(c: sqlite3.Connection) -> None:
@@ -161,11 +196,15 @@ DATASET_COLS = ("dataset", "title", "source", "source_kind", "url", "licence", "
 
 
 def _reset() -> None:
-    """Drop the cached connection so the next lookup sees what was just written."""
-    global _conn
-    if _conn is not None:
-        _conn.close()
-    _conn = None
+    """Drop the cached connections (this thread's now, other threads' on their
+    next lookup) so the next lookup sees what was just written."""
+    global _gen
+    with _lock:
+        _gen += 1
+    held = getattr(_local, "conn", None)
+    if held is not None:
+        held.close()
+        _local.conn = None
 
 
 def _has_table(c: sqlite3.Connection, name: str) -> bool:
@@ -211,7 +250,8 @@ def _entity_aliases(e: dict) -> set:
 def replace_dataset(meta: dict, rows: Iterable[dict],
                     freezes: Optional[Iterable[dict]] = None,
                     entities: Optional[Iterable[dict]] = None,
-                    holders: Optional[Iterable[dict]] = None) -> int:
+                    holders: Optional[Iterable[dict]] = None,
+                    pools: Optional[Iterable[dict]] = None) -> int:
     """Store one dataset's rows, replacing its previous copy in one transaction.
 
     `meta` holds the DATASET_COLS (count is filled in); each row the IMPORTED_COLS
@@ -280,6 +320,15 @@ def replace_dataset(meta: dict, rows: Iterable[dict],
                               f"({','.join('?' * len(HOLDER_COLS))})",
                               [_holder_row(h, name) for h in holders])
                 _rebuild_holders(c, meta.get("imported_at", ""))
+            if pools is not None:
+                c.execute(_POOLS_SQL)
+                c.execute("DELETE FROM mining_pools")
+                c.executemany("INSERT OR REPLACE INTO mining_pools VALUES (?, ?, ?, ?, ?)",
+                              [(int(p["id"]), _clean(str(p.get("name") or "")),
+                                _clean(str(p.get("link") or "")),
+                                json.dumps([_clean(str(x)) for x in p.get("tags") or []]),
+                                json.dumps([str(x) for x in p.get("addresses") or []]))
+                               for p in pools])
             c.execute(f"INSERT OR REPLACE INTO datasets VALUES "
                       f"({','.join('?' * len(DATASET_COLS))})",
                       tuple(len(fresh) if col == "count" else meta.get(col, "")
@@ -366,6 +415,8 @@ def drop_dataset(name: str) -> int:
             return 0
         with c:
             gone = c.execute("DELETE FROM imported WHERE dataset = ?", (name,)).rowcount
+            if name == POOLS_DATASET and _has_table(c, "mining_pools"):
+                c.execute("DELETE FROM mining_pools")
             if _has_table(c, "freezes"):
                 c.execute("DELETE FROM freezes WHERE dataset = ?", (name,))
             if _has_table(c, "datasets"):
@@ -454,6 +505,17 @@ def entity_count(dataset: Optional[str] = None) -> int:
     return c.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
 
 
+def mining_pools() -> List[dict]:
+    """The stored mining pools (id, name, link, tags, addresses), [] when the
+    list was never imported."""
+    c = _db()
+    if c is None or not _has_table(c, "mining_pools"):
+        return []
+    return [{"id": r[0], "name": r[1], "link": r[2], "tags": json.loads(r[3] or "[]"),
+             "addresses": json.loads(r[4] or "[]")}
+            for r in c.execute("SELECT id, name, link, tags, addresses FROM mining_pools ORDER BY id")]
+
+
 def datasets() -> Dict[str, dict]:
     """Imported datasets with their licence, count and import date."""
     c = _db()
@@ -473,10 +535,7 @@ _hidden_cache: Dict[tuple, dict] = {}
 
 
 def _hkey(address: str) -> str:
-    a = address.strip()
-    if len(a) == 48 or ":" in a:                       # TON, in whatever spelling
-        a = addresses.ton_friendly(a) or a
-    return a.lower()
+    return addresses.label_key(address).lower()       # TON spellings, XRP X-addresses
 
 
 def hidden() -> Dict[str, List[dict]]:
@@ -553,15 +612,21 @@ def unhide(address: str, dataset: Optional[str] = None) -> int:
 def imported_rows(address: str) -> List[dict]:
     """Every imported row for an address, strongest first, with its dataset's details.
     A row the user hid carries the hide-list entry in `hidden` (else None)."""
+    from chainrecon import hacks
+    rows: List[dict] = []
     c = _db()
-    if c is None or not _has_table(c, "imported"):
-        return []
-    cols = ", ".join(f"i.{col}" for col in IMPORTED_COLS)
-    found = c.execute(f"SELECT {cols}, d.title, d.source, d.source_kind, d.url "
-                      "FROM imported i LEFT JOIN datasets d USING (dataset) WHERE i.key = ? "
-                      "ORDER BY i.strength DESC, i.dataset", (address.strip().lower(),)).fetchall()
-    rows = [dict(zip(IMPORTED_COLS + ("title", "source", "source_kind", "url"), r))
-            for r in found]
+    if c is not None and _has_table(c, "imported"):
+        cols = ", ".join(f"i.{col}" for col in IMPORTED_COLS)
+        found = c.execute(f"SELECT {cols}, d.title, d.source, d.source_kind, d.url "
+                          "FROM imported i LEFT JOIN datasets d USING (dataset) WHERE i.key = ? "
+                          "ORDER BY i.strength DESC, i.dataset", (address.strip().lower(),)).fetchall()
+        rows = [dict(zip(IMPORTED_COLS + ("title", "source", "source_kind", "url"), r))
+                for r in found]
+    # the hack catalogue's law-enforcement citations: built in, no download
+    # (add-incident-address-labels decision 2), also without a labels database
+    built = hacks.le_rows_for(address)
+    if built:
+        rows = sorted(rows + built, key=lambda r: (-(r["strength"] or 0), r["dataset"]))
     for r in rows:
         r["hidden"] = hidden_entry(r["key"], r["dataset"])
     return rows
@@ -595,7 +660,7 @@ OTHER_TIER = 2
 # OFAC (either copy) first, then the UK, France, Japan, Israel, the FBI
 LIST_ORDER = {"ofac-0xb10c": 0, "os-us_ofac_sdn": 0, "os-gb_fcdo_sanctions": 1,
               "os-fr_tresor_gels_avoir": 2, "os-jp_mof_sanctions": 3, "os-il_mod_crypto": 4,
-              "os-us_fbi_lazarus_crypto": 5}
+              "os-us_fbi_lazarus_crypto": 5, "hacks-le": 6}
 
 
 def tier(row: dict) -> int:
@@ -631,9 +696,12 @@ def lookup_imported(address: str) -> Optional[dict]:
         if entity:
             name = f"{name}: {entity['name']}"
     source = row["source"] or row["title"] or row["dataset"]
-    if row["upstream"]:
+    if row["dataset"] == "hacks-le":
+        # a built-in citation: the page itself, never "downloaded"
+        source = f"{row['upstream']}, {row['url']} (ChainRecon hack catalogue, checked {row['lastmod']})"
+    elif row["upstream"]:
         source += f"; upstream: {row['upstream']}"
-    if row["imported_at"]:
+    if row["imported_at"] and row["dataset"] != "hacks-le":
         source += f", downloaded {row['imported_at']}"
     if entity and entity["dataset"] != row["dataset"]:
         source += f"; entity name from {entity['dataset']}"
@@ -643,7 +711,8 @@ def lookup_imported(address: str) -> Optional[dict]:
             "licence": row["licence"], "confidence": row["confidence"],
             "strength": row["strength"], "kind": row["kind"], "category": row["category"],
             "actor": row["actor"] or "", "entity_how": how,
-            "sanctioned_as": entity["name"] if entity else ""}
+            "sanctioned_as": entity["name"] if entity else "",
+            **({"url": row["url"], "incident": row["incident"]} if row["dataset"] == "hacks-le" else {})}
 
 
 # the 0xB10C copy names no programme: what its entry in `sanctioned_by` says
@@ -846,13 +915,15 @@ def import_okx(source: Optional[str] = None,
         snapshot = (f"{stamp[1][:4]}-{stamp[1][4:6]}-{stamp[1][6:8]}" if stamp
                     else "unknown date")
         say("reading addresses")
-        rows, validators, bad = {}, 0, 0
+        rows, validators, bad, unread = {}, 0, 0, 0
         for network, addr in _okx_rows(zip_path):
             chain = OKX_NETWORKS.get(network)
             if not chain:
+                # counted, so a renamed network shows up as a jump in this number;
+                # the name itself comes from the file and is not printed
+                unread += 1
                 continue
-            if chain == "ton":          # one spelling per account, the one wallets show
-                addr = addresses.ton_friendly(addr) or addr
+            addr = addresses.canonical(addr, chain)   # one spelling per account (TON, XRP)
             key = addr.lower()
             if key in rows:
                 continue
@@ -885,5 +956,6 @@ def import_okx(source: Optional[str] = None,
     _reset()
     say(f"stored {len(rows)} addresses"
         + (f", skipped {validators} ETH staking validator keys" if validators else "")
-        + (f", skipped {bad} malformed" if bad else ""))
+        + (f", skipped {bad} malformed" if bad else "")
+        + (f", skipped {unread} on networks ChainRecon does not read" if unread else ""))
     return len(rows), snapshot

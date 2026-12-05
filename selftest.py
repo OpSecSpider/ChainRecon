@@ -45,6 +45,24 @@ try:
     # explorer-tag sources reach the network (and use a key if one is set): not in a selftest
     from chainrecon.labels import tonapi as _tonapi, tronscan as _tronscan
     _tonapi.enrich = _tronscan.enrich = lambda addrs: None
+    # XRPL EVM's Cosmos side (add-xrpl-evm-cosmos-side) reaches the network: sections that
+    # read an XRPL EVM history see no Cosmos-side transactions unless they stub their own;
+    # section 301 tests the real reader through a stubbed HTTP layer
+    from chainrecon.fetchers import cosmos as _cos_guard
+    COSMOS_REAL = _cos_guard.account_txs
+    _cos_guard.account_txs = lambda chain, addr, known=None, pages=10, totals=None: ([], {"pages": 0, "cut": False})
+    # block events (add-xrpl-evm-block-payouts) likewise: no blocks unless a section stubs its own
+    BLOCKS_REAL, BLOCK_EVENTS_REAL = _cos_guard.account_blocks, _cos_guard.block_events
+    _cos_guard.account_blocks = lambda chain, addr, stop_height=0, pages=5: ([], {"pages": 0, "cut": False})
+    _cos_guard.block_events = lambda chain, height: []
+    # Axelarscan (add-axelarscan-legs) likewise: every lookup fails unless a section stubs its
+    # own; section 309 tests the real search through a stubbed HTTP layer
+    from chainrecon.fetchers import axelarscan as _axs_guard
+    AXELARSCAN_REAL = _axs_guard.search
+
+    def _no_axelarscan(**body):
+        raise _axs_guard.AxelarscanError("selftest: api.axelarscan.io is not asked")
+    _axs_guard.search = _no_axelarscan
 except Exception as e:  # pragma: no cover
     print(f"  FAIL  import error: {type(e).__name__}: {e}")
     import traceback
@@ -1154,7 +1172,7 @@ check("the 0.1 ETH Tornado pool is labelled as such", labels.label_of(POOL) == "
 # ---------------------------------------------------------------- gas-funding clusters
 section("24. EVM clustering by gas funding")
 from chainrecon import gascluster
-F, A1, A2, A3, NOT_SIB = ("0x" + c * 40 for c in "f123a")
+F, A1, A2, A3, NOT_SIB = ("0x" + c * 40 for c in "f1d3a")   # 0x22…22 is HYPE's real system address
 BRIDGE, VICT = "0x" + "b" * 40, "0x" + "e" * 40
 t = 1_700_000_000
 hist24 = {
@@ -1293,7 +1311,7 @@ try:
     check("any other Etherscan error is raised too", "Invalid API Key" in said, said)
     es27._cache_put("eth:" + "&".join(f"{k}={v}" for k, v in sorted({
         "chainid": 1, "module": "account", "action": "txlist", "address": "0x" + "30" * 20,
-        "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000", "sort": "desc"}.items())),
+        "startblock": "0", "endblock": "9999999999", "page": "1", "offset": "1000", "sort": "desc"}.items())),
         NOT_ON_PLAN)
     answers27[:] = [{"status": "1", "message": "OK", "result": [{"hash": "0xok"}]}]
     check("an error cached by an older version is not served",
@@ -1481,6 +1499,8 @@ WA_URL = next(s for s in labels.SOURCES if s["format"] == "wallet-attribution-cs
 answers31[WA_URL] = labels.requests.ConnectionError("not in this section")
 RW_URL = next(s for s in labels.SOURCES if s["format"] == "ransomwhere-json")["url"]
 answers31[RW_URL] = labels.requests.ConnectionError("not in this section")
+POOLS_URL = next(s for s in labels.SOURCES if s["format"] == "mempool-pools-json")["url"]
+answers31[POOLS_URL] = labels.requests.ConnectionError("not in this section")
 OLD_PHISH = "0x" + "ab" * 20
 try:
     # an older version's file: a sourced ScamSniffer entry, an OFAC entry with
@@ -1506,8 +1526,15 @@ try:
           labels.type_of("0x" + "f" * 40) == "sanctioned"
           and labels.lookup("0x" + "f" * 40)["dataset"] == "ofac-0xb10c")
     answers31.update({SS_URL: json.dumps([PHISH, BOTH, "not-an-address"]), OFAC_URL: f"# list\n{BOTH}\n{SANC}\n"})
-    res31 = dict((n, c) for n, c, e, _ in labels.update())
+    up31 = labels.update()
+    res31 = dict((n, c) for n, c, e, _ in up31)
     labels._KNOWN.clear()
+    check("ScamSniffer's address list is said to be frozen upstream since February 2024 (add-scamsniffer-domains 2.3)",
+          "not updated upstream since February 2024" in up31[0][3]
+          and "not updated upstream since February 2024" in labels.lookup(PHISH)["source"]
+          and labels.lookup(PHISH)["strength"] == 2 and labels.type_of(PHISH) == "scam", str((up31[0], labels.lookup(PHISH))))
+    why31 = " ".join(CliRunner().invoke(__import__("chainrecon.cli").cli.app, ["labels", "why", PHISH]).output.split())
+    check("labels why shows the frozen-list source line", "not updated upstream since February 2024" in why31, why31[:600])
     check("ScamSniffer's JSON list and OFAC's text list are both read",
           list(res31.values())[:2] == [2, 2], str(res31))
     check("a phishing address is labelled as such, with its source",
@@ -1574,7 +1601,7 @@ FIX38 = {"fx-official": ("Official", "official-list", 3, "attribution", "sanctio
          "fx-research": ("Research", "research", 2, "attribution", "scam"),
          "fx-community": ("Community", "community", 1, "attribution", "scam"),
          "fx-heur": ("Heuristic", "", 0, "heuristic", "mixer")}
-(ALL38, SELF38, OKX38, R2_38, C1_38, H0_38, HP38, P1_38, KN38) = ("0x" + c * 40 for c in "123456789")
+(ALL38, SELF38, OKX38, R2_38, C1_38, H0_38, HP38, P1_38, KN38) = ("0x" + c * 40 for c in "1d3456789")   # not 0x22…22: a real label
 HT38 = "T" + "R" * 33
 HOLD38 = {"fx-official": [ALL38, KN38],
           "fx-self": [ALL38, SELF38],
@@ -1661,8 +1688,9 @@ answers39.update({
     TP_URL: labels.requests.ConnectionError("not in this section"),
     EL_URL: labels.requests.ConnectionError("not in this section"),
     WA_URL: labels.requests.ConnectionError("not in this section"),
-    RW_URL: labels.requests.ConnectionError("not in this section"),
+    RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
 })
+answers39.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers39[url]) if isinstance(answers39.get(url), Exception) else Resp31(answers39[url]))
 try:
@@ -1846,7 +1874,7 @@ answers40.update({labels.SOURCES[0]["url"]: "[]", labels.ofac_url("TRX"): f"{SAN
                   TP40["url"]: zip40_of(PACKS40),
                   EL_URL: labels.requests.ConnectionError("not in this section"),
                   WA_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section")})
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section")})
 asked40 = []
 
 
@@ -1966,7 +1994,7 @@ CSV41 = f"""address,chainId,label,nameTag
 "{MULTI41}",56,"phish-hack","Fake_Phishing9"
 "{CB41}",8453,"exchange","null"
 "{CB41}",8453,"coinbase","Coinbase 1"
-"{AVAX41}",43114,"exchange","Avalanche Exchange"
+"{AVAX41}",100,"exchange","Gnosis Exchange"
 "0x1985EA6E...2Fdb25c87",1,"phish-hack","Truncated"
 "{TC41}",1,"ofac-sanctions-lists","Tornado.Cash: 100 ETH"
 "{TC41}",1,"tornado-cash","Tornado.Cash: 100 ETH"
@@ -1977,15 +2005,16 @@ answers41 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers41.update({labels.SOURCES[0]["url"]: f'["{SS41}"]',
                   TP_URL: labels.requests.ConnectionError("not in this section"),
                   WA_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
                   EL41["url"]: CSV41})
+answers41.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers41[url]) if isinstance(answers41.get(url), Exception) else Resp31(answers41[url]))
 try:
     res41 = {n: (c, e, note) for n, c, e, note in labels.update(etherscan_derived=True)}[EL41["name"]]
     labels._KNOWN.clear()
     check("eth-labels is stored as its own dataset; untraced chains and invalid rows are counted",
-          res41[1] is None and res41[0] == 6 and "(avalanche 1)" in res41[2]
+          res41[1] is None and res41[0] == 6 and "(gnosis 1)" in res41[2]
           and "skipped 1 that are not valid addresses" in res41[2], str(res41))
     ph41 = labels.lookup(PH41) or {}
     check("a row keeps chainId → chain, strength 1, upstream naming the explorer's label cloud",
@@ -2015,7 +2044,7 @@ try:
           ev41["known"] and ev41["strength"] == 1 and "eth-labels" in ev41["source"], str(ev41))
     run41 = " ".join(CliRunner().invoke(cli39.app, ["update-labels", "--etherscan-derived"]).output.split())
     check("update-labels prints the eth-labels count and what was skipped",
-          "eth-labels" in run41 and "6 addresses" in run41 and "avalanche 1" in run41, run41)
+          "eth-labels" in run41 and "6 addresses" in run41 and "gnosis 1" in run41, run41)
     # a broken file or a failed download keeps the previous copy
     answers41[EL41["url"]] = "addr,chain\n0x00,1\n"
     bad41 = {n: e for n, _, e, _ in labels.update(etherscan_derived=True)}[EL41["name"]]
@@ -2051,7 +2080,7 @@ CSV42 = f"""address,network,entity,label,category,source,source_url,confidence,l
 {CEX42},bitcoin,FixtureCEX,FixtureCEX (proof-of-reserves),exchange,defillama-cex,{DL42},high,2026-10-01
 {HACK42},ethereum,Fixture Exploiter,Fixture Exploiter 1,hack,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {FROZEN42},tron,,Blacklisted by Tether,frozen,tether-blacklist,https://tronscan.org/,high,2026-10-01
-{AVAX42},avalanche,Fixture,Fixture Avalanche,exchange,defillama-cex,{DL42},high,2026-10-01
+{AVAX42},gnosis,Fixture,Fixture Gnosis,exchange,defillama-cex,{DL42},high,2026-10-01
 0x1985EA6E...2Fdb25c87,ethereum,Fixture,Truncated,scam,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {SANC42},ethereum,OFAC SDN,OFAC Blocked: Fixture,sanctioned,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {MULTI42},ethereum,Fixture,Fixture Exchange 3,exchange,defillama-cex,{DL42},high,2026-10-01
@@ -2062,8 +2091,9 @@ answers42 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers42.update({labels.SOURCES[0]["url"]: "[]",
                   TP_URL: labels.requests.ConnectionError("not in this section"),
                   EL_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
                   WA42["url"]: gzip42.compress(CSV42.encode())})
+answers42.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers42[url]) if isinstance(answers42.get(url), Exception) else Resp40(answers42[url]))
 try:
@@ -2075,7 +2105,7 @@ try:
           in res42[2]
           and "kept 0 Tether and 0 Circle blacklist entries as facts (not labels)" in res42[2]
           and "skipped 1 blacklist entries: 1 not valid addresses" in res42[2]
-          and "(avalanche 1)" in res42[2]
+          and "(gnosis 1)" in res42[2]
           and "skipped 1 that are not valid addresses" in res42[2], str(res42))
     check("a graphsense row and a row merged with graphsense are skipped (one piece of evidence)",
           not bulk31.imported_rows(GS42) and not bulk31.imported_rows(MERGED42))
@@ -2154,6 +2184,7 @@ answers43.update({labels.SOURCES[0]["url"]: "[]",
                   EL_URL: labels.requests.ConnectionError("not in this section"),
                   WA_URL: labels.requests.ConnectionError("not in this section"),
                   RW43["url"]: JSON43})
+answers43.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers43[url]) if isinstance(answers43.get(url), Exception) else Resp40(answers43[url]))
 try:
@@ -2269,7 +2300,8 @@ DOWN44 = labels.requests.ConnectionError("down")
 answers44 = {labels.ofac_url(t): DOWN44 for t in labels.OFAC_TICKERS}
 answers44.update({labels.SOURCES[0]["url"]: "[]", TP_URL: zip40_of(PACKS44), EL_URL: EL44CSV,
                   WA_URL: gzip42.compress(CSV44.encode()),
-                  RW_URL: labels.requests.ConnectionError("not in this section")})
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section")})
+answers44.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers44[url]) if isinstance(answers44.get(url), Exception) else Resp40(answers44[url]))
 try:
@@ -2357,7 +2389,8 @@ DOWN45 = labels.requests.ConnectionError("down")
 answers45 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers45.update({SS45["url"]: json.dumps([PH45, PH45.upper().replace("0X", "0x"), "0x123", ""]),
                   labels.ofac_url("ETH"): SANC45 + "\n",
-                  TP_URL: DOWN45, EL_URL: DOWN45, WA_URL: DOWN45, RW_URL: DOWN45})
+                  TP_URL: DOWN45, EL_URL: DOWN45, WA_URL: DOWN45, RW_URL: DOWN45, POOLS_URL: DOWN45})
+answers45.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers45[url]) if isinstance(answers45.get(url), Exception) else Resp40(answers45[url]))
 try:
@@ -2523,7 +2556,7 @@ WA47 = f"""address,network,entity,label,category,source,source_url,confidence,la
 answers47 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers47.update({labels.SOURCES[0]["url"]: "[]", TP_URL: zip40_of(PACKS47), EL_URL: EL47CSV,
                   WA_URL: gzip42.compress(WA47.encode()),
-                  RW_URL: labels.requests.ConnectionError("not in this section")})
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section")})
 asked47 = []
 def get47(url, timeout=30):
     asked47.append(url)
@@ -3469,8 +3502,9 @@ answers54 = {labels.ofac_url(t): "" for t in labels.OFAC_TICKERS}
 answers54.update({labels.SOURCES[0]["url"]: "[]",
                   TP_URL: labels.requests.ConnectionError("not in this section"),
                   EL_URL: labels.requests.ConnectionError("not in this section"),
-                  RW_URL: labels.requests.ConnectionError("not in this section"),
+                  RW_URL: labels.requests.ConnectionError("not in this section"), POOLS_URL: labels.requests.ConnectionError("not in this section"),
                   WA54["url"]: gzip54.compress(CSV54.encode())})
+answers54.setdefault(POOLS_URL, labels.requests.ConnectionError("not in this section"))
 labels.requests.get = lambda url, timeout=30: (
     (_ for _ in ()).throw(answers54[url]) if isinstance(answers54.get(url), Exception) else Resp40(answers54[url]))
 try:
@@ -4882,7 +4916,7 @@ try:
     config72.CACHE_DB, http72.FRESH, es72.MIN_INTERVAL = os.path.join(tmp72, "cache.sqlite"), True, 0
     A72 = "0x" + "72" * 20
     today72 = {"chainid": config72.CHAINS["eth"], "apikey": "k72", "module": "account", "address": A72,
-               "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000", "sort": "desc"}
+               "startblock": "0", "endblock": "9999999999", "page": "1", "offset": "1000", "sort": "desc"}
     es72.get_txs(A72, "eth", 1000)
     es72.get_internal_txs(A72, "eth", 1000)
     check("page 1 of txlist / txlistinternal sends exactly today's query",
@@ -5385,7 +5419,7 @@ try:
     A82 = "0x" + "82" * 20
     USDT82 = "0xdac17f958d2ee523a2206206994597c13d831ec7"
     today82 = {"chainid": config72.CHAINS["eth"], "apikey": "k82", "module": "account", "action": "tokentx",
-               "address": A82, "startblock": "0", "endblock": "99999999", "page": "1", "offset": "1000",
+               "address": A82, "startblock": "0", "endblock": "9999999999", "page": "1", "offset": "1000",
                "sort": "desc"}
     es72.get_token_txs(A82, "eth", limit=1000)
     es72.get_token_txs(A82, "eth", 1000)
@@ -6588,7 +6622,7 @@ check("the listing asks /api/transfers with view, direction, noise, page and cou
 
 defs100 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
-    "shortCp", "hiddenText", "cpCell", "addLabel", "groupId", "transfersHtml"))
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "transfersHtml"))
 EVIL100 = "<img src=x onerror=alert(1)>"
 listing100 = {"chain": "eth", "symbol": EVIL100, "total": 2, "page": 1, "pages_total": 3,
               "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0}, "note": None,
@@ -6746,9 +6780,9 @@ else:
 
 render102, insp102 = js_fn99("renderGraph"), js_fn99("inspectArrow")
 check("an arrow of one transaction opens it on the explorer; of several, lists them in the panel; CoinJoin keeps its own",
-      "if(arrowCount(e)>1){ inspectArrow(e); return; }" in render102 and "txUrl(h," in render102
+      "if(arrowCount(e)>1||e.axelar){ inspectArrow(e); return; }" in render102 and "txUrl(h," in render102
       and "edgeUrl(e.from,e.to)" in render102 and "btcTx(cj.txids[0])" in render102
-      and render102.find("if(cj)") < render102.find("arrowCount(e)>1){"))
+      and render102.find("if(cj)") < render102.find("arrowCount(e)>1||e.axelar){"))
 check("an auto-trace arrow reads its transactions from the lighter end, once, filtered to the other end; journal arrows ask nothing",
       "const auto=!!e.auto||!e.rows;" in insp102 and "if(!auto){ show(e.rows); return; }" in insp102 and "counterparty:e.from" in insp102
       and "counterparty:e.to" in insp102 and "txCache.get(url)" in insp102 and "fromHeavy&&toHeavy" in insp102
@@ -7197,7 +7231,7 @@ def refused109(f, limits=None):
 bad109 = {}
 f = copy109.deepcopy(F1_109); f["chainrecon_steps"] = 3; bad109["format 3"] = refused109(f)
 f = copy109.deepcopy(F1_109); f["chainrecon_steps"] = True; bad109["format true"] = refused109(f)
-f = copy109.deepcopy(F1_109); f["chain"] = "xrp"; bad109["unknown chain"] = refused109(f)
+f = copy109.deepcopy(F1_109); f["chain"] = "ada"; bad109["unknown chain"] = refused109(f)
 f = copy109.deepcopy(F1_109); f["seed"] = ""; bad109["empty seed"] = refused109(f)
 f = copy109.deepcopy(F2_109); f["fanout"] = 4; bad109["fanout 4"] = refused109(f)
 f = copy109.deepcopy(F1_109); f["steps"][0]["edges"][0]["value"] = "1e400"; bad109["value text"] = refused109(f)
@@ -7345,7 +7379,7 @@ def mut112(base, fn):
     x = copy109.deepcopy(base); fn(x); return x
 files112.update({
     "format3": mut112(F1_109, lambda x: x.update(chainrecon_steps=3)),
-    "chain": mut112(F1_109, lambda x: x.update(chain="xrp")),
+    "chain": mut112(F1_109, lambda x: x.update(chain="ada")),
     "seed": mut112(F1_109, lambda x: x.update(seed="")),
     "fanout4": mut112(F2_109, lambda x: x.update(fanout=4)),
     "value": mut112(F1_109, lambda x: x["steps"][0]["edges"][0].update(value="1")),
@@ -9621,8 +9655,8 @@ finally:
 
 html142 = (pathlib137.Path(webapp142.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
 html100 = html142
-check("the Overview asks /api/cluster only for Bitcoin, Litecoin and Dogecoin, and drops a late answer",
-      "UTXO.includes(c)" in html142 and "const UTXO=['btc','ltc','doge'];" in html142
+check("the Overview asks /api/cluster only for Bitcoin, Litecoin, Dogecoin and Bitcoin Cash, and drops a late answer",
+      "UTXO.includes(c)" in html142 and "const UTXO=['btc','ltc','doge','bch'];" in html142
       and "if(seq!==inspectSeq) return;\n    $('#clusterCard').innerHTML=clusterHtml(r)" in html142)
 defs142 = "\n".join(js_decl100(n) for n in ("esc", "short", "fmtTs", "card", "kv", "clusterHtml"))
 EVIL142 = "<img src=x onerror=alert(1)>"
@@ -9858,7 +9892,7 @@ check("CSV: the first 16 columns keep their order and the new ones follow to_his
       rows147[0][:16] == ["from", "from_label", "from_kind", "to", "to_label", "to_kind", "amount", "symbol", "usd",
                           "transfers", "memo", "chain", "from_explorer", "to_explorer", "from_history_cut",
                           "to_history_cut"]
-      and rows147[0][16:] == ["from_entity", "from_cluster", "from_risk", "to_entity", "to_cluster", "to_risk"], str(rows147[0]))
+      and rows147[0][16:22] == ["from_entity", "from_cluster", "from_risk", "to_entity", "to_cluster", "to_risk"], str(rows147[0]))
 row147 = next(r for r in rows147[1:] if r[3] == BN143)
 check("CSV: the edge to Binance has to_entity and to_risk 20", row147[19] == "binance" and row147[21] == "20", str(row147))
 sum147 = next(r for r in rows147[1:] if r[5] == "summary")
@@ -11729,7 +11763,7 @@ import datetime as dt175
 dom173._reset()
 r175 = dom173.check("claim-x.app")
 check("without a downloaded list the answer says to run update-labels",
-      r175["verdict"] == "no-list" and r175["text"] == "phishing domain list not downloaded: run chainrecon update-labels", str(r175))
+      r175["verdict"] == "no-list" and r175["text"] == "phishing domain lists not downloaded: run chainrecon update-labels", str(r175))
 dom173.store(dom173.parse(cfg173(["claim-x.app", "x.app", "sites.google.com/view/abc", "45.13.186.84"],
                                  allow=["safe.x.app", "opensea.io"], fuzzy=["opensea.io"])), "2026-11-27")
 today175 = dt175.date(2026, 11, 27)
@@ -11766,9 +11800,11 @@ check("a path entry matches its page and pages below it",
 check("a path entry does not block the bare host or a sibling page",
       v175("sites.google.com")[0] == "unlisted" and v175("sites.google.com/view/abcd")[0] == "unlisted")
 check("an unlisted domain says absence is not a clean bill",
-      v175("example-unknown.xyz") == ("unlisted", "", "not on the list (a site missing from the list may still be phishing)"))
+      v175("example-unknown.xyz") == ("unlisted", "", "not on the MetaMask eth-phishing-detect list (a site missing from "
+                                      "it may still be phishing; ScamSniffer list not downloaded: run chainrecon "
+                                      "update-labels)"), str(v175("example-unknown.xyz")))
 check("a list older than 30 days says how old",
-      dom173.check("claim-x.app", today=dt175.date(2026, 12, 28))["text"].endswith("; list is 31 days old")
+      dom173.check("claim-x.app", today=dt175.date(2026, 12, 28))["text"].endswith("; MetaMask eth-phishing-detect list is 31 days old")
       and "days old" not in dom173.check("claim-x.app", today=dt175.date(2026, 12, 27))["text"])
 check("a non-domain answers not-a-domain", dom173.check("not a domain!")["verdict"] == "not-a-domain")
 
@@ -11790,11 +11826,11 @@ try:
     t176 = " ".join(out176.output.split())
     check("text: each input with its verdict",
           out176.exit_code == 0 and "login.claim-x.app/x known phishing domain (MetaMask eth-phishing-detect" in t176
-          and "opensea.xyz looks like opensea.io" in t176 and "example-unknown.xyz not on the list" in t176, t176)
+          and "opensea.xyz looks like opensea.io" in t176 and "example-unknown.xyz not on the MetaMask" in t176, t176)
     j176 = json173.loads(Runner176().invoke(cli176.app, ["domain", "check", "claim-x.app", "--json"]).output)
     check("JSON carries the source, url, licence, download date and matched entry",
-          j176["source"] == "MetaMask eth-phishing-detect" and j176["licence"] == "DBAD-1.2"
-          and j176["url"].endswith("/src/config.json")
+          j176["sources"][0]["title"] == "MetaMask eth-phishing-detect" and j176["sources"][0]["licence"] == "DBAD-1.2"
+          and j176["sources"][0]["url"].endswith("/src/config.json") and j176["results"][0]["source"] == j176["sources"][0]["title"]
           and j176["results"][0]["verdict"] == "blocked" and j176["results"][0]["matched"] == "claim-x.app"
           and j176["results"][0]["downloaded"] == "2026-11-27", str(j176)[:300])
     many176 = Runner176().invoke(cli176.app, ["domain", "check"] + [f"d{i}.example" for i in range(1001)])
@@ -12136,7 +12172,7 @@ try:
           and "catalogue: held funds — https://example.gov/n" in st181, st181[:900])
     check("show: 1,002 rows print 1,000 and \"and 2 more\", with the name-link caveat and no risk claim",
           st181.count("linked by name") >= 1000 and "and 2 more" in st181
-          and "not checked against a post-mortem" in st181 and "adds no label and changes no risk score" in st181,
+          and "not checked against a post-mortem" in st181 and "they add no label and no risk" in st181,
           st181[-400:])
     sj181 = json179.loads(run181("show", "alpha-2024", "--json").output)
     check("show --json: 1,000 rows each with its link kind, the total and how many more",
@@ -12161,7 +12197,8 @@ section("182. labels why: the incident line for a cited address (catalogue and k
 from chainrecon.labels import audit as audit182
 CAT182 = [dict(copy179.deepcopy(GOOD179), id="alpha-2024", date="2024-05-02", name="Alpha [b]Bridge[/b]",
                names=["alpha bridge exploiter"],
-               addresses=[{"source": "https://example.gov/n", "role": "held funds", "eth": [X180]}])]
+               # labels: false keeps this law-enforcement block context only (add-incident-address-labels)
+               addresses=[{"source": "https://example.gov/n", "role": "held funds", "labels": False, "eth": [X180]}])]
 dir182 = Path179(tempfile.mkdtemp())
 (dir182 / "hacks.json").write_text(json179.dumps(CAT182))
 old182 = hacks179.PATH
@@ -12177,7 +12214,7 @@ try:
     check("a cited address with no label: the incident line names the incident, date, id and the citing source",
           c182.exit_code == 0 and "No label for this address" in tc182
           and "incident : Alpha [b]Bridge[/b], 2024-05-02 (alpha-2024) — cited in the catalogue: held funds, per "
-              "https://example.gov/n" in tc182 and "adds no label and no risk" in tc182, tc182[:500])
+              "https://example.gov/n" in tc182 and "labelled (law-enforcement" not in tc182 and "they add no label and no risk" in tc182, tc182[:500])
     n182 = " ".join(why182(A1).output.split())
     check("a name-linked address: the line names the dataset and upstream name (printed as text) with the caveat",
           'incident : Alpha [b]Bridge[/b], 2024-05-02 (alpha-2024) — linked by name from fx-hack182 '
@@ -12292,8 +12329,8 @@ try:
     pk185 = [r[1] for r in sorted(c185.execute("PRAGMA table_info(tornado_events)"), key=lambda r: r[5]) if r[5]]
     sql185 = dict(c185.execute("SELECT name, sql FROM sqlite_master WHERE name LIKE '%tornado%'").fetchall())
     ver185 = c185.execute("PRAGMA user_version").fetchone()[0]
-    check("a new store: events without note, keyed by (chain, tx, log_index), schema version 14",
-          "note" not in cols185 and pk185 == ["chain", "tx", "log_index"] and ver185 == 14, str((cols185, pk185, ver185)))
+    check("a new store: events without note, keyed by (chain, tx, log_index), schema version 14 or later",
+          "note" not in cols185 and pk185 == ["chain", "tx", "log_index"] and ver185 >= 14, str((cols185, pk185, ver185)))
     check("no separate index on the transaction; the recipient index covers withdrawals only; senders WITHOUT ROWID",
           "ix_tornado_tx" not in sql185 and "WHERE kind='withdrawal'" in (sql185.get("ix_tornado_recipient") or "")
           and "WITHOUT ROWID" in sql185["tornado_senders"], str(sorted(sql185)))
@@ -12388,8 +12425,8 @@ try:
     names186 = {n for (n,) in c186.execute("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'ix_tornado%'")}
     ver186 = c186.execute("PRAGMA user_version").fetchone()[0]
     c186.close()
-    check("a version-13 store opens as version 14 with the same events per kind, depositors and cursors",
-          ver186 == 14 and after186 == before186 and before186[0] == [("deposit", 5), ("withdrawal", 3)], str((ver186, after186)))
+    check("a version-13 store opens as version 14 or later with the same events per kind, depositors and cursors",
+          ver186 >= 14 and after186 == before186 and before186[0] == [("deposit", 5), ("withdrawal", 3)], str((ver186, after186)))
     check("no note column; the new indexes, no ix_tornado_tx",
           "note" not in cols186 and names186 == {"ix_tornado_events", "ix_tornado_recipient", "ix_tornado_sender"},
           str((cols186, names186)))
@@ -12413,265 +12450,9190 @@ try:
     empty186 = (c186.execute("PRAGMA user_version").fetchone()[0],
                 "note" in [r[1] for r in c186.execute("PRAGMA table_info(tornado_events)")])
     c186.close()
-    check("an empty version-13 store upgrades without the message", empty186 == (14, False) and out186c.getvalue() == "",
+    check("an empty version-13 store upgrades without the message", empty186[0] >= 14 and not empty186[1] and out186c.getvalue() == "",
           str((empty186, out186c.getvalue())))
 finally:
     store185._TORNADO_V14_COPY = real_copy186
     store185.DB_PATH = real185
 
+# ---------------------------------------------------------------- add-scamsniffer-domains
+section("187. ScamSniffer domains: a second list stored on its own; a refused download keeps only its own copy (add-scamsniffer-domains 1.1)")
+import json as json187
+import sqlite3 as sqlite187
+from chainrecon.labels import domains as dom187, bulk as bulk187
+
+
+def ss187(hosts=(), pad=100_000, junk=()):
+    """A domains.json shaped like ScamSniffer's: a JSON array of hosts, padded to pass the floor."""
+    return list(hosts) + [f"ssfill{i}.example" for i in range(pad)] + list(junk)
+
+
+def rows187(source, lst="block"):
+    c = sqlite187.connect(bulk187.DB_PATH)
+    try:
+        return {d for (d,) in c.execute("SELECT domain FROM phishing_domains WHERE source = ? AND list = ?",
+                                        (source, lst))}
+    finally:
+        c.close()
+
+
+def drop187():
+    c = sqlite187.connect(bulk187.DB_PATH)
+    c.execute("DROP TABLE IF EXISTS phishing_domains")
+    c.execute("DROP TABLE IF EXISTS phishing_sources")
+    c.commit()
+    c.close()
+    dom187._reset()
+
+
+drop187()
+p187 = dom187.parse_hosts(ss187(["Claim-Y.pages.dev", "airdrop-z.app"], junk=["pqwnsa.top:448", 7, ""]))
+check("a ScamSniffer array parses: hosts lower case, non-hosts (a port, a number, empty) skipped and counted",
+      {"claim-y.pages.dev", "airdrop-z.app"} <= p187["block"] and p187["skipped"] == 3 and not p187["allow"]
+      and not p187["fuzzy"], str(p187["skipped"]))
+for why187, bad187 in (("a JSON object", {"domains": []}), ("99,999 entries", ss187(pad=99_999)),
+                       ("mostly non-hosts", ss187(pad=0) + ["x y"] * 100_000 + ["ok.example"] * 5)):
+    try:
+        dom187.parse_hosts(bad187)
+        check(f"{why187} is refused", False)
+    except ValueError as e:
+        check(f"{why187} is refused", True, str(e))
+dom187.store(dom173.parse(cfg173(["claim-x.app"], allow=["opensea.io"], fuzzy=["opensea.io"])), "2026-11-26")
+n187 = dom187.store(p187, "2026-11-27", source=dom187.SS_SOURCE)
+check("stored as its own source with its count, licence and date; MetaMask's rows untouched",
+      n187 == 100_002 and dom187.stored(dom187.SS_SOURCE)["licence"] == "GPL-3.0"
+      and dom187.stored(dom187.SS_SOURCE)["imported_at"] == "2026-11-27"
+      and dom187.stored(dom187.SS_SOURCE)["title"] == "ScamSniffer"
+      and "claim-x.app" in rows187(dom187.SOURCE) and dom187.stored()["imported_at"] == "2026-11-26",
+      str(dom187.stored_all()))
+check("stored_all lists MetaMask first, then ScamSniffer", list(dom187.stored_all()) == list(dom187.ORDER))
+check("neither list is an address dataset", not ({dom187.SOURCE, dom187.SS_SOURCE} & set(bulk187.datasets())))
+
+answer187 = {}
+real_get187 = dom187.requests.get
+
+
+def get187(url, timeout=30, stream=False):
+    a = answer187.get(url)
+    if isinstance(a, Exception):
+        raise a
+    return a
+
+
+dom187.requests.get = get187
+try:
+    answer187[dom187.URL] = Resp174(json187.dumps(cfg173(["mm-new.example"])).encode())
+    answer187[dom187.SS_URL] = Resp174(b"", 404)
+    up187 = dom187.update_all()
+    check("update_all: MetaMask replaced, ScamSniffer's HTTP 404 keeps its previous copy and names it",
+          [u[0] for u in up187] == ["MetaMask eth-phishing-detect — phishing domains", "ScamSniffer — phishing domains"]
+          and up187[0][2] is None and "mm-new.example" in rows187(dom187.SOURCE)
+          and "404" in up187[1][2] and "kept the previous copy (100002 blocked domains" in up187[1][2]
+          and "claim-y.pages.dev" in rows187(dom187.SS_SOURCE), str(up187))
+    answer187[dom187.URL] = dom187.requests.ConnectionError("unreachable")
+    answer187[dom187.SS_URL] = Resp174(json187.dumps(ss187(["fresh-ss.example"])).encode())
+    up187 = dom187.update_all()
+    check("and the other way round: ScamSniffer replaced, MetaMask kept",
+          up187[1][1] == 100_001 and up187[1][2] is None and "GPL-3.0" in up187[1][3] and "7 days" in up187[1][3]
+          and "fresh-ss.example" in rows187(dom187.SS_SOURCE) and "claim-y.pages.dev" not in rows187(dom187.SS_SOURCE)
+          and "mm-new.example" in rows187(dom187.SOURCE) and "unreachable" in up187[0][2], str(up187))
+    answer187[dom187.SS_URL] = Resp174(json187.dumps(ss187(pad=500)).encode())
+    up187 = dom187.update(source=dom187.SS_SOURCE)
+    check("a truncated ScamSniffer list is refused as too short; its copy stays",
+          "refused: too short" in (up187[2] or "") and "fresh-ss.example" in rows187(dom187.SS_SOURCE), str(up187))
+    answer187[dom187.SS_URL] = Resp174(json187.dumps({"blacklist": []}).encode())
+    up187 = dom187.update(source=dom187.SS_SOURCE)
+    check("an object instead of an array is refused", "not a JSON array" in (up187[2] or ""), str(up187))
+    cli174.labels.update = lambda **k: []
+    answer187[dom187.URL] = Resp174(json187.dumps(cfg173(["claim-x.app"])).encode())
+    answer187[dom187.SS_URL] = Resp174(json187.dumps(ss187(["claim-x.app"])).encode())
+    out187 = " ".join(Runner174().invoke(cli174.app, ["update-labels"]).output.split())
+    check("update-labels prints one line per domain list",
+          "MetaMask eth-phishing-detect — phishing domains: 10001 blocked domains" in out187
+          and "ScamSniffer — phishing domains: 100001 blocked domains" in out187 and "lags by 7 days" in out187, out187)
+finally:
+    dom187.requests.get, cli174.labels.update = real_get187, real_update174
+
+section("188. Blocklists are looked up in the database, not held in memory; verdicts equal an in-memory reference (add-scamsniffer-domains 1.2)")
+drop187()
+dom187.store(dom173.parse(cfg173(["claim-x.app", "x.app", "deep.a.b.example", "sites.google.com/view/abc"],
+                                 allow=["safe.x.app", "opensea.io"], fuzzy=["opensea.io"], pad=10_000)), "2026-11-27")
+dom187.store(dom187.parse_hosts(ss187(["claim-x.app", "b.example", "airdrop-y.pages.dev"], pad=100_000)), "2026-11-27",
+             source=dom187.SS_SOURCE)
+l188 = dom187._load()
+check("the cache holds no blocklist set, only the small lists (blocklists through a connection of the thread)",
+      "block" not in l188 and len(l188["allow"]) == 2 and dom187._conn(l188) is not None
+      and l188["paths"][dom187.SOURCE] == {"sites.google.com/view/abc"}, str(sorted(l188)))
+ref188 = {s: rows187(s) for s in dom187.ORDER}
+
+
+def naive188(host):
+    """Per source, the most specific blocked parent, from plain sets."""
+    out = []
+    for s in dom187.ORDER:
+        hit = next((h for h in dom187._parents(host) if h in ref188[s]), "")
+        if hit:
+            out.append((s, hit))
+    return out
+
+
+probes188 = ["claim-x.app", "login.claim-x.app", "x.app", "a.x.app", "safe.x.app", "c.deep.a.b.example",
+             "a.b.example", "b.example", "airdrop-y.pages.dev", "pages.dev", "ssfill5.example", "w.ssfill99999.example",
+             "filler3.example", "example-unknown.xyz", "example"]
+same188 = all([(x["source"], x["matched"]) for x in dom187.check(h)["listed_by"]] == naive188(h)
+              or dom187.check(h)["verdict"] in ("allowlisted", "disputed") for h in probes188)
+check("listed_by equals a set lookup over every probe (host and parent matches)", same188,
+      str([(h, dom187.check(h)["listed_by"], naive188(h)) for h in probes188][:4]))
+check("a deeper parent match names the most specific entry per list",
+      [(x["source"], x["matched"]) for x in dom187.check("c.deep.a.b.example")["listed_by"]]
+      == [(dom187.SOURCE, "deep.a.b.example"), (dom187.SS_SOURCE, "b.example")])
+
+section("189. Matching across lists: both named, ScamSniffer only, disputed, look-alike letters, one list missing (add-scamsniffer-domains 1.3, 2.1)")
+today189 = dt175.date(2026, 11, 27)
+
+
+def v189(text):
+    r = dom187.check(text, today=today189)
+    return r["verdict"], r["matched"], r["text"]
+
+
+check("a host on both lists names both with their dates",
+      v189("claim-x.app") == ("blocked", "claim-x.app", "known phishing domain (MetaMask eth-phishing-detect, downloaded "
+                              "2026-11-27; ScamSniffer, downloaded 2026-11-27)"), str(v189("claim-x.app")))
+check("a ScamSniffer-only host names ScamSniffer only; the hosting platform itself is not listed",
+      v189("airdrop-y.pages.dev") == ("blocked", "airdrop-y.pages.dev", "known phishing domain (ScamSniffer, downloaded "
+                                      "2026-11-27)") and v189("pages.dev")[0] == "unlisted", str(v189("airdrop-y.pages.dev")))
+check("a parent match says which entry each list matched",
+      "MetaMask eth-phishing-detect, downloaded 2026-11-27, matched claim-x.app; ScamSniffer, downloaded 2026-11-27, "
+      "matched claim-x.app" in v189("login.claim-x.app")[2], v189("login.claim-x.app")[2])
+check("MetaMask's allowlist still wins over MetaMask's own blocklist", v189("safe.x.app")[0] == "allowlisted")
+dom187.store(dom187.parse_hosts(ss187(["claim-x.app", "b.example", "airdrop-y.pages.dev", "opensea.io", "a.safe.x.app"])),
+             "2026-11-27", source=dom187.SS_SOURCE)
+r189 = dom187.check("opensea.io", today=today189)
+check("allowlisted by MetaMask and listed by ScamSniffer is disputed, naming both",
+      r189["verdict"] == "disputed" and r189["allowlisted"] == "opensea.io"
+      and [x["source"] for x in r189["listed_by"]] == [dom187.SS_SOURCE]
+      and r189["text"] == "listed as phishing by ScamSniffer, downloaded 2026-11-27; allowlisted by MetaMask "
+                          "eth-phishing-detect — check the site yourself", str(r189))
+check("a ScamSniffer host under a MetaMask-allowlisted parent is disputed too",
+      v189("a.safe.x.app")[0] == "disputed" and v189("safe.x.app")[0] == "allowlisted")
+check("Cyrillic letters spelling a disputed site are a look-alike of it",
+      v189("оpensea.io")[:2] == ("lookalike", "opensea.io") and "look-alike letters" in v189("оpensea.io")[2])
+check("look-alikes still come from MetaMask's targets", v189("opensea.xyz")[:2] == ("lookalike", "opensea.io"))
+check("with both lists an unlisted domain says the lists and ScamSniffer's 7-day lag",
+      v189("example-unknown.xyz")[2] == "not on the lists (a site missing from them may still be phishing; "
+                                        "ScamSniffer's public list lags by 7 days)", v189("example-unknown.xyz")[2])
+check("each list's age is said when over 30 days",
+      dom187.check("claim-x.app", today=dt175.date(2026, 12, 28))["text"].endswith(
+          "; MetaMask eth-phishing-detect list is 31 days old; ScamSniffer list is 31 days old"))
+j189 = json173.loads(Runner176().invoke(cli176.app, ["domain", "check", "claim-x.app", "opensea.io", "--json"]).output)
+check("domain check --json lists both sources and, per result, the lists that matched",
+      [s["source"] for s in j189["sources"]] == list(dom187.ORDER) and j189["sources"][1]["licence"] == "GPL-3.0"
+      and [x["source"] for x in j189["results"][0]["listed_by"]] == list(dom187.ORDER)
+      and j189["results"][1]["verdict"] == "disputed" and j189["results"][1]["source"] == "ScamSniffer",
+      str(j189)[:400])
+t189 = " ".join(Runner176().invoke(cli176.app, ["domain", "check", "opensea.io"]).output.split())
+check("domain check text shows a disputed site", "opensea.io listed as phishing by ScamSniffer" in t189, t189)
+c189 = sqlite187.connect(bulk187.DB_PATH)
+c189.execute("DELETE FROM phishing_domains WHERE source = ?", (dom187.SOURCE,))
+c189.execute("DELETE FROM phishing_sources WHERE source = ?", (dom187.SOURCE,))
+c189.commit(); c189.close()
+dom187._reset()
+check("with only ScamSniffer stored, a blocked host names it and an unlisted one says MetaMask's list is missing",
+      v189("airdrop-y.pages.dev")[0] == "blocked" and v189("opensea.io")[0] == "blocked"
+      and "not on the ScamSniffer list" in v189("example-unknown.xyz")[2]
+      and "MetaMask eth-phishing-detect list not downloaded: run chainrecon update-labels" in v189("example-unknown.xyz")[2],
+      str((v189("opensea.io"), v189("example-unknown.xyz"))))
+
+section("190. Token names and case notes with two lists: ScamSniffer-only junk named, disputed never junk, case ranks disputed (add-scamsniffer-domains 2.2)")
+drop187()
+dom187.store(dom173.parse(cfg173(["usdtunlock.com"], allow=["opensea.io", "metamask.com", "safe-mm.dev"], fuzzy=["opensea.io"])),
+             "2026-11-27")
+dom187.store(dom187.parse_hosts(ss187(["xyz-airdrop.dev", "usdtunlock.com", "metamask.com", "claim-z.app", "safe-mm.dev"])),
+             "2026-11-27", source=dom187.SS_SOURCE)
+J190 = "0x" + "90" * 20
+check("a ScamSniffer-only domain with an unknown TLD hides the token, naming ScamSniffer",
+      spam177.verdict("eth", J190, "claim at xyz-airdrop.dev") ==
+      "link to a known phishing domain in its name (xyz-airdrop.dev, ScamSniffer)",
+      str(spam177.verdict("eth", J190, "claim at xyz-airdrop.dev")))
+check("link bait on both lists names both",
+      spam177.verdict("eth", J190, "USDT - usdtunlock.com") ==
+      "link in its name (usdtunlock.com) — known phishing domain (MetaMask eth-phishing-detect, ScamSniffer)",
+      str(spam177.verdict("eth", J190, "USDT - usdtunlock.com")))
+check("a disputed domain does not make a token junk by itself",
+      dom187.check("metamask.com")["verdict"] == "disputed" and spam177.verdict("eth", J190, "MM", "see safe-mm.dev") is None
+      and dom187.flagged_in("see safe-mm.dev", lookalikes=True) is None)
+case178.new("ss190")
+case178.note("ss190", "victim saw metamask.com, then example-unknown.xyz, then claim-z.app/airdrop and opensea.xyz")
+dd190 = dom187.case_domains(case178.load("ss190"))
+check("case domains: blocked, look-alike, disputed, unlisted; each with the lists that matched",
+      [(r["domain"], r["verdict"]) for r in dd190["domains"]] ==
+      [("claim-z.app/airdrop", "blocked"), ("opensea.xyz", "lookalike"), ("metamask.com", "disputed"),
+       ("example-unknown.xyz", "unlisted")]
+      and [x["source"] for x in dd190["domains"][0]["listed_by"]] == [dom187.SS_SOURCE]
+      and [s["title"] for s in dd190["sources"]] == ["MetaMask eth-phishing-detect", "ScamSniffer"], str(dd190)[:500])
+show190 = " ".join(Runner178().invoke(cli178.app, ["case", "show", "ss190"]).output.split())
+check("case show names ScamSniffer and the dispute", "(ScamSniffer, downloaded" in show190
+      and "listed as phishing by" in show190 and "allowlisted by" in show190, show190[-700:])
+fd190 = casefile178.collect("ss190")
+html190 = casefile178.render_html(fd190, json173.dumps(fd190), "0" * 64, "ss190-case.json")
+sect190 = html190.split("<h2>Domains in notes</h2>", 1)[-1].split("<h2>", 1)[0]
+check("the case file names both lists with licences and the 7-day lag, and links no domain",
+      "ScamSniffer (downloaded 2026-11-27, licence GPL-3.0)" in sect190 and "DBAD-1.2" in sect190
+      and "lags by 7 days" in sect190 and "<a " not in sect190, sect190[:500])
+check("the case JSON carries listed_by and both sources",
+      fd190["domains"]["domains"][2]["listed_by"][0]["title"] == "ScamSniffer" and len(fd190["domains"]["sources"]) == 2)
+check("the PDF case file renders", casefile178.render_pdf(fd190)[:4] == b"%PDF")
+drop187()
+
+# ---------------------------------------------------------------- keep-token-names
+section("191. Token names: table token_meta; upgrade to version 15 makes stored token histories stale and read from the top, deleting nothing (keep-token-names 1.1)")
+from chainrecon import store as store191
+import sqlite3 as sqlite191
+real191 = store191.DB_PATH
+dir191 = Path(tempfile.mkdtemp())
+try:
+    store191.DB_PATH = dir191 / "new.sqlite"
+    c191 = store191._conn()
+    sql191 = (c191.execute("SELECT sql FROM sqlite_master WHERE name='token_meta'").fetchone() or [""])[0]
+    pk191 = [r[1] for r in sorted(c191.execute("PRAGMA table_info(token_meta)"), key=lambda r: r[5]) if r[5]]
+    ver191 = c191.execute("PRAGMA user_version").fetchone()[0]
+    c191.close()
+    check("a new store has token_meta keyed by (chain, contract), WITHOUT ROWID, at version 15 or later",
+          pk191 == ["chain", "contract"] and "WITHOUT ROWID" in sql191 and ver191 >= 15, str((pk191, ver191)))
+    # a version-14 store with token rows and fetch records (native and token)
+    store191.DB_PATH = dir191 / "v14.sqlite"
+    c191 = store191._conn()
+    c191.execute("DROP TABLE token_meta")
+    c191.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,contract,ts) VALUES (?,?,?,?,?,?,?,?,?)",
+                     [(f"id{i}", "eth", f"0x{i:064x}", "0xa", "0xb", 1.0, "USDT" if i else "ETH",
+                       ("0x" + "c1" * 20) if i else "", 1_700_000_000 + i) for i in range(4)])
+    c191.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete,newest_block,oldest_block,newest_ts) "
+                     "VALUES (?,?,?,?,?,?,?,?,?)",
+                     [("eth", "0xa", "", 1_800_000_000, 1, 1, 500, 100, None),
+                      ("eth", "0xa", "*", 1_800_000_000, 3, 1, 500, 100, None),
+                      ("tron", "TA", "*", 1_800_000_000, 2, 0, None, None, 1_700_000_000_000)])
+    c191.execute("PRAGMA user_version=14")
+    c191.commit(); c191.close()
+    c191 = store191._conn()
+    ver191b = c191.execute("PRAGMA user_version").fetchone()[0]
+    rows191 = c191.execute("SELECT COUNT(*) FROM transfers").fetchone()[0]
+    rec191 = c191.execute("SELECT chain, asset, fetched_at, newest_block, newest_ts, oldest_block, rows "
+                          "FROM fetched ORDER BY chain, asset").fetchall()
+    has191 = c191.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='token_meta'").fetchone()[0]
+    c191.close()
+    check("the version-14 store opens as version 15 or later with token_meta and every transfer kept",
+          ver191b >= 15 and rows191 == 4 and has191 == 1, str((ver191b, rows191, has191)))
+    check("token fetch records are stale and read from the top; the native record is untouched",
+          rec191 == [("eth", "", 1_800_000_000, 500, None, 100, 1), ("eth", "*", 0, None, None, 100, 3),
+                     ("tron", "*", 0, None, None, None, 2)], str(rec191))
+    check("a stale upgraded record is not fresh, but its rows are still there for --offline",
+          not store191.is_fresh("eth", "0xa", "*") and len(store191.load("eth", "0xa", "*")) == 3
+          and store191.history("eth", "0xa", "*")["newest_block"] is None)
+    store191._conn().close()
+    check("the next open changes nothing", store191.history("eth", "0xa", "")["fetched_at"] == 1_800_000_000)
+finally:
+    store191.DB_PATH = real191
+
+section("192. Token names are written per contract by store.save: latest non-empty name wins, an empty one never erases, only a flagging source sets the flag, names cut at 1,000 (keep-token-names 1.2)")
+real192 = store191.DB_PATH
+try:
+    store191.DB_PATH = dir191 / "meta.sqlite"
+    K192, T192, J192 = "0x" + "c2" * 20, "0x" + "c3" * 20, "EQJettonMaster192"
+    def row192(i, con, sym, **kw):
+        return {"from": "0xa", "to": "0xb", "value": 1.0 + i, "timestamp": 1_700_000_000 + i,
+                "hash": f"0x{i:064x}", "symbol": sym, "contract": con, **kw}
+    store191.save("eth", "0xb", [row192(1, K192, "USDT", name="Visit usdtunlock.com to claim"),
+                                 row192(2, K192, "USDT", name="Visit usdtunlock.com to claim"),
+                                 row192(3, T192, "AAA", name=""),
+                                 row192(4, "", "ETH")], "*")
+    store191.save("ton", "UQb", [row192(5, J192, "TON", name="Toncoin", flagged=True)], "*")
+    def meta192():
+        c = sqlite191.connect(store191.DB_PATH)
+        try:
+            return {(ch, con): (n, f) for ch, con, n, f in
+                    c.execute("SELECT chain, contract, name, flagged FROM token_meta ORDER BY chain, contract")}
+        finally:
+            c.close()
+    m192 = meta192()
+    check("one row per contract with a name or a flag; no row for a nameless contract or a native coin",
+          m192 == {("eth", K192): ("Visit usdtunlock.com to claim", None), ("ton", J192.lower()): ("Toncoin", 1)}, str(m192))
+    store191.save("eth", "0xc", [row192(6, K192.upper().replace("0X", "0x"), "USDT", name="")], "*")
+    check("an empty name from a later read does not erase the stored one (contract matched lower-case)",
+          meta192()[("eth", K192)][0] == "Visit usdtunlock.com to claim", str(meta192()))
+    store191.save("eth", "0xc", [row192(7, K192, "USDT", name="USDT claim at usdt-gift.dev")], "*")
+    check("a later non-empty name replaces it", meta192()[("eth", K192)][0] == "USDT claim at usdt-gift.dev")
+    store191.save("ton", "UQc", [row192(8, J192, "TON", name="Toncoin")], "*")
+    check("a read without a flag keeps the stored TON flag", meta192()[("ton", J192.lower())][1] == 1)
+    store191.save("ton", "UQc", [row192(9, J192, "TON", name="Toncoin", flagged=False)], "*")
+    check("a TON read that says 'not flagged' clears it", meta192()[("ton", J192.lower())][1] == 0)
+    store191.save("eth", "0xd", [row192(10, T192, "AAA", name="x" * 5000)], "*")
+    check("a 5,000-character name is stored as 1,000", len(meta192()[("eth", T192)][0]) == 1000)
+finally:
+    store191.DB_PATH = real192
+
+section("193. Stored reads return token names and scam flags: every load form, native rows without, one read names other addresses' rows (keep-token-names 1.3)")
+real193 = store191.DB_PATH
+try:
+    store191.DB_PATH = dir191 / "meta.sqlite"          # the store section 192 wrote
+    all193 = store191.load("eth", "0xb", "*")
+    one193 = store191.load("eth", "0xb", K192.upper().replace("0X", "0x"))
+    check("an all-token read carries the stored name per contract, whatever case the row's contract has",
+          {(r["contract"].lower(), r.get("name")) for r in all193} ==
+          {(K192, "USDT claim at usdt-gift.dev"), (T192, "x" * 1000)} and len(all193) == 6,
+          str([(r["contract"], r.get("name", "")[:30]) for r in all193]))
+    check("a one-contract read carries it too, whatever the case of the contract asked for",
+          len(one193) == 4 and all(r["name"] == "USDT claim at usdt-gift.dev" for r in one193), str(one193)[:300])
+    nat193 = store191.load("eth", "0xb", "", native_symbol="ETH")
+    check("a native row carries neither a name nor a flag",
+          len(nat193) == 1 and "name" not in nat193[0] and "flagged" not in nat193[0], str(nat193))
+    store191.save("eth", "0xf", [dict(row192(12, K192, "USDT", name=""), **{"from": "0xe", "to": "0xf"})], "*")
+    check("a nameless row stored for another address reads back with the name another read gave the contract",
+          store191.load("eth", "0xf", "*")[0].get("name") == "USDT claim at usdt-gift.dev",
+          str(store191.load("eth", "0xf", "*")))
+    ton193 = store191.load("ton", "0xb", "*")
+    check("a cleared TON flag reads back as no flag; a set one as flagged=True",
+          "flagged" not in ton193[0] and ton193[0]["name"] == "Toncoin", str(ton193))
+    store191.save("ton", "UQd", [row192(11, J192, "TON", name="Toncoin", flagged=True)], "*")
+    check("a flagged jetton reads back flagged, also on the other address holding it",
+          store191.load("ton", "0xb", "*")[0].get("flagged") is True)
+    c193 = sqlite191.connect(store191.DB_PATH)
+    plan193 = " ".join(r[-1] for r in c193.execute(
+        "EXPLAIN QUERY PLAN SELECT m.name FROM transfers t LEFT JOIN token_meta m ON m.chain=t.chain "
+        "AND m.contract=lower(t.contract) WHERE t.chain=? AND t.to_addr=?", ("eth", "0xb")))
+    c193.close()
+    check("the join looks names up by token_meta's primary key", "SEARCH m USING PRIMARY KEY" in plan193, plan193)
+finally:
+    store191.DB_PATH = real193
+
+section("194. One junk verdict per token on every read path: network, store within 24 hours, --offline, the stored part of an extended read; step trace, drain, paging counter, TON flag (keep-token-names 2.1)")
+from chainrecon import steptrace as steptrace194, drain as drain194, spam as spammod194
+real194 = store.DB_PATH
+saved194 = (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+            chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr194-")) / "transfers.sqlite"
+SEED194 = "0x" + "e9" * 20
+LINK194, WORD194 = "0x" + "b1" * 20, "0x" + "b2" * 20
+HIST194 = [tok83(i, "0x" + "d1" * 20, SEED194, 500, 100 + i) for i in range(3)]                       # real USDT
+HIST194 += [tok83(10 + i, "0x" + "d2" * 20, SEED194, 1000, 200 + i, contract=LINK194, symbol="GIFT",
+                  name="Visit usdtunlock.com to claim", dec=18) for i in range(3)]
+HIST194 += [tok83(20 + i, "0x" + "d3" * 20, SEED194, 1000, 300 + i, contract=WORD194, symbol="RWD",
+                  name="Reward voucher", dec=18) for i in range(3)]
+def spam194():
+    return {h["contract"]: h["spam"] for h in chains.token_holdings(SEED194, "eth")}
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 5
+    chains._READS.clear()
+    prices73.native_price = lambda chain: None
+    es73.get_txs, es73.get_internal_txs = server75([], []), no_internal73
+    es73.get_token_txs = server83(HIST194, [])
+    net194 = spam194()
+    check("from the network: the link-bait and bait-word tokens are junk, USDT is not",
+          (net194.get(LINK194) or "").startswith("link in its name (usdtunlock.com)")
+          and net194.get(WORD194) == "bait word in its name (Reward)" and net194.get(USDT83) is None, str(net194))
+    es73.get_token_txs = es73.get_txs = es73.get_internal_txs = dead75
+    check("from the store within 24 hours: the same verdicts, no request", spam194() == net194, str(spam194()))
+    chains.OFFLINE = True
+    age75(2 * 86400)
+    check("--offline on an aged record: the same verdicts, no request", spam194() == net194, str(spam194()))
+    stored194 = store.load("eth", SEED194, "*")
+    chains.OFFLINE = False
+    NEW194 = [tok83(40, "0x" + "d1" * 20, SEED194, 7, 900)]
+    calls194 = []
+    es73.get_token_txs = server83(HIST194 + NEW194, calls194)
+    es73.get_txs, es73.get_internal_txs = server75([], []), no_internal73
+    ext194 = spam194()
+    check("an extended read (only blocks from the stored newest on): stored junk keeps its verdict",
+          calls194 and calls194[0]["startblock"] == 302 and ext194 == net194, str((calls194[:1], ext194)))
+    rows194 = [dict(r, direction="in", counterparty=r["from"]) for r in stored194]
+    steptrace194.classify(rows194, "eth")
+    check("step trace: stored rows of both junk tokens are fake_token, USDT rows are not",
+          {(r["contract"], r["noise"]) for r in rows194} ==
+          {(LINK194, "fake_token"), (WORD194, "fake_token"), (USDT83, None)}, str({(r["contract"], r["noise"]) for r in rows194}))
+    chains.OFFLINE = True
+    dr194 = drain194._history(SEED194, "eth", 1000)
+    chains.OFFLINE = False
+    check("drain: stored junk rows are left out, USDT rows kept",
+          {r.get("contract") for r in dr194} == {USDT83}, str({r.get("contract") for r in dr194}))
+    counts194 = chains._token_counter(SEED194, "eth")
+    check("paging counter: stored junk rows do not count toward --limit, USDT rows do",
+          [counts194(r) for r in stored194 if r["contract"] != USDT83] == [False] * 6
+          and all(counts194(r) for r in stored194 if r["contract"] == USDT83))
+    store.save("tron", "TVictim194", [{"from": "TSpam194", "to": "TVictim194", "value": 5.0, "timestamp": 1_700_000_000,
+                                      "hash": "h194", "symbol": "USDT", "contract": "tbait194",
+                                      "name": "USDT airdrop claim"}], "*")
+    tr194 = store.load("tron", "TVictim194", "*")[0]
+    check("TRC-20: a stored row keeps its name and is junk by it",
+          spammod194.verdict("tron", tr194["contract"], tr194["symbol"], tr194.get("name", ""),
+                                       bool(tr194.get("flagged"))) == "bait word in its name (airdrop)", str(tr194))
+    store.save("ton", "UQVictim194", [{"from": "UQSpam194", "to": "UQVictim194", "value": 1.0, "timestamp": 1_700_000_000,
+                                       "hash": "t194", "symbol": "JET", "contract": "EQScam194", "name": "Jetton",
+                                       "flagged": True}], "*")
+    ton194 = store.load("ton", "UQVictim194", "*")[0]
+    check("TON: a jetton the indexer flagged is junk when read from the store",
+          spammod194.verdict("ton", ton194["contract"], ton194["symbol"], ton194.get("name", ""), bool(ton194.get("flagged")))
+          == "flagged as scam by the indexer", str(ton194))
+finally:
+    store.DB_PATH = real194
+    (es73.get_token_txs, es73.get_txs, es73.get_internal_txs, chains.USE_STORE, chains.OFFLINE,
+     chains.FORCE_FRESH, chains.HISTORY_PAGES, prices73.native_price, reads194) = saved194
+    chains._READS.clear(); chains._READS.update(reads194)
+
+section("195. A stored token name stays untrusted text: `tokens --all` from the store prints the symbol literally, names the matched domain, shows no markup of the name (keep-token-names 2.2)")
+real195 = store.DB_PATH
+saved195 = (chains.USE_STORE, chains.OFFLINE, dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr195-")) / "transfers.sqlite"
+SEED195, BAIT195 = "0x" + "e8" * 20, "0x" + "b8" * 20
+try:
+    chains.USE_STORE, chains.OFFLINE = True, True
+    chains._READS.clear()
+    store.save("eth", SEED195, [{"from": "0x" + "d8" * 20, "to": SEED195, "value": 1000.0, "timestamp": 1_700_000_000,
+                                 "hash": "0x" + "95" * 32, "symbol": "[b]GIFT", "contract": BAIT195,
+                                 "name": "<img src=x onerror=alert(1)> [red]claim[/red] at evil-bait.com"}], "*")
+    hidden195 = " ".join(Runner178().invoke(cli178.app, ["tokens", SEED195, "--chain", "eth"],
+                                            env={"COLUMNS": "200"}).output.split())
+    all195 = " ".join(Runner178().invoke(cli178.app, ["tokens", SEED195, "--chain", "eth", "--all"],
+                                         env={"COLUMNS": "200"}).output.split())
+    check("without --all the stored junk token is hidden", "1 spam or counterfeit token(s) hidden" in hidden195, hidden195[-300:])
+    check("--all: the symbol is printed literally, the reason names the domain, no markup of the name appears",
+          "[b]GIFT" in all195 and "link in its name (evil-bait.com)" in all195
+          and "<img" not in all195 and "[red]" not in all195 and "onerror" not in all195, all195[-400:])
+finally:
+    store.DB_PATH = real195
+    chains.USE_STORE, chains.OFFLINE, reads195 = saved195
+    chains._READS.clear(); chains._READS.update(reads195)
+
+# ---------------------------------------------------------------- prices
+section("196. Prices go through the HTTP cache: one entry per coin, --fresh, errors not cached, no request offline, a reason for each unknown price; tokens from DefiLlama (fix-offline-prices 1.1-1.3, 2.4)")
+import time as time196
+import requests as requests196
+from chainrecon import prices as prices196, chains as chains196
+from chainrecon.fetchers import http as http196
+
+
+class Resp196:
+    def __init__(self, status=200, body=None, headers=None):
+        self.status_code, self._body, self.headers = status, body, headers or {}
+
+    def json(self):
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests196.HTTPError(f"{self.status_code}", response=self)
+
+
+CALLS196 = []
+
+
+def stub196(answer):
+    def get(url, params=None, timeout=None, headers=None):
+        CALLS196.append((url, dict(params or {})))
+        r = answer(url, params or {})
+        if isinstance(r, Exception):
+            raise r
+        return r
+    return get
+
+
+def llama196(prices_by_contract):
+    """DefiLlama's answer shape: coins it knows, keyed '{chain}:{contract}'; others left out."""
+    return Resp196(200, {"coins": {f"ethereum:{c}": {"price": v, "symbol": "X", "confidence": 0.99}
+                                   for c, v in prices_by_contract.items()}})
+
+
+def coins196(url):
+    """The contracts in a DefiLlama request URL."""
+    return [c.split(":", 1)[1] for c in url.rsplit("/", 1)[1].split(",")]
+
+
+def fresh_process196():
+    prices196._cache.clear()
+    prices196.reset_status()
+
+
+saved196 = (requests196.get, time196.sleep, dict(http196.MIN_INTERVAL), http196.FRESH,
+            chains196.OFFLINE, chains196.FORCE_FRESH)
+T196 = ["0x" + f"{i:02x}" * 20 for i in range(0x60, 0x66)]
+try:
+    http196.MIN_INTERVAL["api.coingecko.com"] = http196.MIN_INTERVAL["coins.llama.fi"] = 0
+    time196.sleep = lambda s: None
+    chains196.OFFLINE = chains196.FORCE_FRESH = False
+    http196.FRESH = False
+    fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(200, {"litecoin": {"usd": 80.5}}))
+    first = prices196.native_price("ltc")
+    fresh_process196()                      # a new process: the in-memory cache is gone
+    second = prices196.native_price("ltc")
+    check("a native price is cached in cache.sqlite: a new process asks no second time",
+          first == 80.5 and second == 80.5 and len(CALLS196) == 1, CALLS196)
+    check("the request goes to api.coingecko.com and carries only the coin id",
+          CALLS196[0][0] == "https://api.coingecko.com/api/v3/simple/price"
+          and CALLS196[0][1] == {"ids": "litecoin", "vs_currencies": "usd"}, CALLS196)
+    chains196.FORCE_FRESH = True
+    fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(200, {"litecoin": {"usd": 81.0}}))
+    check("--fresh asks again and stores the new price",
+          prices196.native_price("ltc") == 81.0 and len(CALLS196) == 2, CALLS196)
+    chains196.FORCE_FRESH = False
+    fresh_process196()
+    check("... and the stored price is the new one", prices196.native_price("ltc") == 81.0 and len(CALLS196) == 2)
+
+    CALLS196.clear(); fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(502, {"error": "bad gateway"}))
+    bad = prices196.token_price(T196[0], "eth", "AAA")
+    check("a token price is asked from DefiLlama as ethereum:{contract}, nothing else in the request",
+          CALLS196[0] == (f"https://coins.llama.fi/prices/current/ethereum:{T196[0]}", {}), CALLS196)
+    check("an HTTP 502 gives an unknown price with a reason naming DefiLlama and the status, not the URL",
+          bad is None and prices196.token_reason("eth", T196[0]) == ("failed", "price lookup failed (DefiLlama HTTP 502)"),
+          prices196.token_reason("eth", T196[0]))
+    check("... and no second request in the same command", prices196.token_price(T196[1], "eth", "BBB") is None
+          and len(CALLS196) == 1 and prices196.token_reason("eth", T196[1])[0] == "failed", CALLS196)
+    fresh_process196()
+    requests196.get = stub196(lambda u, p: llama196({T196[0]: 2.5}))
+    check("the failed answer was not cached: the next command asks again",
+          prices196.token_price(T196[0], "eth", "AAA") == 2.5, CALLS196[-1:])
+    CALLS196.clear(); fresh_process196()
+    requests196.get = stub196(lambda u, p: llama196({}))
+    check("an answer without a price is cached as no price, with its reason",
+          prices196.token_price(T196[2], "eth", "CCC") is None
+          and prices196.token_reason("eth", T196[2]) == ("no_price", "DefiLlama has no price"))
+    fresh_process196()
+    check("... and not asked again within the hour", prices196.token_price(T196[2], "eth", "CCC") is None
+          and len(CALLS196) == 1 and prices196.token_reason("eth", T196[2])[0] == "no_price", CALLS196)
+    CALLS196.clear(); fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(429, {}, {"Retry-After": "1"}))
+    prices196.native_price("doge")
+    check("a rate limit after the retries is said as such",
+          prices196.native_reason("doge") == ("failed", "price lookup failed (CoinGecko rate limit)")
+          and prices196.price_note("doge") == "USD not shown: price lookup failed (CoinGecko rate limit)",
+          prices196.native_reason("doge"))
+    fresh_process196()
+    requests196.get = stub196(lambda u, p: requests196.ConnectionError("no route"))
+    prices196.native_price("doge")
+    check("no connection is said as CoinGecko unreachable",
+          prices196.native_reason("doge") == ("failed", "price lookup failed (CoinGecko unreachable)"))
+
+    # offline: a request would fail the test
+    CALLS196.clear(); fresh_process196()
+    requests196.get = stub196(lambda u, p: Resp196(200, {}))
+    old = int(time196.time()) - 3 * 86400
+    http196.cache_put(prices196._token_key("eth", T196[3]), {"usd": 7.0})
+    conn = http196._db(); conn.execute("UPDATE cache SET ts=? WHERE key=?", (old, prices196._token_key("eth", T196[3])))
+    conn.commit(); conn.close()
+    chains196.OFFLINE = True
+    got = prices196.token_prices([{"contract": T196[3], "symbol": "DDD"}, {"contract": T196[4], "symbol": "EEE"}], "eth")
+    check("offline: a three-day-old cached price is used, an uncached one is unknown, and nothing is requested",
+          got == {T196[3]: 7.0, T196[4]: None} and CALLS196 == [], (got, CALLS196))
+    check("... the unknown one says it was not fetched offline, the oldest cached time is kept",
+          prices196.token_reason("eth", T196[4]) == ("offline", "not fetched, working offline")
+          and prices196.oldest_cached() == old)
+    prices196.native_price("sol")
+    check("offline: an uncached native price makes no request and gives the offline note",
+          CALLS196 == [] and prices196.price_note("sol") == "USD not shown: prices not fetched (working offline)")
+    chains196.FORCE_FRESH = http196.FRESH = True
+    fresh_process196()
+    check("--offline with --fresh still requests nothing and reads the cache",
+          prices196.token_price(T196[3], "eth", "DDD") == 7.0 and prices196.native_price("sol") is None
+          and CALLS196 == [], CALLS196)
+    check("a real stablecoin is $1 offline too, a fake one is not",
+          prices196.token_price(assets.resolve_asset("usdt", "eth")["contract"], "eth", "USDT") == 1.0
+          and prices196.token_price(T196[5], "eth", "USDT") is None and CALLS196 == [])
+finally:
+    (requests196.get, time196.sleep, mi196, http196.FRESH, chains196.OFFLINE, chains196.FORCE_FRESH) = saved196
+    http196.MIN_INTERVAL.clear(); http196.MIN_INTERVAL.update(mi196)
+    fresh_process196()
+
+section("197. Token prices in batches of 100, capped at 2,000, refused batches split, no request after a rate limit; the tokens table says why a price is missing (fix-offline-prices 2.1-2.2)")
+from rich.console import Console as Console197
+import io as io197
+from chainrecon import render as render197
+
+
+def tok197(n, start=0):
+    return ["0x" + f"{i:040x}" for i in range(0xa1970000 + start, 0xa1970000 + start + n)]
+
+
+def priced197(u, p):
+    return llama196({c: 1.5 for c in coins196(u)})
+
+
+def table197(held, chain="eth"):
+    c = Console197(record=True, width=200, file=io197.StringIO())
+    c.print(render197.holdings_table("0x" + "a1" * 20, chain, held))
+    return " ".join(c.export_text().split())
+
+
+saved197 = (requests196.get, time196.sleep, dict(http196.MIN_INTERVAL), http196.FRESH,
+            chains196.OFFLINE, chains196.FORCE_FRESH, prices196.TOKEN_PRICE_CAP)
+try:
+    http196.MIN_INTERVAL["api.coingecko.com"] = http196.MIN_INTERVAL["coins.llama.fi"] = 0
+    time196.sleep = lambda s: None
+    chains196.OFFLINE = chains196.FORCE_FRESH = http196.FRESH = False
+    CALLS196.clear(); fresh_process196()
+    requests196.get = stub196(priced197)
+    a197 = tok197(250)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in a197], "eth")
+    check("250 uncached tokens: 3 requests of at most 100 contracts, all priced",
+          len(CALLS196) == 3 and max(len(coins196(u)) for u, _ in CALLS196) == 100
+          and all(got[c] == 1.5 for c in a197), len(CALLS196))
+    CALLS196.clear(); fresh_process196()
+    b197 = a197[:150] + tok197(100, 1000)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in b197], "eth")
+    check("150 cached and 100 new: one request, for the new ones only",
+          len(CALLS196) == 1 and len(coins196(CALLS196[0][0])) == 100
+          and a197[0] not in CALLS196[0][0], len(CALLS196))
+    CALLS196.clear(); fresh_process196()
+
+    def picky197(u, p):
+        n = len(coins196(u))
+        return Resp196(400, {"message": "too many"}) if n > 10 else priced197(u, p)
+    requests196.get = stub196(picky197)
+    c197 = tok197(40, 2000)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in c197], "eth")
+    check("a batch refused above 10 contracts is split until it is accepted, every token priced",
+          all(got[c] == 1.5 for c in c197), sum(1 for v in got.values() if v is None))
+    CALLS196.clear(); fresh_process196()
+
+    CALLS196.clear(); fresh_process196()
+    WTRX197 = "TNUC9Qb1rRpS5CbWLmNMxXBjyFoydXjWFR"
+    requests196.get = stub196(lambda u, p: Resp196(200, {"coins": {"tron:" + WTRX197.lower(): {"price": 0.3}}}))
+    got = prices196.token_price(WTRX197, "tron", "WTRX")
+    check("a Tron token is sent as stored (base58 is case-sensitive) and its answer matched whatever the case",
+          got == 0.3 and CALLS196[-1][0].endswith("/tron:" + WTRX197), CALLS196[-1:])
+    CALLS196.clear(); fresh_process196()
+    got = prices196.token_price("0x" + "77" * 20, "doge", "X")
+    check("a chain DefiLlama is not asked for gets no token price and no request",
+          got is None and CALLS196 == [] and prices196.token_reason("doge", "0x" + "77" * 20)[0] == "no_price")
+    CALLS196.clear(); fresh_process196()
+    prices196.TOKEN_PRICE_CAP = 20
+    requests196.get = stub196(priced197)
+    d197 = tok197(25, 3000)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in d197], "eth")
+    check("over the cap: the first ones are priced, the last 5 are not and are not asked",
+          [got[c] for c in d197[20:]] == [None] * 5 and all(got[c] == 1.5 for c in d197[:20])
+          and all(c not in CALLS196[0][0] for c in d197[20:])
+          and prices196.token_reason("eth", d197[-1]) == ("over_cap", "over the 20-token cap"))
+    prices196.TOKEN_PRICE_CAP = saved197[-1]
+    CALLS196.clear(); fresh_process196()
+    seq197 = iter([priced197, lambda u, p: Resp196(429, {}), lambda u, p: Resp196(429, {}),
+                   lambda u, p: Resp196(429, {}), lambda u, p: Resp196(429, {})])
+    requests196.get = stub196(lambda u, p: next(seq197)(u, p))
+    e197 = tok197(300, 4000)
+    got = prices196.token_prices([{"contract": c, "symbol": "X"} for c in e197], "eth")
+    check("a rate limit on the second batch: no request for the third, those tokens said to have failed",
+          len(CALLS196) == 1 + 4 and all(got[c] == 1.5 for c in e197[:100])
+          and all(got[c] is None for c in e197[100:])
+          and prices196.token_reason("eth", e197[-1]) == ("failed", "price lookup failed (DefiLlama rate limit)"),
+          len(CALLS196))
+
+    # the table, offline with nothing cached
+    CALLS196.clear(); fresh_process196()
+    chains196.OFFLINE = True
+    f197 = tok197(3, 5000)
+    held197 = [{"symbol": f"T{i}", "name": "", "contract": c, "net": 10.0, "txs": 1, "spam": None}
+               for i, c in enumerate(f197)]
+    held197.append({"symbol": "USDT", "name": "", "contract": assets.resolve_asset("usdt", "eth")["contract"],
+                    "net": 4.0, "txs": 1, "spam": None})
+    out = table197(held197)
+    check("offline, nothing cached: no request, three tokens '—', the reason and the priced-only total said",
+          CALLS196 == [] and "3 token(s) without a price: not fetched, working offline" in out
+          and "Total (priced tokens)" in out and "$4.00" in out and "prices from local cache" not in out, out[-400:])
+    fresh_process196()
+    http196.cache_put(prices196._token_key("eth", f197[0]), {"usd": 2.0})
+    conn = http196._db()
+    conn.execute("UPDATE cache SET ts=? WHERE key=?", (1_795_000_000, prices196._token_key("eth", f197[0])))
+    conn.commit(); conn.close()
+    out = table197(held197)
+    check("offline with one cached price: it is used, the cache date is given, the others still said",
+          CALLS196 == [] and "$20.00" in out and "2 token(s) without a price: not fetched, working offline" in out
+          and "prices from local cache, oldest 2026-11-18 " in out, out[-400:])
+    chains196.OFFLINE = False
+    fresh_process196()
+    http196.cache_put(prices196._token_key("eth", f197[0]), {"usd": 2.0})     # within the hour now
+    requests196.get = stub196(lambda u, p: llama196({f197[1]: 3.0}))
+    out = table197(held197)
+    check("online, mixed: one priced from the cache, one from DefiLlama, one DefiLlama has no price",
+          "$20.00" in out and "$30.00" in out and "1 token(s) without a price: DefiLlama has no price" in out
+          and "Total (priced tokens)" in out and "$54.00" in out, out[-400:])
+    fresh_process196()
+    out = table197(held197[:2])
+    check("every token priced: the total is plain 'Total'", "Total (priced tokens)" not in out and "Total" in out
+          and "without a price" not in out, out[-300:])
+finally:
+    (requests196.get, time196.sleep, mi197, http196.FRESH, chains196.OFFLINE, chains196.FORCE_FRESH,
+     prices196.TOKEN_PRICE_CAP) = saved197
+    http196.MIN_INTERVAL.clear(); http196.MIN_INTERVAL.update(mi197)
+    fresh_process196()
+
+section("198. Offline: report, trace, profile and /api/profile send no price request and say USD is not shown because prices were not fetched (fix-offline-prices 2.3)")
+import json as json198
+from pathlib import Path as Path198
+
+
+def no_net198(url, params=None, timeout=None, headers=None):
+    CALLS196.append((url, dict(params or {})))
+    raise requests196.ConnectionError("selftest: no network")
+
+
+saved198 = (requests196.get, chains196.OFFLINE, chains196.transfers, chains196.balance, prices196.native_price)
+NOTE198 = "USD not shown: prices not fetched (working offline)"
+try:
+    requests196.get = no_net198
+    chains196.OFFLINE = True
+    chains196.transfers = report_history
+    chains196.balance = lambda a, c="eth", **kw: 1.5
+    prices196.native_price = real_price
+    conn = http196._db(); conn.execute("DELETE FROM cache WHERE key LIKE 'price:%'"); conn.commit(); conn.close()
+    CALLS196.clear(); fresh_process196()
+    paths198 = report.generate(SUBJ, "btc", 3, 3, Path198(tempfile.mkdtemp(prefix="cr198-")))
+    page198 = paths198["html"].read_text(encoding="utf-8")
+    md198 = paths198["md"].read_text(encoding="utf-8")
+    j198 = json198.loads(paths198["json"].read_text(encoding="utf-8"))
+    check("--offline report: no request to CoinGecko or DefiLlama",
+          not any("coingecko" in u or "llama" in u for u, _ in CALLS196), CALLS196)
+    check("... the HTML, Markdown and JSON say prices were not fetched",
+          NOTE198 in page198 and NOTE198 in md198 and j198.get("price_note") == NOTE198
+          and f"prices: {NOTE198}" in j198["errors"], j198.get("errors"))
+    check("... and no finding is valued at $0",
+          all(f.get("usd_reached") is None for f in j198["key_findings"]) and "$0.00" not in md198)
+    fresh_process196()
+    tr198 = " ".join(Runner178().invoke(cli178.app, ["--offline", "trace", SUBJ, "--chain", "btc"]).output.split())
+    check("--offline trace says USD is not shown", NOTE198 in tr198
+          and not any("coingecko" in u for u, _ in CALLS196), tr198[-300:])
+    pr198 = " ".join(Runner178().invoke(cli178.app, ["--offline", "profile", SUBJ, "--chain", "btc"]).output.split())
+    check("--offline profile says USD is not shown", NOTE198 in pr198
+          and not any("coingecko" in u for u, _ in CALLS196), pr198[-300:])
+    try:
+        from chainrecon import webapp as web198
+        j = web198.create_app().test_client().get(f"/api/profile?address={SUBJ}&chain=btc").get_json()
+        check("/api/profile offline: balance_usd is null and price_note says why",
+              j.get("balance_usd") is None and j.get("price_note") == NOTE198
+              and not any("coingecko" in u for u, _ in CALLS196), j)
+    except ImportError:
+        print("  SKIP  Flask is not installed")
+    chains196.OFFLINE = False
+    fresh_process196()
+    http196.cache_put("price:native:bitcoin", {"usd": 50000.0})
+    j = web198.create_app().test_client().get(f"/api/profile?address={SUBJ}&chain=btc").get_json()
+    check("online with a cached price: USD shown, no price_note",
+          j.get("balance_usd") == 75000.0 and j.get("price_note") is None, j)
+finally:
+    (requests196.get, chains196.OFFLINE, chains196.transfers, chains196.balance, prices196.native_price) = saved198
+    conn = http196._db(); conn.execute("DELETE FROM cache WHERE key LIKE 'price:%'"); conn.commit(); conn.close()
+    fresh_process196()
+
+# ---------------------------------------------------------------- add-thorchain-swaps
+section("199. THORChain routers: shipped list loads, addresses valid and unique per chain, curated bridge labels with their source (add-thorchain-swaps 1.1)")
+import json as json199
+from chainrecon import thorchain as tc199
+from chainrecon.labels import labels as labels199
+doc199 = json199.loads((Path198(tc199.__file__).parent / "labels" / "thorchain_routers.json").read_text(encoding="utf-8"))
+r199 = doc199.get("routers") or []
+check("thorchain_routers.json has a source, a date and routers for eth",
+      (doc199.get("sources") or {}).get("thorchain") and doc199.get("fetched") and any(r["chain"] == "eth" for r in r199), str(doc199)[:200])
+check("every router is 0x + 40 lower-case hex, unique per chain",
+      all(len(r["address"]) == 42 and r["address"] == r["address"].lower()
+          and all(c in "0123456789abcdef" for c in r["address"][2:]) for r in r199)
+      and len({(r["chain"], r["address"]) for r in r199}) == len(r199))
+ETH_ROUTER = "0xd37bbe5744d730a1d98d8dc97c42f0ca46ad7146"
+check("the current Ethereum router is listed and marked current",
+      any(r["address"] == ETH_ROUTER and r.get("current") for r in r199) and tc199.is_router(ETH_ROUTER, "eth"))
+check("a router is recognised on its own chain only",
+      not tc199.is_router(ETH_ROUTER, "polygon") and not tc199.is_router("0x" + "1" * 40, "eth"))
+hit199 = labels199.lookup(ETH_ROUTER)
+check("labels: the router is a curated bridge label 'THORChain: Router' of entity thorchain, its source named",
+      hit199 and hit199["type"] == "bridge" and hit199["name"] == "THORChain: Router"
+      and (hit199.get("entity") or {}).get("id") == "thorchain" and "inbound_addresses" in (hit199.get("source") or ""),
+      str(hit199)[:200])
+
+section("200. THORChain memos in OP_RETURN marked when a Bitcoin history is read, stored per transaction, found again offline (add-thorchain-swaps 1.2)")
+from chainrecon.fetchers import bitcoin as btc200
+from chainrecon import store as store200
+BTC_ME = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+VAULT = "bc1qjkmshg5uld03h0ys32f6h2v2x5f0d25r0cl6sg"
+check("fixture addresses are valid Bitcoin addresses", addresses.validate(BTC_ME, "btc")[0] and addresses.validate(VAULT, "btc")[0])
+
+
+def opret200(text):
+    h = text.encode().hex()
+    return {"scriptpubkey_type": "op_return", "scriptpubkey_asm": f"OP_RETURN OP_PUSHBYTES_{len(text)} {h}", "value": 0}
+
+
+def tx200(txid, frm, to, sats, extra=()):
+    return {"txid": txid, "status": {"block_time": 1_790_000_000}, "locktime": 0,
+            "vin": [{"prevout": {"scriptpubkey_address": frm, "scriptpubkey_type": "v0_p2wpkh", "value": sats + 1000},
+                     "sequence": 0xffffffff}],
+            "vout": [{"scriptpubkey_address": to, "scriptpubkey_type": "v0_p2wpkh", "value": sats}, *extra]}
+
+
+DEP_TX, OUT_TX, PLAIN_TX, LOW_TX, ODD_TX = "a1" * 32, "b2" * 32, "c3" * 32, "d4" * 32, "e5" * 32
+TXS200 = [tx200(DEP_TX, BTC_ME, VAULT, 5_000_000, [opret200("=:ETH.ETH:0x" + "ab" * 20 + ":0/1/0")]),
+          tx200(OUT_TX, VAULT, BTC_ME, 4_000_000, [opret200("OUT:" + "F0" * 32)]),
+          tx200(PLAIN_TX, BTC_ME, "bc1qhop" + "0" * 35, 1_000_000, [opret200("hello world")]),
+          tx200(LOW_TX, BTC_ME, VAULT, 2_000_000, [opret200("swap:BTC.BTC:" + BTC_ME)]),
+          tx200(ODD_TX, VAULT, BTC_ME, 1_500_000, [opret200("REFUND:" + "A1" * 32)])]
+check("memo kinds: swap prefixes deposit, OUT/REFUND payout, add-liquidity other, plain text none",
+      [tc199.memo_kind(m) for m in ("=:b:x", "SWAP:BTC.BTC:x", "s:e:x", "=<:BTC~BTC:x", "OUT:AB", "REFUND:AB", "+:BTC.BTC", "hello")]
+      == ["deposit", "deposit", "deposit", "deposit", "payout", "payout", "other", None])
+check("BlockCypher null-data output keeps its text",
+      tc199.op_return_text(btc200._bc_out({"script_type": "null-data", "data_string": "=:e:0xabc", "addresses": None}, lambda xs: (xs or [None])[0])) == "=:e:0xabc")
+saved200 = (btc200.raw_txs, chains.transfers, chains.OFFLINE)
+try:
+    btc200.raw_txs = lambda address, max_txs=500, chain="btc": TXS200
+    chains.transfers = real_transfers
+    rows200 = REAL_UTXO["transfers"](BTC_ME, 1000, chain="btc")
+    by200 = {r["hash"]: r.get("thorchain") for r in rows200}
+    check("rows of a deposit, a lower-case swap memo, a payout and a refund are marked; an unrelated OP_RETURN is not",
+          by200 == {DEP_TX: "deposit", OUT_TX: "payout", PLAIN_TX: None, LOW_TX: "deposit", ODD_TX: "payout"}, str(by200))
+    store200.save("btc", BTC_ME, rows200)
+    store200.save("btc", BTC_ME, rows200)
+    c200 = store200._conn()
+    marks200 = c200.execute("SELECT tx_hash, kind FROM thorchain_marks WHERE chain='btc' ORDER BY tx_hash").fetchall()
+    c200.close()
+    check("marks are stored once per transaction, also after a second save",
+          marks200 == sorted([(DEP_TX, "deposit"), (OUT_TX, "payout"), (LOW_TX, "deposit"), (ODD_TX, "payout")]), str(marks200))
+    chains.OFFLINE = True
+    stored200 = chains.transfers(BTC_ME, "btc")
+    kinds200 = {r["hash"]: tc199.row_kind(r, "btc", BTC_ME) for r in stored200}
+    check("under --offline the stored rows are recognised from the marks table",
+          kinds200.get(DEP_TX) == "deposit" and kinds200.get(OUT_TX) == "payout" and kinds200.get(PLAIN_TX) is None, str(kinds200))
+    c200 = store200._conn(); c200.execute("UPDATE fetched SET fetched_at=0 WHERE chain='btc' AND address=?", (BTC_ME,)); c200.commit(); c200.close()
+    check("a history stored before marks were kept (fetched_at 0 after the version-16 upgrade) is said as unmarked",
+          store200.thorchain_unmarked("btc", BTC_ME) and not store200.thorchain_unmarked("btc", VAULT))
+finally:
+    btc200.raw_txs, chains.transfers, chains.OFFLINE = saved200
+
+section("201. Midgard: the configured host, its path and query redacted in errors, failures stop further requests, nothing sent offline (add-thorchain-swaps 2.1)")
+from chainrecon.fetchers import midgard as mg201, http as http201
+import requests as requests201
+CALLS201 = []
+
+
+def net201(url, params=None, timeout=None, headers=None):
+    CALLS201.append((url, dict(params or {})))
+    raise requests201.ConnectionError(f"selftest: cannot reach {url}?txid={(params or {}).get('txid')}")
+
+
+saved201 = (requests201.get, os.environ.get("CHAINRECON_MIDGARD_URL"), chains.OFFLINE, time.sleep if 'time' in dir() else None)
+import time as time201
+real_sleep201 = time201.sleep
+try:
+    requests201.get = net201
+    time201.sleep = lambda s: None
+    check("default host is Liquify's gateway", mg201.host() == "gateway.liquify.com")
+    os.environ["CHAINRECON_MIDGARD_URL"] = "https://midgard.example/SECRETPATH/v2?key=SECRETQ"
+    tc199.reset()
+    res201 = tc199.lookup("0x" + "ab" * 32)
+    check("a custom Midgard URL replaces the host and a failure says not looked up, without its path or query",
+          res201["status"] == "not_looked_up" and "SECRETPATH" not in res201["reason"] and "SECRETQ" not in res201["reason"]
+          and CALLS201 and CALLS201[0][0].startswith("https://midgard.example/"), str((res201, CALLS201[:1])))
+    n201 = len(CALLS201)
+    again201 = tc199.lookup("0x" + "cd" * 32)
+    check("after a failure no further Midgard request in the same command",
+          len(CALLS201) == n201 and again201["status"] == "not_looked_up" and again201["reason"] == res201["reason"], str(again201))
+    del os.environ["CHAINRECON_MIDGARD_URL"]
+    tc199.reset(); CALLS201.clear(); chains.OFFLINE = True
+    off201 = tc199.lookup("0x" + "ef" * 32)
+    check("--offline: nothing sent, the swap said not looked up (offline)",
+          not CALLS201 and off201["status"] == "not_looked_up" and off201["reason"] == "offline")
+    check("hashes are spelled as Midgard does: upper-case, no 0x",
+          tc199.midgard_txid("0xabCD") == "ABCD" and tc199.looks_like_hash("0x" + "a" * 64) and not tc199.looks_like_hash(BTC_ME))
+finally:
+    requests201.get, chains.OFFLINE = saved201[0], saved201[2]
+    time201.sleep = real_sleep201
+    if saved201[1] is None:
+        os.environ.pop("CHAINRECON_MIDGARD_URL", None)
+    else:
+        os.environ["CHAINRECON_MIDGARD_URL"] = saved201[1]
+    tc199.reset()
+
+section("202. Swap legs from Midgard's shapes: success with affiliate fee, pending, refund, streaming, trade asset, other chain, malformed address (add-thorchain-swaps 2.2)")
+EVM_ME = "0x" + "5a" * 20
+IN_H, OUT_H = "F0" * 32, "D2" * 32
+
+
+def act202(status="success", typ="swap", outs=None, memo="=:b:x:0/1/0", stream=False, refund_reason=None, ins=None):
+    meta = {"refund": {"memo": memo, "reason": refund_reason}} if typ == "refund" else \
+        {"swap": {"memo": memo, "affiliateAddress": "thor1aff", "isStreamingSwap": stream, "affiliateFee": "10"}}
+    return {"date": "1795847007000000000", "height": "28862166", "type": typ, "status": status, "pools": ["ETH.ETH", "BTC.BTC"],
+            "in": ins if ins is not None else [{"address": EVM_ME, "coins": [{"amount": "1592000000", "asset": "ETH.ETH"}], "txID": IN_H}],
+            "out": outs if outs is not None else [], "metadata": meta}
+
+
+OK202 = act202(outs=[{"address": BTC_ME, "coins": [{"amount": "43816827", "asset": "BTC.BTC"}], "txID": OUT_H, "height": "1"},
+                     {"address": "thor1aff", "coins": [{"amount": "100000", "asset": "THOR.RUNE"}], "txID": ""},
+                     {"address": "thor1internal", "coins": [{"amount": "5", "asset": "BTC.BTC"}], "txID": ""}])
+l202 = tc199.legs(OK202)
+check("success: one payout leg on btc with its tx and amount; the affiliate fee kept apart; bookkeeping dropped",
+      len(l202["out"]) == 1 and l202["out"][0]["chain"] == "btc" and l202["out"][0]["txid"] == OUT_H
+      and abs(l202["out"][0]["amount"] - 0.43816827) < 1e-12 and len(l202["affiliate"]) == 1 and l202["status"] == "success", str(l202)[:300])
+t202 = tc199.swap_text(l202)
+check("the line reads amount in → amount out to the address on its chain, tx, status",
+      t202.startswith("THORChain swap: 15.92 ETH → 0.43816827 BTC to " + BTC_ME + " on btc, tx " + OUT_H[:12]) and t202.endswith("(success)"), t202)
+check("a payout on a chain ChainRecon reads gets a trace command",
+      tc199.follow_command(l202["out"][0]) == f"chainrecon trace {BTC_ME} --chain btc")
+pend202 = tc199.legs(act202(status="pending"))
+check("pending: no payout yet, no destination", tc199.swap_text(pend202) == "THORChain swap: 15.92 ETH → no payout yet (pending)")
+ref202 = tc199.legs(act202(typ="refund", outs=[{"address": EVM_ME, "coins": [{"amount": "1590000000", "asset": "ETH.ETH"}], "txID": "AB" * 32}],
+                           refund_reason="emit asset 1 less than price limit 2"))
+check("refund: back to the sender with Midgard's reason quoted",
+      tc199.swap_text(ref202) == f'THORChain swap refunded: 15.92 ETH back to {EVM_ME} (reason: "emit asset 1 less than price limit 2")',
+      tc199.swap_text(ref202))
+st202 = tc199.legs(act202(stream=True, status="pending", outs=[
+    {"address": BTC_ME, "coins": [{"amount": "100", "asset": "BTC.BTC"}], "txID": "01" * 32},
+    {"address": BTC_ME, "coins": [{"amount": "200", "asset": "BTC.BTC"}], "txID": "02" * 32}]))
+check("streaming: payouts so far listed, marked streaming",
+      len(st202["out"]) == 2 and "streaming" in tc199.swap_text(st202) and "(pending, streaming)" in tc199.swap_text(st202))
+tr202 = tc199.legs(act202(ins=[{"address": "thor1trader", "coins": [{"amount": "1674321723", "asset": "AVAX~AVAX"}], "txID": IN_H}],
+                          outs=[{"address": "thor1trader", "coins": [{"amount": "182817", "asset": "BTC~BTC"}], "txID": ""},
+                                {"address": "thor1trader", "coins": [{"amount": "182817", "asset": "BTC~BTC"}], "txID": IN_H}]))
+check("trade asset: the funds stay on THORChain at the thor1 address, said once, no trace command",
+      len(tr202["out"]) == 1 and "stays on THORChain at thor1trader (trade asset)" in tc199.swap_text(tr202)
+      and tc199.follow_command(tr202["out"][0]) is None, tc199.swap_text(tr202))
+# (XRP was the example of a chain not read until add-xrp-chain; Cosmos is now)
+xrp202 = tc199.legs(act202(outs=[{"address": "cosmos1qq0wq6f8wzc5h9gg2ws0mn3u0y8tkg6c2xa7kv", "coins": [{"amount": "10000000000", "asset": "GAIA.ATOM"}], "txID": "EE" * 32}]))
+check("a payout on Cosmos names the chain, says ChainRecon does not read it, no command",
+      "on GAIA (not read by ChainRecon)" in tc199.swap_text(xrp202) and tc199.follow_command(xrp202["out"][0]) is None,
+      tc199.swap_text(xrp202))
+bad202 = tc199.legs(act202(outs=[{"address": "bc1q<script>alert(1)</script>", "coins": [{"amount": "1", "asset": "BTC.BTC"}], "txID": "EF" * 32}],
+                           memo="=" + "x" * 500))
+check("a malformed destination gets no command; the memo is cut to 200 characters",
+      tc199.follow_command(bad202["out"][0]) is None and len(bad202["memo"]) == 200)
+check("overall status: pending while any action is, refund when one refunded",
+      tc199.overall_status([OK202, act202(status="pending")]) == "pending"
+      and tc199.overall_status([OK202, act202(typ="refund")]) == "refund" and tc199.overall_status([OK202]) == "success")
+
+section("203. Swaps stored and capped: both hashes keyed, finished never asked again, pending after 10 minutes, --fresh, the cap said (add-thorchain-swaps 2.3)")
+ASKED203 = []
+real_by_txid203 = mg201.actions_by_txid
+ANSWERS203 = {IN_H: [OK202], OUT_H: [OK202], "AA" * 32: [act202(status="pending", ins=[{"address": EVM_ME, "coins": [{"amount": "1", "asset": "ETH.ETH"}], "txID": "AA" * 32}])]}
+
+
+def by_txid203(txid, protocol="thorchain"):
+    if protocol != "thorchain":
+        return []                     # MAYAChain knows none of these THORChain fixtures
+    ASKED203.append(txid)
+    return ANSWERS203.get(txid, [])
+
+
+try:
+    mg201.actions_by_txid = by_txid203
+    conn203 = store200._conn(); conn203.execute("DELETE FROM thorchain_swaps"); conn203.commit(); conn203.close()
+    tc199.reset()
+    a203 = tc199.lookup("0x" + IN_H.lower())
+    b203 = tc199.lookup(OUT_H)
+    check("one request for a swap; its payout hash then answers from the table",
+          ASKED203 == [IN_H] and a203["status"] == "found" and b203["status"] == "found" and b203["reason"] == "stored", str(ASKED203))
+    tc199.reset(); ASKED203.clear()
+    tc199.lookup(IN_H)
+    check("a second command asks nothing for a finished swap", ASKED203 == [])
+    tc199.lookup("AA" * 32); tc199.lookup("AA" * 32)
+    check("a pending swap is asked once, then served from the table within 10 minutes", ASKED203 == ["AA" * 32], str(ASKED203))
+    conn203 = store200._conn(); conn203.execute("UPDATE thorchain_swaps SET fetched_at=fetched_at-601 WHERE txid=?", ("AA" * 32,)); conn203.commit(); conn203.close()
+    tc199.lookup("AA" * 32)
+    check("... and asked again after 10 minutes", ASKED203 == ["AA" * 32] * 2, str(ASKED203))
+    none203 = tc199.lookup("99" * 32)
+    check("no record: said as Midgard having none, not stored", none203["status"] == "none" and store200.swap_get("99" * 32) is None)
+    real_ff203 = chains.FORCE_FRESH
+    chains.FORCE_FRESH = True; ASKED203.clear()
+    tc199.lookup(IN_H)
+    chains.FORCE_FRESH = real_ff203
+    check("--fresh asks again", ASKED203 == [IN_H])
+    tc199.reset(cap=2); ASKED203.clear()
+    got203 = [tc199.lookup(f"{i:064x}") for i in range(1, 5)]
+    check("past the cap a swap is not looked up, with the cap and the option named; the count kept",
+          len(ASKED203) == 2 and got203[2]["reason"] == "cap 2 reached; --max-swaps" and tc199.unasked() == 2, str(got203[2]))
+    check("a payload over 64 KB is refused, nothing stored",
+          not store200.swap_put(["BIG"], "success", [{"memo": "x" * 70000}]) and store200.swap_get("BIG") is None)
+finally:
+    mg201.actions_by_txid = real_by_txid203
+    tc199.reset()
+
+section("204. trace and report: a router deposit shows the swap and the command to go on; a BTC payout shows its source; links have no label and no risk (add-thorchain-swaps 3.1)")
+from chainrecon import trace as trace204, report as report204, investigate as inv204
+ROWS204 = {"eth": [{"from": EVM_ME, "to": ETH_ROUTER, "value": 15.92, "timestamp": 1_795_847_000, "hash": "0x" + IN_H.lower(), "symbol": "ETH"},
+                   {"from": EVM_ME, "to": "0x" + "77" * 20, "value": 1.0, "timestamp": 1_795_846_000, "hash": "0x" + "77" * 32, "symbol": "ETH"}],
+           "btc": [{"from": VAULT, "to": BTC_ME, "value": 0.43816827, "timestamp": 1_795_848_000, "hash": OUT_H.lower(), "symbol": "BTC", "thorchain": "payout"}]}
+
+
+def hist204(addr, chain="eth", limit=1000, asset=None, **kw):
+    if asset:
+        return []
+    return [r for r in ROWS204.get(chain, []) if addr in (r["from"], r["to"])]
+
+
+saved204 = (chains.transfers, prices.native_price, mg201.actions_by_txid)
+try:
+    chains.transfers, prices.native_price = hist204, (lambda c="eth": None)
+    mg201.actions_by_txid = by_txid203
+    conn204 = store200._conn(); conn204.execute("DELETE FROM thorchain_swaps"); conn204.commit(); conn204.close()
+    tc199.reset(); ASKED203.clear()
+    tree204, f204 = trace204.build(EVM_ME, "eth", 3, 3)
+    text204 = report204._tree_text(tree204)
+    check("the edge into the router shows the swap line and the command to continue on Bitcoin",
+          "THORChain swap: 15.92 ETH → 0.43816827 BTC to " + BTC_ME in text204
+          and f"continue there: chainrecon trace {BTC_ME} --chain btc" in text204, text204)
+    check("the router node is not expanded as a generic bridge, and Midgard was asked only the deposit's hash",
+          "THORChain router" in text204 and "crosschain" not in text204 and ASKED203 == [IN_H], str(ASKED203))
+    links204 = [f for f in f204 if f.get("kind") == "link"]
+    check("one finding of kind link, method thorchain-midgard, risk 0, no label set on either address",
+          len(links204) == 1 and links204[0]["method"] == "thorchain-midgard" and links204[0]["risk"] == 0
+          and labels199.lookup(BTC_ME) is None, str(links204)[:300])
+    tc199.reset()
+    treein204, _ = trace204.build(BTC_ME, "btc", 2, 3, direction="in")
+    from rich.console import Console as Console204
+    con204 = Console204(record=True, width=400)
+    con204.print(treein204)
+    textin204 = " ".join(con204.export_text().split())
+    check("--direction in on Bitcoin: the payout edge shows where the swap came from; the vault is not followed",
+          f"came from a THORChain swap: 15.92 ETH from {EVM_ME} on eth" in textin204 and "THORChain vault — not followed" in textin204, textin204)
+    tc199.reset()
+    d204, _raw, _dig = report204.build(EVM_ME, "eth", 3, 3)
+    check("report JSON: cross_chain_links holds the link; key_findings has no link finding",
+          len(d204["cross_chain_links"]) == 1 and d204["cross_chain_links"][0]["kind"] == "link"
+          and not any(f.get("kind") == "link" for f in d204["key_findings"]), str(d204["cross_chain_links"])[:200])
+    html204 = report204.render_html(d204, _raw, _dig, "x.json")
+    check("the case HTML has a Cross-chain links section naming THORChain's record and the trace command",
+          "<h2>Cross-chain links</h2>" in html204 and "own record of each swap" in html204
+          and f"chainrecon trace {BTC_ME} --chain btc" in html204)
+    tc199.reset()
+    r204 = inv204.analyse(EVM_ME, "eth", None, 3, 3)
+    g204 = inv204.build_guidance(r204)
+    check("investigate keeps the link apart and says the trail continues on the other chain",
+          r204["links"] and "swapped through THORChain" in g204["headline"]
+          and any(f"chainrecon trace {BTC_ME} --chain btc" in s["body"] for s in g204["steps"]), g204["headline"])
+finally:
+    chains.transfers, prices.native_price, mg201.actions_by_txid = saved204
+    tc199.reset()
+
+section("205. crosschain lists THORChain swaps first; `thorchain` takes a hash or an address, says the address is sent, pages capped (add-thorchain-swaps 3.2)")
+from typer.testing import CliRunner as Runner205
+import chainrecon.cli as cli205
+ADDR_ASKED205 = []
+
+
+def by_addr205(address, pages, protocol="thorchain"):
+    ADDR_ASKED205.append((address, pages))
+    return {"actions": [OK202, act202(status="pending")], "more": True}
+
+
+saved205 = (chains.transfers, prices.native_price, mg201.actions_by_txid, mg201.actions_by_address)
+try:
+    chains.transfers, prices.native_price = hist204, (lambda c="eth": None)
+    mg201.actions_by_txid, mg201.actions_by_address = by_txid203, by_addr205
+    out205 = " ".join(Runner205().invoke(cli205.app, ["crosschain", BTC_ME, "--chain", "btc"]).output.split())
+    check("crosschain on Bitcoin lists the THORChain swap with its source", "Cross-chain swaps" in out205
+          and "came from a THORChain swap" in out205, out205[:400])
+    h205 = Runner205().invoke(cli205.app, ["thorchain", "0x" + IN_H.lower()])
+    o205 = " ".join(h205.output.split())
+    check("thorchain HASH: only the hash, the swap and the command", "about this transaction hash" in o205
+          and f"chainrecon trace {BTC_ME} --chain btc" in o205 and not ADDR_ASKED205, o205[:300])
+    a205 = " ".join(Runner205().invoke(cli205.app, ["thorchain", BTC_ME, "--pages", "2"]).output.split())
+    check("thorchain ADDRESS: says the address is sent, lists swaps, says more exist",
+          "the address is sent to that host" in a205 and "More swaps exist" in a205 and ADDR_ASKED205 == [(BTC_ME, 2)], a205[:400])
+    j205 = json198.loads(Runner205().invoke(cli205.app, ["thorchain", BTC_ME, "--json"]).output)
+    check("--json: query, host, more and swaps", j205["query"] == "address" and j205["more"] is True
+          and len(j205["swaps"]) == 2 and j205["swaps"][0]["out"][0]["chain"] == "btc", str(j205)[:200])
+    bad205 = Runner205().invoke(cli205.app, ["thorchain", BTC_ME, "--pages", "21"])
+    check("--pages above 20 is refused", bad205.exit_code != 0)
+    ADDR_ASKED205.clear()
+    off205 = " ".join(Runner205().invoke(cli205.app, ["--offline", "thorchain", BTC_ME]).output.split())
+    check("thorchain ADDRESS --offline asks nothing and says so", not ADDR_ASKED205 and "working offline" in off205, off205)
+    cap205 = Runner205().invoke(cli205.app, ["trace", EVM_ME, "--max-swaps", "201"])
+    check("--max-swaps above 200 is refused", cap205.exit_code != 0)
+finally:
+    chains.transfers, prices.native_price, mg201.actions_by_txid, mg201.actions_by_address = saved205
+    tc199.reset()
+
+section("206. Untrusted Midgard text stays inert in the case file and the CSV export (add-thorchain-swaps 3.3)")
+from chainrecon import untrusted as untrusted206
+hostile206 = tc199.legs(act202(typ="refund", outs=[{"address": EVM_ME, "coins": [{"amount": "1", "asset": "ETH.ETH"}], "txID": "AB" * 32}],
+                               refund_reason="=HYPERLINK(\"http://x\")<script>alert(1)</script>", memo="=<script>alert(1)</script>"))
+f206 = {"kind": "link", "method": "thorchain-midgard", "address": EVM_ME, "chain": "eth", "tx": "0x" + "ab" * 32,
+        "direction": "deposit", "looked_up": "found", "reason": "midgard", "swaps": [hostile206], "follow": [],
+        "source": "THORChain's own record of the swap, read from Midgard (gateway.liquify.com)"}
+html206 = report204.render_html({**d204, "cross_chain_links": [f206]}, _raw, _dig, "x.json")
+check("a hostile refund reason and memo are escaped in the case HTML",
+      "<script>alert(1)" not in html206 and "&lt;script&gt;alert(1)" in html206)
+check("a reason starting with = becomes an inert CSV cell", untrusted206.csv(hostile206["reason"]).startswith("'="))
+
+# ---------------------------------------------------------------- add-mayachain-swaps
+section("207. MAYAChain routers: every entry names its protocol, MAYAChain's ETH and Arbitrum routers listed, curated labels of entity mayaprotocol (add-mayachain-swaps 1.1)")
+MAYA_ETH = "0xe3985e6b61b814f7cdb188766562ba71b446b46d"
+MAYA_ARB = "0x700e97ef07219440487840dc472e7120a7ff11f4"
+check("every router entry names thorchain or mayachain; the file has a source per protocol",
+      all(r.get("protocol") in ("thorchain", "mayachain") for r in r199)
+      and set((doc199.get("sources") or {})) == {"thorchain", "mayachain"}, str([r.get("protocol") for r in r199]))
+check("MAYAChain's current ETH and Arbitrum routers are listed and known as MAYAChain's",
+      any(r["address"] == MAYA_ETH and r["chain"] == "eth" and r.get("current") for r in r199)
+      and tc199.router_protocol(MAYA_ETH, "eth") == "mayachain" and tc199.router_protocol(MAYA_ARB, "arbitrum") == "mayachain"
+      and tc199.router_protocol(ETH_ROUTER, "eth") == "thorchain" and tc199.router_protocol(MAYA_ARB, "eth") is None)
+check("routers() filters by protocol", MAYA_ETH in tc199.routers("eth", "mayachain")
+      and MAYA_ETH not in tc199.routers("eth", "thorchain") and ETH_ROUTER in tc199.routers("eth"))
+hit207 = labels199.lookup(MAYA_ETH)
+check("labels: 'MAYAChain: Router', a curated bridge of entity mayaprotocol, its source naming MAYAChain's node",
+      hit207 and hit207["type"] == "bridge" and hit207["name"] == "MAYAChain: Router"
+      and (hit207.get("entity") or {}).get("id") == "mayaprotocol" and "mayanode.mayachain.info" in (hit207.get("source") or ""),
+      str(hit207)[:300])
+ARB_ME = "0x" + "6b" * 20
+check("an Arbitrum row to MAYAChain's router is a deposit, from it a payout; its protocol is MAYAChain",
+      tc199.row_kind({"from": ARB_ME, "to": MAYA_ARB}, "arbitrum", ARB_ME) == "deposit"
+      and tc199.row_kind({"from": MAYA_ARB, "to": ARB_ME}, "arbitrum", ARB_ME) == "payout"
+      and tc199.row_protocol({"from": ARB_ME, "to": MAYA_ARB}, "arbitrum", "deposit") == "mayachain"
+      and tc199.row_protocol({"from": VAULT, "to": BTC_ME}, "btc", "payout") is None)
+
+section("208. Which Midgard is asked: a router's protocol only; a memo THORChain first, MAYAChain only on no record; failures do not fall through; per-host stop; one lookup per transaction (add-mayachain-swaps 2.1)")
+M_IN, M_OUT = "94" * 32, "9C" * 32
+EVM_DEST = "0x" + "5b" * 20
+
+
+def mact208(ins=None, outs=None, status="success", typ="swap", memo="=:e:" + "0x" + "5b" * 20 + ":0/1/1:ej:75", reason=None):
+    meta = {"refund": {"memo": memo, "reason": reason, "affiliateAddress": ""}} if typ == "refund" else \
+        {"swap": {"memo": memo, "affiliateAddress": "ej", "affiliateFee": "75", "isStreamingSwap": True}}
+    return {"date": "1795850247497419534", "height": "19469297", "type": typ, "status": status, "pools": ["BTC.BTC", "ETH.ETH"],
+            "in": ins if ins is not None else [{"address": BTC_ME, "coins": [{"amount": "167060", "asset": "BTC.BTC"}], "txID": M_IN}],
+            "out": outs if outs is not None else
+            [{"address": "maya1kp68vjldscfw5ke6gktyaufkvq8gzh2ky76sjr", "affiliate": True,
+              "coins": [{"amount": "89089824431", "asset": "MAYA.CACAO"}], "height": "19469290", "txID": ""},
+             {"address": EVM_DEST, "coins": [{"amount": "5953971", "asset": "ETH.ETH"}], "height": "19469297", "txID": M_OUT}],
+            "metadata": meta}
+
+
+MOK208 = mact208()
+ASK208 = []
+FAIL208 = {}
+TC_ANS208 = {IN_H: [OK202], OUT_H: [OK202]}
+MAYA_ANS208 = {M_IN: [MOK208], M_OUT: [MOK208]}
+
+
+def by_txid208(txid, protocol="thorchain"):
+    ASK208.append((protocol, txid))
+    if protocol in FAIL208:
+        raise mg201.MidgardError(FAIL208[protocol])
+    return (MAYA_ANS208 if protocol == "mayachain" else TC_ANS208).get(txid, [])
+
+
+def clear208():
+    c = store200._conn(); c.execute("DELETE FROM thorchain_swaps"); c.commit(); c.close()
+    ASK208.clear(); FAIL208.clear(); tc199.reset()
+
+
+real_by_txid208 = mg201.actions_by_txid
+try:
+    mg201.actions_by_txid = by_txid208
+    clear208()
+    r208 = tc199.lookup("0x" + M_IN.lower(), "mayachain")
+    check("a MAYAChain router's deposit is asked of MAYAChain's Midgard only",
+          ASK208 == [("mayachain", M_IN)] and r208["status"] == "found" and r208["protocol"] == "mayachain"
+          and r208["host"] == "midgard.mayachain.info", str((ASK208, r208.get("reason"))))
+    clear208()
+    u208 = tc199.lookup(M_OUT.lower())
+    check("a memo hash unknown to THORChain is asked of MAYAChain next and shown as MAYAChain's record",
+          ASK208 == [("thorchain", M_OUT), ("mayachain", M_OUT)] and u208["status"] == "found"
+          and u208["protocol"] == "mayachain" and u208["swaps"][0]["protocol"] == "mayachain", str(ASK208))
+    st208 = store200.swap_get(M_IN)
+    check("... stored under both hashes with protocol mayachain", st208 and st208["protocol"] == "mayachain"
+          and (store200.swap_get(M_OUT) or {}).get("protocol") == "mayachain")
+    tc199.reset(); ASK208.clear()
+    again208 = tc199.lookup(M_OUT)
+    check("a second run asks neither Midgard", ASK208 == [] and again208["protocol"] == "mayachain" and again208["reason"] == "stored")
+    t208 = tc199.lookup(M_OUT, "thorchain")
+    check("asking THORChain by name ignores a MAYAChain row stored for the hash",
+          t208["status"] == "none" and t208["reason"] == "THORChain's Midgard has no record of this transaction"
+          and ASK208 == [("thorchain", M_OUT)], str((t208, ASK208)))
+    clear208()
+    tc208 = tc199.lookup(IN_H)
+    check("a memo hash THORChain knows is not asked of MAYAChain", ASK208 == [("thorchain", IN_H)] and tc208["protocol"] == "thorchain")
+    clear208()
+    n208 = tc199.lookup("77" * 32)
+    check("neither knows it: both asked, the line says neither has a record, nothing stored",
+          n208["status"] == "none" and n208["reason"] == "neither THORChain's nor MAYAChain's Midgard has a record of this transaction"
+          and len(ASK208) == 2 and store200.swap_get("77" * 32) is None, str(n208))
+    clear208()
+    FAIL208["thorchain"] = "Midgard: 503"
+    f208 = tc199.lookup(M_OUT)
+    check("THORChain failing (503) does not fall through to MAYAChain",
+          ASK208 == [("thorchain", M_OUT)] and f208["status"] == "not_looked_up" and f208["reason"] == "Midgard: 503"
+          and tc199.not_looked_up_text(f208) == "THORChain swap not looked up (Midgard: 503)", str(f208))
+    clear208()
+    FAIL208["mayachain"] = "MAYAChain Midgard: 503"
+    m208 = tc199.lookup(M_IN, "mayachain")
+    ok208 = tc199.lookup(IN_H, "thorchain")
+    m2_208 = tc199.lookup(M_OUT, "mayachain")
+    check("MAYAChain down: its lines say so, THORChain lookups go on, no second MAYAChain request",
+          m208["status"] == "not_looked_up" and tc199.not_looked_up_text(m208) == "MAYAChain swap not looked up (MAYAChain Midgard: 503)"
+          and ok208["status"] == "found" and m2_208["status"] == "not_looked_up"
+          and ASK208 == [("mayachain", M_IN), ("thorchain", IN_H)], str(ASK208))
+    fall208 = tc199.lookup("55" * 32)
+    check("a memo hash THORChain has no record of, with MAYAChain down, says both",
+          fall208["status"] == "not_looked_up"
+          and fall208["reason"] == "THORChain's Midgard has no record of this transaction; MAYAChain Midgard: 503", str(fall208))
+    clear208()
+    tc199.reset(cap=1)
+    c1_208 = tc199.lookup("66" * 32)
+    c2_208 = tc199.lookup("67" * 32)
+    check("the cap counts transactions: a hash asked of both Midgards is one lookup",
+          len(ASK208) == 2 and c1_208["status"] == "none" and c2_208["reason"] == "cap 1 reached; --max-swaps", str(ASK208))
+finally:
+    mg201.actions_by_txid = real_by_txid208
+    clear208()
+
+CALLS208 = []
+
+
+def net208(url, params=None, timeout=None, headers=None):
+    CALLS208.append(url)
+    raise requests201.ConnectionError(f"selftest: cannot reach {url}")
+
+
+saved208 = (requests201.get, os.environ.get("CHAINRECON_MAYA_MIDGARD_URL"))
+try:
+    requests201.get = net208
+    time201.sleep = lambda s: None
+    check("MAYAChain's default host", mg201.host("mayachain") == "midgard.mayachain.info"
+          and mg201.base_url("mayachain") == "https://midgard.mayachain.info/v2")
+    check("CHAINRECON_MAYA_MIDGARD_URL is an endpoint variable (redacted in errors)",
+          "CHAINRECON_MAYA_MIDGARD_URL" in config162.ENDPOINT_VARS)
+    os.environ["CHAINRECON_MAYA_MIDGARD_URL"] = "https://maya.example/SECRETPATH/v2?key=SECRETQ"
+    tc199.reset()
+    e208 = tc199.lookup("0x" + "ab" * 32, "mayachain")
+    check("a custom MAYAChain Midgard replaces the host; its failure names MAYAChain, without path or query",
+          CALLS208 and CALLS208[0].startswith("https://maya.example/") and e208["reason"] == "MAYAChain Midgard: unreachable"
+          and "SECRET" not in str(e208), str((e208, CALLS208[:1])))
+finally:
+    requests201.get = saved208[0]
+    time201.sleep = real_sleep201
+    if saved208[1] is None:
+        os.environ.pop("CHAINRECON_MAYA_MIDGARD_URL", None)
+    else:
+        os.environ["CHAINRECON_MAYA_MIDGARD_URL"] = saved208[1]
+    tc199.reset()
+
+section("209. MAYAChain legs: affiliate payout flagged apart, CACAO in 1e10 and MAYA in 1e4, trade assets stay on MAYAChain, RUNE and ZEC not read, ARB.ETH traced on arbitrum, pending refund (add-mayachain-swaps 2.2)")
+l209 = tc199.legs(MOK208, "mayachain")
+check("BTC → ETH: one payout on eth with its tx; the flagged affiliate CACAO payout kept apart",
+      l209["protocol"] == "mayachain" and len(l209["out"]) == 1 and l209["out"][0]["chain"] == "eth"
+      and l209["out"][0]["txid"] == M_OUT and len(l209["affiliate"]) == 1
+      and abs(l209["affiliate"][0]["amount"] - 8.9089824431) < 1e-9, str(l209)[:300])
+t209 = tc199.swap_text(l209)
+check("the line names MAYAChain", t209.startswith(f"MAYAChain swap: 0.0016706 BTC → 0.05953971 ETH to {EVM_DEST} on eth, tx 9C9C")
+      and t209.endswith("(success, streaming)"), t209)
+check("the payout gets a trace command on eth", tc199.follow_command(l209["out"][0]) == f"chainrecon trace {EVM_DEST} --chain eth")
+units209 = tc199.legs(mact208(ins=[{"address": "maya1x", "coins": [{"amount": "50000", "asset": "MAYA.MAYA"}], "txID": "01" * 32}],
+                              outs=[{"address": "maya1x", "coins": [{"amount": "1352175459168", "asset": "MAYA.CACAO"}], "txID": ""}]),
+                      "mayachain")
+check("MAYA in 1e4 and CACAO in 1e10; native CACAO to maya1 stays on MAYAChain",
+      abs(units209["in"][0]["amount"] - 5.0) < 1e-12 and abs(units209["out"][0]["amount"] - 135.2175459168) < 1e-9
+      and "stays on MAYAChain at maya1x (native)" in tc199.swap_text(units209), tc199.swap_text(units209))
+check("the same amounts read as THORChain's stay in 1e8 (the divisors are MAYAChain's)",
+      tc199._amount({"amount": "100000000", "asset": "MAYA.CACAO"}, "thorchain") == 1.0)
+tr209 = tc199.legs(mact208(outs=[{"address": "maya18p3z7p9", "coins": [{"amount": "93894", "asset": "BTC~BTC"}], "txID": ""},
+                                 {"address": "maya18p3z7p9", "coins": [{"amount": "93894", "asset": "BTC~BTC"}], "txID": M_IN}]),
+                   "mayachain")
+check("a trade asset stays on MAYAChain, said once, no command",
+      len(tr209["out"]) == 1 and "stays on MAYAChain at maya18p3z7p9 (trade asset)" in tc199.swap_text(tr209)
+      and tc199.follow_command(tr209["out"][0]) is None, tc199.swap_text(tr209))
+rune209 = tc199.legs(mact208(outs=[{"address": "thor1abc", "coins": [{"amount": "100000000", "asset": "THOR.RUNE"}], "txID": "EE" * 32},
+                                   {"address": "t1NCVaxtK1SPSCrEHSREdAJmeVZDJtV91S1", "coins": [{"amount": "17500587", "asset": "ZEC.ZEC"}], "txID": "ED" * 32}]),
+                     "mayachain")
+check("RUNE on THORChain and ZEC are legs on chains ChainRecon does not read, with no command",
+      "1 RUNE to thor1abc on THOR (not read by ChainRecon)" in tc199.swap_text(rune209)
+      and "on ZEC (not read by ChainRecon)" in tc199.swap_text(rune209)
+      and all(tc199.follow_command(x) is None for x in rune209["out"]), tc199.swap_text(rune209))
+check("the same RUNE payout read as THORChain's stays on THORChain (its native asset)",
+      "stays on THORChain at thor1abc" in tc199.swap_text(tc199.legs(mact208(outs=[{"address": "thor1abc", "coins": [{"amount": "1", "asset": "THOR.RUNE"}], "txID": ""}]))))
+arb209 = tc199.legs(mact208(outs=[{"address": ARB_ME, "coins": [{"amount": "39037", "asset": "ARB.ETH"}], "txID": "AC" * 32}]), "mayachain")
+check("an ARB.ETH payout is on arbitrum and traced there",
+      arb209["out"][0]["chain"] == "arbitrum" and tc199.follow_command(arb209["out"][0]) == f"chainrecon trace {ARB_ME} --chain arbitrum")
+pr209 = tc199.legs(mact208(typ="refund", status="pending", outs=[], reason="emit asset 6729232 less than price limit 6733941"), "mayachain")
+check("a pending refund with no payout says pending and quotes the reason",
+      tc199.swap_text(pr209) == "MAYAChain swap refunded: 0.0016706 BTC back to " + BTC_ME
+      + ' (reason: "emit asset 6729232 less than price limit 6733941")', tc199.swap_text(pr209))
+
+section("210. Store version 17: thorchain_swaps gains a protocol column, rows stored before stay THORChain's (add-mayachain-swaps 2.3)")
+import sqlite3 as sqlite210
+real_db210 = store200.DB_PATH
+dir210 = Path198(tempfile.mkdtemp(prefix="cr210-"))
+try:
+    store200.DB_PATH = dir210 / "transfers.sqlite"
+    c210 = sqlite210.connect(store200.DB_PATH)
+    c210.executescript("CREATE TABLE thorchain_swaps (txid TEXT PRIMARY KEY, status TEXT, fetched_at INTEGER, payload TEXT) WITHOUT ROWID;"
+                       "INSERT INTO thorchain_swaps VALUES ('OLD', 'success', 1, '[]');")
+    c210.execute("PRAGMA user_version=16"); c210.commit(); c210.close()
+    c210 = store200._conn()
+    v210 = c210.execute("PRAGMA user_version").fetchone()[0]
+    cols210 = [r[1] for r in c210.execute("PRAGMA table_info(thorchain_swaps)")]
+    c210.close()
+    check("a version-16 store is upgraded to 17 with the protocol column",
+          v210 >= 17 and "protocol" in cols210, str((v210, cols210)))
+    check("a row stored before reads as THORChain's", (store200.swap_get("OLD") or {}).get("protocol") == "thorchain")
+    store200.swap_put(["NEW"], "success", [], "mayachain")
+    check("a MAYAChain row keeps its protocol", store200.swap_get("NEW")["protocol"] == "mayachain")
+    store200.DB_PATH = dir210 / "fresh.sqlite"
+    c210 = store200._conn()
+    cols210 = [r[1] for r in c210.execute("PRAGMA table_info(thorchain_swaps)")]
+    c210.close()
+    check("a new store has the column too", "protocol" in cols210)
+finally:
+    store200.DB_PATH = real_db210
+
+section("211. Outputs: trace through MAYAChain's router, --direction in on a MAYAChain payout, crosschain, report and investigate; mayachain HASH/ADDRESS; thorchain HASH does not fall through (add-mayachain-swaps 3.1–3.2)")
+D_IN, D_OUT = "4D" * 32, "5E" * 32
+MDEP211 = mact208(ins=[{"address": EVM_ME, "coins": [{"amount": "100000000", "asset": "ETH.ETH"}], "txID": D_IN}],
+                  outs=[{"address": BTC_ME, "coins": [{"amount": "3000000", "asset": "BTC.BTC"}], "txID": D_OUT}],
+                  memo="=:b:" + BTC_ME)
+MAYA_ANS208.update({D_IN: [MDEP211], D_OUT: [MDEP211]})
+ROWS211 = {"eth": [{"from": EVM_ME, "to": MAYA_ETH, "value": 1.0, "timestamp": 1_795_847_000, "hash": "0x" + D_IN.lower(), "symbol": "ETH"}],
+           "btc": [{"from": VAULT, "to": BTC_ME, "value": 0.03, "timestamp": 1_795_848_000, "hash": D_OUT.lower(), "symbol": "BTC", "thorchain": "payout"}]}
+
+
+def hist211(addr, chain="eth", limit=1000, asset=None, **kw):
+    if asset:
+        return []
+    return [r for r in ROWS211.get(chain, []) if addr in (r["from"], r["to"])]
+
+
+ADDR211 = []
+
+
+def by_addr211(address, pages, protocol="thorchain"):
+    ADDR211.append((protocol, address, pages))
+    return {"actions": [MOK208], "more": False}
+
+
+saved211 = (chains.transfers, prices.native_price, mg201.actions_by_txid, mg201.actions_by_address)
+try:
+    chains.transfers, prices.native_price = hist211, (lambda c="eth": None)
+    mg201.actions_by_txid, mg201.actions_by_address = by_txid208, by_addr211
+    clear208()
+    tree211, f211 = trace204.build(EVM_ME, "eth", 3, 3)
+    text211 = report204._tree_text(tree211)
+    check("the edge into MAYAChain's router shows the MAYAChain swap and the command on Bitcoin; only MAYAChain asked",
+          f"MAYAChain swap: 1 ETH → 0.03 BTC to {BTC_ME} on btc" in text211
+          and f"continue there: chainrecon trace {BTC_ME} --chain btc" in text211
+          and "MAYAChain router" in text211 and ASK208 == [("mayachain", D_IN)], text211 + str(ASK208))
+    links211 = [f for f in f211 if f.get("kind") == "link"]
+    check("the finding: kind link, method mayachain-midgard, risk 0, source names MAYAChain's record and host",
+          len(links211) == 1 and links211[0]["method"] == "mayachain-midgard" and links211[0]["risk"] == 0
+          and links211[0]["protocol"] == "mayachain" and links211[0]["type"] == "mayachain-swap"
+          and links211[0]["source"] == "MAYAChain's own record of the swap, read from Midgard (midgard.mayachain.info)",
+          str(links211)[:300])
+    clear208()
+    treein211, _ = trace204.build(BTC_ME, "btc", 2, 3, direction="in")
+    con211 = Console204(record=True, width=400)
+    con211.print(treein211)
+    textin211 = " ".join(con211.export_text().split())
+    check("--direction in: a Bitcoin payout THORChain does not know is found in MAYAChain; its vault named as MAYAChain's",
+          f"came from a MAYAChain swap: 1 ETH from {EVM_ME} on eth" in textin211 and "MAYAChain vault — not followed" in textin211
+          and ASK208 == [("thorchain", D_OUT), ("mayachain", D_OUT)], textin211 + str(ASK208))
+    clear208()
+    d211, raw211, dig211 = report204.build(EVM_ME, "eth", 3, 3)
+    html211 = report204.render_html(d211, raw211, dig211, "x.json")
+    check("report: the link in cross_chain_links, the HTML line names MAYAChain",
+          len(d211["cross_chain_links"]) == 1 and "MAYAChain swap: 1 ETH" in html211 and "MAYAChain" in report204._LINKS_INTRO)
+    clear208()
+    FAIL208["mayachain"] = "MAYAChain Midgard: 503"
+    dn211, rawn211, dign211 = report204.build(EVM_ME, "eth", 3, 3)
+    check("report: a failed MAYAChain lookup reads as MAYAChain's",
+          report204._link_lines(dn211["cross_chain_links"][0])[0] == "MAYAChain swap not looked up (MAYAChain Midgard: 503)",
+          str(report204._link_lines(dn211["cross_chain_links"][0])))
+    clear208()
+    g211 = inv204.build_guidance(inv204.analyse(EVM_ME, "eth", None, 3, 3))
+    check("investigate says the funds were swapped through MAYAChain", "swapped through MAYAChain to another blockchain" in g211["headline"],
+          g211["headline"])
+    clear208()
+    cc211 = " ".join(Runner205().invoke(cli205.app, ["crosschain", EVM_ME, "--chain", "eth"]).output.split())
+    check("crosschain lists the MAYAChain swap under the protocols' records",
+          "Cross-chain swaps" in cc211 and "MAYAChain swap: 1 ETH" in cc211 and ASK208[0] == ("mayachain", D_IN), cc211[:400])
+    clear208()
+    mh211 = " ".join(Runner205().invoke(cli205.app, ["mayachain", "0x" + D_IN.lower()]).output.split())
+    check("mayachain HASH asks MAYAChain only", "Asking MAYAChain's Midgard (midgard.mayachain.info) about this transaction hash" in mh211
+          and "MAYAChain swap: 1 ETH" in mh211 and ASK208 == [("mayachain", D_IN)], mh211 + str(ASK208))
+    clear208()
+    th211 = " ".join(Runner205().invoke(cli205.app, ["thorchain", D_OUT]).output.split())
+    check("thorchain HASH of a MAYAChain swap asks THORChain only and says it has no record",
+          "THORChain's Midgard has no record of this transaction" in th211 and ASK208 == [("thorchain", D_OUT)], th211 + str(ASK208))
+    clear208()
+    ma211 = " ".join(Runner205().invoke(cli205.app, ["mayachain", BTC_ME, "--pages", "3"]).output.split())
+    check("mayachain ADDRESS says the address is sent to MAYAChain's Midgard and lists its swaps",
+          "Asking MAYAChain's Midgard (midgard.mayachain.info) about this address: the address is sent to that host" in ma211
+          and "MAYAChain swap: 0.0016706 BTC" in ma211 and ADDR211 == [("mayachain", BTC_ME, 3)], ma211[:400])
+    mj211 = json198.loads(Runner205().invoke(cli205.app, ["mayachain", BTC_ME, "--json"]).output)
+    check("mayachain --json names the protocol and its source", mj211["protocol"] == "mayachain"
+          and mj211["source"].startswith("MAYAChain's own record") and mj211["swaps"][0]["protocol"] == "mayachain")
+    ADDR211.clear()
+    mo211 = " ".join(Runner205().invoke(cli205.app, ["--offline", "mayachain", BTC_ME]).output.split())
+    check("mayachain ADDRESS --offline asks nothing", not ADDR211 and "working offline" in mo211)
+    hostile211 = tc199.legs(mact208(memo="=<script>alert(1)</script>", typ="refund", outs=[],
+                                    reason="=HYPERLINK(\"http://x\")<script>alert(1)</script>"), "mayachain")
+    fh211 = {**links211[0], "swaps": [hostile211], "looked_up": "found"}
+    hh211 = report204.render_html({**d211, "cross_chain_links": [fh211]}, raw211, dig211, "x.json")
+    check("hostile MAYAChain text is escaped in the case HTML", "<script>alert(1)" not in hh211 and "&lt;script&gt;alert(1)" in hh211)
+finally:
+    chains.transfers, prices.native_price, mg201.actions_by_txid, mg201.actions_by_address = saved211
+    clear208()
+
+
+# ---------------------------------------------------------------- add-chainflip-swaps
+section("212. Chainflip vaults: shipped list loads, EVM and Tron Vaults from the docs, Bitcoin vaults with first/last seen, curated labels of entity chainflip (add-chainflip-swaps 1.1)")
+from chainrecon import chainflip as cf212
+from chainrecon.fetchers import chainflip as cff212
+doc212 = json198.loads((Path198(cf212.__file__).parent / "labels" / "chainflip_vaults.json").read_text(encoding="utf-8"))
+v212 = doc212.get("vaults") or []
+CF_ETH = "0xf5e10380213880111522dd0efd3dbb45b9f62bcc"
+CF_ARB = "0x79001a5e762f3befc8e5871b42f6734e00498920"
+CF_TRON = "TEcDijvKSXcfWT7S6rd44H5vNgufm7Y4XC"
+check("chainflip_vaults.json has a source, a date, and Vaults on eth, arbitrum, bsc and tron",
+      doc212.get("source") and doc212.get("fetched")
+      and {(v["chain"], v["address"]) for v in v212} >= {("eth", CF_ETH), ("arbitrum", CF_ARB), ("bsc", CF_ARB), ("tron", CF_TRON)},
+      str(doc212)[:300])
+btc212 = [v for v in v212 if v["chain"] == "btc"]
+check("Bitcoin vaults: valid bc1p addresses, unique, each with first and last seen, exactly one current",
+      btc212 and all(addresses.validate(v["address"], "btc")[0] and v["address"].startswith("bc1p")
+                     and v.get("first_seen") and v.get("last_seen") for v in btc212)
+      and len({v["address"] for v in btc212}) == len(btc212) and sum(1 for v in btc212 if v.get("current")) == 1,
+      str(btc212[:2]))
+check("every entry is unique per chain; EVM addresses lower-case 0x + 40 hex; the Tron Vault valid",
+      len({(v["chain"], v["address"]) for v in v212}) == len(v212)
+      and all(len(v["address"]) == 42 and v["address"] == v["address"].lower() for v in v212 if v["chain"] in ("eth", "arbitrum", "bsc"))
+      and addresses.validate(CF_TRON, "tron")[0])
+check("a Vault is recognised on its own chain only, in any letter case on EVM",
+      cf212.is_vault(CF_ETH.upper().replace("0X", "0x"), "eth") and cf212.is_vault(CF_TRON, "tron")
+      and not cf212.is_vault(CF_ETH, "polygon") and not cf212.is_vault("0x" + "1" * 40, "eth")
+      and cf212.is_vault(btc212[0]["address"], "btc"))
+hit212 = labels199.lookup(CF_ETH)
+check("labels: the Ethereum Vault is a curated bridge label 'Chainflip: Vault' of entity chainflip, its source naming the docs",
+      hit212 and hit212["type"] == "bridge" and hit212["name"] == "Chainflip: Vault"
+      and (hit212.get("entity") or {}).get("id") == "chainflip" and "docs.chainflip.io" in (hit212.get("source") or ""),
+      str(hit212)[:300])
+hitb212 = labels199.lookup(btc212[0]["address"])
+check("labels: a Bitcoin vault says it is one epoch's vault and when it was seen",
+      hitb212 and hitb212["name"] == "Chainflip: Vault" and "one Chainflip epoch" in (hitb212.get("source") or "")
+      and "seen " in (hitb212.get("source") or ""), str(hitb212)[:300])
+
+section("213. Chainflip marks: a row to a Vault is a deposit, from it a payout; a Bitcoin vault swap by its OP_RETURN version byte, stored and found offline; a channel only when the next hop passes the funds to a Vault (add-chainflip-swaps 1.2)")
+CF_BTC_VAULT = "bc1pypc0kf38v59qhkf0h4nnhxqtn7yjxukpaakasge76azn6hnzrvusyssp94"
+cf212._load()
+had213 = CF_BTC_VAULT in cf212._vaults.get("btc", set())
+cf212._vaults.setdefault("btc", set()).add(CF_BTC_VAULT)
+CHAN = "0x08db13fc27eca8d04ac91b135e168f15e81eb045"
+check("EVM: a row to the Vault is a deposit, from it a payout, elsewhere nothing",
+      cf212.row_kind({"from": EVM_ME, "to": CF_ETH, "value": 1}, "eth", EVM_ME) == "deposit"
+      and cf212.row_kind({"from": CF_ETH, "to": EVM_ME, "value": 1}, "eth", EVM_ME) == "payout"
+      and cf212.row_kind({"from": EVM_ME, "to": CHAN, "value": 1}, "eth", EVM_ME) is None
+      and cf212.row_kind({"from": EVM_ME, "to": CF_ETH, "value": 1}, "polygon", EVM_ME) is None)
+
+
+def cfopret213(hexdata):
+    return {"scriptpubkey_type": "op_return", "value": 0,
+            "scriptpubkey_asm": f"OP_RETURN OP_PUSHBYTES_{len(hexdata) // 2} {hexdata}"}
+
+
+CF_PAYLOAD = "0103d56fb87c1ca6d711242b9e5ccfa379fe1070977064003fce8d5c0100000000000000000000003201000200000000"
+# a deposit address that is not in the vault list (a synthetic valid Taproot address: the live
+# vault swap's own deposit address bc1pz608… is a listed vault-swap address since
+# add-chainflip-vault-swap-addresses)
+CF_DEP_ADDR = "bc1pte09uhj7te09uhj7te09uhj7te09uhj7te09uhj7te09uhj7te0qclp5hj"
+CF_TX, TC_TX, TXT_TX, V2_TX = "f1" * 32, "f2" * 32, "f3" * 32, "f4" * 32
+TXS213 = [tx200(CF_TX, BTC_ME, CF_DEP_ADDR, 9_998_996, [cfopret213(CF_PAYLOAD)]),
+          tx200(TC_TX, BTC_ME, VAULT, 5_000_000, [opret200("=:ETH.ETH:0x" + "ab" * 20)]),
+          tx200(TXT_TX, BTC_ME, CF_DEP_ADDR, 1_000_000, [opret200("hello")]),
+          tx200(V2_TX, BTC_ME, CF_DEP_ADDR, 1_000_000, [cfopret213("02" + CF_PAYLOAD[2:])])]
+check("tx_mark: version byte 0x01 in output 1 is a vault swap; a THORChain memo, plain text, another version, or an OP_RETURN in output 0 are not",
+      [cf212.tx_mark(t) for t in TXS213] == ["deposit", None, None, None]
+      and cf212.tx_mark({"vout": [cfopret213(CF_PAYLOAD), {"scriptpubkey_type": "v0_p2wpkh"}]}) is None)
+saved213 = (btc200.raw_txs, chains.transfers, chains.OFFLINE)
+try:
+    btc200.raw_txs = lambda address, max_txs=500, chain="btc": TXS213
+    chains.transfers = real_transfers
+    rows213 = REAL_UTXO["transfers"](BTC_ME, 1000, chain="btc")
+    by213 = {r["hash"]: (r.get("chainflip"), r.get("thorchain")) for r in rows213}
+    check("Bitcoin rows: the vault swap is marked chainflip, the THORChain deposit keeps its own mark only",
+          by213[CF_TX] == ("deposit", None) and by213[TC_TX] == (None, "deposit") and by213[TXT_TX] == (None, None)
+          and by213[V2_TX] == (None, None), str(by213))
+    ltc213 = REAL_UTXO["transfers"](BTC_ME, 1000, chain="ltc")
+    check("Litecoin rows are never marked as Chainflip's", not any(r.get("chainflip") for r in ltc213))
+    store200.save("btc", BTC_ME, rows213)
+    c213 = store200._conn()
+    m213 = dict(c213.execute("SELECT tx_hash, kind FROM thorchain_marks WHERE chain='btc' AND tx_hash IN (?,?)", (CF_TX, TC_TX)).fetchall())
+    c213.close()
+    check("the vault swap is stored in the marks table under kind chainflip", m213 == {CF_TX: "chainflip", TC_TX: "deposit"}, str(m213))
+    chains.OFFLINE = True
+    st213 = {r["hash"]: r for r in chains.transfers(BTC_ME, "btc")}
+    check("offline, stored rows are recognised: the vault swap is Chainflip's deposit and not THORChain's",
+          cf212.row_kind(st213[CF_TX], "btc", BTC_ME) == "deposit" and tc199.row_kind(st213[CF_TX], "btc", BTC_ME) is None
+          and cf212.row_kind(st213[TC_TX], "btc", BTC_ME) is None, str(st213.get(CF_TX)))
+finally:
+    btc200.raw_txs, chains.transfers, chains.OFFLINE = saved213
+
+ROWS213 = [{"from": CHAN, "to": CF_ETH, "value": 5000.0, "timestamp": 2_000, "hash": "0x" + "a6" * 32, "symbol": "USDT"},
+           {"from": "0x" + "99" * 20, "to": CHAN, "value": 5000.0, "timestamp": 1_900, "hash": "0x" + "92" * 32, "symbol": "USDT"}]
+OTHER213 = "0x" + "44" * 20
+saved213b = chains.transfers
+try:
+    chains.transfers = lambda addr, chain="eth", limit=1000, asset=None, **kw: [r for r in ROWS213 if addr in (r["from"], r["to"])]
+    dep213 = [{"from": EVM_ME, "to": CHAN, "value": 5000.0, "timestamp": 1_950, "hash": "0x" + "72" * 32}]
+    late213 = [{"from": EVM_ME, "to": CHAN, "value": 5000.0, "timestamp": 2_100, "hash": "0x" + "73" * 32}]
+    check("a deposit the next hop passed on to the Vault afterwards is a channel deposit; one after the last pass-on is not",
+          cf212.channel_rows(dep213, CHAN, "eth") == dep213 and cf212.channel_rows(late213, CHAN, "eth") == [])
+    check("an address that passes funds elsewhere is no channel; a Vault itself is no channel",
+          cf212.channel_rows(dep213, OTHER213, "eth") == [] and cf212.channel_rows(dep213, CF_ETH, "eth") == [])
+finally:
+    chains.transfers = saved213b
+from chainrecon import cluster as cluster213
+check("a Chainflip Vault is a service to clustering: kept as a member, never read further",
+      "bridge" in cluster213.SERVICE_TYPES and cluster213._service(CF_ETH) != "")
+
+section("214. Chainflip status API: hash forms, no record on 404/400, 429 stops Chainflip for the run while THORChain goes on, pacing, shared --max-swaps, custom URL redacted (add-chainflip-swaps 2.1)")
+check("hash forms: 0x on EVM chains, bare lower-case hex on Bitcoin and Tron",
+      cf212.lookup_hash("AB" * 32, "eth") == "0x" + "ab" * 32 and cf212.lookup_hash("0x" + "AB" * 32, "btc") == "ab" * 32
+      and cf212.lookup_hash("EB" * 32, "tron") == "eb" * 32)
+CALLS214, ANS214 = [], {}
+
+
+class Resp214:
+    def __init__(self, code, body):
+        self.status_code, self._body, self.headers = code, body, {}
+
+    def json(self):
+        return self._body
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests201.HTTPError(response=self)
+
+
+def net214(url, params=None, timeout=None, headers=None):
+    CALLS214.append(url)
+    code, body = ANS214.get(url.rsplit("/", 1)[-1], (404, {"message": "resource not found"}))
+    return Resp214(code, body)
+
+
+saved214 = (requests201.get, os.environ.get("CHAINRECON_CHAINFLIP_URL"), os.environ.get("CHAINRECON_CHAINFLIP_PACE"),
+            http201.MIN_INTERVAL.copy(), time201.sleep, mg201.actions_by_txid)
+try:
+    requests201.get = net214
+    time201.sleep = lambda s: None
+    chains.OFFLINE = chains.FORCE_FRESH = False      # an earlier CLI run may have left --offline set
+    tc199.reset()
+    check("default host and pace", cff212.host() == "chainflip-swap.chainflip.io" and cff212.pace() == 4.0)
+    os.environ["CHAINRECON_CHAINFLIP_PACE"] = "0.2"
+    check("a pace under one second is raised to one", cff212.pace() == 1.0)
+    os.environ.pop("CHAINRECON_CHAINFLIP_PACE")
+    check("404 and 400 are no record; the request carries only the id",
+          cff212.swap("0x" + "11" * 32) is None and CALLS214[-1] == "https://chainflip-swap.chainflip.io/v2/swaps/0x" + "11" * 32
+          and (ANS214.update({"123": (400, {"message": "invalid swap id"})}) or cff212.swap("123") is None))
+    check("requests to the host are spaced at the pace by the shared HTTP layer",
+          http201.MIN_INTERVAL.get("chainflip-swap.chainflip.io") == 4.0)
+    ANS214["0x" + "22" * 32] = (429, {"message": "Too many requests, please try again later"})
+    CALLS214.clear()
+    r214 = cf212.lookup("0x" + "22" * 32, "eth")
+    r214b = cf212.lookup("0x" + "33" * 32, "eth")
+    check("429: said as rate-limited, not retried, and later Chainflip swaps are not asked in this run",
+          r214["status"] == "not_looked_up" and r214["reason"] == "rate-limited" and len(CALLS214) == 1
+          and r214b["reason"] == "rate-limited" and cf212.not_looked_up_text(r214b) == "Chainflip swap not looked up (rate-limited)",
+          str((r214, CALLS214)))
+    TC214 = []
+    mg201.actions_by_txid = lambda txid, protocol="thorchain": TC214.append(txid) or []
+    t214 = tc199.lookup("0x" + "44" * 32, "thorchain")
+    check("THORChain lookups go on after Chainflip is rate-limited", TC214 == [("44" * 32).upper()] and t214["status"] == "none", str(TC214))
+    tc199.reset(cap=1)
+    tc199.lookup("0x" + "55" * 32, "thorchain")
+    c214 = cf212.lookup("0x" + "66" * 32, "eth")
+    check("--max-swaps is shared: a THORChain lookup uses the cap and the Chainflip swap says so",
+          c214["status"] == "not_looked_up" and "cap 1 reached" in c214["reason"] and tc199.unasked() == 1, str(c214))
+    tc199.reset()
+    os.environ["CHAINRECON_CHAINFLIP_URL"] = "https://cf.example/SECRETPATH?key=SECRETQ"
+
+    def down214(url, params=None, timeout=None, headers=None):
+        CALLS214.append(url)
+        raise requests201.ConnectionError(f"selftest: cannot reach {url}")
+    requests201.get = down214
+    CALLS214.clear()
+    e214 = cf212.lookup("0x" + "77" * 32, "eth")
+    check("a custom endpoint replaces the host; its failure says unreachable, without path or query",
+          CALLS214 and CALLS214[0].startswith("https://cf.example/") and e214["reason"] == "Chainflip status API: unreachable"
+          and "SECRET" not in json198.dumps(e214), str(e214))
+finally:
+    requests201.get = saved214[0]
+    for k214, v214 in (("CHAINRECON_CHAINFLIP_URL", saved214[1]), ("CHAINRECON_CHAINFLIP_PACE", saved214[2])):
+        if v214 is None:
+            os.environ.pop(k214, None)
+        else:
+            os.environ[k214] = v214
+    http201.MIN_INTERVAL.clear(); http201.MIN_INTERVAL.update(saved214[3])
+    time201.sleep, mg201.actions_by_txid = saved214[4], saved214[5]
+    tc199.reset()
+
+section("215. Chainflip legs from live answers: decimals per chain and asset, channel and vault swaps, Tron and Bitcoin, Polkadot not read, refund and failure said (add-chainflip-swaps 2.2)")
+CF_ANS = {
+    "eth_vault": {"state": "COMPLETED", "swapId": "2100000", "srcChain": "Ethereum", "srcAsset": "USDT", "destChain": "Ethereum", "destAsset": "ETH", "destAddress": "0x29cf41956fc4d95e9129d3c999ff9e029b73e6e6", "deposit": {"amount": "780000000", "txRef": "0x7020c416342c826d92ce26cc48daad683f40b8acc717e532c36b20c26536aa92"}, "swapEgress": {"amount": "425204263782313004", "txRef": "0xeaba3d9df91156322571a2c91ed188ff28015a05bbfb57ca48967f3779d41bc4"}},
+    "eth_chan": {"state": "COMPLETED", "swapId": "2126115", "srcChain": "Ethereum", "srcAsset": "USDT", "destChain": "Bitcoin", "destAsset": "BTC", "destAddress": "bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m", "deposit": {"amount": "5000000000", "txRef": "0x7210d095dc5fc9909dc91251d710c839cf6a6d24ff33bd39b897ef8f3c85faef", "witnessedAt": 1795203000000}, "swapEgress": {"amount": "8550786", "txRef": "403e9d4c291d3b518439bb8d3f1db3940b30ae8930ef103bf99d1ff2600e3fe8"}, "depositChannel": {"id": "15781253-Ethereum-49488", "depositAddress": "0x08db13fc27eca8d04ac91b135e168f15e81eb045", "createdAt": 1795202898000}, "estimatedDurationsSeconds": {"swap": 12}, "brokers": [{"account": "cF" + "x" * 40}]},
+    "tron_chan": {"state": "COMPLETED", "swapId": "2128141", "srcChain": "Tron", "srcAsset": "USDT", "destChain": "Bitcoin", "destAsset": "BTC", "destAddress": "bc1qfdzzzs2gw3vw6lxc25uqr5eh9phvjynj89n0zy", "deposit": {"amount": "10096015317", "txRef": "ebe70d8534ac4845bcb0c6d62b67859b1cc8dbb329d02f7dda5550d84f70e069"}, "swapEgress": {"amount": "16968812", "txRef": "05c0b44c4d8e44f6a95eb6ab360c58ca4cd51d2597e1c463193943f0381aac40"}, "depositChannel": {"id": "15783197-Tron-21637", "depositAddress": "TCRvphrFSLFKBFwXeeztMAFEKpCPdBJkZb", "createdAt": 1795214568000}},
+    "btc_vault": {"state": "COMPLETED", "swapId": "2128500", "srcChain": "Bitcoin", "srcAsset": "BTC", "destChain": "Ethereum", "destAsset": "USDC", "destAddress": "0xd56fb87c1ca6d711242b9e5ccfa379fe10709770", "deposit": {"amount": "9998996", "txRef": "49819c78930498ae45a355175b0ff5270d5563a147a49dfe29105e7659c74fe5"}, "swapEgress": {"amount": "5874757225", "txRef": "0x5bc40fb0bb9a19e4f253722dfbfaf24a3c7896f617755191a581dea9134d71c8"}},
+    "dot": {"state": "COMPLETED", "swapId": "1", "srcChain": "Ethereum", "srcAsset": "ETH", "destChain": "Polkadot", "destAsset": "DOT", "destAddress": "5DiCAYLA9A64eEBshNctWGeiNxaSE2qW2qBXiNTxzbSqqbqT", "deposit": {"amount": "100000000000000000"}, "swapEgress": {"amount": "311327384979"}, "depositChannel": {"id": "516265-Ethereum-18", "depositAddress": "0x854b80a7f8854a882c0ee6452e84a433fabb3590", "createdAt": 1703013847119}},
+}
+L215 = {k: cf212.legs(v) for k, v in CF_ANS.items()}
+t215 = {k: tc199.swap_text(v) for k, v in L215.items()}
+check("ETH vault swap: 780 USDT → 0.425… ETH on eth, completed",
+      t215["eth_vault"].startswith("Chainflip swap: 780 USDT → 0.42520426 ETH to 0x29cf41956fc4d95e9129d3c999ff9e029b73e6e6 on eth, tx 0xeaba3d9df9…")
+      and t215["eth_vault"].endswith("(completed)"), t215["eth_vault"])
+check("ETH channel deposit to BTC: 5,000 USDT → 0.08550786 BTC, the trace command uses --chain btc",
+      t215["eth_chan"].startswith("Chainflip swap: 5000 USDT → 0.08550786 BTC to bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m on btc")
+      and tc199.follow_command(L215["eth_chan"]["out"][0]) == "chainrecon trace bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m --chain btc"
+      and L215["eth_chan"]["in"][0]["address"] == CHAN, t215["eth_chan"])
+check("Tron USDT in 1e6, BTC vault swap in 1e8 to USDC in 1e6 on eth",
+      t215["tron_chan"].startswith("Chainflip swap: 10096.015317 USDT → 0.16968812 BTC")
+      and t215["btc_vault"].startswith("Chainflip swap: 0.09998996 BTC → 5874.757225 USDC to 0xd56fb87c1ca6d711242b9e5ccfa379fe10709770 on eth"),
+      str((t215["tron_chan"], t215["btc_vault"])))
+check("Polkadot leg: DOT in 1e10, named, not read by ChainRecon, no trace command",
+      "31.1327385 DOT to 5DiCAYLA9A64eEBshNctWGeiNxaSE2qW2qBXiNTxzbSqqbqT on Polkadot (not read by ChainRecon)" in t215["dot"]
+      and tc199.follow_command(L215["dot"]["out"][0]) is None, t215["dot"])
+unk215 = cf212.legs({**CF_ANS["eth_vault"], "destChain": "Newchain", "destAsset": "NEW"})
+check("an unknown chain and asset keep the raw amount and say the units are unknown",
+      "425204263782313004 (units unknown) NEW to" in tc199.swap_text(unk215) and "on Newchain (not read by ChainRecon)" in tc199.swap_text(unk215),
+      tc199.swap_text(unk215))
+ref215 = cf212.legs({**CF_ANS["eth_vault"], "swapEgress": None, "refundEgress": {"amount": "779000000", "txRef": "0x" + "88" * 32},
+                     "fillOrKillParams": {"refundAddress": EVM_ME}})
+check("a refund goes back to the refund address and says so",
+      ref215["status"] == "refund" and tc199.swap_text(ref215).startswith(f"Chainflip swap refunded: 780 USDT back to {EVM_ME}"),
+      tc199.swap_text(ref215))
+fail215 = cf212.legs({**CF_ANS["eth_vault"], "state": "FAILED", "swapEgress": None, "depositFailure": {"reason": "x" * 500}})
+pend215 = cf212.legs({**CF_ANS["eth_vault"], "state": "SWAPPING", "swapEgress": None})
+check("a failed swap says failed with its reason cut to 200 characters; a swapping one is pending with no payout",
+      fail215["status"] == "failed" and len(fail215["reason"]) == 200 and "failed" in tc199.swap_text(fail215)
+      and pend215["status"] == "pending" and "no payout yet (pending" in tc199.swap_text(pend215), tc199.swap_text(fail215))
+check("decimals: the table names BSC USDT and Arbitrum ETH as checked live", cf212.DECIMALS[("Bsc", "USDT")] == 18
+      and cf212.DECIMALS[("Arbitrum", "ETH")] == 18 and cf212.DECIMALS[("Solana", "SOL")] == 9)
+tr215 = cf212.trimmed(CF_ANS["eth_chan"])
+check("what is stored drops durations and brokers' accounts", "estimatedDurationsSeconds" not in tr215 and "brokers" not in tr215
+      and tr215["depositChannel"]["depositAddress"] == CHAN)
+
+section("216. Chainflip store v18: upgrade from v17 keeps old data, finished swaps answer without a request, --offline reads only the store, pending not stored (add-chainflip-swaps 2.3)")
+import sqlite3 as sqlite216
+tmp216 = Path198(tempfile.mkdtemp(prefix="cr216-")) / "transfers.sqlite"
+c216 = sqlite216.connect(tmp216)
+c216.executescript("CREATE TABLE fetched (chain TEXT, address TEXT, asset TEXT, fetched_at INTEGER, PRIMARY KEY (chain,address,asset));"
+                   "INSERT INTO fetched VALUES ('btc','bc1qold','',123),('eth','0xold','',456);"
+                   "CREATE TABLE thorchain_swaps (txid TEXT PRIMARY KEY, status TEXT, fetched_at INTEGER, payload TEXT, protocol TEXT NOT NULL DEFAULT 'thorchain') WITHOUT ROWID;"
+                   "INSERT INTO thorchain_swaps VALUES ('ABC','success',1,'[]','thorchain'); PRAGMA user_version=17;")
+c216.commit(); c216.close()
+saved216 = store200.DB_PATH
+try:
+    store200.DB_PATH = tmp216
+    c216 = store200._conn()
+    ver216 = c216.execute("PRAGMA user_version").fetchone()[0]
+    tabs216 = {r[0] for r in c216.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    f216 = dict(c216.execute("SELECT chain, fetched_at FROM fetched").fetchall())
+    old216 = c216.execute("SELECT status FROM thorchain_swaps WHERE txid='ABC'").fetchone()
+    c216.close()
+    check("v17 → v18: chainflip_swaps exists, THORChain rows kept, Bitcoin histories made stale (only Bitcoin)",
+          ver216 >= 18 and "chainflip_swaps" in tabs216 and old216 == ("success",) and f216.get("btc", 0) == 0 and f216.get("eth") == 456, str((ver216, f216)))
+finally:
+    store200.DB_PATH = saved216
+REQ216 = []
+saved216b = cff212.swap
+chains.OFFLINE = chains.FORCE_FRESH = False
+try:
+    cff212.swap = lambda ident: REQ216.append(ident) or {
+        ("0x" + "72" * 32): CF_ANS["eth_chan"], ("0x" + "73" * 32): {**CF_ANS["eth_vault"], "state": "SENDING"}}.get(ident)
+    c216 = store200._conn(); c216.execute("DELETE FROM chainflip_swaps"); c216.commit(); c216.close()
+    tc199.reset()
+    a216 = cf212.lookup("0x" + "72" * 32, "eth")
+    b216 = cf212.lookup("0x" + "72" * 32, "eth")
+    check("a finished swap is stored and the second lookup makes no request",
+          a216["status"] == "found" and b216["reason"] == "stored" and REQ216 == ["0x" + "72" * 32]
+          and tc199.swap_text(b216["swaps"][0]) == tc199.swap_text(a216["swaps"][0]), str(REQ216))
+    check("it is also stored under the deposit hash the answer names",
+          store200.chainflip_get("0x7210d095dc5fc9909dc91251d710c839cf6a6d24ff33bd39b897ef8f3c85faef") is not None)
+    cf212.lookup("0x" + "73" * 32, "eth")
+    check("a pending swap is not stored", store200.chainflip_get("0x" + "73" * 32) is None)
+    REQ216.clear()
+    chains.OFFLINE = True
+    o216 = cf212.lookup("0x" + "72" * 32, "eth")
+    n216 = cf212.lookup("0x" + "74" * 32, "eth")
+    check("--offline: a stored swap is shown, an unknown one says offline, no request",
+          o216["status"] == "found" and n216["reason"] == "offline" and REQ216 == [])
+    chains.OFFLINE = False
+    chains.FORCE_FRESH = True
+    cf212.lookup("0x" + "72" * 32, "eth")
+    check("--fresh asks again", REQ216 == ["0x" + "72" * 32])
+finally:
+    cff212.swap, chains.OFFLINE, chains.FORCE_FRESH = saved216b, False, False
+    tc199.reset()
+
+section("217. Chainflip in trace, report, crosschain and the chainflip command: Vault and channel deposits looked up by hash, payouts said without a request, links without label or risk (add-chainflip-swaps 3.1, 3.2)")
+CF_IN = "0x" + "72" * 32
+ROWS217 = {"eth": [{"from": EVM_ME, "to": CHAN, "value": 5000.0, "timestamp": 1_950, "hash": CF_IN, "symbol": "ETH"},
+                   {"from": CHAN, "to": CF_ETH, "value": 5000.0, "timestamp": 2_000, "hash": "0x" + "a6" * 32, "symbol": "ETH"},
+                   {"from": EVM_ME, "to": CF_ETH, "value": 0.5, "timestamp": 1_960, "hash": "0x" + "7a" * 32, "symbol": "ETH"},
+                   {"from": EVM_ME, "to": OTHER213, "value": 1.0, "timestamp": 1_970, "hash": "0x" + "7b" * 32, "symbol": "ETH"}],
+           "btc": [{"from": CF_BTC_VAULT, "to": BTC_ME, "value": 0.08550786, "timestamp": 3_000, "hash": "40" * 32, "symbol": "BTC"},
+                   {"from": CF_DEP_ADDR, "to": BTC_ME, "value": 0.001, "timestamp": 3_000, "hash": "40" * 32, "symbol": "BTC"}]}
+
+
+def hist217(addr, chain="eth", limit=1000, asset=None, **kw):
+    if asset:
+        return []
+    return [r for r in ROWS217.get(chain, []) if addr in (r["from"], r["to"])]
+
+
+REQ217 = []
+CF_ANS["eth_vault2"] = {**CF_ANS["eth_vault"], "deposit": {"amount": "500000000000000000", "txRef": "0x" + "7a" * 32},
+                        "srcAsset": "ETH", "destAsset": "USDT", "destAddress": "0x" + "5c" * 20,
+                        "swapEgress": {"amount": "900000000", "txRef": "0x" + "7c" * 32}}
+ANS217 = {CF_IN: CF_ANS["eth_chan"], "0x" + "7a" * 32: CF_ANS["eth_vault2"], "2126115": CF_ANS["eth_chan"],
+          "15781253-Ethereum-49488": CF_ANS["eth_chan"]}
+saved217 = (chains.transfers, prices.native_price, cff212.swap)
+
+
+def clear217():
+    c = store200._conn(); c.execute("DELETE FROM chainflip_swaps"); c.commit(); c.close()
+    REQ217.clear(); tc199.reset()
+    chains.OFFLINE = chains.FORCE_FRESH = False      # a CLI run with --offline leaves it set
+
+
+try:
+    chains.transfers, prices.native_price = hist217, (lambda c="eth": None)
+    cff212.swap = lambda ident: REQ217.append(ident) or ANS217.get(ident)
+    clear217()
+    tree217, f217 = trace204.build(EVM_ME, "eth", 3, 3)
+    con217 = Console204(record=True, width=400)
+    con217.print(tree217)
+    text217 = " ".join(con217.export_text().split())
+    check("a channel deposit (seen through the next hop) shows Chainflip's swap and the command on Bitcoin",
+          "Chainflip swap: 5000 USDT → 0.08550786 BTC to bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m on btc" in text217
+          and "continue there: chainrecon trace bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m --chain btc" in text217
+          and "Chainflip deposit address — not followed" in text217, text217)
+    check("a deposit straight to the Vault is looked up too; the Vault node is not expanded as a generic bridge",
+          "Chainflip swap: 0.5 ETH → 900 USDT" in text217 and "Chainflip Vault" in text217 and "crosschain" not in text217, text217)
+    check("only the two deposit hashes were sent, not the plain transfer's or any address",
+          sorted(REQ217) == sorted([CF_IN, "0x" + "7a" * 32]), str(REQ217))
+    links217 = [f for f in f217 if f.get("kind") == "link"]
+    check("findings: kind link, method chainflip-status, risk 0, source naming the host, no label on the addresses",
+          len(links217) == 2 and all(f["method"] == "chainflip-status" and f["risk"] == 0 and f["protocol"] == "chainflip"
+                                     and f["source"] == "Chainflip's own record of the swap, read from its status API (chainflip-swap.chainflip.io)"
+                                     for f in links217) and labels199.lookup(CHAN) is None, str(links217)[:300])
+    clear217()
+    tsh217, _ = trace204.build(EVM_ME, "eth", 1, 3)
+    check("at the depth limit the channel's history is not read: no channel lookup",
+          CF_IN not in REQ217 and "0x" + "7a" * 32 in REQ217, str(REQ217))
+    clear217()
+    treein217, fin217 = trace204.build(BTC_ME, "btc", 2, 3, direction="in")
+    conin217 = Console204(record=True, width=400)
+    conin217.print(treein217)
+    textin217 = " ".join(conin217.export_text().split())
+    check("--direction in on Bitcoin: the vault's payout is said as one-sided, the swept deposit address not followed, nothing sent",
+          "Chainflip payout — the source swap cannot be looked up by payout hash" in textin217
+          and "swept together with the Chainflip vault's payout — not followed" in textin217 and REQ217 == [], textin217)
+    check("the payout finding is a link with no request and no risk",
+          any(f.get("method") == "chainflip-status" and f["direction"] == "payout" and f["looked_up"] == "none" for f in fin217))
+    clear217()
+    d217, raw217, dig217 = report204.build(EVM_ME, "eth", 3, 3)
+    html217 = report204.render_html(d217, raw217, dig217, "x.json")
+    check("report: both swaps in cross_chain_links, the HTML names Chainflip's record and the trace command",
+          len(d217["cross_chain_links"]) == 2 and "Chainflip swap: 5000 USDT" in html217
+          and "chainrecon trace bc1qpwmujk5huuw6kmcy9mypsthpvyh8w7e5y7rn9m --chain btc" in html217 and "Chainflip" in report204._LINKS_INTRO)
+    clear217()
+    g217 = inv204.build_guidance(inv204.analyse(EVM_ME, "eth", None, 3, 3))
+    check("investigate says the funds were swapped through Chainflip", "swapped through Chainflip to another blockchain" in g217["headline"],
+          g217["headline"])
+    clear217()
+    cc217 = " ".join(Runner205().invoke(cli205.app, ["crosschain", EVM_ME, "--chain", "eth"]).output.split())
+    check("crosschain lists the Vault deposit's Chainflip swap under the protocol records",
+          "Cross-chain swaps" in cc217 and "Chainflip swap: 0.5 ETH → 900 USDT" in cc217 and REQ217 == ["0x" + "7a" * 32], cc217[:500])
+    for arg217, want217 in ((CF_IN, "this transaction hash"), ("2126115", "this swap id"), ("15781253-Ethereum-49488", "this deposit channel id")):
+        clear217()
+        o217 = " ".join(Runner205().invoke(cli205.app, ["chainflip", arg217]).output.split())
+        check(f"chainflip {arg217[:20]}: asks about {want217} and shows the swap",
+              f"Asking Chainflip's status API (chainflip-swap.chainflip.io) about {want217}" in o217
+              and "Chainflip swap: 5000 USDT → 0.08550786 BTC" in o217 and REQ217 == [arg217], o217 + str(REQ217))
+    clear217()
+    ad217 = Runner205().invoke(cli205.app, ["chainflip", BTC_ME])
+    check("chainflip ADDRESS is refused and nothing is sent", ad217.exit_code == 1 and "an address is not accepted" in " ".join(ad217.output.split())
+          and REQ217 == [], ad217.output)
+    clear217()
+    j217 = json198.loads(Runner205().invoke(cli205.app, ["chainflip", "2126115", "--json"]).output)
+    check("chainflip --json names the protocol, query kind and source", j217["protocol"] == "chainflip" and j217["query"] == "swap"
+          and j217["source"].startswith("Chainflip's own record") and j217["swaps"][0]["swap_id"] == "2126115")
+    clear217()
+    off217 = " ".join(Runner205().invoke(cli205.app, ["--offline", "chainflip", "2126115"]).output.split())
+    check("chainflip --offline asks nothing", REQ217 == [] and "not looked up (offline)" in off217, off217)
+    hostile217 = cf212.legs({**CF_ANS["eth_vault"], "destAddress": "<script>alert(1)</script>", "state": "FAILED",
+                             "depositFailure": {"reason": "=HYPERLINK(\"http://x\")<script>alert(1)</script>"}})
+    fh217 = {**links217[0], "swaps": [hostile217], "looked_up": "found"}
+    hh217 = report204.render_html({**d217, "cross_chain_links": [fh217]}, raw217, dig217, "x.json")
+    check("hostile Chainflip text is escaped in the case HTML", "<script>alert(1)" not in hh217 and "&lt;script&gt;alert(1)" in hh217)
+    check("a Chainflip failure reason starting with = becomes an inert CSV cell; graph edges carry only hashes",
+          untrusted206.csv(hostile217["reason"]).startswith("'=")
+          and all(set(e.get("chainflip") or []) <= {CF_IN, "0x" + "7a" * 32} for e in trace204.build_graph(EVM_ME, "eth", 3, 3)["edges"]))
+    g217b = trace204.build_graph(EVM_ME, "eth", 3, 3)
+    check("graph: the channel node is terminal with its note, the edges carry the Chainflip hashes",
+          any(n["id"] == CHAN and n["terminal"] and "Chainflip deposit address" in (n.get("note") or "") for n in g217b["nodes"])
+          and any(e.get("chainflip") == [CF_IN] for e in g217b["edges"]), str(g217b["nodes"])[:300])
+finally:
+    chains.transfers, prices.native_price, cff212.swap = saved217
+    clear217()
+    if not had213:
+        cf212._vaults["btc"].discard(CF_BTC_VAULT)
+
+
+
+# ---------------------------------------------------------------- add-incident-address-labels
+section("218. Law-enforcement address blocks give hacks-le rows: today's 967 FBI addresses, victim/vendor blocks, labels:false and known.json entries give none, the role is cut at ';' (add-incident-address-labels 1.1)")
+import copy as copy218
+import json as json218
+from chainrecon import hacks as hacks218
+from pathlib import Path as Path218
+hacks218._reset()
+le218 = hacks218.le_rows()
+by218 = {}
+for rows in le218.values():
+    for r in rows:
+        by218[r["incident"]] = by218.get(r["incident"], 0) + 1
+check("today's catalogue gives 967 hacks-le rows: binance 628, bybit 51, harmony 255, stake 33",
+      by218 == {"binance-2026": 628, "bybit-2025": 51, "harmony-2022": 255, "stake-2023": 33}, str(by218))
+b218 = hacks218.le_rows_for("0xF03AFB1C6A11A7E370920AD42E6EE735DBEDF0B1")
+check("a Bybit PSA address gets the scam row with its name, page and official tier, in any case",
+      len(b218) == 1 and b218[0]["name"] == "Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)"
+      and b218[0]["type"] == "scam" and b218[0]["dataset"] == "hacks-le" and b218[0]["source_kind"] == "official-list"
+      and b218[0]["url"] == "https://www.ic3.gov/PSA/2025/PSA250226" and b218[0]["dprk"], str(b218))
+h218 = next(r for rows in le218.values() for r in rows if r["incident"] == "harmony-2022")
+check("Harmony's name stops at ';', the full role is kept",
+      h218["name"].endswith("contained or continue to contain stolen assets (FBI)") and "read as Ethereum" in h218["role"],
+      h218["name"])
+check("known.json incident entries (Ronin, Coldcard) give no row",
+      not hacks218.le_rows_for("0x098B716B8Aaf21512996dC57EB0615e2383E2f96")
+      and not hacks218.le_rows_for("bc1qq85v2c926eg6pgxhwp6q7lf6cnsz80qs3fcu9r"))
+G218 = {"id": "x-2024", "name": "X", "date": "2024-05", "victim": {"name": "X", "kind": "exchange"},
+        "chains": ["eth"], "how": "Funds were taken.", "checked": "2026-11-27",
+        "attribution": {"actor": "Someone", "by": "Court", "url": "https://court.example/j"},
+        "sources": [{"title": "Court: judgment", "url": "https://court.example/j", "kind": "court"},
+                    {"title": "X: statement", "url": "https://x.example/s", "kind": "victim"},
+                    {"title": "Police: notice", "url": "https://police.example/n", "kind": "law-enforcement"}],
+        "addresses": [{"source": "https://court.example/j", "role": "held funds", "eth": ["0x" + "a1" * 20]},
+                      {"source": "https://x.example/s", "role": "our hot wallet", "eth": ["0x" + "a2" * 20]},
+                      {"source": "https://police.example/n", "role": "victims", "labels": False, "eth": ["0x" + "a3" * 20]}]}
+dir218 = Path218(tempfile.mkdtemp())
+(dir218 / "hacks.json").write_text(json218.dumps([G218]))
+old218 = hacks218.PATH
+hacks218.PATH = dir218 / "hacks.json"; hacks218._reset()
+try:
+    f218 = hacks218.le_rows()
+    check("a court block labels; a victim block and a labels:false block do not",
+          set(f218) == {"0x" + "a1" * 20}, str(sorted(f218)))
+    check("a non-DPRK attribution gives no dprk flag; the basis names the source's own label",
+          not f218["0x" + "a1" * 20][0]["dprk"] and f218["0x" + "a1" * 20][0]["basis"] == "Court: X (held funds)",
+          str(f218))
+    check("the labels:false block is still cited as context",
+          any(r["address"] == "0x" + "a3" * 20 for r in hacks218.addresses("x-2024")["cited"]))
+    bad218 = copy218.deepcopy(G218); bad218["addresses"][0]["labels"] = "no"
+    try:
+        hacks218.validate([bad218], curated_ids=set()); e218 = None
+    except hacks218.CatalogueError as e:
+        e218 = (e.rec_id, e.field)
+    check("a block's labels field must be true or false", e218 == ("x-2024", "addresses"), str(e218))
+finally:
+    hacks218.PATH = old218; hacks218._reset()
+
+
+section("219. hacks-le rows in label lookups: a Bybit PSA address is labelled, an OFAC row and known.json win, a hidden row unlabels it, no labels database needed (add-incident-address-labels 1.2)")
+from chainrecon.labels import bulk as bulk219, labels as labels219
+BY219 = "0xf03AfB1c6A11A7E370920ad42e6eE735dBedF0b1"
+KN219 = "0x098B716B8Aaf21512996dC57EB0615e2383E2f96"   # Ronin exploiter, in known.json
+OF219 = "0x" + "b2" * 20
+hacks218._reset(); bulk219._reset()
+l219 = labels219.lookup(BY219)
+check("a Bybit PSA address is labelled from hacks-le, type scam, the page in the source",
+      l219 and l219["dataset"] == "hacks-le" and l219["type"] == "scam" and l219["incident"] == "bybit-2025"
+      and "https://www.ic3.gov/PSA/2025/PSA250226" in l219["source"] and "downloaded" not in l219["source"],
+      str(l219))
+G219 = copy218.deepcopy(G218)
+G219["addresses"][0]["eth"] = ["0x" + "a1" * 20, KN219, OF219]
+dir219 = Path218(tempfile.mkdtemp())
+(dir219 / "hacks.json").write_text(json218.dumps([G219]))
+hacks218.PATH = dir219 / "hacks.json"; hacks218._reset()
+saved_db219 = bulk219._db
+try:
+    bulk219.replace_dataset({"dataset": "ofac-0xb10c", "title": "OFAC", "source": "0xB10C",
+                             "source_kind": "official-list", "url": "", "licence": "MIT", "imported_at": "2026-11-28"},
+                            [{"key": OF219, "chain": "eth", "name": "OFAC SDN (sanctioned)", "type": "sanctioned",
+                              "category": "sanctioned", "upstream": "OFAC", "licence": "MIT",
+                              "imported_at": "2026-11-28", "lastmod": "", "confidence": "authority_data",
+                              "strength": 3, "kind": "attribution", "actor": ""}])
+    bulk219._reset()
+    check("an OFAC row on the same address is the shown label; the hacks-le row is still there",
+          labels219.lookup(OF219)["dataset"] == "ofac-0xb10c"
+          and "hacks-le" in {r["dataset"] for r in bulk219.imported_rows(OF219)})
+    check("known.json wins over hacks-le", labels219.lookup(KN219).get("dataset") != "hacks-le"
+          and "hacks-le" in {r["dataset"] for r in bulk219.imported_rows(KN219)}, str(labels219.lookup(KN219)))
+    A219 = "0x" + "a1" * 20
+    check("a court-cited fixture address is labelled", labels219.lookup(A219)["dataset"] == "hacks-le")
+    bulk219.hide(A219, "hacks-le", "test")
+    check("hidden on this machine: unlabelled again, the row marked hidden",
+          labels219.lookup(A219) is None and bulk219.imported_rows(A219)[0]["hidden"])
+    bulk219.unhide(A219)
+    bulk219._db = lambda: None
+    check("without a labels database the built-in row still labels", labels219.lookup(A219)["dataset"] == "hacks-le")
+finally:
+    bulk219._db = saved_db219
+    bulk219.drop_dataset("ofac-0xb10c"); bulk219._reset()
+    hacks218.PATH = old218; hacks218._reset()
+
+
+section("220. hacks-le risk: a Bybit PSA address scores 100 with dprk and hack whatever label is shown, a hidden row gives nothing, a non-DPRK attribution gives hack only, a small payment to it is never cut (add-incident-address-labels 2.1)")
+from chainrecon import assess as assess220
+hacks218._reset(); bulk219._reset()
+c220 = labels219.risk_categories(BY219)
+check("a Bybit PSA address: dprk and hack from hacks-le, basis naming the PSA, score 100",
+      [(e["category"], e["dataset"]) for e in c220] == [("dprk", "hacks-le"), ("hack", "hacks-le")]
+      and "FBI/IC3 PSA I-022625-PSA" in c220[0]["basis"] and labels219.risk_score(BY219) == 100, str(c220))
+labels219._load()
+saved220 = labels219._KNOWN.get(BY219.lower())
+labels219._KNOWN[BY219.lower()] = {"name": "Curated exchange", "type": "exchange", "source": "fixture",
+                                   "source_kind": "research"}
+try:
+    k220 = labels219.lookup(BY219)
+    check("under a curated exchange label the type stays exchange and dprk and hack stay",
+          k220["type"] == "exchange" and {"dprk", "hack"} <= {e["category"] for e in k220["risk_categories"]},
+          str(k220))
+finally:
+    labels219._KNOWN.pop(BY219.lower(), None)
+    if saved220:
+        labels219._KNOWN[BY219.lower()] = saved220
+bulk219.hide(BY219, "hacks-le", "test")
+try:
+    check("hidden on this machine: no category from hacks-le",
+          not [e for e in labels219.risk_categories(BY219) if e["dataset"] == "hacks-le"])
+finally:
+    bulk219.unhide(BY219)
+hacks218.PATH = dir218 / "hacks.json"; hacks218._reset()
+try:
+    check("a non-DPRK attribution gives hack only",
+          [e["category"] for e in labels219.risk_categories("0x" + "a1" * 20)] == ["hack"])
+finally:
+    hacks218.PATH = old218; hacks218._reset()
+ME220 = "0x" + "c3" * 20
+rows220 = [{"from": ME220, "to": "0x" + f"{i:040x}", "value": 10.0 + i, "timestamp": i, "hash": f"h{i}"}
+           for i in range(1, 40)] + [{"from": ME220, "to": BY219, "value": 0.0001, "timestamp": 99, "hash": "h99"}]
+sig220 = [x for x in assess220.exposure_signals(ME220, rows220, 3) if "DPRK" in x.name]
+check("a 0.0001 ETH payment to a Bybit PSA address, 40th by value, gives 'sent to DPRK-attributed' with the PSA basis",
+      len(sig220) == 1 and sig220[0].name == "sent to DPRK-attributed" and BY219 in sig220[0].observed
+      and "FBI/IC3 PSA I-022625-PSA" in sig220[0].observed, str([(x.name, x.observed) for x in sig220]))
+
+
+section("221. Outputs say which citations label: labels why, hacks show (text and JSON), case files; hostile role text inert (add-incident-address-labels 3.1)")
+hacks218._reset(); bulk219._reset()
+w221 = " ".join(Runner181().invoke(cli181.app, ["labels", "why", BY219], env={"COLUMNS": "250"}).output.split())
+check("labels why on a Bybit PSA address: the incident line ends 'labelled (law-enforcement source)', the hacks-le row "
+      "is listed with its page",
+      "per https://www.ic3.gov/PSA/2025/PSA250226 — labelled (law-enforcement source)" in w221
+      and "hacks-le" in w221 and "a law-enforcement or court citation labels the address" in w221, w221[:900])
+j221 = json218.loads(Runner181().invoke(cli181.app, ["hacks", "show", "bybit-2025", "--json"]).output)
+check("hacks show --json: the 51 PSA rows carry labels true",
+      len(j221["addresses"]) == 51 and all(r["labels"] for r in j221["addresses"]), str(j221["addresses"][:1]))
+t221 = " ".join(Runner181().invoke(cli181.app, ["hacks", "show", "ronin-2022"], env={"COLUMNS": "250"}).output.split())
+check("hacks show: a known.json citation stays 'cited' without labels, the context note is printed",
+      "cited · labels" not in t221 and "│ cited " in t221 and "they add no label and no risk" in t221, t221[-600:])
+H221 = copy218.deepcopy(G218)
+H221["addresses"][0]["role"] = "held <script>alert(1)</script> funds"
+(dir218 / "hacks.json").write_text(json218.dumps([H221]))
+hacks218.PATH = dir218 / "hacks.json"; hacks218._reset()
+try:
+    s221 = " ".join(Runner181().invoke(cli181.app, ["hacks", "show", "x-2024"], env={"COLUMNS": "250"}).output.split())
+    check("hacks show text: the court block reads 'cited · labels', the victim and labels:false blocks 'cited'",
+          s221.count("cited · labels") == 1 and s221.count("│ cited ") >= 2, s221[:1200])
+    case178.new("le221")
+    case178.add("le221", "0x" + "a1" * 20, "eth", "suspect")
+    fd221 = casefile183.collect("le221")
+    html221 = casefile183.render_html(fd221, "{}", "0" * 64, "le221-case.json")
+    sect221 = html221.split("<h2>Incidents touched</h2>", 1)[-1].split("<h2>", 1)[0]
+    check("HTML case file: the tie says labelled, the hostile role is escaped, the note names hacks-le",
+          "labelled (law-enforcement source)" in sect221 and "&lt;script&gt;" in sect221 and "<script>alert" not in sect221
+          and "hacks-le" in fd221["incidents"]["note"], sect221[:900])
+finally:
+    hacks218.PATH = old218; hacks218._reset()
+
+
+# ---------------------------------------------------------------- add-chainflip-vault-swap-addresses
+section("222. Chainflip refresh tool: vault-swap transactions by OP_RETURN 0x01, history summary, classifier, vault-swap addresses among a vault's co-inputs, checkpoint and resume (add-chainflip-vault-swap-addresses 1.1, 1.2)")
+import refresh_chainflip_vaults as rcv222
+V222 = "bc1p" + "v" * 58
+Z222 = "bc1p" + "z" * 58
+D222 = "bc1p" + "d" * 58
+U222 = "bc1q" + "u" * 38
+
+
+def _tx222(ins, outs, t=1_763_500_000, opret=None):
+    vout = [{"scriptpubkey_address": a, "value": v, "scriptpubkey_type": "v1_p2tr", "scriptpubkey": "5120"} for a, v in outs]
+    if opret is not None:
+        vout.insert(1, {"scriptpubkey_type": "op_return", "scriptpubkey": opret, "value": 0})
+    return {"txid": "%064x" % (hash((tuple(ins), tuple(outs), t)) & (2 ** 255)), "status": {"block_time": t},
+            "vin": [{"prevout": {"scriptpubkey_address": a, "value": v}} for a, v in ins], "vout": vout}
+
+
+swap222 = _tx222([(U222, 76_600_000)], [(Z222, 76_596_000), (U222, 3_359)], opret="6a320112d4e2" + "00" * 46)
+thor222 = _tx222([(U222, 1_000)], [(Z222, 900)], opret="6a10" + "3d3a4554482e455448" + "00" * 7)
+pay222 = _tx222([(V222, 500_000_000), (Z222, 40_000_000)], [(U222, 41_147_093), (V222, 498_000_000)])
+check("a vault swap is output 1 OP_RETURN starting with 0x01; a THORChain memo and a payout are not",
+      rcv222.is_vault_swap_tx(swap222) and not rcv222.is_vault_swap_tx(thor222) and not rcv222.is_vault_swap_tx(pay222)
+      and rcv222.is_vault_swap_tx(_tx222([(U222, 1)], [(Z222, 1)], opret="6a4c50" + "01" + "00" * 79)))
+zs222 = rcv222.summarize(Z222, [pay222, thor222, swap222, swap222])
+S1_222 = "bc1p" + "s" * 58
+vs222 = rcv222.summarize(V222, [pay222, pay222, _tx222([(D222, 9_000), (V222, 1)], [(V222, 9_001)]),
+                                _tx222([(D222, 8_000), (V222, 2)], [(V222, 8_002)]),
+                                _tx222([(S1_222, 7_000), (V222, 3)], [(V222, 7_003)]),
+                                _tx222([("bc1p" + "p" * 58, 12_727_000_000)], [(V222, 12_727_000_000)], t=1_763_400_000)])
+check("summary: first/last seen, count, incoming and vault swaps; the vault's co-inputs and first inputs",
+      zs222["tx_count"] == 4 and zs222["incoming"] == 3 and zs222["vault_swaps"] == 2 and zs222["co_inputs"] == {V222: 1}
+      and vs222["co_inputs"] == {Z222: 2, D222: 2, S1_222: 1} and vs222["first_inputs"] == {"bc1p" + "p" * 58: 12_727_000_000}
+      and vs222["first_seen"] < vs222["last_seen"], str((zs222, vs222))[:300])
+check("classifier: mostly vault swaps in → vault-swap address; a vault (rotation and sweeps in) stays a vault",
+      rcv222.classify(zs222) == "btc-vault-swap" and rcv222.classify(vs222) == "btc-vault"
+      and rcv222.classify({"incoming": 0, "vault_swaps": 0}) == "btc-vault")
+calls222 = []
+hist222 = {Z222: [pay222] + [swap222] * 30, D222: [pay222, swap222]}
+real222 = (rcv222._mempool, rcv222.CKPT)
+rcv222.CKPT = Path198(tempfile.mkdtemp()) / ".chainflip_vaults.partial.json"
+rcv222._ckpt.clear()
+
+
+def _fake222(path):
+    calls222.append(path)
+    a = path.split("/")[1]
+    if path.count("/") == 1:
+        return {"chain_stats": {"tx_count": len(hist222[a])}}
+    return [] if path.count("/") > 3 else hist222[a]
+
+
+rcv222._mempool = _fake222
+try:
+    found222 = rcv222.vault_swap_addresses(V222, vs222)
+    n222 = len(calls222)
+    again222 = rcv222.vault_swap_addresses(V222, vs222)
+    rcv222._ckpt.clear()
+    rcv222._ckpt_load()
+finally:
+    rcv222._mempool, ckpt222 = real222[0], rcv222.CKPT
+    rcv222.CKPT = real222[1]
+check("vault-swap addresses: the 31-transaction co-input is one, named with its vault; a 2-transaction one is skipped after one stats request; one swept with the vault once is never asked about",
+      [e["address"] for e in found222] == [Z222] and found222[0]["kind"] == "btc-vault-swap" and found222[0]["vault"] == V222
+      and found222[0]["tx_count"] == 31 and f"address/{D222}/txs/chain" not in calls222 and f"address/{D222}" in calls222
+      and not any(S1_222 in c for c in calls222), str((found222, calls222))[:300])
+check("checkpoint: paged addresses and the stats of skipped ones are kept on disk; a second pass sends nothing; --resume loads it",
+      again222 == found222 and len(calls222) == n222 and Z222 in rcv222._ckpt
+      and rcv222._ckpt["_stats"].get(D222) == 2 and ckpt222.exists())
+(ckpt222.parent / ".chainflip_vaults.partial-b.json").write_text(json198.dumps({V222: vs222, "_stats": {U222: 1}}))
+rcv222._ckpt.clear()
+old222, rcv222.CKPT = rcv222.CKPT, ckpt222.parent / ".chainflip_vaults.partial-b.json"   # as a parallel run with --checkpoint
+try:
+    rcv222._ckpt_load()
+    check("--resume merges every checkpoint, whichever --checkpoint this run has (partial-NAME.json and the default), stats included",
+          Z222 in rcv222._ckpt and V222 in rcv222._ckpt and rcv222._ckpt["_stats"].get(U222) == 1
+          and rcv222._ckpt["_stats"].get(D222) == 2 and len(rcv222._ckpt_files()) == 2)
+finally:
+    rcv222.CKPT = old222
+rcv222._ckpt.clear()
+
+
+section("223. Chainflip vault-swap addresses are vaults: a payout spending only one is Chainflip's, is_vault (which the trace never expands) holds, labels why names its vault; the shipped file ties each to a listed vault (add-chainflip-vault-swap-addresses 2.1)")
+VS223 = "bc1p" + "w" * 58
+VS_ME223 = "bc1q" + "m" * 38
+ent223 = {"chain": "btc", "address": VS223, "kind": "btc-vault-swap", "vault": CF_BTC_VAULT,
+          "first_seen": "2026-11-18 22:16", "last_seen": "2026-11-21 16:32"}
+check("labels why: a vault-swap address says what it is and names its vault; a vault and a contract keep their text",
+      cf212.vault_how(ent223) == f"Bitcoin vault-swap address of one Chainflip epoch (beside vault {CF_BTC_VAULT})"
+      and cf212.vault_how({"kind": "btc-vault"}) == "Bitcoin vault of one Chainflip epoch"
+      and cf212.vault_how({"kind": "vault-contract"}) == "Vault contract")
+had223 = VS223 in cf212._vaults.get("btc", set())
+cf212._vaults.setdefault("btc", set()).add(VS223)
+try:
+    check("a row from a vault-swap address is a Chainflip payout; a row into it from the traced address is a deposit",
+          cf212.row_kind({"from": VS223, "to": VS_ME223, "value": 0.4, "hash": "41" * 32}, "btc", VS_ME223) == "payout"
+          and cf212.row_kind({"from": VS_ME223, "to": VS223, "value": 0.4, "hash": "42" * 32}, "btc", VS_ME223) == "deposit"
+          and cf212.is_vault(VS223.upper(), "btc") and not cf212.is_vault(VS223, "eth"))
+finally:
+    if not had223:
+        cf212._vaults["btc"].discard(VS223)
+vs223 = [v for v in v212 if v.get("kind") == "btc-vault-swap"]
+Z608 = "bc1pz608jj4uj4z2ev2eccm06yvaftc7p0u24dxz82fepyu63nlnyr6qjwmkfe"
+hitz223 = labels199.lookup(Z608)
+check("shipped: bc1pz608… (seen live beside the vault bc1pypc0…) is a vault-swap address of that vault, recognised and labelled",
+      any(v["address"] == Z608 and v.get("vault") == CF_BTC_VAULT for v in vs223) and cf212.is_vault(Z608, "btc")
+      and hitz223 and hitz223["name"] == "Chainflip: Vault"
+      and f"Bitcoin vault-swap address of one Chainflip epoch (beside vault {CF_BTC_VAULT})" in (hitz223.get("source") or ""),
+      str(hitz223)[:300])
+vaults223 = {v["address"] for v in v212 if v.get("kind") == "btc-vault"}
+check("shipped file: every vault-swap address names a listed Bitcoin vault, is never current, has first/last seen; kinds are known",
+      all(v.get("vault") in vaults223 and not v.get("current") and v.get("first_seen") and v.get("last_seen") for v in vs223)
+      and {v.get("kind") for v in v212} <= {"vault-contract", "btc-vault", "btc-vault-swap"}, str(vs223[:2]))
+
+section("224. ICIJ archive: conditional download, 200 MB cap, member and column checks (add-icij-offshore-leaks 1.2)")
+import io as io224, zipfile as zipfile224, requests as requests224
+from chainrecon.labels import icij as icij224
+
+ICIJ_HEADERS = {
+    "nodes-entities.csv": "node_id,name,original_name,former_name,jurisdiction,jurisdiction_description,"
+                          "company_type,address,internal_id,incorporation_date,inactivation_date,"
+                          "struck_off_date,dorm_date,status,service_provider,ibcRUC,country_codes,"
+                          "countries,sourceID,valid_until,note",
+    "nodes-others.csv": "node_id,name,type,incorporation_date,struck_off_date,closed_date,jurisdiction,"
+                        "jurisdiction_description,countries,country_codes,sourceID,valid_until,note",
+    "nodes-intermediaries.csv": "node_id,name,status,internal_id,address,countries,country_codes,"
+                                "sourceID,valid_until,note",
+    "nodes-officers.csv": "node_id,name,countries,country_codes,sourceID,valid_until,note",
+    "nodes-addresses.csv": "node_id,address,name,countries,country_codes,sourceID,valid_until,note",
+    "relationships.csv": "node_id_start,node_id_end,rel_type,link,status,start_date,end_date,sourceID",
+}
+
+
+def icij_zip(rows=None, drop=(), headers=None, generated="20261126"):
+    """A small archive shaped like ICIJ's: rows[member] = list of dicts (missing columns empty)."""
+    rows, headers = rows or {}, dict(ICIJ_HEADERS, **(headers or {}))
+    buf = io224.BytesIO()
+    with zipfile224.ZipFile(buf, "w", zipfile224.ZIP_DEFLATED) as z:
+        if generated:
+            z.writestr(f"GENERATED_ON_{generated}.txt", "")
+        for member, head in headers.items():
+            if member in drop:
+                continue
+            cols = head.split(",")
+            out = io224.StringIO()
+            w = __import__("csv").writer(out, lineterminator="\n")
+            w.writerow(cols)
+            for r in rows.get(member, []):
+                w.writerow([r.get(c, "") for c in cols])
+            z.writestr(member, out.getvalue())
+    return buf.getvalue()
+
+
+class IcijResp:
+    def __init__(self, url, status=200, body=b"", headers=None):
+        self.url, self.status_code, self._body = url, status, body
+        self.headers = dict(headers or {})
+        if body and "Content-Length" not in self.headers:
+            self.headers["Content-Length"] = str(len(body))
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests224.HTTPError(f"{self.status_code} for {self.url}")
+
+    def iter_content(self, chunk_size=1):
+        for i in range(0, len(self._body), 4096):
+            yield self._body[i:i + 4096]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+ICIJ_SEEN = []          # (url, headers) of every request the ICIJ stub answered
+ICIJ_NEXT = []          # responses to give, in order
+
+
+def icij_get(url, headers=None, stream=False, timeout=None, **kw):
+    ICIJ_SEEN.append((url, dict(headers or {})))
+    if not ICIJ_NEXT:
+        raise requests224.ConnectionError("no ICIJ response prepared")
+    r = ICIJ_NEXT.pop(0)
+    if isinstance(r, Exception):
+        raise r
+    return r
+
+
+real224 = icij224.requests.get
+icij224.requests.get = icij_get
+LM224 = "Thu, 26 Nov 2026 16:14:55 GMT"
+GOOD224 = icij_zip({"nodes-entities.csv": [{"node_id": "10000001", "name": "GARANTEX EUROPE OÜ",
+                                             "sourceID": "Panama Papers"}]})
+try:
+    ICIJ_NEXT[:] = [IcijResp(icij224.URL, body=GOOD224, headers={"Last-Modified": LM224})]
+    got224 = icij224.download()
+    check("a first download stores the checked archive and its Last-Modified; no conditional header is sent",
+          got224 == (True, "archive built 2026-11-26") and icij224.archive_path().read_bytes() == GOOD224
+          and icij224.stored_last_modified() == LM224 and "If-Modified-Since" not in ICIJ_SEEN[-1][1]
+          and ICIJ_SEEN[-1][0] == "https://offshoreleaks-data.icij.org/offshoreleaks/csv/full-oldb.LATEST.zip",
+          f"{got224} {ICIJ_SEEN}")
+    ICIJ_NEXT[:] = [IcijResp(icij224.URL, status=304)]
+    got224b = icij224.download()
+    check("the next run asks with If-Modified-Since; 304 keeps the archive and says unchanged since the date",
+          got224b == (False, "unchanged since 2026-11-26") and ICIJ_SEEN[-1][1].get("If-Modified-Since") == LM224
+          and icij224.archive_path().read_bytes() == GOOD224, str(got224b))
+
+    def fails224(resp, words, limit=icij224.MAX_BYTES):
+        ICIJ_NEXT[:] = [resp]
+        try:
+            icij224.download(limit=limit)
+            return False
+        except (ValueError, requests224.RequestException) as e:
+            return (words in str(e) and icij224.archive_path().read_bytes() == GOOD224
+                    and not (icij224.archive_dir() / "full-oldb.zip.part").exists())
+
+    big224 = icij_zip({"nodes-officers.csv": [{"node_id": str(i), "name": "x" * 50} for i in range(3000)]})
+    check("a declared size over the cap is refused; the stored archive stays",
+          fails224(IcijResp(icij224.URL, body=b"x", headers={"Content-Length": str(300 * 1024 * 1024)}),
+                   "over the 200 MB cap"))
+    check("a body over the cap without Content-Length is cut off; the stored archive stays",
+          fails224(IcijResp(icij224.URL, body=big224, headers={"Content-Length": "0"}), "over the 0 MB cap",
+                   limit=len(big224) - 1))
+    check("a download that is not a zip is refused; the stored archive stays",
+          fails224(IcijResp(icij224.URL, body=b"<html>maintenance</html>"), "not a zip archive"))
+    check("an archive without nodes-officers.csv is refused, naming the member",
+          fails224(IcijResp(icij224.URL, body=icij_zip(drop=("nodes-officers.csv",))),
+                   "the archive has no nodes-officers.csv"))
+    check("a member without the sourceID column is refused, naming it",
+          fails224(IcijResp(icij224.URL, body=icij_zip(headers={"nodes-others.csv": "node_id,name,type"})),
+                   "nodes-others.csv has no sourceID column"))
+    check("an HTTP error and a network error keep the stored archive",
+          fails224(IcijResp(icij224.URL, status=503), "503")
+          and fails224(requests224.ConnectionError("no route to host"), "no route"))
+    check("a redirect away from offshoreleaks-data.icij.org is refused",
+          fails224(IcijResp("https://evil.example/full.zip", body=GOOD224), "redirected away"))
+    real_max224 = icij224.MEMBER_MAX
+    icij224.MEMBER_MAX = 1000
+    try:
+        check("a member above the uncompressed cap is refused before it is read",
+              fails224(IcijResp(icij224.URL, body=big224), "nodes-officers.csv is 0 MB uncompressed, over the 0 MB cap"))
+    finally:
+        icij224.MEMBER_MAX = real_max224
+    check("the archive's build date is read from GENERATED_ON_*.txt",
+          icij224.generated_on() == "2026-11-26")
+finally:
+    icij224.requests.get = real224
+
+section("225. ICIJ names matched exactly after normalising; Person rules (add-icij-offshore-leaks 1.3)")
+import pathlib as pathlib225
+from chainrecon.labels import icij as icij225
+dir225 = pathlib225.Path(tempfile.mkdtemp())
+ENTS225 = [
+    {"id": "os:NK-g", "name": "Garantex Europe OU", "aliases": ["Garantex", "https://garantex.org", "garantex.org"],
+     "schema": "Organization"},
+    {"id": "binance", "name": "Binance", "aliases": [], "schema": "Organization"},
+    {"id": "gen", "name": "Exchange", "aliases": ["OK", "Trust"], "schema": "Organization"},
+    {"id": "os:NK-p", "name": "Ronald David", "aliases": ["Wu"], "schema": "Person"},
+    {"id": "cr:acme", "name": "Acme Holdings S.A.", "aliases": [], "schema": "Organization"},
+]
+ROWS225 = {
+    "nodes-entities.csv": [
+        {"node_id": "1", "name": "GARANTEX EUROPE OÜ", "jurisdiction_description": "Seychelles",
+         "sourceID": "Panama Papers", "valid_until": "current through 2015"},
+        {"node_id": "2", "name": "BINANCE HOLDINGS LIMITED", "sourceID": "Paradise Papers - Appleby"},
+        {"node_id": "3", "name": "EXCHANGE LTD", "sourceID": "Bahamas Leaks"},
+        {"node_id": "4", "name": "OK LIMITED", "sourceID": "Bahamas Leaks"},
+        {"node_id": "5", "name": "RONALD DAVID LTD", "sourceID": "Offshore Leaks"},
+        {"node_id": "6", "name": "ACME HOLDINGS, B.V.", "sourceID": "Offshore Leaks"},
+        {"node_id": "7", "name": "  ", "sourceID": "Offshore Leaks"},
+    ],
+    "nodes-officers.csv": [
+        {"node_id": "11", "name": "Garantex Europe O.U.", "countries": "Estonia", "sourceID": "Pandora Papers - Trident Trust"},
+        {"node_id": "12", "name": "Ronald David", "countries": "Monaco", "sourceID": "Panama Papers"},
+        {"node_id": "13", "name": "WU", "sourceID": "Panama Papers"},
+    ],
+    "nodes-intermediaries.csv": [{"node_id": "21", "name": "DAVID, RONALD", "sourceID": "Panama Papers"}],
+    "nodes-others.csv": [{"node_id": "31", "name": "Garantex", "sourceID": "Paradise Papers - Aruba corporate registry"}],
+    "nodes-addresses.csv": [{"node_id": "41", "name": "Garantex", "address": "1 Main St", "sourceID": "x"}],
+}
+zip225 = dir225 / "full-oldb.zip"
+zip225.write_bytes(icij_zip(ROWS225))
+res225 = icij225.match(zip225, ENTS225)
+pairs225 = {(m["entity_id"], m["node_id"]) for m in res225["matches"]}
+check("legal form differs: GARANTEX EUROPE OÜ matches Garantex Europe OU, with matchedOn and jurisdiction",
+      any(m["entity_id"] == "os:NK-g" and m["node_id"] == "1" and m["matched_on"] == "Garantex Europe OU"
+          and m["jurisdiction"] == "Seychelles" and m["leak"] == "Panama Papers"
+          and m["valid_until"] == "current through 2015" and m["kind"] == "entity" for m in res225["matches"]),
+      str(res225["matches"])[:400])
+check("an officer and an 'other' node with the same organisation name match too; O.U. is dropped as a pair",
+      ("os:NK-g", "11") in pairs225 and ("os:NK-g", "31") in pairs225, str(pairs225))
+check("a different word is no match: Binance ≠ BINANCE HOLDINGS LIMITED",
+      not any(e == "binance" for e, _ in pairs225))
+check("generic names (Exchange, OK, Trust) never match",
+      not any(e == "gen" for e, _ in pairs225))
+check("a Person matches an officer and an intermediary written LAST, FIRST, never a company or a one-word name",
+      ("os:NK-p", "12") in pairs225 and ("os:NK-p", "21") in pairs225
+      and ("os:NK-p", "5") not in pairs225 and ("os:NK-p", "13") not in pairs225, str(pairs225))
+check("dotted legal forms after a comma (ACME HOLDINGS, B.V.) match Acme Holdings S.A.",
+      ("cr:acme", "6") in pairs225)
+check("postal addresses are never read; empty names skipped; rows counted per kind",
+      ("os:NK-g", "41") not in pairs225 and res225["rows"] == {"entity": 6, "other": 1, "intermediary": 1, "officer": 3},
+      str(res225["rows"]))
+check("website hosts and URLs among aliases are not names",
+      "garantex org" not in icij225.entity_names(ENTS225)[0] and icij225.org_form("Binance.com") == "binance com")
+many225 = icij_zip({"nodes-officers.csv": [{"node_id": str(100 + i), "name": "Garantex", "sourceID": "x"}
+                                            for i in range(140)]})
+zip225.write_bytes(many225)
+res225b = icij225.match(zip225, ENTS225)
+check("140 matches of one entity keep 100, in archive order, with the full count",
+      len(res225b["matches"]) == 100 and res225b["totals"] == {"os:NK-g": 140}
+      and res225b["matches"][0]["node_id"] == "100" and res225b["matches"][-1]["node_id"] == "199")
+
+section("226. ICIJ matches stored: tables, dataset row, 100 per entity, --drop (add-icij-offshore-leaks 1.4)")
+import sqlite3 as sqlite226
+from chainrecon.labels import bulk as bulk226, icij as icij226
+real226 = (bulk226.DB_PATH, bulk226.HIDDEN_PATH)
+bulk226.DB_PATH, bulk226.HIDDEN_PATH = dir225 / "bulk_labels.sqlite", dir225 / "hidden_labels.json"
+bulk226._reset()
+try:
+    n226 = icij226.store(res225b, "2026-11-26", "2026-11-29")
+    c226 = sqlite226.connect(bulk226.DB_PATH)
+    cols226 = [r[1] for r in c226.execute("PRAGMA table_info(offshore_leaks)")]
+    stored226 = c226.execute("SELECT COUNT(*) FROM offshore_leaks").fetchone()[0]
+    cnt226 = c226.execute("SELECT total FROM offshore_leaks_counts WHERE entity_id='os:NK-g'").fetchone()
+    c226.close()
+    ds226 = bulk226.datasets().get(icij226.DATASET) or {}
+    check("140 matches store 100 rows with count 140; the dataset row names ICIJ, its licence and build date",
+          n226 == 140 and stored226 == 100 and cnt226 == (140,) and ds226.get("version") == "2026-11-26"
+          and ds226.get("licence") == "ODbL 1.0 (database), CC BY-SA (contents)" and ds226.get("count") == 140
+          and ds226.get("imported_at") == "2026-11-29", f"{n226} {stored226} {cnt226} {ds226}")
+    check("no postal address or relationship column is stored",
+          cols226 == list(icij226.LEAK_COLS) and not any("address" in c or "rel" in c for c in cols226), str(cols226))
+    icij226.store(res225, "2026-11-26")
+    c226 = sqlite226.connect(bulk226.DB_PATH)
+    again226 = c226.execute("SELECT COUNT(*) FROM offshore_leaks").fetchone()[0]
+    c226.close()
+    check("a new run replaces every previous match", again226 == len(res225["matches"]), str(again226))
+    icij226.archive_dir().mkdir(parents=True, exist_ok=True)
+    icij226.archive_path().write_bytes(b"zip")
+    had226, gone226 = icij226.drop()
+    c226 = sqlite226.connect(bulk226.DB_PATH)
+    left226 = c226.execute("SELECT COUNT(*) FROM offshore_leaks").fetchone()[0]
+    c226.close()
+    check("drop deletes the archive, the matches and the dataset row",
+          had226 and gone226 == again226 and left226 == 0 and not icij226.archive_path().exists()
+          and icij226.DATASET not in bulk226.datasets())
+finally:
+    bulk226.DB_PATH, bulk226.HIDDEN_PATH = real226
+    bulk226._reset()
+
+section("227. update-labels --icij: licence, report lines, re-match without network, --drop (add-icij-offshore-leaks 1.5)")
+import pathlib as pathlib227
+from chainrecon.labels import bulk as bulk227, icij as icij227, domains as domains227
+import chainrecon.cli as cli227
+dir227 = pathlib227.Path(tempfile.mkdtemp())
+real227 = (bulk227.DB_PATH, bulk227.HIDDEN_PATH, icij227.requests.get, labels.update, domains227.update_all)
+bulk227.DB_PATH, bulk227.HIDDEN_PATH = dir227 / "bulk_labels.sqlite", dir227 / "hidden_labels.json"
+bulk227._reset()
+labels.update = lambda **kw: []
+domains227.update_all = lambda *a, **kw: []
+icij227.requests.get = icij_get
+GAR227 = {"id": "NK-g227", "schema": "Organization", "name": "Garantex Europe OU", "aliases": [],
+          "jurisdictions": [], "topics": [], "sanctions": [], "lastmod": ""}
+
+
+def run227(*args):
+    return " ".join(CliRunner().invoke(cli227.app, ["update-labels", *args]).output.split())
+
+
+try:
+    icij227.drop()
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = []
+    plain227 = run227()
+    check("without --icij and no archive: ICIJ is not contacted and not mentioned",
+          not ICIJ_SEEN and "ICIJ" not in plain227, plain227[-300:])
+    bulk227.replace_dataset({"dataset": "os-gb_fcdo_sanctions", "title": "t", "source": "s",
+                             "source_kind": "official-list", "url": "", "licence": "CC BY-NC 4.0",
+                             "imported_at": "2026-11-29"}, [], holders=[GAR227])
+    ICIJ_NEXT[:] = [IcijResp(icij224.URL, body=icij_zip(ROWS225), headers={"Last-Modified": LM224})]
+    first227 = run227("--icij")
+    check("--icij prints the licence and citation rule, then rows per kind and matches",
+          "Open Database License" in first227 and "always cite the International Consortium" in first227
+          and "archive built 2026-11-26" in first227
+          and "read 6 entities, 1 others, 1 intermediaries, 3 officers; 3 matches for 2 entities" in first227,
+          first227[-700:])
+    ICIJ_NEXT[:] = [IcijResp(icij224.URL, status=304)]
+    second227 = run227("--icij")
+    check("a second --icij run says unchanged since the date and still matches",
+          "unchanged since 2026-11-26" in second227 and "3 matches for 2 entities" in second227, second227[-400:])
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = [requests224.ConnectionError("must not be asked")]
+    redo227 = run227()
+    check("without --icij the stored archive is re-matched, ICIJ is not contacted",
+          not ICIJ_SEEN and "ICIJ matches redone: 3 for 2 entities (archive built 2026-11-26)" in redo227,
+          redo227[-400:])
+    ICIJ_NEXT[:] = [requests224.ConnectionError("no route to host")]
+    fail227 = run227("--icij")
+    check("a failed download keeps the previous archive and matches",
+          "no route to host; kept the previous archive and matches" in fail227
+          and "3 matches for 2 entities" in fail227, fail227[-400:])
+    nodrop227 = CliRunner().invoke(cli227.app, ["update-labels", "--drop"])
+    ICIJ_SEEN.clear()
+    drop227 = run227("--icij", "--drop")
+    check("--drop needs --icij; --icij --drop deletes archive and matches and contacts nothing",
+          nodrop227.exit_code == 2 and "only with --icij" in nodrop227.output
+          and "deleted the archive and 3 stored matches" in drop227 and not ICIJ_SEEN
+          and not icij227.archive_path().exists() and "Updating label database" not in drop227, drop227)
+finally:
+    (bulk227.DB_PATH, bulk227.HIDDEN_PATH, icij227.requests.get, labels.update,
+     domains227.update_all) = real227
+    bulk227._reset()
+
+section("228. ICIJ matches in labels entity, --json, /api/entity and labels why; never a label or risk (add-icij-offshore-leaks 2.1–2.2)")
+import json as json228, pathlib as pathlib228
+from chainrecon.labels import bulk as bulk228, icij as icij228, opensanctions as os228
+from chainrecon import cli as cli228, webapp as web228, chains as chains228
+dir228 = pathlib228.Path(tempfile.mkdtemp())
+real228 = (bulk228.DB_PATH, bulk228.HIDDEN_PATH, icij228.requests.get)
+bulk228.DB_PATH, bulk228.HIDDEN_PATH = dir228 / "bulk_labels.sqlite", dir228 / "hidden_labels.json"
+bulk228._reset()
+labels._KNOWN.clear()
+icij228.requests.get = icij_get
+ICIJ_NEXT[:] = [requests224.ConnectionError("ICIJ must not be asked")]
+
+
+def run228(*args):
+    return CliRunner().invoke(cli228.app, list(args))
+
+
+try:
+    icij228.drop()
+    ftm228 = dir228 / "ofac.ftm.json"
+    ftm228.write_text(GOOD123, encoding="utf-8")
+    rows228, holders228 = os228.rows_for("us_ofac_sdn", os228.parse(ftm228, "2026-11-29"), "OFAC",
+                                         "2026-11-29", "v1")
+    bulk228.replace_dataset({"dataset": os228.dataset_name("us_ofac_sdn"), "title": "OFAC", "source": "OFAC",
+                             "source_kind": "official-list", "url": "", "licence": os228.LICENCE,
+                             "imported_at": "2026-11-29", "version": "v1"}, rows228, holders=holders228)
+    labels._KNOWN.clear()
+    before228 = (labels.type_of(BTC123), labels.risk_score(BTC123), (labels.lookup(BTC123) or {}).get("name"))
+    j0 = json228.loads(run228("labels", "entity", "os:NK-h1", "--json").output)
+    why0 = " ".join(run228("labels", "why", BTC123).output.split())
+    check("never imported: offshoreLeaks is null and labels why has no ICIJ line",
+          j0["offshoreLeaks"] is None and "ICIJ" not in why0, str(j0.get("offshoreLeaks")))
+    zip228 = dir228 / "z.zip"
+    zip228.write_bytes(icij_zip(ROWS225))
+    res228 = icij228.match(zip228, icij228.entity_records())
+    res228["matches"].append({"entity_id": "os:NK-h1", "node_id": "x1", "kind": "officer",
+                              "name": "[bold]X[/bold] <script>", "jurisdiction": "", "countries": "",
+                              "leak": "Panama Papers", "valid_until": "", "matched_on": "Garantex"})
+    res228["totals"]["os:NK-h1"] = res228["totals"].get("os:NK-h1", 0) + 1
+    icij228.store(res228, "2026-11-26")
+    n228 = res228["totals"]["os:NK-h1"]
+    out228 = run228("labels", "entity", "os:NK-h1").output
+    flat228 = " ".join(out228.split())
+    check("labels entity shows the section with count, matches, node page as text and the citation",
+          f"Offshore Leaks (ICIJ) — same name only, not a finding: {n228}" in flat228
+          and "GARANTEX EUROPE OÜ · entity · Seychelles · Panama Papers · current through 2015" in flat228
+          and "https://offshoreleaks.icij.org/nodes/1 — matched on Garantex Europe OU" in flat228
+          and "Source: ICIJ Offshore Leaks Database (ODbL; contents CC BY-SA), archive built 2026-11-26" in flat228,
+          flat228[:1200])
+    check("a hostile ICIJ name is printed literally; a non-numeric node id has no ICIJ page",
+          "[bold]X[/bold] <script>" in out228 and "no ICIJ page" in out228 and icij228.node_url("x1") == ""
+          and icij228.node_url("12") == "https://offshoreleaks.icij.org/nodes/12")
+    j228 = json228.loads(run228("labels", "entity", "os:NK-h1", "--json").output)["offshoreLeaks"]
+    m228 = next(m for m in j228["matches"] if m["nodeId"] == "1")
+    check("--json carries offshoreLeaks with count, matches and their fields, source, licence, build date",
+          j228["count"] == n228 and j228["shown"] == len(j228["matches"]) == n228
+          and m228 == {"nodeId": "1", "name": "GARANTEX EUROPE OÜ", "kind": "entity", "jurisdiction": "Seychelles",
+                       "countries": "", "leak": "Panama Papers", "validUntil": "current through 2015",
+                       "matchedOn": "Garantex Europe OU", "url": "https://offshoreleaks.icij.org/nodes/1"}
+          and j228["licence"] == "ODbL 1.0 (database), CC BY-SA (contents)" and j228["generated"] == "2026-11-26",
+          str(j228)[:500])
+    g228 = web228.create_app().test_client().get("/api/entity?q=os:NK-h1")
+    check("GET /api/entity carries the same offshoreLeaks",
+          g228.status_code == 200 and g228.get_json()["offshoreLeaks"] == j228, str(g228.status_code))
+    off228 = chains228.OFFLINE
+    out228b = run228("--offline", "labels", "entity", "os:NK-h1").output
+    chains228.OFFLINE = off228
+    check("--offline gives the same output; ICIJ is never asked by a lookup",
+          out228b == out228 and ICIJ_NEXT and isinstance(ICIJ_NEXT[0], Exception))
+    why228 = " ".join(run228("labels", "why", BTC123).output.split())
+    check("labels why names the count and the command, and lists no match",
+          f"ICIJ Offshore Leaks: {n228} same-name records for Garantex — `chainrecon labels entity os:NK-h1`" in why228
+          and "GARANTEX EUROPE" not in why228 and "offshoreleaks.icij.org/nodes" not in why228, why228[-600:])
+    labels._KNOWN.clear()
+    after228 = (labels.type_of(BTC123), labels.risk_score(BTC123), (labels.lookup(BTC123) or {}).get("name"))
+    check("label, type and risk of the address are the same with the ICIJ data", after228 == before228,
+          f"{before228} {after228}")
+finally:
+    bulk228.DB_PATH, bulk228.HIDDEN_PATH, icij228.requests.get = real228
+    bulk228._reset()
+    labels._KNOWN.clear()
+
+section("229. BitcoinHeist zip: 300 MB cap, member and header checks, ransomware rows only, .part deleted (add-bitcoinheist-and-mining-pools 1.1)")
+from chainrecon.labels import bitcoinheist as bh229, bulk as bulk229
+import pathlib as pathlib229
+BH_HEADER = "address,year,day,length,weight,count,looped,neighbors,income,label"
+BH_A = "1FhipUAwmDVFSBJhMAEkMFm93UY4JPbspk"
+BH_B = "1PAAZBmSVntpn36nAMX7uXpY32J8Z8mLd4"
+BH_C = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+BH_D = "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"
+
+
+def bh_zip(lines, header=BH_HEADER, member="BitcoinHeistData.csv"):
+    buf = io224.BytesIO()
+    with zipfile224.ZipFile(buf, "w", zipfile224.ZIP_DEFLATED) as z:
+        z.writestr(member, "\n".join([header] + lines) + "\n")
+    return buf.getvalue()
+
+
+BH_ROWS = [f"{BH_A},2016,11,18,0.0083,1,0,2,100050000,paduaCryptoWall",
+           f"{BH_A},2016,40,18,0.0083,1,0,2,100050000,paduaCryptoWall",
+           f"{BH_B},2017,365,6,1,1,0,1,30000000,princetonCerber",
+           f"{BH_C},2018,2,0,1,1,0,1,30000000,white",
+           "notanaddress,2017,3,0,1,1,0,1,1,montrealCryptoLocker",
+           f"{BH_D},2014,1,0,1,1,0,1,1,SomeOtherLabel"]
+dir229 = pathlib229.Path(tempfile.mkdtemp())
+real229 = (bulk229.DB_PATH, bulk229.HIDDEN_PATH, bh229.requests.get)
+bulk229.DB_PATH, bulk229.HIDDEN_PATH = dir229 / "bulk_labels.sqlite", dir229 / "hidden_labels.json"
+bulk229._reset()
+bh229.requests.get = icij_get
+try:
+    check("study prefixes are split off the family; an unknown prefix is kept verbatim",
+          bh229.split_label("paduaCryptoWall") == ("CryptoWall", "Padua")
+          and bh229.split_label("montrealDMALockerv3") == ("DMALockerv3", "Montreal")
+          and bh229.split_label("princetonCerber") == ("Cerber", "Princeton")
+          and bh229.split_label("SomeOtherLabel") == ("SomeOtherLabel", "unknown"))
+    z229 = dir229 / "bh.zip"
+    z229.write_bytes(bh_zip(BH_ROWS))
+    rows229, note229 = bh229.rows_from_zip(z229, "2026-11-29")
+    by229 = {r["key"].lower(): r for r in rows229}
+    a229 = by229.get(BH_A.lower(), {})
+    check("ransomware rows become one weak label per address; white rows and invalid addresses are not stored",
+          set(by229) == {BH_A.lower(), BH_B.lower(), BH_D.lower()}
+          and a229.get("name") == "Ransomware: CryptoWall" and a229.get("category") == "ransomware: CryptoWall"
+          and a229.get("upstream") == "BitcoinHeist (Padua study)" and a229.get("licence") == "CC BY 4.0"
+          and a229.get("strength") == 1 and a229.get("kind") == "attribution" and a229.get("type") == "scam"
+          and a229.get("chain") == "btc" and a229.get("lastmod") == "2016-02-09"
+          and by229[BH_B.lower()]["lastmod"] == "2017-12-31"
+          and by229[BH_D.lower()]["upstream"] == "BitcoinHeist (unknown study)"
+          and note229 == "skipped 1 rows that are not valid Bitcoin addresses"
+          and a229.get("key") == BH_A, str(rows229)[:600] + note229)
+    bad229 = []
+    for label229, blob229 in (("not a zip", b"not a zip"),
+                              ("missing member", bh_zip(BH_ROWS, member="other.csv")),
+                              ("wrong header", bh_zip(BH_ROWS, header="address,label"))):
+        z229.write_bytes(blob229)
+        try:
+            bh229.rows_from_zip(z229, "2026-11-29")
+            bad229.append(label229)
+        except ValueError:
+            pass
+    z229.write_bytes(bh_zip(BH_ROWS))
+    try:
+        bh229.rows_from_zip(z229, "2026-11-29", cap=2)
+        bad229.append("cap")
+    except ValueError:
+        pass
+    check("not a zip, a missing member, a wrong header and too many addresses each fail", not bad229, str(bad229))
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = [IcijResp(bh229.URL, body=bh_zip(BH_ROWS))]
+    n229, nnote229 = bh229.import_dataset()
+    stored229 = bulk229.datasets().get("bitcoinheist") or {}
+    check("an import stores the rows and the dataset row, sends a plain GET and deletes the download",
+          n229 == 3 and stored229.get("licence") == "CC BY 4.0" and stored229.get("source_kind") == "research"
+          and "DOI 10.24432/C5BG8V" in (stored229.get("source") or "")
+          and ICIJ_SEEN and ICIJ_SEEN[-1][0] == bh229.URL and not ICIJ_SEEN[-1][1]
+          and not bh229.part_path().exists(), f"{n229} {stored229} {ICIJ_SEEN[-1:]}")
+    fails229 = []
+    for label229, resp229 in (
+            ("declared oversize", IcijResp(bh229.URL, body=b"x", headers={"Content-Length": str(301 * 1024 * 1024)})),
+            ("not a zip", IcijResp(bh229.URL, body=b"<html>busy</html>")),
+            ("redirected", IcijResp("https://evil.example/x.zip", body=bh_zip(BH_ROWS))),
+            ("HTTP error", IcijResp(bh229.URL, status=503)),
+            ("network", requests224.ConnectionError("no route to host"))):
+        ICIJ_NEXT[:] = [resp229]
+        try:
+            bh229.import_dataset()
+            fails229.append(label229 + " passed")
+        except (ValueError, requests224.RequestException, OSError):
+            if bh229.part_path().exists():
+                fails229.append(label229 + " left .part")
+    ICIJ_NEXT[:] = [IcijResp(bh229.URL, body=b"0123456789ABC", headers={"Content-Length": "0"})]
+    try:
+        bh229.download(limit=10, timeout=1)
+        fails229.append("streamed oversize passed")
+    except ValueError:
+        pass
+    finally:
+        try:
+            bh229.part_path().unlink()
+        except OSError:
+            pass
+    check("oversize, not a zip, a redirect away, an HTTP error and no network each fail, keep the stored rows "
+          "and leave no partial file",
+          not fails229 and (bulk229.datasets().get("bitcoinheist") or {}).get("count") == 3, str(fails229))
+finally:
+    bulk229.DB_PATH, bulk229.HIDDEN_PATH, bh229.requests.get = real229
+    bulk229._reset()
+
+
+section("230. update-labels --bitcoinheist: licence, count, plain update keeps it, --drop; ransomware risk (add-bitcoinheist-and-mining-pools 1.2)")
+from chainrecon.labels import bitcoinheist as bh230, bulk as bulk230, domains as domains230, icij as icij230
+import chainrecon.cli as cli230
+dir230 = pathlib229.Path(tempfile.mkdtemp())
+real230 = (bulk230.DB_PATH, bulk230.HIDDEN_PATH, bh230.requests.get, labels.update, domains230.update_all,
+           icij230.refresh)
+bulk230.DB_PATH, bulk230.HIDDEN_PATH = dir230 / "bulk_labels.sqlite", dir230 / "hidden_labels.json"
+bulk230._reset()
+labels.update = lambda **kw: []
+domains230.update_all = lambda *a, **kw: []
+icij230.refresh = lambda fetch=False: []
+bh230.requests.get = icij_get
+
+
+def run230(*args):
+    return " ".join(CliRunner().invoke(cli230.app, ["update-labels", *args]).output.split())
+
+
+try:
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = [IcijResp(bh230.URL, body=bh_zip(BH_ROWS))]
+    first230 = run230("--bitcoinheist")
+    check("--bitcoinheist prints the licence and citation and the number of ransomware addresses",
+          "BitcoinHeist: CC BY 4.0; cite Akcora" in first230 and "DOI 10.24432/C5BG8V" in first230
+          and "(BTC, weak): 3 addresses" in first230
+          and "skipped 1 rows that are not valid Bitcoin addresses" in first230, first230[-600:])
+    labels._KNOWN.clear()
+    why230 = " ".join(CliRunner().invoke(cli230.app, ["labels", "why", BH_A]).output.split())
+    check("labels why shows the family, the dataset, the study as upstream and the licence",
+          "Ransomware: CryptoWall" in why230 and "bitcoinheist" in why230
+          and "BitcoinHeist (Padua study)" in why230 and "CC BY 4.0" in why230, why230[-800:])
+    cats230 = [c.get("category") for c in labels.risk_categories(BH_A)]
+    check("an address with only a bitcoinheist label gets the ransomware risk category",
+          "ransomware" in cats230 and labels.risk_score(BH_A) > 0, str(cats230))
+    ICIJ_SEEN.clear()
+    ICIJ_NEXT[:] = [requests224.ConnectionError("must not be asked")]
+    plain230 = run230()
+    check("a plain update-labels does not contact UCI and keeps the bitcoinheist labels",
+          not ICIJ_SEEN and "BitcoinHeist" not in plain230
+          and (bulk230.datasets().get("bitcoinheist") or {}).get("count") == 3, plain230[-300:])
+    ICIJ_NEXT[:] = [requests224.ConnectionError("no route to host")]
+    fail230 = run230("--bitcoinheist")
+    check("a failed download prints the error and keeps the previous labels",
+          "no route to host; kept the previous copy (3 addresses" in fail230
+          and (bulk230.datasets().get("bitcoinheist") or {}).get("count") == 3, fail230[-400:])
+    nodrop230 = CliRunner().invoke(cli230.app, ["update-labels", "--drop"])
+    ICIJ_SEEN.clear()
+    drop230 = run230("--bitcoinheist", "--drop")
+    labels._KNOWN.clear()
+    check("--drop alone is refused; --bitcoinheist --drop removes labels and dataset row and downloads nothing",
+          nodrop230.exit_code == 2 and "only with --icij or --bitcoinheist" in nodrop230.output
+          and "BitcoinHeist: deleted 3 stored ransomware addresses" in drop230 and not ICIJ_SEEN
+          and "bitcoinheist" not in bulk230.datasets() and "Updating label database" not in drop230
+          and not (labels.lookup(BH_A) or {}).get("name"), drop230)
+finally:
+    (bulk230.DB_PATH, bulk230.HIDDEN_PATH, bh230.requests.get, labels.update, domains230.update_all,
+     icij230.refresh) = real230
+    bulk230._reset()
+    labels._KNOWN.clear()
+
+
+section("231. mempool mining pools: payout labels, pools table, shared address skipped, failure keeps both (add-bitcoinheist-and-mining-pools 2.1)")
+import json as json231
+from chainrecon.labels import bulk as bulk231
+dir231 = pathlib229.Path(tempfile.mkdtemp())
+real231 = (bulk231.DB_PATH, bulk231.HIDDEN_PATH, labels.requests.get, list(labels.SOURCES))
+bulk231.DB_PATH, bulk231.HIDDEN_PATH = dir231 / "bulk_labels.sqlite", dir231 / "hidden_labels.json"
+bulk231._reset()
+POOL_A = "1PzVut5X6Nx7Mv4JHHKPtVM9Jr9LJ4Rbry"
+POOL_B = "3C9sAKXrBVpJVe3b738yik4LPHpPmceBgd"
+POOL_SHARED = "1EMVSMe1VJUuqv7D7SFzctnVXk4KdjXATi"
+POOLS_JSON = [
+    {"id": 1, "name": "BlockFills", "addresses": [POOL_A, POOL_SHARED], "tags": ["/BlockfillsPool/"],
+     "link": "https://www.blockfills.com/mining"},
+    {"id": 2, "name": "ULTIMUSPOOL", "addresses": [POOL_B, POOL_SHARED, "mjP97q5BWtdpdsJLkEJvQWgLe9zw4MMVU6"],
+     "tags": ["/ultimus/", ".*"], "link": "https://www.ultimuspool.com"},
+    {"id": 3, "name": "Tagged <b>Only</b>", "addresses": [], "tags": ["/tagonly/"], "link": ""},
+]
+POOLS_NEXT = []
+
+
+class PoolsResp:
+    def __init__(self, text, status=200):
+        self.text, self.status_code = text, status
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests224.HTTPError(f"{self.status_code}")
+
+
+def pools_get(url, timeout=None, **kw):
+    r = POOLS_NEXT.pop(0)
+    if isinstance(r, Exception):
+        raise r
+    return r
+
+
+labels.SOURCES[:] = [s for s in labels.SOURCES if s["dataset"] == "mempool-mining-pools"]
+labels.requests.get = pools_get
+try:
+    POOLS_NEXT[:] = [PoolsResp(json231.dumps(POOLS_JSON))]
+    res231 = labels.update()
+    labels._KNOWN.clear()
+    hit231 = labels.lookup(POOL_A) or {}
+    pools231 = {p["id"]: p for p in bulk231.mining_pools()}
+    check("payout addresses become weak miner labels; the pools are stored with their tags",
+          res231[0][1] == 2 and "licence: MIT" in res231[0][3] and "3 pools" in res231[0][3]
+          and hit231.get("name") == "BlockFills mining pool" and hit231.get("type") == "service"
+          and set(pools231) == {1, 2, 3} and pools231[2]["tags"] == ["/ultimus/", ".*"]
+          and pools231[1]["addresses"] == [POOL_A, POOL_SHARED], f"{res231} {hit231} {pools231}")
+    check("an address under two pools gets no label and is counted; a testnet address is skipped",
+          not (labels.lookup(POOL_SHARED) or {}).get("name", "").endswith("mining pool")
+          and "skipped 1 addresses listed under two pools" in res231[0][3]
+          and "skipped 1 that are not valid Bitcoin addresses" in res231[0][3], res231[0][3])
+    why231 = " ".join(CliRunner().invoke(__import__("chainrecon.cli", fromlist=["app"]).app,
+                                         ["labels", "why", POOL_A]).output.split())
+    check("labels why names the dataset, licence and upstream, marked weak",
+          "mempool-mining-pools" in why231 and "MIT" in why231 and "mempool/mining-pools" in why231, why231[-600:])
+    for bad231 in (requests224.ConnectionError("no route to host"), PoolsResp("[]"), PoolsResp("{nope")):
+        POOLS_NEXT[:] = [bad231]
+        resb231 = labels.update()
+        if resb231[0][2] is None:
+            break
+    labels._KNOWN.clear()
+    check("a failed, empty or unreadable list keeps the previous labels and pools",
+          resb231[0][2] is not None and len(bulk231.mining_pools()) == 3
+          and (labels.lookup(POOL_A) or {}).get("name") == "BlockFills mining pool", str(resb231))
+finally:
+    bulk231.DB_PATH, bulk231.HIDDEN_PATH, labels.requests.get = real231[:3]
+    labels.SOURCES[:] = real231[3]
+    bulk231._reset()
+    labels._KNOWN.clear()
+
+
+section("232. Coinbase rows on Bitcoin: pool by literal tag, then payout address; stored pool, --offline, store v19 (add-bitcoinheist-and-mining-pools 2.2)")
+import sqlite3 as sqlite232
+from chainrecon.fetchers import bitcoin as btc232
+from chainrecon.labels import bulk as bulk232
+from chainrecon import store as store232
+MINER232 = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+POOLS232 = [{"id": 1, "name": "BlockFills", "tags": ["/BlockfillsPool/"], "addresses": [POOL_A]},
+            {"id": 2, "name": "ULTIMUSPOOL", "tags": [".*"], "addresses": [POOL_B]}]
+
+
+def cb232(txid, script_text, outs, t=1700000000):
+    return {"txid": txid, "status": {"block_time": t},
+            "vin": [{"is_coinbase": True, "scriptsig": script_text.encode().hex(), "prevout": None}],
+            "vout": [{"scriptpubkey_address": a, "value": v} for a, v in outs]}
+
+
+TAGGED232 = cb232("aa" * 32, "\x03\x1b\x7f\x0c/blockfillspool/ mined", [(MINER232, 312500000)], 1700000300)
+PAYOUT232 = cb232("bb" * 32, "nothing here", [(POOL_A, 100000000), (MINER232, 50000000)], 1700000200)
+LITERAL232 = cb232("cc" * 32, "plain text", [(MINER232, 1000)], 1700000100)
+DOTSTAR232 = cb232("dd" * 32, "x.*y", [(MINER232, 2000)], 1700000000)
+OTHER232 = cb232("ee" * 32, "/BlockfillsPool/", [(POOL_A, 5000)], 1699999999)
+check("a coinbase transaction is recognised; an ordinary one is not",
+      btc232.is_coinbase(TAGGED232) and not btc232.is_coinbase({"vin": [{"prevout": {"scriptpubkey_address": POOL_A}}]}))
+names232 = [btc232.coinbase_pool(tx, POOLS232) for tx in (TAGGED232, PAYOUT232, LITERAL232, DOTSTAR232)]
+check("pool named by its tag (any case), then by a paid payout address, else empty; tag '.*' is literal text",
+      names232 == ["BlockFills", "BlockFills", "", "ULTIMUSPOOL"], str(names232))
+check("without stored pools a coinbase transaction names no pool", btc232.coinbase_pool(TAGGED232, []) == "")
+dir232 = pathlib229.Path(tempfile.mkdtemp())
+real232 = (bulk232.DB_PATH, bulk232.HIDDEN_PATH, btc232.raw_txs, store232.DB_PATH, chains.USE_STORE, chains.OFFLINE,
+           btc232.transfers)
+btc232.transfers = REAL_UTXO["transfers"]
+bulk232.DB_PATH, bulk232.HIDDEN_PATH = dir232 / "bulk_labels.sqlite", dir232 / "hidden_labels.json"
+bulk232._reset()
+try:
+    bulk232.replace_dataset({"dataset": "mempool-mining-pools", "title": "t", "source": "s", "source_kind": "community",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-29"}, [], pools=POOLS232)
+    btc232.raw_txs = lambda address, max_txs=500, chain="btc": [TAGGED232, PAYOUT232, LITERAL232, DOTSTAR232, OTHER232]
+    rows232 = btc232.transfers(MINER232)
+    cb_rows232 = [(r["from"], r["to"], round(r["value"], 8), r.get("kind"), r.get("pool")) for r in rows232]
+    check("each coinbase paying the address is one incoming row from `coinbase` with its value and pool; "
+          "one not paying it gives none",
+          cb_rows232 == [("coinbase", MINER232, 3.125, "coinbase", "BlockFills"),
+                         ("coinbase", MINER232, 0.5, "coinbase", "BlockFills"),
+                         ("coinbase", MINER232, 0.00001, "coinbase", ""),
+                         ("coinbase", MINER232, 0.00002, "coinbase", "ULTIMUSPOOL")], str(cb_rows232))
+    store232.DB_PATH = dir232 / "transfers.sqlite"
+    chains.USE_STORE = True
+    store232.save("btc", MINER232, rows232)
+    chains.OFFLINE = True
+    off232 = [(r.get("kind"), r.get("pool")) for r in chains.transfers(MINER232, "btc")]
+    chains.OFFLINE = False
+    check("--offline reads the stored rows with the same kind and pool",
+          off232 == [("coinbase", "BlockFills"), ("coinbase", "BlockFills"), ("coinbase", ""),
+                     ("coinbase", "ULTIMUSPOOL")], str(off232))
+    old232 = dir232 / "old.sqlite"
+    c232 = sqlite232.connect(old232)
+    c232.executescript(
+        "CREATE TABLE transfers (id TEXT PRIMARY KEY, chain TEXT NOT NULL, tx_hash TEXT, from_addr TEXT, to_addr TEXT,"
+        " value REAL, symbol TEXT, contract TEXT, ts INTEGER, fee_share REAL, memo TEXT, kind TEXT, internal INTEGER,"
+        " coinjoin TEXT, confidence TEXT, denomination INTEGER);"
+        "CREATE TABLE fetched (chain TEXT, address TEXT, asset TEXT, fetched_at INTEGER, PRIMARY KEY (chain,address,asset));"
+        "INSERT INTO transfers (id, chain, from_addr, to_addr, value) VALUES ('b','btc','x','y',1),('e','eth','x','y',1);"
+        "INSERT INTO fetched VALUES ('btc','y','',5),('eth','y','',6); PRAGMA user_version=18;")
+    c232.commit(); c232.close()
+    store232.DB_PATH = old232
+    c232 = store232._conn()
+    left232 = c232.execute("SELECT chain FROM transfers").fetchall()
+    fetched232 = c232.execute("SELECT chain FROM fetched").fetchall()
+    cols232 = [r[1] for r in c232.execute("PRAGMA table_info(transfers)")]
+    ver232 = c232.execute("PRAGMA user_version").fetchone()[0]
+    c232.close()
+    check("v18 → v19: a pool column, Bitcoin rows and fetch marks dropped so they are read again, others kept",
+          ver232 >= 19 and "pool" in cols232 and left232 == [("eth",)] and fetched232 == [("eth",)],
+          str((ver232, left232, fetched232)))
+finally:
+    (bulk232.DB_PATH, bulk232.HIDDEN_PATH, btc232.raw_txs, store232.DB_PATH, chains.USE_STORE,
+     chains.OFFLINE, btc232.transfers) = real232
+    bulk232._reset()
+
+
+section("233. Coinbase rows are not payments: no counterparty, funder says newly mined, verify reconciles (add-bitcoinheist-and-mining-pools 2.3)")
+from chainrecon import heuristics as heur233, steptrace as st233, offramp as off233, assess as as233, prices as prices233
+import chainrecon.cli as cli233
+from chainrecon.labels import bulk as bulk233
+from chainrecon import store as store233
+from chainrecon.fetchers import bitcoin as btc233
+PAY233 = {"txid": "ff" * 32, "status": {"block_time": 1700000400},
+          "vin": [{"prevout": {"scriptpubkey_address": MINER232, "value": 312500000}}],
+          "vout": [{"scriptpubkey_address": POOL_B, "value": 100000000},
+                   {"scriptpubkey_address": MINER232, "value": 212499000}]}
+H233 = [PAY233, TAGGED232]
+check("is_payment: a CoinJoin round and a block reward are not payments; a plain row is",
+      not heur233.is_payment({"kind": "coinjoin"}) and not heur233.is_payment({"kind": "coinbase"})
+      and heur233.is_payment({}) and heur233.is_payment({"kind": None}))
+dir233 = pathlib229.Path(tempfile.mkdtemp())
+real233 = (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+           btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price)
+bulk233.DB_PATH, bulk233.HIDDEN_PATH = dir233 / "bulk_labels.sqlite", dir233 / "hidden_labels.json"
+bulk233._reset()
+try:
+    bulk233.replace_dataset({"dataset": "mempool-mining-pools", "title": "t", "source": "s", "source_kind": "community",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-29"}, [], pools=POOLS232)
+    btc233.transfers, btc233.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    btc233.raw_txs = lambda address, max_txs=500, chain="btc": H233 if address == MINER232 else []
+    btc233.stats = lambda address, chain="btc": {"received": 5.24999, "sent": 3.125, "balance": 2.12499,
+                                                 "tx_count": 2, "funded_outputs": 2}
+    btc233.balance = lambda address, chain="btc": 2.12499
+    prices233.native_price = lambda chain: None
+    store233.DB_PATH = dir233 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    rows233 = chains.transfers(MINER232, "btc")
+    check("the history holds the block reward and the payment",
+          sorted(((r["from"], r.get("kind") or "") for r in rows233), key=str) == [(MINER232, ""), ("coinbase", "coinbase")],
+          str(rows233))
+    ann233 = st233.classify(st233.annotate(rows233, MINER232, "btc"), "btc")
+    cps233 = [g["counterparty"] for g in st233.groups(ann233)]
+    check("step trace: no counterparty group named coinbase; the paid address is one",
+          "coinbase" not in cps233 and POOL_B in cps233, str(cps233))
+    asr233 = as233.assess(MINER232, "btc")
+    check("assessment and off-ramp check never name coinbase",
+          "coinbase" not in json231.dumps(asr233.get("signals", []), default=str)
+          and "coinbase" not in json231.dumps(off233.detect(MINER232, "btc"), default=str), str(asr233)[:400])
+    prof233 = " ".join(CliRunner().invoke(cli233.app, ["profile", MINER232, "--chain", "btc"]).output.split())
+    check("profile lists no counterparty named coinbase", " coinbase " not in f" {prof233} ".replace("Block reward", ""),
+          prof233[-600:])
+    fun233 = " ".join(CliRunner().invoke(cli233.app, ["funder", MINER232, "--chain", "btc"]).output.split())
+    check("funder prints newly mined coins with the pool and names no funder address",
+          "newly mined coins (block reward, BlockFills)" in fun233 and "funded by" not in fun233
+          and "the trail starts here" in fun233 and "Heuristic (first-funder)" not in fun233, fun233)
+    page233 = (pathlib229.Path(cli233.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+    check("the web funder card names a block reward instead of a funder",
+          "kv('◀ newly mined',`${esc('block reward, '+(x.pool||'unknown miner'))}" in page233)
+    hops233 = __import__("chainrecon.funder", fromlist=["x"]).funding_chain(MINER232, "btc")
+    check("the funding chain has one hop: coinbase, its pool, terminal, no funder",
+          len(hops233) == 1 and hops233[0]["coinbase"] and hops233[0]["pool"] == "BlockFills"
+          and hops233[0]["funder"] == "" and hops233[0]["terminal"], str(hops233))
+    ff233 = __import__("chainrecon.funder", fromlist=["x"]).first_funder(MINER232, "btc")
+    check("first_funder without `mined` skips the block reward as before", ff233 is None, str(ff233))
+    ver233 = __import__("chainrecon.verify", fromlist=["x"]).reconcile(MINER232, "btc")
+    check("verify counts the block reward as received and reconciles",
+          ver233["status"] == "verified" and abs(ver233["computed_received"] - 3.125) < 1e-9,
+          str({k: ver233.get(k) for k in ("status", "computed_received", "chain_received", "notes")}))
+finally:
+    (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+     btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price) = real233
+    bulk233._reset()
+
+
+section("234. Block rewards shown: profile, /api/transfers, side panel; pool name as text (add-bitcoinheist-and-mining-pools 2.4)")
+import chainrecon.webapp as web234
+from chainrecon import render as render234
+dir234 = pathlib229.Path(tempfile.mkdtemp())
+real234 = (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+           btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price)
+bulk233.DB_PATH, bulk233.HIDDEN_PATH = dir234 / "bulk_labels.sqlite", dir234 / "hidden_labels.json"
+bulk233._reset()
+HOSTILE234 = "[bold]Evil[/bold] <img src=x onerror=alert(1)>"
+try:
+    bulk233.replace_dataset({"dataset": "mempool-mining-pools", "title": "t", "source": "s", "source_kind": "community",
+                             "url": "", "licence": "MIT", "imported_at": "2026-11-29"}, [],
+                            pools=POOLS232 + [{"id": 9, "name": HOSTILE234, "tags": ["/evil/"], "addresses": []}])
+    EVIL234 = cb232("99" * 32, "/evil/", [(MINER232, 1000000)], 1700000350)
+    btc233.transfers, btc233.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    btc233.raw_txs = lambda address, max_txs=500, chain="btc": (H233 + [EVIL234]) if address == MINER232 else []
+    btc233.balance = lambda address, chain="btc": 2.13499
+    prices233.native_price = lambda chain: None
+    store233.DB_PATH = dir234 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    prof234 = " ".join(CliRunner().invoke(cli233.app, ["profile", MINER232, "--chain", "btc"]).output.split())
+    check("profile shows the block rewards per pool, the hostile pool name printed literally",
+          "Block reward (BlockFills): 1, total 3.12500000 BTC" in prof234
+          and "Block reward ([bold]Evil[/bold] <img src=x" in prof234
+          and "onerror=alert(1)>): 1, total 0.01000000 BTC" in prof234,
+          prof234[:900])
+    cli234 = web234.create_app().test_client()
+    g234 = cli234.get(f"/api/transfers?address={MINER232}&chain=btc")
+    rows234 = (g234.get_json() or {}).get("rows") or []
+    cb234 = sorted([r for r in rows234 if r.get("kind") == "coinbase"], key=lambda r: r["timestamp"])
+    check("/api/transfers rows carry kind coinbase, from coinbase, the pool and the shown text; no counterparty",
+          g234.status_code == 200 and len(cb234) == 2
+          and cb234[0]["from"] == "coinbase" and cb234[0]["pool"] == "BlockFills"
+          and cb234[0]["block_reward"] == "Block reward (BlockFills)" and cb234[0]["counterparty"] == ""
+          and cb234[0]["cp_label"] is None and cb234[1]["pool"] == HOSTILE234, str(rows234)[:800])
+    gg234 = (cli234.get(f"/api/transfers?address={MINER232}&chain=btc&view=counterparty").get_json() or {})
+    check("the counterparty view has no group for block rewards",
+          all(g["counterparty"] not in ("", "coinbase") for g in gg234.get("groups") or []), str(gg234)[:400])
+    page234 = cli234.get("/").get_data(as_text=True)
+    check("the side panel shows a block reward as escaped text, not a clickable counterparty",
+          "x.kind==='coinbase'?`<span class=\"muted\">${esc(x.block_reward||'Block reward')}</span>`" in page234)
+    check("the shown text keeps a pool name as plain text and names an unknown miner",
+          render234.block_reward_text("") == "Block reward (unknown miner)"
+          and render234.block_reward_text("A\x07\x00B") == "Block reward (AB)")
+finally:
+    (bulk233.DB_PATH, bulk233.HIDDEN_PATH, btc233.raw_txs, btc233.transfers, btc233.stats, btc233.balance,
+     btc233.change, store233.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices233.native_price) = real234
+    bulk233._reset()
+
+
+section("235. XRP addresses: classic checksum, X-address with and without tag, test net refused (add-xrp-chain 1.1)")
+from chainrecon import addresses as addr235
+check("classic r… addresses with a valid checksum are accepted",
+      addr235.validate("rGWrZyQqhTp9Xu7G5Pkayo7bXjH4k4QYpf", "xrp")[0]
+      and addr235.validate("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", "xrp")[0]
+      and addr235.validate("rrrrrrrrrrrrrrrrrrrrrhoLvTp", "xrp")[0])
+bad235 = addr235.validate("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLj", "xrp")
+check("one changed character is refused with 'bad checksum'", not bad235[0] and "bad checksum" in bad235[1], bad235[1])
+check("a Bitcoin-alphabet character (0, l, I, O) or a wrong first letter is refused",
+      not addr235.validate("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaL0", "xrp")[0]
+      and not addr235.validate("1Eb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", "xrp")[0])
+check("XLS-5d vectors: rGWrZy… is XVLhHMPHU98es4dbozjVtdWzVrDjtV5fdx1mHp98tDMoQXb untagged, …8xvjGQTYPiAx6gwDC with tag 1",
+      addr235.xrp_xaddress("rGWrZyQqhTp9Xu7G5Pkayo7bXjH4k4QYpf") == "XVLhHMPHU98es4dbozjVtdWzVrDjtV5fdx1mHp98tDMoQXb"
+      and addr235.xrp_xaddress("rGWrZyQqhTp9Xu7G5Pkayo7bXjH4k4QYpf", 1) == "XVLhHMPHU98es4dbozjVtdWzVrDjtV8xvjGQTYPiAx6gwDC")
+x235 = addr235.xrp_xaddress("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", 568854578)
+check("an X-address decodes to its classic address and destination tag",
+      addr235.xrp_xaddress_decode(x235) == ("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", 568854578)
+      and addr235.xrp_split(x235) == ("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", 568854578)
+      and addr235.xrp_split("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh") == ("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh", None)
+      and "destination tag 568854578" in addr235.validate(x235, "xrp")[1], str(x235))
+# the same account and tag with the test-net prefix 0x04 0x93
+p235 = b"\x04\x93" + addr235._xrp_decode("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh")[1:] + b"\x01" + (7).to_bytes(8, "little")
+t235 = addr235._xrp_encode(p235)
+check("a test-net X-address is refused", t235.startswith("T") and not addr235.validate(t235, "xrp")[0]
+      and addr235.xrp_xaddress_decode(t235) is None, t235)
+check("an X-address with one changed character is refused",
+      not addr235.validate(x235[:-1] + ("a" if x235[-1] != "a" else "b"), "xrp")[0])
+
+
+section("236. XRP Ledger JSON-RPC: balance, not found, error codes, 503, marker paging, page cap, endpoint secret redacted (add-xrp-chain 1.2)")
+import os as os236
+import requests as requests236
+from chainrecon.fetchers import xrpl as xrpl236, http as http236
+real236 = http236.request_json
+env236 = os236.environ.get("CHAINRECON_XRPL_URL")
+CALLS236 = []
+EXCH236 = "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh"
+
+
+def fake236(answers):
+    def f(url, params=None, *, body=None, cache_key=None, ttl=3600, retries=3, timeout=30, headers=None, cache=True):
+        CALLS236.append((url, body))
+        a = answers(body["method"], body["params"][0])
+        if isinstance(a, Exception):
+            raise a
+        return a
+    return f
+
+
+fresh236, sleep236 = http236.FRESH, xrpl236.sleep
+SLEPT236 = []
+try:
+    xrpl236.sleep = SLEPT236.append
+    http236.FRESH = True            # each stub answer is read, not a cached one
+    os236.environ.pop("CHAINRECON_XRPL_URL", None)
+    http236.request_json = fake236(lambda m, p: {"result": {
+        "account_data": {"Account": EXCH236, "Balance": "18500070309"},
+        "account_flags": {"requireDestinationTag": True}, "validated": True, "status": "success"}})
+    b236 = xrpl236.balance(EXCH236)
+    check("balance is drops / 1,000,000 from the validated ledger, asked of xrplcluster.com with api_version 2",
+          b236 == 18500.070309 and CALLS236[-1][0] == "https://xrplcluster.com/"
+          and CALLS236[-1][1]["params"][0]["ledger_index"] == "validated"
+          and CALLS236[-1][1]["params"][0]["api_version"] == 2, str((b236, CALLS236[-1])))
+    check("requireDestinationTag is read from account_flags", xrpl236.requires_tag(EXCH236) is True)
+    http236.request_json = fake236(lambda m, p: {"result": {"error": "actNotFound", "status": "error",
+                                                            "account": p["account"]}})
+    try:
+        xrpl236.balance("rrrrrrrrrrrrrrrrrrrrrhoLvTp")
+        nf236 = "no error"
+    except xrpl236.XrplNotFound as e:
+        nf236 = str(e)
+    check("actNotFound says the account does not exist, not 0 XRP",
+          "does not exist on the XRP Ledger (never funded, or deleted)" in nf236
+          and xrpl236.requires_tag("rrrrrrrrrrrrrrrrrrrrrhoLvTp") is None, nf236)
+    http236.request_json = fake236(lambda m, p: {"result": {"error": "tooBusy", "status": "error",
+                                                            "error_message": "The server is too busy"}})
+    try:
+        xrpl236.account_tx(EXCH236)
+        e236 = "no error"
+    except xrpl236.XrplError as e:
+        e236 = str(e)
+    check("another error code is an error with the code, never an empty history",
+          "XRP Ledger error tooBusy" in e236 and "too busy" in e236, e236)
+    http236.request_json = fake236(lambda m, p: requests236.HTTPError("503 Server Error for url: https://xrplcluster.com/"))
+    try:
+        xrpl236.balance(EXCH236)
+        e236 = "no error"
+    except xrpl236.XrplError as e:
+        e236 = str(e)
+    check("HTTP 503 is an XRP Ledger request error", "XRP Ledger request failed" in e236 and "503" in e236, e236)
+
+    def pages236(m, p):
+        n = {None: 0, "m1": 1, "m2": 2}[p.get("marker")]
+        txs = [{"hash": f"{n}{i:063X}", "validated": True, "tx_json": {}, "meta": {}} for i in range(3)]
+        txs.append({"hash": "UNVALIDATED", "validated": False})
+        return {"result": {"transactions": txs, "marker": {0: "m1", 1: "m2", 2: None}[n]}}
+    CALLS236.clear()
+    http236.request_json = fake236(pages236)
+    all236, more236 = xrpl236.account_tx(EXCH236, pages=5)
+    check("markers are followed to the end; unvalidated rows are dropped",
+          len(all236) == 9 and more236 is False and len(CALLS236) == 3
+          and CALLS236[1][1]["params"][0]["marker"] == "m1" and CALLS236[0][1]["params"][0]["forward"] is False,
+          str(len(all236)))
+    check("on xrplcluster.com a page is 200 transactions and pages are spaced about 9 s apart (its unit quota)",
+          all(c[1]["params"][0]["limit"] == 200 for c in CALLS236)
+          and len(SLEPT236) >= 2 and all(8 < w <= 9 for w in SLEPT236[-2:]), str(SLEPT236))
+    CALLS236.clear()
+    cap236, more236 = xrpl236.account_tx(EXCH236, pages=2, ledger_min=108000001)
+    check("the page cap stops the read and says more history exists; ledger_index_min is passed",
+          len(cap236) == 6 and more236 is True and len(CALLS236) == 2
+          and CALLS236[0][1]["params"][0]["ledger_index_min"] == 108000001, str((len(cap236), more236)))
+    os236.environ["CHAINRECON_XRPL_URL"] = "https://node.example/k3y-s3cret-path?token=abcdef123"
+    CALLS236.clear()
+    http236.request_json = fake236(lambda m, p: requests236.ConnectionError(
+        "HTTPSConnectionPool(host='node.example'): Max retries exceeded with url: /k3y-s3cret-path?token=abcdef123"))
+    try:
+        xrpl236.balance(EXCH236)
+        e236 = "no error"
+    except xrpl236.XrplError as e:
+        e236 = str(e)
+    check("CHAINRECON_XRPL_URL replaces the default host and its path and query never appear in error text",
+          CALLS236[-1][0] == "https://node.example/k3y-s3cret-path?token=abcdef123"
+          and "k3y-s3cret" not in e236 and "abcdef123" not in e236 and "***" in e236, e236)
+    http236.request_json = fake236(pages236)
+    CALLS236.clear()
+    SLEPT236.clear()
+    xrpl236.account_tx(EXCH236, pages=1)
+    check("an own server takes 1,000 transactions a page, without the public spacing",
+          CALLS236[0][1]["params"][0]["limit"] == 1000 and SLEPT236 == [], str((CALLS236[0][1], SLEPT236)))
+finally:
+    http236.request_json, http236.FRESH, xrpl236.sleep = real236, fresh236, sleep236
+    if env236 is None:
+        os236.environ.pop("CHAINRECON_XRPL_URL", None)
+    else:
+        os236.environ["CHAINRECON_XRPL_URL"] = env236
+
+
+section("237. XRP rows: delivered amounts, partial payments, failed transactions, AccountDelete, CheckCash, EscrowFinish, cross-currency, DEX, tokens (add-xrp-chain 1.3)")
+from chainrecon.fetchers import xrpl as xrpl237
+ME237, EX237 = "rGWrZyQqhTp9Xu7G5Pkayo7bXjH4k4QYpf", "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh"
+ISS237 = "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"
+OTHER237 = "r9cZA1mLK5R5Am25ArfXFmqgNwjZgnfk59"
+RL237 = "524C555344000000000000000000000000000000"
+
+
+def root237(acct, before, after, kind="ModifiedNode"):
+    if kind == "CreatedNode":
+        return {kind: {"LedgerEntryType": "AccountRoot", "NewFields": {"Account": acct, "Balance": str(after)}}}
+    if kind == "DeletedNode":
+        return {kind: {"LedgerEntryType": "AccountRoot", "FinalFields": {"Account": acct, "Balance": "0"},
+                       "PreviousFields": {"Balance": str(before)}}}
+    return {kind: {"LedgerEntryType": "AccountRoot", "FinalFields": {"Account": acct, "Balance": str(after)},
+                   "PreviousFields": {"Balance": str(before)}}}
+
+
+def line237(holder, issuer, cur, before, after):
+    # holder is the low account here: Balance is the holder's holding
+    return {"ModifiedNode": {"LedgerEntryType": "RippleState",
+                             "FinalFields": {"Balance": {"currency": cur, "issuer": "rrrrrrrrrrrrrrrrrrrrBZbvji",
+                                                         "value": str(after)},
+                                             "LowLimit": {"issuer": holder, "currency": cur, "value": "1e9"},
+                                             "HighLimit": {"issuer": issuer, "currency": cur, "value": "0"}},
+                             "PreviousFields": {"Balance": {"currency": cur, "issuer": "rrrrrrrrrrrrrrrrrrrrBZbvji",
+                                                            "value": str(before)}}}}
+
+
+def tx237(h, tx, nodes, result="tesSUCCESS", delivered=None, iso="2026-11-28T01:17:40Z"):
+    meta = {"TransactionResult": result, "AffectedNodes": nodes}
+    if delivered is not None:
+        meta["delivered_amount"] = delivered
+    return {"hash": h, "validated": True, "close_time_iso": iso, "tx_json": tx, "meta": meta}
+
+
+partial237 = tx237("P1", {"TransactionType": "Payment", "Account": OTHER237, "Destination": EX237, "Fee": "12",
+                          "DeliverMax": "1000000000000", "Flags": 0x00020000, "DestinationTag": 77},
+                   [root237(OTHER237, 2000012, 1999999), root237(EX237, 5000000, 5000001)], delivered="1")
+r237 = xrpl237.rows_for(EX237, partial237)
+check("a partial payment's row holds delivered_amount (0.000001 XRP), never Amount, and is marked partial",
+      len(r237) == 1 and r237[0]["value"] == 0.000001 and r237[0].get("partial") is True
+      and r237[0]["from"] == OTHER237 and r237[0]["dest_tag"] == 77 and r237[0]["symbol"] == "XRP", str(r237))
+dry237 = tx237("F1", {"TransactionType": "Payment", "Account": ME237, "Destination": EX237, "Fee": "12",
+                      "DeliverMax": "5000000"}, [root237(ME237, 100000000, 99999988)], result="tecPATH_DRY")
+check("a failed transaction (tecPATH_DRY) makes no row", xrpl237.rows_for(ME237, dry237) == [])
+sent237 = tx237("S1", {"TransactionType": "Payment", "Account": ME237, "Destination": EX237, "Fee": "12",
+                       "DeliverMax": "25000000", "DestinationTag": 568854578, "SourceTag": 9},
+                [root237(ME237, 100000000, 74999988), root237(EX237, 5000000, 30000000)], delivered="25000000")
+s237 = xrpl237.rows_for(ME237, sent237)
+check("the sender's row is its balance drop minus the fee, with destination and source tags",
+      len(s237) == 1 and s237[0]["value"] == 25.0 and s237[0]["to"] == EX237
+      and s237[0]["dest_tag"] == 568854578 and s237[0]["source_tag"] == 9 and "contract" not in s237[0], str(s237))
+del237 = tx237("D1", {"TransactionType": "AccountDelete", "Account": ME237, "Destination": EX237, "Fee": "2000000",
+                      "DestinationTag": 4242},
+               [root237(ME237, 12000000, 0, "DeletedNode"), root237(EX237, 5000000, 15000000)], delivered="10000000")
+d237 = xrpl237.rows_for(EX237, del237) + xrpl237.rows_for(ME237, del237)
+check("AccountDelete sends the remaining balance with its tag, seen from both sides",
+      len(d237) == 2 and all(r["value"] == 10.0 and r["from"] == ME237 and r["to"] == EX237
+                             and r["dest_tag"] == 4242 for r in d237), str(d237))
+check_node237 = {"DeletedNode": {"LedgerEntryType": "Check", "FinalFields": {"Account": OTHER237, "Destination": ME237}}}
+cash237 = tx237("C1", {"TransactionType": "CheckCash", "Account": ME237, "Fee": "12", "Amount": "3000000"},
+                [check_node237, root237(OTHER237, 9000000, 6000000), root237(ME237, 1000000, 3999988)],
+                delivered="3000000")
+c237 = xrpl237.rows_for(ME237, cash237)
+check("CheckCash: from the check's writer to the casher, delivered amount",
+      len(c237) == 1 and c237[0]["from"] == OTHER237 and c237[0]["to"] == ME237 and c237[0]["value"] == 3.0, str(c237))
+esc_node237 = {"DeletedNode": {"LedgerEntryType": "Escrow",
+                               "FinalFields": {"Account": OTHER237, "Destination": ME237, "Amount": "7000000"}}}
+esc237 = tx237("E1", {"TransactionType": "EscrowFinish", "Account": ME237, "Owner": OTHER237, "Fee": "12"},
+               [esc_node237, root237(ME237, 1000000, 7999988)])
+e237 = xrpl237.rows_for(ME237, esc237)
+check("EscrowFinish: from the escrow's owner, the amount from the balance change (fee added back)",
+      len(e237) == 1 and e237[0]["from"] == OTHER237 and e237[0]["value"] == 7.0, str(e237))
+cross237 = tx237("X1", {"TransactionType": "Payment", "Account": ME237, "Destination": EX237, "Fee": "12",
+                        "DeliverMax": {"currency": "USD", "issuer": ISS237, "value": "50"}, "SendMax": "110000000"},
+                 [root237(ME237, 200000000, 94999988), line237(EX237, ISS237, "USD", 0, 50)],
+                 delivered={"currency": "USD", "issuer": ISS237, "value": "50"})
+x237 = xrpl237.rows_for(ME237, cross237)
+xr237 = xrpl237.rows_for(EX237, cross237)
+check("cross-currency: the sender pays 105 XRP and the row says 50 USD was delivered; the receiver gets 50 USD",
+      len(x237) == 1 and x237[0]["value"] == 105.0 and x237[0]["symbol"] == "XRP" and x237[0]["delivered"] == "50 USD"
+      and len(xr237) == 1 and xr237[0]["value"] == 50.0 and xr237[0]["contract"] == f"{ISS237}.USD"
+      and xr237[0]["symbol"] == "USD", str((x237, xr237)))
+offer237 = tx237("O1", {"TransactionType": "OfferCreate", "Account": ME237, "Fee": "12",
+                        "TakerGets": "100000000", "TakerPays": {"currency": "USD", "issuer": ISS237, "value": "50"}},
+                 [root237(ME237, 200000000, 99999988), line237(ME237, ISS237, "USD", 0, 50),
+                  {"DeletedNode": {"LedgerEntryType": "Offer", "FinalFields": {"Account": OTHER237}}}])
+o237 = sorted(xrpl237.rows_for(ME237, offer237), key=lambda r: r["symbol"])
+check("an OfferCreate crossing gives dex rows (100 XRP out, 50 USD in) whose other side is the DEX",
+      [(r["symbol"], r["value"], r["kind"], r["from"], r["to"]) for r in o237]
+      == [("USD", 50.0, "dex", "xrpl-dex", ME237), ("XRP", 100.0, "dex", ME237, "xrpl-dex")], str(o237))
+rl237 = tx237("R1", {"TransactionType": "Payment", "Account": OTHER237, "Destination": ME237, "Fee": "12",
+                     "DeliverMax": {"currency": RL237, "issuer": ISS237, "value": "12.5"},
+                     "Memos": [{"Memo": {"MemoData": "3D3A4254432E4254433A626331717878"}}]},
+              [root237(OTHER237, 9000012, 9000000), line237(ME237, ISS237, RL237, 0, 12.5)],
+              delivered={"currency": RL237, "issuer": ISS237, "value": "12.5"})
+k237 = xrpl237.rows_for(ME237, rl237)
+check("a 40-hex currency is shown decoded (RLUSD), the contract keeps issuer and raw code, the memo is decoded",
+      len(k237) == 1 and k237[0]["symbol"] == "RLUSD" and k237[0]["contract"] == f"{ISS237}.{RL237}"
+      and k237[0]["memo"] == "=:BTC.BTC:bc1qxx", str(k237))
+check("the issuer's own side of a line files the token under itself",
+      xrpl237.deltas(rl237["meta"], ISS237) == {f"{ISS237}.{RL237}": -12.5}, str(xrpl237.deltas(rl237["meta"], ISS237)))
+check("a currency code that is not printable stays hex",
+      xrpl237.currency_symbol("FF" * 20) == "FF" * 20 and xrpl237.currency_symbol("USD") == "USD")
+fund237 = tx237("A1", {"TransactionType": "Payment", "Account": EX237, "Destination": ME237, "Fee": "12",
+                       "DeliverMax": "20000000"},
+                [root237(EX237, 90000012, 70000000), root237(ME237, 0, 20000000, "CreatedNode")], delivered="20000000")
+check("the payment that creates the account is a normal incoming row",
+      [(r["from"], r["value"]) for r in xrpl237.rows_for(ME237, fund237)] == [(EX237, 20.0)])
+all237 = xrpl237.transfers(ME237, [fund237, sent237, offer237])
+check("rows of a page are newest first with timestamps from close_time_iso",
+      all237[0]["timestamp"] == 1795828660 and len(all237) == 4)
+
+
+section("238. XRP wired in: --chain xrp, X-address spelling, rows per asset, store v20 tags, incremental by ledger, --offline, prices, quota wait (add-xrp-chain 2.1)")
+import sqlite3 as sqlite238
+from chainrecon import store as store238, prices as prices238, assets as assets238, webapp as webapp238
+from chainrecon.fetchers import xrpl as xrpl238, http as http238
+dir238 = pathlib229.Path(tempfile.mkdtemp())
+real238 = (store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, xrpl238.account_tx, chains.HISTORY_PAGES)
+ASKED238 = []
+PAGE238 = {"txs": [], "more": False}
+
+
+def fake_tx238(account, pages=5, ledger_min=None, forward=False, limit=1000):
+    ASKED238.append({"account": account, "pages": pages, "ledger_min": ledger_min, "forward": forward})
+    xrpl238.LAST_PAGES = 2 if PAGE238["more"] else 1
+    return [t for t in PAGE238["txs"] if ledger_min is None or t["ledger_index"] >= ledger_min], PAGE238["more"]
+
+
+def led238(t, n):
+    t = dict(t)
+    t["ledger_index"] = n
+    return t
+
+
+try:
+    check("xrp is a traced, case-sensitive chain with its symbol and xrpscan.com links",
+          "xrp" in chains.ALL_CHAINS and chains.case_sensitive("xrp") and chains.symbol("xrp") == "XRP"
+          and chains.explorer_url(ME237, "xrp") == f"https://xrpscan.com/account/{ME237}"
+          and chains.tx_url("AB", "xrp") == "https://xrpscan.com/tx/AB")
+    check("an X-address is read as its classic address", chains.norm_addr(x235, "xrp") == EX237)
+    check("the web form refuses a mistyped XRP address and accepts an X-address",
+          "bad checksum" in (webapp238.validate("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLj", "xrp") or "")
+          and webapp238.validate(x235, "xrp") is None)
+    store238.DB_PATH = dir238 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    xrpl238.account_tx = fake_tx238
+    PAGE238["txs"] = [led238(fund237, 100), led238(sent237, 105), led238(offer237, 107), led238(rl237, 108)]
+    nat238 = chains.transfers(ME237, "xrp")
+    check("native rows are XRP only (incoming, sent, the DEX leg), newest first",
+          [(r["symbol"], r["value"]) for r in nat238] == [("XRP", 25.0), ("XRP", 20.0), ("XRP", 100.0)]
+          or sorted((r["symbol"], r["value"]) for r in nat238) == [("XRP", 20.0), ("XRP", 25.0), ("XRP", 100.0)],
+          str(nat238))
+    tok238 = chains.transfers(ME237, "xrp", asset={"contract": None, "symbol": "*"})
+    check("asset * gives every issued token (USD from the DEX, RLUSD)",
+          sorted(r["symbol"] for r in tok238) == ["RLUSD", "USD"], str(tok238))
+    one238 = chains.transfers(ME237, "xrp", asset=assets238.resolve_asset("rlusd", "xrp"))
+    check("--asset rlusd gives the RLUSD rows only", [r["symbol"] for r in one238] == ["RLUSD"], str(one238))
+    rec238 = store238.history("xrp", ME237, "")
+    check("the fetch record keeps the newest and oldest ledger and that the history is complete",
+          rec238["newest_block"] == 108 and rec238["oldest_block"] == 100 and rec238["complete"] is True
+          and rec238["cut"] is False, str(rec238))
+    c238 = sqlite238.connect(store238.DB_PATH)
+    tags238 = c238.execute("SELECT dest_tag, source_tag FROM transfers WHERE chain='xrp' AND tx_hash='S1'").fetchone()
+    ver238 = c238.execute("PRAGMA user_version").fetchone()[0]
+    c238.close()
+    check("tags are stored in their own columns (store v20)", tags238 == (568854578, 9) and ver238 >= 20,
+          str((tags238, ver238)))
+    chains.OFFLINE = True
+    off238 = chains.transfers(ME237, "xrp")
+    sent238 = [r for r in off238 if r["hash"] == "S1"]
+    check("--offline answers from the store with the tags kept",
+          len(off238) == 3 and sent238 and sent238[0]["dest_tag"] == 568854578 and sent238[0]["source_tag"] == 9,
+          str(off238))
+    chains.OFFLINE = False
+    PAGE238["txs"].append(led238(partial237, 120))     # a later ledger: only that is new
+    ASKED238.clear()
+    store238._conn().execute("UPDATE fetched SET fetched_at=0 WHERE chain='xrp'").connection.commit()
+    again238 = chains.transfers(EX237, "xrp")          # another account: no record, read from the top
+    check("an account never read is read from the top", ASKED238[-1]["ledger_min"] is None)
+    ASKED238.clear()
+    inc238 = chains.transfers(ME237, "xrp")
+    check("a second read asks only ledgers after the newest stored one and keeps the stored rows",
+          ASKED238 and ASKED238[0]["ledger_min"] == 109 and len(inc238) == 3, str((ASKED238, len(inc238))))
+    ASKED238.clear()
+    chains.transfers(ME237, "xrp", fresh=True)
+    check("--fresh reads from the top again", ASKED238 and ASKED238[0]["ledger_min"] is None, str(ASKED238))
+    PAGE238["more"] = True
+    store238._conn().execute("DELETE FROM fetched WHERE chain='xrp'").connection.commit()
+    chains.HISTORY_PAGES = 2
+    chains.transfers(ME237, "xrp")
+    cut238 = chains.history_cut(ME237, "xrp")
+    check("a history cut at the page cap is said, with the pages read",
+          ASKED238[-1]["pages"] == 2 and cut238 and cut238["pages"] == 2
+          and "raise --history-pages" in chains.cut_summary(cut238)["note"], str(cut238))
+    PAGE238["more"] = False
+    # an older store with a Bitcoin row: the v20 upgrade adds columns and keeps it
+    old238 = dir238 / "old.sqlite"
+    store238.DB_PATH = old238
+    store238._conn().close()
+    c238 = sqlite238.connect(old238)
+    c238.execute("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) "
+                 "VALUES ('k','eth','h','a','b',1.0,'ETH',5)")
+    c238.execute("PRAGMA user_version=19")
+    c238.commit()
+    c238.close()
+    store238._conn().close()
+    c238 = sqlite238.connect(old238)
+    kept238 = c238.execute("SELECT count(*) FROM transfers WHERE chain='eth'").fetchone()[0]
+    ver238 = c238.execute("PRAGMA user_version").fetchone()[0]
+    c238.close()
+    check("the v20 upgrade touches no other chain's rows", kept238 == 1 and ver238 >= 20, str((kept238, ver238)))
+    check("XRP is priced by CoinGecko id 'ripple'", prices238._COINGECKO_NATIVE.get("xrp") == "ripple")
+    rl238 = assets238.resolve_asset("rlusd", "xrp")["contract"]
+    p238 = prices238.token_prices([{"contract": rl238, "symbol": "RLUSD"},
+                                   {"contract": f"{OTHER237}.USD", "symbol": "USD"}], "xrp")
+    check("RLUSD from its listed issuer is a stablecoin; an unlisted issuer's token gets no price",
+          p238[rl238.lower()] == 1.0 and p238[f"{OTHER237}.USD".lower()] is None, str(p238))
+    check("an unlisted RLUSD is a counterfeit, the listed one is not",
+          (spam.verdict("xrp", f"{OTHER237}.{RL237}", "RLUSD") or "").startswith("counterfeit RLUSD")
+          and spam.verdict("xrp", rl238, "RLUSD") is None)
+    check("--asset takes <issuer>.<currency> and refuses a bad issuer",
+          assets238.resolve_asset(f"{OTHER237}.{RL237}", "xrp")["symbol"] == "RLUSD")
+finally:
+    store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, xrpl238.account_tx, chains.HISTORY_PAGES = real238
+
+# a spent server quota is waited out once, then answered; a long wait is an error
+real238b = (http238.request_json, xrpl238.sleep, http238.FRESH)
+SLEPT238 = []
+try:
+    http238.FRESH = True
+    n238 = {"i": 0}
+
+    def busy238(url, params=None, *, body=None, cache_key=None, ttl=3600, retries=3, timeout=30,
+                headers=None, cache=True):
+        n238["i"] += 1
+        if n238["i"] == 1:
+            return {"result": {"error": "tooBusy", "status": "error",
+                               "error_message": "rate limit: units quota (10000 per 60s) exhausted, retry in ~4000ms"}}
+        return {"result": {"account_data": {"Balance": "5000000"}, "validated": True}}
+    http238.request_json = busy238
+    xrpl238.sleep = SLEPT238.append
+    b238 = xrpl238.balance(EX237)
+    check("a spent quota with 'retry in ~4000ms' waits 5 s and asks again", b238 == 5.0 and SLEPT238 == [5.0],
+          str((b238, SLEPT238)))
+    http238.request_json = lambda *a, **k: {"result": {"error": "tooBusy", "status": "error",
+                                                       "error_message": "units quota exhausted, retry in ~96642ms"}}
+    try:
+        xrpl238.balance(EX237)
+        q238 = "no error"
+    except xrpl238.XrplError as e:
+        q238 = str(e)
+    check("a wait longer than 90 s is an error with a tip, never a balance",
+          "server quota spent" in q238 and "CHAINRECON_XRPL_URL" in q238, q238)
+finally:
+    http238.request_json, xrpl238.sleep, http238.FRESH = real238b
+
+
+section("239. Destination tags and shared deposit accounts: trace stops, tags on edges and in the case, profile, side panel; DEX rows no counterparty (add-xrp-chain 2.2)")
+import io as io239
+from rich.console import Console as Console239
+from chainrecon import trace as trace239, steptrace as steptrace239, render as render239
+from chainrecon.labels import labels as labels239
+import chainrecon.cli as cli239
+import chainrecon.webapp as web239
+dir239 = pathlib229.Path(tempfile.mkdtemp())
+real239 = (store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices238.native_price, labels239.lookup)
+VICTIM239, MID239 = "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe"
+DEP239 = EX237                                       # requires destination tags
+
+
+def text239(tree):
+    c = Console239(record=True, width=240, file=io239.StringIO())
+    c.print(tree)
+    return " ".join(c.export_text().split())
+
+
+def info239(acct, tagged):
+    http238.cache_put(xrpl238.info_cache_key(acct), {"account_data": {"Account": acct, "Balance": "30000000"},
+                                                     "account_flags": {"requireDestinationTag": tagged},
+                                                     "validated": True})
+
+
+def row239(frm, to, v, h, ts, tag=None, **kw):
+    r = {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    if tag is not None:
+        r["dest_tag"] = tag
+    r.update(kw)
+    return r
+
+
+try:
+    store238.DB_PATH = dir239 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, True
+    prices238.native_price = lambda chain: None
+    info239(DEP239, True)
+    info239(MID239, False)
+    store238.save("xrp", VICTIM239, [row239(VICTIM239, MID239, 500.0, "H1", 1795000000),
+                                     row239(OTHER237, VICTIM239, 600.0, "H0", 1794000000)])
+    store238.save("xrp", MID239, [row239(VICTIM239, MID239, 500.0, "H1", 1795000000),
+                                  row239(MID239, DEP239, 480.0, "H2", 1795000100, tag=568854578),
+                                  row239(MID239, xrpl238.DEX, 10.0, "H3", 1795000200, kind="dex")])
+    store238.save("xrp", DEP239, [row239(MID239, DEP239, 480.0, "H2", 1795000100, tag=568854578),
+                                  row239(DEP239, OTHER237, 9999.0, "H9", 1795000300)])
+    check("an account that requires destination tags is a shared deposit account, offline from the cache",
+          chains.shared_deposit(DEP239, "xrp") is True and chains.shared_deposit(MID239, "xrp") is False
+          and chains.shared_deposit("rUnknownUnknownUnknownUnknown", "xrp") is None
+          and chains.shared_deposit(DEP239, "eth") is None)
+    dep239 = chains.exchange_deposits(MID239, "xrp")
+    check("deposits into a shared deposit account are listed by tag, the DEX row is not",
+          len(dep239) == 1 and dep239[0]["memo"] == "tag 568854578" and dep239[0]["dest_tag"] == 568854578
+          and dep239[0]["exchange_address"] == DEP239 and dep239[0]["value"] == 480.0, str(dep239))
+    tree239, find239 = trace239.build(VICTIM239, "xrp", 4, 5)
+    t239 = text239(tree239)
+    check("the edge into the shared deposit account shows the tag and the trace stops there",
+          "destination tag 568854578 — identifies the depositor at the service" in t239
+          and "shared deposit account (requires destination tags)" in t239
+          and OTHER237[:8] not in t239.split("shared deposit account")[-1], t239[:1500])
+    check("a DEX trade is not a counterparty in the trace", "xrpl-dex" not in t239, t239[:800])
+    g239 = trace239.build_graph(VICTIM239, "xrp", 4, 5)
+    e239 = [e for e in g239["edges"] if e["to"] == DEP239]
+    n239 = [n for n in g239["nodes"] if n["id"] == DEP239]
+    check("the graph edge carries the tag and the deposit account is a terminal node with the note",
+          e239 and e239[0].get("dest_tags") == [568854578] and e239[0].get("memo") == "tag 568854578"
+          and n239 and n239[0].get("terminal") and "shared deposit account" in n239[0].get("note", "")
+          and not any(e["from"] == DEP239 for e in g239["edges"]), str((e239, n239)))
+    # a labelled exchange: the finding keeps the tags for the request to the service
+    labels239.lookup = lambda a, *x, **k: ({"type": "exchange", "name": "Bitstamp", "entity": None} if a == DEP239
+                                           else real239[4](a, *x, **k))
+    _, find239 = trace239.build(VICTIM239, "xrp", 4, 5)
+    f239 = [f for f in find239 if f.get("address") == DEP239]
+    check("a finding at a labelled exchange keeps dest_tags and the memo text",
+          f239 and f239[0].get("dest_tags") == [568854578] and f239[0].get("memo") == "tag 568854578", str(find239)[:600])
+    from chainrecon import offramp as offramp239
+    check("an account that pays a labelled exchange with a tag is not called a deposit address (offramp)",
+          offramp239.detect(MID239, "xrp") is None, str(offramp239.detect(MID239, "xrp")))
+    labels239.lookup = real239[4]
+    md239 = render239.deposits_table(dep239)
+    c239 = Console239(record=True, width=200, file=io239.StringIO())
+    c239.print(md239)
+    dt239 = " ".join(c239.export_text().split())
+    check("the deposits table says the tag identifies one customer and names an unlabelled account as shared",
+          "the tag identifies one customer at the service" in dt239 and "(shared deposit account)" in dt239
+          and "568854578" in dt239, dt239)
+    prof239 = " ".join(CliRunner().invoke(cli239.app, ["profile", x235, "--chain", "xrp", "--offline"]).output.split()) \
+        if "--offline" in " ".join(CliRunner().invoke(cli239.app, ["profile", "--help"]).output.split()) else \
+        " ".join(CliRunner().invoke(cli239.app, ["--offline", "profile", x235, "--chain", "xrp"]).output.split())
+    check("profile of an X-address shows its tag and says the account requires destination tags",
+          "Destination tag in the X-address: 568854578" in prof239
+          and "likely a shared deposit account of a service" in prof239, prof239[:1200])
+    ann239 = steptrace239.annotate(chains.transfers(MID239, "xrp"), MID239, "xrp")
+    dex239 = [r for r in ann239 if r.get("kind") == "dex"]
+    tag239 = [r for r in ann239 if r.get("dest_tag") == 568854578]
+    check("in the step trace a DEX row has no counterparty, a tagged row keeps its tag",
+          dex239 and dex239[0]["counterparty"] == "" and dex239[0]["dex_trade"] == "XRP Ledger DEX trade"
+          and tag239 and tag239[0]["counterparty"] == DEP239, str(ann239)[:600])
+    cli239w = web239.create_app().test_client()
+    page239 = cli239w.get("/").get_data(as_text=True)
+    check("the side panel shows the tag and partial payments as escaped text, a DEX row as text",
+          "tag ${esc(x.dest_tag)}" in page239 and "partial payment" in page239
+          and "x.kind==='dex'?`<span class=\"muted\">${esc(x.dex_trade||'DEX trade')}</span>`" in page239
+          and '<option value="xrp">xrp</option>' in page239 and "https://xrpscan.com/account/" in page239)
+    api239 = cli239w.get(f"/api/transfers?address={MID239}&chain=xrp&offline=1").get_json() or {}
+    rows239 = api239.get("rows") or []
+    check("/api/transfers rows carry dest_tag", any(r.get("dest_tag") == 568854578 for r in rows239),
+          str(api239)[:500])
+finally:
+    store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices238.native_price, labels239.lookup = real239
+
+
+section("240. XRP funder is the activator; verify reconciles the balance with fees and other moves, reserve locked; profile shows spendable (add-xrp-chain 2.3)")
+from chainrecon import funder as funder240, verify as verify240
+real240 = (xrpl238.account_tx, xrpl238.account_info, xrpl238.reserve, chains.OFFLINE, chains.USE_STORE,
+           store238.DB_PATH, prices238.native_price)
+HIST240 = {"txs": [], "more": False}
+
+
+def tx240(account, pages=5, ledger_min=None, forward=False, limit=1000):
+    txs = sorted(HIST240["txs"], key=lambda t: t["ledger_index"], reverse=not forward)
+    xrpl238.LAST_PAGES = pages if HIST240["more"] else 1
+    return (txs[:limit] if forward else txs), (HIST240["more"] and not forward)
+
+
+trust240 = tx237("T1", {"TransactionType": "TrustSet", "Account": ME237, "Fee": "15"},
+                 [root237(ME237, 100000000 - 25000012 + 0, 100000000 - 25000012 - 15)])
+esc240 = tx237("EC", {"TransactionType": "EscrowCreate", "Account": ME237, "Fee": "10", "Amount": "5000000"},
+               [root237(ME237, 74999973, 69999963)])
+fail240 = tx237("FX", {"TransactionType": "Payment", "Account": ME237, "Destination": EX237, "Fee": "12"},
+                [root237(ME237, 69999963, 69999951)], result="tecPATH_DRY")
+# activation 20 XRP from the exchange, a receipt that took it to 100, a 25 XRP payment, then the rest
+recv240 = tx237("R2", {"TransactionType": "Payment", "Account": OTHER237, "Destination": ME237, "Fee": "12",
+                       "DeliverMax": "80000000"},
+                [root237(OTHER237, 900000012, 820000000), root237(ME237, 20000000, 100000000)], delivered="80000000")
+HIST240["txs"] = [led238(fund237, 10), led238(recv240, 11), led238(sent237, 12), led238(trust240, 13),
+                  led238(esc240, 14), led238(fail240, 15)]
+try:
+    xrpl238.account_tx = tx240
+    xrpl238.reserve = lambda: (1.0, 0.2)
+    xrpl238.account_info = lambda a: {"account_data": {"Account": a, "Balance": "69999951", "OwnerCount": 2},
+                                      "account_flags": {}}
+    act240 = xrpl238.activated_by(ME237)
+    check("the activation is the transaction that creates the AccountRoot: funder, amount, hash",
+          act240 and act240["funder"] == EX237 and act240["value"] == 20.0 and act240["hash"] == "A1"
+          and act240["activated"] is True, str(act240))
+    chains.OFFLINE = False
+    fc240 = funder240.funding_chain(ME237, "xrp", max_hops=1)
+    check("funding_chain names the activator and marks the hop as activated",
+          fc240 and fc240[0]["funder"] == EX237 and fc240[0].get("activated") and fc240[0]["hash"] == "A1", str(fc240))
+    ft240 = text239(render239.funding_tree(ME237, fc240, "XRP"))
+    check("the funding tree says 'activated by' with the transaction", "activated by 20.0000 XRP" in ft240
+          and "tx A1" in ft240, ft240)
+    HIST240["txs"][0] = led238(sent237, 9)          # oldest no longer creates the account
+    check("an oldest transaction that does not create the account is no activation",
+          xrpl238.activated_by(ME237) is None)
+    HIST240["txs"][0] = led238(fund237, 10)
+    v240 = verify240.reconcile(ME237, "xrp")
+    check("verify: the metadata explains the balance exactly → consistent, never verified",
+          v240["status"] == "consistent" and v240["checks"][0]["ok"]
+          and abs(v240["checks"][0]["computed"] - 69.999951) < 1e-9, str(v240))
+    check("verify lists received, sent, fees (the failed one too) and other moves (the escrow)",
+          v240["computed_received"] == 100.0 and v240["computed_sent"] == 25.0
+          and abs(v240["fees"] - 0.000049) < 1e-9 and abs(v240["other_moves"] + 5.0) < 1e-9, str(v240))
+    check("the reserve is said as locked, not missing (1 + 2 × 0.2 = 1.4 XRP)",
+          v240["reserve"] == 1.4 and any("1.4 XRP of the balance is the reserve" in n and "locked, not missing" in n
+                                         for n in v240["notes"]), str(v240["notes"]))
+    xrpl238.account_info = lambda a: {"account_data": {"Account": a, "Balance": "79999951", "OwnerCount": 2},
+                                      "account_flags": {}}
+    check("a balance the history does not explain is a mismatch", verify240.reconcile(ME237, "xrp")["status"] == "mismatch")
+    HIST240["more"] = True
+    p240 = verify240.reconcile(ME237, "xrp")
+    check("a cut history is partial and says to raise --history-pages",
+          p240["status"] == "partial" and "raise --history-pages" in p240["notes"][0], str(p240["notes"]))
+    HIST240["more"] = False
+    chains.OFFLINE = True
+    o240 = verify240.reconcile(ME237, "xrp")
+    check("--offline: the XRP check says it needs the network", o240["status"] == "unchecked"
+          and "run without --offline" in o240["notes"][0], str(o240))
+    chains.OFFLINE = False
+    xrpl238.account_info = lambda a: {"account_data": {"Account": a, "Balance": "100000000", "OwnerCount": 3},
+                                      "account_flags": {}}
+    store238.DB_PATH = pathlib229.Path(tempfile.mkdtemp()) / "transfers.sqlite"
+    prices238.native_price = lambda chain: None
+    pr240 = " ".join(CliRunner().invoke(cli239.app, ["profile", ME237, "--chain", "xrp"]).output.split())
+    check("profile shows the reserve and the spendable balance",
+          "Reserved: 1.6 XRP (locked by the ledger) · spendable: 98.400000 XRP" in pr240, pr240[:900])
+finally:
+    (xrpl238.account_tx, xrpl238.account_info, xrpl238.reserve, chains.OFFLINE, chains.USE_STORE,
+     store238.DB_PATH, prices238.native_price) = real240
+
+
+section("241. THORChain on XRP: payout trace command, Memos read as THORChain marks, only the hash asked (add-xrp-chain 2.4)")
+pay241 = tc199.legs(act202(outs=[{"address": EX237, "coins": [{"amount": "10000000000", "asset": "XRP.XRP"}],
+                                  "txID": "EE" * 32}]))
+check("a THORChain payout on XRP gets a trace command on xrp",
+      tc199.follow_command(pay241["out"][0]) == f"chainrecon trace {EX237} --chain xrp"
+      and "not read by ChainRecon" not in tc199.swap_text(pay241), tc199.swap_text(pay241))
+VAULT241 = "rDZ4B7RsjnqvApqUAQz1rWpjtzTXWkY8tF"
+swapdep241 = tx237("C0FFEE" + "0" * 58, {"TransactionType": "Payment", "Account": ME237, "Destination": VAULT241,
+                                         "Fee": "12", "DeliverMax": "250000000",
+                                         "Memos": [{"Memo": {"MemoData": "=:BTC.BTC:bc1qxx:0/1/0".encode().hex().upper()}}]},
+                   [root237(ME237, 300000000, 49999988), root237(VAULT241, 1, 250000001)], delivered="250000000")
+rows241 = xrpl237.rows_for(ME237, swapdep241)
+check("an XRP payment with a THORChain swap memo is marked as a deposit",
+      len(rows241) == 1 and rows241[0]["thorchain"] == "deposit" and rows241[0]["memo"].startswith("=:BTC.BTC"),
+      str(rows241))
+note241 = dict(swapdep241, tx_json=dict(swapdep241["tx_json"], Memos=[{"Memo": {"MemoData": "hello".encode().hex()}}]))
+check("an ordinary memo is no THORChain mark",
+      [("thorchain" in r, r.get("memo")) for r in xrpl237.rows_for(ME237, note241)] == [(False, "hello")])
+real241 = (store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, tc199.lookup, prices238.native_price)
+ASK241 = []
+try:
+    store238.DB_PATH = pathlib229.Path(tempfile.mkdtemp()) / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, True
+    prices238.native_price = lambda chain: None
+    store238.save("xrp", ME237, xrpl237.transfers(ME237, [swapdep241]))
+    check("the mark is kept in the store and read back for the edge",
+          trace239.thorchain_edge(ME237, VAULT241, "xrp") == (["C0FFEE" + "0" * 58], True)
+          and tc199.history_txs(ME237, "xrp") == [("C0FFEE" + "0" * 58, "deposit", None)])
+
+    def look241(h, protocol=None):
+        ASK241.append((h, protocol))
+        return {"status": "found", "reason": "", "txid": h, "protocol": "thorchain", "host": "gateway.liquify.com",
+                "overall": "success", "swaps": [pay241]}
+    tc199.lookup = look241
+    t241 = text239(trace239.build(ME237, "xrp", 2, 5)[0])
+    check("the trace asks Midgard about that hash only and shows the swap under the edge",
+          ASK241 == [("C0FFEE" + "0" * 58, None)] and "THORChain swap" in t241 and "vault — not followed" in t241,
+          t241[:1200])
+finally:
+    store238.DB_PATH, chains.USE_STORE, chains.OFFLINE, tc199.lookup, prices238.native_price = real241
+
+
+section("242. XRP addresses from existing lists: OFAC XRP ticker, GraphSense XRP tags, OpenSanctions, Binance PoR; X-addresses stored as classic (add-xrp-chain 2.5)")
+import json as json242
+import requests as requests242
+from chainrecon.labels import labels as labels242, opensanctions as os242
+OFACSRC242 = next(s for s in labels242.SOURCES if s["format"] == "ofac-tickers")
+SDN242 = "rnXyVQzgxZe7TR1EPzTkGj2jxH4LMJYh66"
+XADDR242 = addr235.xrp_xaddress(OTHER237, 99)
+
+
+class Resp242:
+    def __init__(self, text):
+        self.text = text
+
+    def raise_for_status(self):
+        pass
+
+
+real242 = requests242.get
+try:
+    def get242(url, timeout=None, **k):
+        if url.endswith("_XRP.txt"):
+            return Resp242(f"{SDN242}\n{XADDR242}\nrNotAnAddressAtAll000000000\n")
+        return Resp242("")
+    requests242.get = get242
+    rows242, note242, err242 = labels242._fetch_ofac(OFACSRC242, "2026-11-29", 5)
+    by242 = {r["key"]: r for r in rows242}
+    check("the OFAC XRP ticker is kept on xrp: the address, and an X-address as its classic address",
+          err242 is None and by242.get(SDN242.lower(), {}).get("chain") == "xrp"
+          and by242.get(OTHER237.lower(), {}).get("chain") == "xrp" and len(rows242) == 2, str(rows242)[:400])
+    check("XRP is no longer counted as an untraced ticker; the bad string is counted as invalid",
+          "XRP" not in note242 and "skipped 1 that are not valid addresses" in note242, note242)
+finally:
+    requests242.get = real242
+pack242 = ("title: t\ncreator: c\nconfidence: ownership\nlastmod: 2026-01-01\ntags:\n"
+           f"  - address: '{EX237}'\n    currency: XRP\n    label: huobi reserve wallets XRP\n    category: exchange\n"
+           "  - address: 'rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLj'\n    currency: XRP\n    label: bad\n    category: exchange\n")
+tp242, tpnote242 = labels242._tagpack_rows({"x.yaml": pack242}, TP40, "2026-11-29", labels242._yaml())
+check("a GraphSense tag with currency XRP is an xrp label; a bad checksum is skipped as invalid",
+      [(r["key"], r["chain"]) for r in tp242] == [(EX237.lower(), "xrp")]
+      and "skipped 1 that are not valid addresses" in tpnote242, str((tp242, tpnote242)))
+check("OpenSanctions currency XRP (or Ripple) picks the xrp chain",
+      os242.chain_for(SDN242, ["XRP"]) == ("xrp", "") and os242.chain_for(SDN242, ["Ripple"]) == ("xrp", "")
+      and os242.chain_for(SDN242, []) == ("xrp", ""))
+known242 = json242.loads((pathlib229.Path(labels242.__file__).parent / "known.json").read_text(encoding="utf-8"))
+bxrp242 = {k: v for k, v in known242.items() if v.get("chain") == "xrp"}
+check("the shipped list holds Binance's 32 XRP reserve wallets, each a valid classic address",
+      len(bxrp242) == 32 and all(v["name"].startswith("Binance reserve wallet") for v in bxrp242.values())
+      and all(addr235.check_xrp_classic(k)[0] for k in bxrp242), str(len(bxrp242)))
+hit242 = labels242.lookup("rJb5KsHsDHF1YS5B5DU6QCkH5NsPaKQTcy")
+xhit242 = labels242.lookup(addr235.xrp_xaddress("rJb5KsHsDHF1YS5B5DU6QCkH5NsPaKQTcy", 7))
+check("a Binance XRP reserve wallet is found by its classic address and by an X-address of it",
+      hit242 and hit242["type"] == "exchange" and xhit242 and xhit242["name"] == hit242["name"], str(hit242))
+check("canonical spelling: an X-address → classic, TON → UQ…, others unchanged",
+      addr235.canonical(x235, "xrp") == EX237 and addr235.canonical(EX237, "xrp") == EX237
+      and addr235.canonical("0xAbC", "eth") == "0xAbC")
+
+
+
+section("243. Free-tier EVM chains: Linea, Mantle, Sonic, Unichain, Celo wired like the other EVM chains (add-free-evm-chains 1.1)")
+from chainrecon import config as cfg243, chains as ch243, addresses as addr243, hacks as hacks243
+NEW243 = {"linea": (59144, "ETH", "lineascan.build"), "mantle": (5000, "MNT", "mantlescan.xyz"),
+          "sonic": (146, "S", "sonicscan.org"), "unichain": (130, "ETH", "uniscan.xyz"),
+          "celo": (42220, "CELO", "celoscan.io")}
+A243 = "0x" + "ab" * 20
+check("the five chains have their Etherscan V2 chainids and are EVM chains",
+      all(cfg243.CHAINS.get(n) == v[0] and ch243.is_evm(n) and n in ch243.ALL_CHAINS for n, v in NEW243.items()))
+check("each new chain has its native symbol and explorer links for addresses and transactions",
+      all(ch243.SYMBOL[n] == v[1] and ch243.EXPLORER[n].format(A243) == f"https://{v[2]}/address/{A243}"
+          and ch243.TX_EXPLORER[n].format("0x1") == f"https://{v[2]}/tx/0x1" for n, v in NEW243.items()))
+check("every EVM chain in config.CHAINS appears in each per-chain map of chains.py (no half-wired chain)",
+      not [n for n in cfg243.CHAINS for m in (ch243.SYMBOL, ch243.EXPLORER, ch243.TX_EXPLORER) if n not in m])
+check("0x addresses validate on the new chains and a short or non-hex one is refused",
+      all(addr243.validate(A243, n)[0] and not addr243.validate("0x12", n)[0]
+          and not addr243.validate("0x" + "zz" * 20, n)[0] for n in NEW243))
+check("incident address blocks may name the new chains (EVM list taken from config.CHAINS)",
+      all(n in hacks243.ADDRESS_CHAINS for n in NEW243) and "ton" in hacks243.ADDRESS_CHAINS
+      and "xrp" not in hacks243.ADDRESS_CHAINS)
+check("Linea and Celo are marked as under the shared daily quota, none of the new chains as paid",
+      cfg243.SHARED_QUOTA_CHAINS == {"linea", "celo"} and not (set(NEW243) & cfg243.PAID_PLAN_CHAINS))
+import io as io243, contextlib as cl243
+from chainrecon import cli as cli243
+out243 = io243.StringIO()
+with cl243.redirect_stdout(out243):
+    cli243.console.file = out243
+    try:
+        cli243.chains()
+    finally:
+        cli243.console.file = sys.stdout
+text243 = out243.getvalue()
+check("`chainrecon chains` lists the new chains, the quota note on Linea and Celo, and XRP",
+      all(n in text243 for n in NEW243) and text243.count("free, shared daily quota") == 2
+      and "xrp" in text243, text243)
+
+
+
+section("244. Etherscan's shared daily free quota is said with its reset time, not retried, not cached (add-free-evm-chains 1.2)")
+from chainrecon import config as config244
+from chainrecon.fetchers import etherscan as es244
+class Resp244:
+    def __init__(self, payload): self.payload = payload
+    def raise_for_status(self): pass
+    def json(self): return self.payload
+QUOTA244 = {"status": "0", "message": "NOTOK",
+            "result": "Community Free API Limit reached. Resets 2099-11-30 00:00:00 UTC. For higher, "
+                      "uninterrupted limits, please upgrade to a paid plan."}
+answers244, asked244 = [], []
+def get244(url, params=None, timeout=30):
+    asked244.append(dict(params or {}))
+    return Resp244(answers244.pop(0))
+real244 = (es244.requests.get, config244.ETHERSCAN_API_KEY, es244.time.sleep)
+es244.requests.get, config244.ETHERSCAN_API_KEY, es244.time.sleep = get244, "selftest-key", (lambda s: None)
+W244 = "0x" + "44" * 20
+def err244(fn):
+    try:
+        fn()
+        return "no error"
+    except es244.EtherscanError as e:
+        return str(e)
+try:
+    answers244[:] = [QUOTA244, QUOTA244, QUOTA244]
+    said244 = err244(lambda: es244.get_txs(W244, "linea"))
+    check("the spent shared quota names the chain and the reset time, and says the wallet is not empty",
+          "shared free quota for linea" in said244 and "until 2099-11-30 00:00 UTC" in said244
+          and "not that the wallet is empty" in said244, said244)
+    check("the quota answer was asked once, not retried", len(asked244) == 1 and asked244[0]["chainid"] == 59144,
+          str(asked244))
+    answers244[:] = [{"status": "1", "message": "OK", "result": "2000000000000000000"}]
+    check("the quota answer was not cached: the next read asks again and gets the balance",
+          es244.get_balance(W244, "linea") == 2.0 and len(asked244) == 2)
+    answers244[:] = [{"status": "0", "message": "NOTOK", "result": "Community Free API Limit reached. Resets 2026-11-30 00:00:00 UTC."}]
+    said244p = err244(lambda: es244.get_balance("0x" + "48" * 20, "linea"))
+    check("a reset time already past is said as spent again since that reset, until the next one",
+          "spent again since its reset at 2026-11-30 00:00 UTC, until Etherscan's next daily reset" in said244p, said244p)
+    answers244[:] = [{"status": "0", "message": "NOTOK", "result": "Community Free API Limit reached."}]
+    said244b = err244(lambda: es244.get_balance("0x" + "45" * 20, "celo"))
+    check("without a reset time in the answer the error still names the chain and the daily reset",
+          "shared free quota for celo" in said244b and "daily reset" in said244b, said244b)
+    answers244[:] = [{"status": "0", "message": "NOTOK",
+                      "result": "Free API access is not supported for this chain. Please upgrade your api plan."}]
+    said244c = err244(lambda: es244.get_balance("0x" + "46" * 20, "base"))
+    check("the paid-plan refusal is unchanged", "free plan does not cover base" in said244c and "quota" not in said244c,
+          said244c)
+    check("no API key in any of the errors", "selftest-key" not in said244 + said244b + said244c)
+finally:
+    es244.requests.get, config244.ETHERSCAN_API_KEY, es244.time.sleep = real244
+
+
+
+section("245. Free-tier EVM chains: dust, prices, token chains; CELO moved through its token contract read once as native CELO (add-free-evm-chains 1.3)")
+from chainrecon import chains as ch245, config as cfg245, spam as spam245, prices as prices245, assets as assets245
+from chainrecon.fetchers import etherscan as es245
+check("dust levels: 0.002 ETH on Linea and Unichain, 10 MNT, 100 S, 50 CELO",
+      [spam245.dust_threshold(c) for c in ("linea", "unichain", "mantle", "sonic", "celo")] == [0.002, 0.002, 10.0, 100.0, 50.0])
+check("native prices: ETH on Linea and Unichain, CoinGecko mantle, sonic-3, celo; DefiLlama chain names",
+      [prices245._COINGECKO_NATIVE[c] for c in ("linea", "unichain", "mantle", "sonic", "celo")]
+      == ["ethereum", "ethereum", "mantle", "sonic-3", "celo"]
+      and all(prices245._LLAMA_CHAIN[c] == c for c in ("linea", "mantle", "sonic", "unichain", "celo")))
+check("every EVM chain has a dust level, a CoinGecko native id, a DefiLlama name and token support",
+      not [c for c in cfg245.CHAINS for m in (spam245.DUST, prices245._COINGECKO_NATIVE, prices245._LLAMA_CHAIN)
+           if c not in m] and set(cfg245.CHAINS) <= assets245.TOKEN_CHAINS)
+ME245, A245, B245, POOL245 = "0x" + "45" * 20, "0x" + "a1" * 20, "0x" + "b2" * 20, "0x" + "c3" * 20
+CELO245 = "0x471EcE3750Da237f93B8E339c536989b8978a438"
+E18 = 10 ** 18
+def tx245(h, f, t, v, blk, **kw):
+    return {"hash": h, "from": f, "to": t, "value": str(v), "timeStamp": str(1_790_000_000 + blk),
+            "blockNumber": str(blk), "isError": "0", **kw}
+NORMAL245 = [tx245("0x01", A245, ME245, 300 * E18, 10),             # plain CELO in: no token event
+             tx245("0x02", ME245, POOL245, 0, 11),                   # contract call moving CELO by the token
+             tx245("0x03", ME245, B245, 120 * E18, 12)]              # plain send that also emitted an event
+TOKEN245 = [tx245("0x02", ME245, B245, 80 * E18, 11, contractAddress=CELO245, tokenSymbol="CELO",
+                  tokenName="Celo native asset", tokenDecimal="18"),
+            tx245("0x03", ME245, B245, 120 * E18, 12, contractAddress=CELO245, tokenSymbol="CELO",
+                  tokenName="Celo native asset", tokenDecimal="18"),
+            tx245("0x04", POOL245, ME245, 5 * E18, 13, contractAddress=CELO245, tokenSymbol="CELO",
+                  tokenName="Celo native asset", tokenDecimal="18"),
+            tx245("0x05", A245, ME245, 7 * 10 ** 6, 14, contractAddress="0x" + "d4" * 20, tokenSymbol="USDC",
+                  tokenName="USDC", tokenDecimal="6")]
+asked245 = []
+def list245(rows, name):
+    def get(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
+        asked245.append((name, chain, contract))
+        out = [r for r in rows if not contract or r.get("contractAddress", "").lower() == contract.lower()]
+        out = [r for r in out if (endblock is None or int(r["blockNumber"]) <= endblock)
+               and (startblock is None or int(r["blockNumber"]) >= startblock)]
+        return sorted(out, key=lambda r: int(r["blockNumber"]), reverse=(sort == "desc"))[:limit]
+    return get
+saved245 = (es245.get_txs, es245.get_internal_txs, es245.get_token_txs, ch245.USE_STORE, ch245.HISTORY_PAGES)
+try:
+    ch245.USE_STORE, ch245.HISTORY_PAGES = False, 5
+    es245.get_txs, es245.get_internal_txs = list245(NORMAL245, "txlist"), list245([], "internal")
+    es245.get_token_txs = list245(TOKEN245, "tokentx")
+    rows245, hist245 = ch245._evm_native(ME245, "celo", 1000)
+    moves245 = sorted((r["hash"], r["from"], r["to"], r["value"]) for r in rows245 if r["value"] > 0)
+    check("Celo native history: plain CELO, CELO moved through the token contract, and a send seen in both lists once",
+          moves245 == [("0x01", A245, ME245, 300.0), ("0x02", ME245, B245, 80.0),
+                       ("0x03", ME245, B245, 120.0), ("0x04", POOL245, ME245, 5.0)], str(moves245))
+    check("the token-contract rows are native rows: symbol CELO, no contract",
+          all(r["symbol"] == "CELO" and not r.get("contract") for r in rows245))
+    check("the token list was asked only for the CELO contract",
+          [a for a in asked245 if a[0] == "tokentx"] == [("tokentx", "celo", CELO245.lower())], str(asked245))
+    check("the read is complete: every list ended on a short page", hist245.complete and not hist245.cut)
+    old245, _ = ch245._evm_native(ME245, "celo", 1000, oldest=True)
+    check("a start-of-history read on Celo also adds the token-contract moves once",
+          sorted(r["hash"] for r in old245 if r["value"] > 0) == ["0x01", "0x02", "0x03", "0x04"],
+          str([(r["hash"], r["value"]) for r in old245]))
+    asked245.clear()
+    toks245, _ = ch245._evm_token(ME245, "celo", None, 1000)
+    check("Celo all-token history leaves the CELO contract out (it is native history) and keeps other tokens",
+          [(r["hash"], r["symbol"]) for r in toks245] == [("0x05", "USDC")], str(toks245))
+    one245, _ = ch245._evm_token(ME245, "celo", CELO245, 1000)
+    check("asking for the CELO contract by name still gives its rows", len(one245) == 3)
+    asked245.clear()
+    eth245, _ = ch245._evm_native(ME245, "mantle", 1000)
+    check("on other chains native history reads no token list",
+          not [a for a in asked245 if a[0] == "tokentx"] and sorted(r["hash"] for r in eth245) == ["0x01", "0x02", "0x03"])
+finally:
+    es245.get_txs, es245.get_internal_txs, es245.get_token_txs, ch245.USE_STORE, ch245.HISTORY_PAGES = saved245
+
+
+
+section("246. Free-tier EVM chains in label sources: eth-labels chainids, wallet-attribution, OpenSanctions, OKX and Binance PoR (add-free-evm-chains 2.1)")
+from chainrecon.labels import labels as lab246, opensanctions as os246, bulk as bulk246
+import json as json246, pathlib as pl246, sys as sys246
+A246 = "0x" + "46" * 20
+src246 = next(s for s in lab246.SOURCES if s["dataset"] == "eth-labels")
+csv246 = "address,chainId,label,nameTag\n" + "".join(
+    f"{'0x' + f'{i:02x}' * 20},{cid},exchange,Ex {cid}\n"
+    for i, cid in enumerate((59144, 5000, 146, 130, 42220, 100), start=1))
+rows246, note246 = lab246._ethlabels_rows(csv246, src246, "2026-11-30")
+check("eth-labels rows on Linea, Mantle, Sonic, Unichain, Celo are kept with their chain and explorer; Gnosis is still skipped",
+      sorted(r["chain"] for r in rows246) == ["celo", "linea", "mantle", "sonic", "unichain"]
+      and any("lineascan.build" in r["upstream"] for r in rows246) and "gnosis 1" in note246, note246)
+check("a GraphSense tag citing a new chain's Etherscan label page counts as Etherscan-derived",
+      lab246._etherscan_tag("x", "https://lineascan.build/accounts/label/binance")
+      and lab246._etherscan_tag("x", "https://celoscan.io/labelcloud")
+      and not lab246._etherscan_tag("x", "https://example.org/celo"))
+check("wallet-attribution networks, OKX networks and OpenSanctions currencies name the new chains",
+      all(lab246.WA_NETWORKS[n] == n and bulk246.OKX_NETWORKS[n.upper()] == n
+          for n in ("linea", "mantle", "sonic", "unichain", "celo"))
+      and os246.chain_for(A246, ["MNT"]) == ("mantle", "") and os246.chain_for(A246, ["CELO"]) == ("celo", ""))
+sys246.path.insert(0, str(pl246.Path("tools").resolve()))
+import refresh_por as por246
+feed246 = [{"network": "SONIC", "address": A246, "createTime": 1760486400000},
+           {"network": "CELO", "address": A246, "createTime": 1762819200000},
+           {"network": "ZKSYNCERA", "address": "0x" + "47" * 20, "createTime": 1762819200000}]
+ent246 = por246.binance(feed246, "2026-11-30")
+check("Binance PoR: a wallet on Sonic and Celo is one EVM label listing both networks; an untraced network is skipped",
+      len(ent246) == 1 and ent246[0]["chain"] is None and "listed for Sonic, Celo since" in ent246[0]["source"],
+      str(ent246))
+known246 = json246.loads((pl246.Path(lab246.__file__).parent / "known.json").read_text(encoding="utf-8"))
+newnet246 = [k for k, v in known246.items() if v.get("entity") == "binance" and v.get("added") == "2026-11-30"
+             and any(f"listed for {n}" in v["source"] or f", {n} since" in v["source"] for n in ("Linea", "Sonic", "Celo"))]
+check("the shipped list holds Binance's reserve wallets first listed on Linea, Sonic and Celo (18 added 2026-11-30)",
+      len(newnet246) == 18, str(len(newnet246)))
+hit246 = lab246.lookup("0x22b372998318e1acbe6944cc8247dc39307add4f")
+check("a Binance reserve wallet listed for Celo is found as an exchange", bool(hit246) and hit246["type"] == "exchange",
+      str(hit246))
+
+
+
+section("247. Free-tier EVM chains: L1 bridges from the projects' own contract lists, cross-chain search, web picker (add-free-evm-chains 2.2)")
+from chainrecon import bridges as br247, config as cfg247
+from chainrecon.labels import labels as lab247
+from chainrecon.fetchers import etherscan as es247
+import re as re247
+BR247 = {"0xd19d4b5d358258f05d7b411e21a1460d11b0876f": "Linea", "0x051f1d88f0af5763fb888ec4378b4d8b29ea3319": "Linea",
+         "0x95fc37a27a2f68e3a647cdc081f0a89bb47c3012": "Mantle", "0xc54cb22944f2be476e02decfcd7e3e7d3e15a8fb": "Mantle",
+         "0x81014f44b0a345033bb2b3b21c7a1a308b35feea": "Unichain", "0x0bd48f6b86a26d3a217d0fa6ffe2b491b956a7a2": "Unichain",
+         "0x9c4955b92f34148dbcfdcd82e9c9ece5cf2badfe": "Celo", "0xc5c5d157928bdbd2acf6d0777626b6c75a9eaedc": "Celo",
+         "0xa1e2481a9cd0cb0447eeb1cbc26f1b3fff3bec20": "Sonic"}
+hits247 = {a: lab247.lookup(a) for a in BR247}
+check("each new chain's L1 bridge contracts are bridge labels named for the chain, sourced from the project's own docs",
+      all(h and h["type"] == "bridge" and h["name"].startswith(BR247[a] + ":") for a, h in hits247.items())
+      and all(lab247.type_of(a) == "bridge" for a in BR247), str({a: (h or {}).get("name") for a, h in hits247.items()}))
+ME247 = "0x" + "47" * 20
+def txs247(rows):
+    def get(address, chain="eth", limit=1000, sort="desc", **kw):
+        return rows.get(chain, []) if isinstance(rows, dict) else rows
+    return get
+saved247 = (es247.get_txs,)
+try:
+    es247.get_txs = txs247({"eth": [{"from": ME247, "to": "0x81014f44b0a345033bb2b3b21c7a1a308b35feea",
+                                     "value": str(3 * 10 ** 18), "timeStamp": "1790000000", "hash": "0xb1"}]})
+    outs247 = br247.bridge_outflows(ME247, "eth")
+    check("a deposit into Unichain's L1 Standard Bridge is a bridge outflow",
+          len(outs247) == 1 and outs247[0]["bridge"].startswith("Unichain") and outs247[0]["amount"] == 3.0, str(outs247))
+    asked247, unread247 = [], {}
+    def get247(address, chain="eth", limit=1000, sort="desc", **kw):
+        asked247.append(chain)
+        if chain == "linea":
+            raise es247.EtherscanError("Etherscan's shared free quota for linea is spent until 2026-12-01 00:00 UTC")
+        if chain == "unichain":
+            return [{"from": "0x" + "99" * 20, "to": ME247, "value": str(int(2.99 * 10 ** 18)),
+                     "timeStamp": "1790000600", "hash": "0xa1"}]
+        return []
+    es247.get_txs = get247
+    arr247 = br247.find_arrivals(ME247, "eth", 3.0, 1790000000, unread=unread247)
+    check("the cross-chain search asks every new chain, finds the arrival on Unichain, and lists Linea as not read",
+          {"linea", "mantle", "sonic", "unichain", "celo"} <= set(asked247)
+          and [a["chain"] for a in arr247] == ["unichain"] and "linea" in unread247, str((asked247, arr247, unread247)))
+finally:
+    (es247.get_txs,) = saved247
+html247 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+opts247 = set(re247.findall(r'<option value="([a-z]+)">', html247.split('<select id="chain"')[1].split("</select>")[0]))
+check("the web chain picker offers every chain ChainRecon reads", set(ch243.ALL_CHAINS) <= opts247,
+      str(set(ch243.ALL_CHAINS) - opts247))
+ex247 = html247.split("const EXPLORER=")[1].split("};")[0]
+tx247 = html247.split("const TX_EXPLORER=")[1].split("};")[0]
+check("the web page links every EVM chain to its own explorer for addresses and transactions",
+      all(f"{c}:'https://" in ex247 and f"{c}:'https://" in tx247 for c in cfg247.CHAINS))
+from chainrecon import webapp as web247
+cl247 = web247.create_app().test_client() if hasattr(web247, "create_app") else None
+if cl247:
+    j247 = cl247.get("/api/assets?chain=sonic").get_json()
+    check("the asset list for Sonic starts with S (native)", j247["assets"][0]["label"] == "S (native)", str(j247))
+
+
+
+section("248. An unbounded Etherscan list reaches blocks past 99,999,999 (Mantle is past 103M) (add-free-evm-chains 3.1)")
+from chainrecon.fetchers import etherscan as es248
+from chainrecon import config as cfg248
+seen248 = []
+class R248:
+    def raise_for_status(self): pass
+    def json(self): return {"status": "0", "message": "No transactions found", "result": []}
+saved248 = (es248.requests.get, cfg248.ETHERSCAN_API_KEY, es248.time.sleep)
+from chainrecon.fetchers import http as http248
+fresh248 = http248.FRESH
+try:
+    es248.requests.get = lambda url, params=None, timeout=30: (seen248.append(dict(params)), R248())[1]
+    cfg248.ETHERSCAN_API_KEY, es248.time.sleep, http248.FRESH = "selftest-key", (lambda s: None), True
+    es248.get_token_txs("0x" + "48" * 20, "mantle", limit=5)
+    es248.get_txs("0x" + "49" * 20, "mantle", limit=5, endblock=103_000_000)
+    check("with no block bound the list asks up to block 9,999,999,999, so Mantle's blocks past 100M are read",
+          int(seen248[0]["endblock"]) > 1_000_000_000 and seen248[0]["startblock"] == "0", str(seen248[0]))
+    check("a paging cursor past 100M is sent as it is", seen248[1]["endblock"] == "103000000", str(seen248[1]))
+finally:
+    es248.requests.get, cfg248.ETHERSCAN_API_KEY, es248.time.sleep = saved248
+    http248.FRESH = fresh248
+
+
+
+section("249. More free-tier EVM chains: Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma, Stable (add-more-free-evm-chains 1.1)")
+from chainrecon import config as cfg249, chains as ch249, spam as spam249, prices as prices249, addresses as addr249
+NEW249 = {"abstract": (2741, "ETH", "abscan.org", 0.002, "ethereum", "abstract"),
+          "berachain": (80094, "BERA", "berascan.com", 40.0, "berachain-bera", "berachain"),
+          "worldchain": (480, "ETH", "worldscan.org", 0.002, "ethereum", "wc"),
+          "sei": (1329, "SEI", "seiscan.io", 80.0, "sei-network", "sei"),
+          "hyperevm": (999, "HYPE", "hyperevmscan.io", 0.05, "hyperliquid", "hyperliquid"),
+          "monad": (143, "MON", "monadscan.com", 300.0, "monad", "monad"),
+          "plasma": (9745, "XPL", "plasmascan.to", 70.0, "plasma", "plasma"),
+          "stable": (988, "USDT0", "stablescan.xyz", 1.0, "usdt0", "stable")}
+A249 = "0x" + "49" * 20
+bad249 = [n for n, (cid, sym, host, dust, cg, ll) in NEW249.items()
+          if not (cfg249.CHAINS.get(n) == cid and ch249.is_evm(n) and ch249.SYMBOL[n] == sym
+                  and ch249.EXPLORER[n].format(A249) == f"https://{host}/address/{A249}"
+                  and ch249.TX_EXPLORER[n].format("0x1") == f"https://{host}/tx/0x1"
+                  and spam249.dust_threshold(n) == dust and prices249._COINGECKO_NATIVE[n] == cg
+                  and prices249._LLAMA_CHAIN[n] == ll and addr249.validate(A249, n)[0])]
+check("each chain: chainid, symbol, explorer links, dust level, CoinGecko and DefiLlama ids, 0x addresses", not bad249,
+      str(bad249))
+check("none of them is marked paid or under the shared quota",
+      not (set(NEW249) & (cfg249.PAID_PLAN_CHAINS | cfg249.SHARED_QUOTA_CHAINS)))
+import io as io249, contextlib as cl249
+from chainrecon import cli as cli249
+out249 = io249.StringIO()
+with cl249.redirect_stdout(out249):
+    cli249.console.file = out249
+    try:
+        cli249.chains()
+    finally:
+        cli249.console.file = sys.stdout
+check("`chainrecon chains` lists the eight chains with their chainids",
+      all(f"{n:<10} chainid {v[0]}" in out249.getvalue() for n, v in NEW249.items()), out249.getvalue())
+
+
+
+section("250. Stable's USDT0: native coin and ERC-20 at once, each move read once as native (add-more-free-evm-chains 1.2)")
+from chainrecon import chains as ch250
+from chainrecon.fetchers import etherscan as es250
+ME250, A250, B250, R250 = "0x" + "50" * 20, "0x" + "a5" * 20, "0x" + "b5" * 20, "0x" + "c5" * 20
+U250 = "0x779Ded0c9e1022225f8E0630b35a9b54bE713736"
+def tx250(h, f, t, v, blk, **kw):
+    return {"hash": h, "from": f, "to": t, "value": str(v), "timeStamp": str(1_790_000_000 + blk),
+            "blockNumber": str(blk), "isError": "0", **kw}
+def tok250(h, f, t, v6, blk, c=U250, sym="USDT0", dec="6"):
+    return tx250(h, f, t, v6, blk, contractAddress=c, tokenSymbol=sym, tokenName=sym, tokenDecimal=dec)
+NORMAL250 = [tx250("0x01", ME250, B250, 25 * 10 ** 18, 10),         # native send: also a token event
+             tx250("0x06", A250, ME250, 56_141_036_979 * 10 ** 9, 14),  # 56.141036979: the event says 56.141036
+             tx250("0x02", ME250, R250, 0, 11),                      # router call moving USDT0 as a token
+             tx250("0x03", A250, ME250, 5 * 10 ** 15, 12)]           # 0.005 in, also a token event
+TOKEN250 = [tok250("0x01", ME250, B250, 25 * 10 ** 6, 10), tok250("0x02", ME250, R250, 40 * 10 ** 6, 11),
+            tok250("0x03", A250, ME250, 5000, 12), tok250("0x06", A250, ME250, 56_141_036, 14),
+            tok250("0x04", A250, ME250, 9 * 10 ** 6, 13, c="0x" + "d5" * 20, sym="USDC")]
+def list250(rows):
+    def get(address, chain="eth", limit=1000, sort="desc", *, contract=None, startblock=None, endblock=None):
+        out = [r for r in rows if not contract or r.get("contractAddress", "").lower() == contract.lower()]
+        return sorted(out, key=lambda r: int(r["blockNumber"]), reverse=(sort == "desc"))[:limit]
+    return get
+saved250 = (es250.get_txs, es250.get_internal_txs, es250.get_token_txs, ch250.USE_STORE, ch250.HISTORY_PAGES)
+try:
+    ch250.USE_STORE, ch250.HISTORY_PAGES = False, 5
+    es250.get_txs, es250.get_internal_txs, es250.get_token_txs = list250(NORMAL250), list250([]), list250(TOKEN250)
+    rows250, _ = ch250._evm_native(ME250, "stable", 1000)
+    moves250 = sorted((r["hash"], r["value"], r["symbol"]) for r in rows250 if r["value"] > 0)
+    check("Stable native history: a native send seen in both lists once (18 vs 6 decimals), a router move kept, 0.005 in once",
+          [m[0] for m in moves250] == ["0x01", "0x02", "0x03", "0x06"] and moves250[1][1] == 40.0, str(moves250))
+    check("a native amount with more decimals than the token event (56.141036979 vs 56.141036) is one move, kept at the native amount",
+          [m[1] for m in moves250 if m[0] == "0x06"] == [56.141036979], str(moves250))
+    toks250, _ = ch250._evm_token(ME250, "stable", None, 1000)
+    check("Stable all-token history leaves USDT0 out and keeps other tokens",
+          [(r["hash"], r["symbol"]) for r in toks250] == [("0x04", "USDC")], str(toks250))
+    from chainrecon import spam as spam250
+    check("0.005 USDT0 in is dust on Stable (1 USDT0 level) and does not count toward --limit",
+          spam250.dust_threshold("stable") == 1.0 and not ch250._counts(rows250[-1] if rows250[-1]["hash"] == "0x03"
+                                                                         else [r for r in rows250 if r["hash"] == "0x03"][0],
+                                                                         ME250, spam250.dust_threshold("stable")))
+finally:
+    es250.get_txs, es250.get_internal_txs, es250.get_token_txs, ch250.USE_STORE, ch250.HISTORY_PAGES = saved250
+from chainrecon import webapp as web250
+if hasattr(web250, "create_app"):
+    j250 = web250.create_app().test_client().get("/api/assets?chain=stable").get_json()
+    check("the asset list on Stable starts with USDT0 (native)", j250["assets"][0]["label"] == "USDT0 (native)", str(j250))
+
+
+
+section("251. More free-tier EVM chains in label sources; Binance reserve wallets on Sei, Berachain, World Chain, Plasma, Stable, HyperEVM (add-more-free-evm-chains 2.1)")
+from chainrecon.labels import labels as lab251, opensanctions as os251, bulk as bulk251
+import json as json251, pathlib as pl251
+CIDS251 = {2741: "abstract", 80094: "berachain", 480: "worldchain", 1329: "sei", 999: "hyperevm",
+           143: "monad", 9745: "plasma", 988: "stable"}
+src251 = next(s for s in lab251.SOURCES if s["dataset"] == "eth-labels")
+csv251 = "address,chainId,label,nameTag\n" + "".join(
+    f"{'0x' + f'{i:02x}' * 20},{cid},exchange,Ex {cid}\n" for i, cid in enumerate(CIDS251, start=1))
+rows251, note251 = lab251._ethlabels_rows(csv251, src251, "2026-11-30")
+check("eth-labels rows on the eight chains are kept with their chain; World Chain is no longer skipped",
+      sorted(r["chain"] for r in rows251) == sorted(CIDS251.values()) and "worldchain" not in note251, note251)
+check("their explorers' label pages count as Etherscan-derived",
+      all(lab251._etherscan_tag("x", f"https://{h}/accounts/label/binance")
+          for h in ("abscan.org", "berascan.com", "worldscan.org", "seiscan.io", "hyperevmscan.io",
+                    "monadscan.com", "plasmascan.to", "stablescan.xyz")))
+A251 = "0x" + "51" * 20
+check("wallet-attribution, OKX and OpenSanctions name the chains (SEIEVM → sei, MON → monad, XPL → plasma)",
+      lab251.WA_NETWORKS["world chain"] == "worldchain" and bulk251.OKX_NETWORKS["SEIEVM"] == "sei"
+      and os251.chain_for(A251, ["MON"]) == ("monad", "") and os251.chain_for(A251, ["XPL"]) == ("plasma", ""))
+sys.path.insert(0, str(pl251.Path("tools").resolve()))
+import refresh_por as por251
+check("Binance PoR network codes WLD and HYPE are World Chain and HyperEVM (every listed address has EVM history there)",
+      por251.BINANCE_NET["WLD"] == "worldchain" and por251.BINANCE_NET["HYPE"] == "hyperevm"
+      and por251.BINANCE_NET["SEIEVM"] == "sei")
+known251 = json251.loads((pl251.Path(lab251.__file__).parent / "known.json").read_text(encoding="utf-8"))
+names251 = ("Sei", "Berachain", "World Chain", "Plasma", "Stable", "HyperEVM")
+on251 = [k for k, v in known251.items() if v.get("entity") == "binance"
+         and any(f"listed for {n}" in v["source"] or f", {n} since" in v["source"] or f", {n}," in v["source"]
+                 for n in names251)]
+check("the shipped list holds Binance reserve wallets listed on these chains (24 added 2026-11-30)", len(on251) >= 24,
+      str(len(on251)))
+hit251 = lab251.lookup("0x2cdbaa8910260da43d67df9faa5a160e162d6aca")
+check("Binance's Stable reserve wallet is found as an exchange", bool(hit251) and hit251["type"] == "exchange", str(hit251))
+
+
+
+section("252. Bridges of the eight chains: only what each project's own docs name (add-more-free-evm-chains 2.2)")
+from chainrecon.labels import labels as lab252
+BR252 = {"0xd7f9f54194c633f36ccd5f3da84ad4a1c38cb2cb": "ZK Stack", "0x303a465b659cbb0ab36ee643ea362c509eeb5213": "ZK Stack",
+         "0x470458c91978d2d929704489ad730dc3e3001113": "World Chain", "0xd5ec14a83b7d95be1e2ac12523e2dee12cbeea6c": "World Chain",
+         "0x2222222222222222222222222222222222222222": "Hyperliquid"}
+hit252 = {a: lab252.lookup(a) for a in BR252}
+check("Abstract's ZK Stack shared bridge, World Chain's standard bridge and portal, and the HYPE system address are bridge labels",
+      all(h and h["type"] == "bridge" and h["name"].startswith(BR252[a] + ":") for a, h in hit252.items()),
+      str({a: (h or {}).get("name") for a, h in hit252.items()}))
+check("the ZK Stack shared bridge says it serves several chains, so a deposit is not read as Abstract alone",
+      "zkSync Era" in hit252["0xd7f9f54194c633f36ccd5f3da84ad4a1c38cb2cb"]["name"])
+
+
+
+section("253. Token holdings with what they were computed from: transfers and tokens read (fix-tokens-empty-message 1.1)")
+ME253 = "0x" + "a7" * 20
+TK253 = "0x" + "b7" * 20
+TK253b = "0x" + "c7" * 20
+
+
+def row253(frm, to, value, contract=TK253, symbol="TKA"):
+    return {"contract": contract, "symbol": symbol, "name": symbol, "from": frm, "to": to, "value": value,
+            "flagged": False}
+
+
+OUT253 = [row253(ME253, "0x" + f"{i + 0x2530:040x}", 5.0) for i in range(1000)]
+MIX253 = [row253("0x" + "d7" * 20, ME253, 40.0), row253(ME253, "0x" + "d8" * 20, 15.0),
+          row253(ME253, "0x" + "d9" * 20, 3.0, contract=TK253b, symbol="TKB")]
+feed253 = {"rows": []}
+calls253 = []
+saved253 = chains.transfers
+
+
+def fake253(address, chain="eth", limit=1000, asset=None, **k):
+    calls253.append((address, chain))
+    return list(feed253["rows"])
+
+
+chains.transfers = fake253
+try:
+    feed253["rows"] = []
+    s253 = chains.token_summary(ME253, "eth")
+    check("no token transfer read: no holdings, 0 transfers, 0 tokens",
+          s253 == {"holdings": [], "transfers": 0, "tokens": 0}, str(s253))
+    feed253["rows"] = OUT253
+    s253 = chains.token_summary(ME253, "eth")
+    check("1,000 outgoing transfers of one token: no holdings, but 1,000 transfers of 1 token read",
+          s253["holdings"] == [] and s253["transfers"] == 1000 and s253["tokens"] == 1, str({k: v for k, v in s253.items() if k != "holdings"}))
+    feed253["rows"] = MIX253
+    s253 = chains.token_summary(ME253, "eth")
+    check("mixed: one token held (25), the one only sent is counted but not held",
+          [(h["contract"], h["net"]) for h in s253["holdings"]] == [(TK253, 25.0)]
+          and s253["transfers"] == 3 and s253["tokens"] == 2, str(s253))
+    check("token_holdings returns token_summary's holdings unchanged",
+          chains.token_holdings(ME253, "eth") == s253["holdings"])
+    calls253.clear()
+    check("a UTXO chain: empty summary and no read",
+          chains.token_summary("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc") == {"holdings": [], "transfers": 0, "tokens": 0}
+          and not calls253, str(calls253))
+finally:
+    chains.transfers = saved253
+
+
+
+section("254. `tokens` says why it shows no holdings: nothing read, nothing left in the part read, or a chain without tokens (fix-tokens-empty-message 1.2)")
+LINK254 = "Claim at usdt-bonus.example"
+saved254 = (chains.transfers, chains.history_cut, prices73.token_prices, prices73.token_reason)
+chains.transfers = fake253
+chains.history_cut = lambda *a, **k: None
+prices73.token_prices = lambda held, chain="eth": {}
+prices73.token_reason = lambda chain, contract: None
+
+
+def run254(*args):
+    """cli.console writes to sys.stdout since section 243, past CliRunner's capture — so read it here."""
+    buf = io249.StringIO()
+    cli39.console.file = buf
+    try:
+        r = CliRunner().invoke(cli39.app, ["tokens", *args])
+    finally:
+        cli39.console.file = sys.stdout
+    return r.exit_code, " ".join((r.output + buf.getvalue()).split())
+
+
+try:
+    feed253["rows"] = [dict(r, symbol=LINK254, name=LINK254) for r in OUT253]
+    code254, out254 = run254(ME253, "--chain", "plasma")
+    check("only outgoing transfers: says 1,000 transfers of 1 token were read and none leaves a positive balance",
+          code254 == 0 and "Read 1,000 token transfers of 1 token; none leaves a positive balance in the part read" in out254
+          and "No token transfers found" not in out254, out254)
+    check("that line carries no token name or symbol from the chain", "usdt-bonus" not in out254 and "Claim" not in out254, out254)
+    feed253["rows"] = []
+    code254, out254 = run254(ME253, "--chain", "eth")
+    check("no token transfer: the old line", code254 == 0 and "No token transfers found for this address on this chain" in out254,
+          out254)
+    calls253.clear()
+    code254, out254 = run254("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "--chain", "btc")
+    check("Bitcoin: says the chain has no tokens, no read",
+          code254 == 0 and "Bitcoin has no tokens" in out254 and not calls253 and "No token transfers" not in out254, out254)
+    code254, out254 = run254("DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L", "--chain", "doge")
+    check("Dogecoin: same", "Dogecoin has no tokens" in out254 and not calls253, out254)
+    feed253["rows"] = MIX253
+    code254, out254 = run254(ME253, "--chain", "eth")
+    check("holdings exist: the table as before, none of the empty lines",
+          code254 == 0 and "Token holdings" in out254 and "TKA" in out254 and "25" in out254
+          and "none leaves" not in out254 and "No token transfers" not in out254, out254)
+finally:
+    chains.transfers, chains.history_cut, prices73.token_prices, prices73.token_reason = saved254
+
+
+
+section("255. The record of every read: history_record, history_cut on top of it, history_stopped for a read that stopped at its limit (fix-tokens-cut-note 1.1)")
+real255 = store.DB_PATH
+saved255 = (es73.get_token_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES,
+            dict(chains._READS))
+store.DB_PATH = Path60(tempfile.mkdtemp(prefix="cr255-")) / "transfers.sqlite"
+STOP255, DONE255, CUT255 = "0x" + "a5" * 20, "0x" + "b5" * 20, "0x" + "c5" * 20
+FROM255 = "0x" + "d5" * 20
+try:
+    chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES = True, False, False, 2
+    chains._READS.clear()
+    # 150 real incoming USDT transfers, read with limit 100: one full page, 100 rows count — stop
+    calls255 = []
+    es73.get_token_txs = server83([tok83(25_500 + i, FROM255, STOP255, 5, 1000 + i) for i in range(150)], calls255)
+    chains.transfers(STOP255, "eth", limit=100, asset=chains._ALL_TOKENS)
+    rec255 = chains.history_record(STOP255, "eth", "*")
+    check("limit stop: one page, a record that is neither cut nor complete, kept in _READS",
+          len(calls255) == 1 and rec255 and not rec255["cut"] and not rec255["complete"] and rec255["rows"] == 100
+          and chains._READS.get(("eth", STOP255, "*")) == rec255, str(rec255))
+    check("limit stop: history_cut says nothing, history_stopped gives the record",
+          chains.history_cut(STOP255, "eth", "*") is None
+          and (chains.history_stopped(STOP255.upper().replace("0X", "0x"), "eth", "*") or {}).get("rows") == 100)
+    # 30 transfers, limit 100: a short page, the whole history
+    es73.get_token_txs = server83([tok83(25_700 + i, FROM255, DONE255, 5, 2000 + i) for i in range(30)], [])
+    chains.transfers(DONE255, "eth", limit=100, asset=chains._ALL_TOKENS)
+    rec255b = chains.history_record(DONE255, "eth", "*")
+    check("whole history: a complete record; neither cut nor stopped",
+          rec255b and rec255b["complete"] and not rec255b["cut"] and chains.history_cut(DONE255, "eth", "*") is None
+          and chains.history_stopped(DONE255, "eth", "*") is None, str(rec255b))
+    # 300 zero-value rows, limit 100, two pages at most: cut at the page cap
+    es73.get_token_txs = server83([tok83(25_900 + i, FROM255, CUT255, 0, 3000 + i) for i in range(300)], [])
+    chains.transfers(CUT255, "eth", limit=100, asset=chains._ALL_TOKENS)
+    check("page cap: history_cut gives the record, history_stopped says nothing",
+          (chains.history_cut(CUT255, "eth", "*") or {}).get("pages") == 2
+          and chains.history_stopped(CUT255, "eth", "*") is None)
+    # from the store: this process's reads forgotten
+    chains._READS.clear()
+    check("from the store: the same three answers",
+          (chains.history_stopped(STOP255, "eth", "*") or {}).get("rows") == 100
+          and chains.history_stopped(DONE255, "eth", "*") is None and chains.history_cut(DONE255, "eth", "*") is None
+          and (chains.history_cut(CUT255, "eth", "*") or {}).get("pages") == 2
+          and chains.history_stopped(CUT255, "eth", "*") is None)
+    check("never read: no record", chains.history_record("0x" + "e5" * 20, "eth", "*") is None)
+    chains.USE_STORE = False
+    check("store off and not read here: no record, nothing stopped",
+          chains.history_record(STOP255, "eth", "*") is None and chains.history_stopped(STOP255, "eth", "*") is None)
+    chains.USE_STORE = True
+    check("a chain without records (Solana, Bitcoin): None",
+          chains.history_record("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc") is None
+          and chains.history_record("So11111111111111111111111111111111111111112", "sol", "*") is None)
+finally:
+    store.DB_PATH = real255
+    (es73.get_token_txs, chains.USE_STORE, chains.OFFLINE, chains.FORCE_FRESH, chains.HISTORY_PAGES, reads255) = saved255
+    chains._READS.clear(); chains._READS.update(reads255)
+
+
+section("256. `tokens` warns when its read stopped at --limit; `tokens --limit` (fix-tokens-cut-note 1.2)")
+saved256 = (chains.transfers, chains.history_cut, chains.history_stopped, prices73.token_prices, prices73.token_reason)
+limits256 = []
+
+
+def fake256(address, chain="eth", limit=1000, asset=None, **k):
+    limits256.append(limit)
+    return list(feed253["rows"])
+
+
+STOPREC256 = {"pages": 1, "rows": 1000, "dust": 0, "cut": False, "complete": False, "oldest_ts": 1_759_363_200}
+CUTREC256 = {"pages": 5, "rows": 5000, "dust": 4990, "cut": True, "complete": False, "oldest_ts": 1_740_182_400}
+state256 = {"cut": None, "stopped": None}
+chains.transfers = fake256
+chains.history_cut = lambda *a, **k: state256["cut"]
+chains.history_stopped = lambda *a, **k: state256["stopped"]
+prices73.token_prices = lambda held, chain="eth": {}
+prices73.token_reason = lambda chain, contract: None
+LINE256 = "read the latest 1,000 token transfers, back to 2025-10-02 — older ones not read (the read stops at --limit)"
+try:
+    check("limit_note: ChainRecon's own count and UTC date",
+          saved256[0] is not None and chains.limit_note(STOPREC256) == LINE256, chains.limit_note(STOPREC256))
+    check("limit_note: one row, no date", chains.limit_note({"rows": 1}) ==
+          "read the latest 1 token transfer — older ones not read (the read stops at --limit)")
+    feed253["rows"] = MIX253
+    state256.update(cut=None, stopped=STOPREC256)
+    code256, out256 = run254(ME253, "--chain", "eth")
+    check("stopped at the limit, holdings: the warning, then the table as before",
+          code256 == 0 and LINE256 in out256 and "holdings below are from the part that was read" in out256
+          and "Token holdings" in out256 and out256.index(LINE256) < out256.index("Token holdings")
+          and "history cut" not in out256, out256)
+    feed253["rows"] = [dict(r, symbol=LINK254, name=LINK254) for r in OUT253]
+    code256, out256 = run254(ME253, "--chain", "plasma")
+    check("stopped at the limit, nothing held: the warning, then the empty-case line",
+          code256 == 0 and LINE256 in out256 and "none leaves a positive balance" in out256
+          and out256.index(LINE256) < out256.index("none leaves"), out256)
+    check("the warning carries no token name or symbol from the chain", "usdt-bonus" not in out256, out256)
+    state256.update(cut=CUTREC256, stopped=STOPREC256)
+    code256, out256 = run254(ME253, "--chain", "eth")
+    check("cut: only the history-cut line, not the limit warning",
+          "history cut: read 5 pages" in out256 and "the read stops at --limit" not in out256, out256)
+    state256.update(cut=None, stopped=None)
+    feed253["rows"] = MIX253
+    code256, out256 = run254(ME253, "--chain", "eth")
+    check("whole history read: neither line",
+          "Token holdings" in out256 and "the read stops at --limit" not in out256 and "history cut" not in out256, out256)
+    limits256.clear()
+    code256, out256 = run254(ME253, "--chain", "eth", "--limit", "5000")
+    check("--limit 5000 reaches the token read; default stays 1,000",
+          code256 == 0 and limits256 == [5000] and (run254(ME253, "--chain", "eth"), limits256)[1] == [5000, 1000], str(limits256))
+    code256, out256 = run254(ME253, "--chain", "eth", "--limit", "0")
+    check("--limit 0 is refused", code256 != 0)
+finally:
+    chains.transfers, chains.history_cut, chains.history_stopped, prices73.token_prices, prices73.token_reason = saved256
+
+
+section("257. Binance reserve wallets refreshed from the PoR feed on 2026-12-01 (refresh-binance-por 1.2)")
+from chainrecon.labels import labels as lab257
+import json as json257, pathlib as pl257
+known257 = json257.loads((pl257.Path(lab257.__file__).parent / "known.json").read_text(encoding="utf-8"))
+# the 19 Avalanche-only wallets of add-avalanche-chain (same day) are counted in section 260,
+# the 42 Bitcoin Cash wallets of add-bch-chain in section 269
+fam257 = [v for v in known257.values() if "market/por/address" in (v.get("source") or "")
+          and "listed for Avalanche since" not in v["source"] and v.get("chain") != "bch"]
+check("the shipped list holds 584 Binance reserve wallets from the feed (415 before, 169 added 2026-12-01)",
+      len(fam257) == 584 and sum(v.get("added") == "2026-12-01" for v in fam257) == 169, str(len(fam257)))
+check("every wallet added 2026-12-01 is a Binance reserve wallet: exchange, entity binance, self-published",
+      all(v["type"] == "exchange" and v.get("entity") == "binance" and v.get("source_kind") == "self-published"
+          and v["name"].startswith("Binance reserve wallet") for v in fam257 if v.get("added") == "2026-12-01"))
+NEW257 = {"evm": "0x1b68ddd04a475bb879cc05a6850e9c964aeeebea", "btc": "16ftSEQ4ctQFDtVZiUBusQUjRrGhM3JYwe",
+          "ltc": "LKhn3w6U56MpjfstUT5BWEeSUQB1YePP1A", "doge": "DCUrdaVWg71kBqNSrYWHV4AnXgd7XDmHK1",
+          "tron": "TAUN6FwrnwwmaEqYcckffC7wYmbaS6cBiX", "sol": "2Ws5TuuhKriiJbp7e5AH9MSGZSgqcbimYA46moCHDR1L",
+          "ton": "UQAYTKopJhRXyLLTaqWsRG1SRdTn-q0uAKP6OZaVH1nUsCdn"}
+for chain257, addr257 in NEW257.items():
+    hit257 = lab257.lookup(addr257) or {}
+    check(f"a wallet newly listed on {chain257} looks up as a Binance reserve wallet with the feed and fetch date",
+          hit257.get("name", "").startswith("Binance reserve wallet") and hit257.get("type") == "exchange"
+          and (hit257.get("entity") or {}).get("id") == "binance" and hit257.get("source_kind") == "self-published"
+          and "fetched 2026-12-01" in hit257.get("source", "") and "since 2026-" in hit257.get("source", ""),
+          str(hit257))
+check("the EVM one is custodied by Ceffu, as the feed says",
+      lab257.lookup(NEW257["evm"])["name"] == "Binance reserve wallet (custodied by Ceffu)")
+
+
+section("258. Avalanche C-Chain: chainid, AVAX, snowtrace.io, dust, price ids (add-avalanche-chain 1.1)")
+from chainrecon import config as cfg258, chains as ch258, spam as spam258, prices as prices258, addresses as addr258
+A258 = "0x" + "58" * 20
+check("avalanche: chainid 43114, an EVM chain with 0x addresses, native symbol AVAX",
+      cfg258.CHAINS.get("avalanche") == 43114 and ch258.is_evm("avalanche")
+      and ch258.SYMBOL["avalanche"] == "AVAX" and addr258.validate(A258, "avalanche")[0])
+check("explorer links go to snowtrace.io (Routescan's explorer for the C-Chain)",
+      ch258.EXPLORER["avalanche"].format(A258) == f"https://snowtrace.io/address/{A258}"
+      and ch258.TX_EXPLORER["avalanche"].format("0x1") == "https://snowtrace.io/tx/0x1")
+check("dust level 0.5 AVAX (about USD 3.3 on 2026-12-01)", spam258.dust_threshold("avalanche") == 0.5)
+check("prices: CoinGecko avalanche-2 for AVAX, DefiLlama `avax` for tokens",
+      prices258._COINGECKO_NATIVE["avalanche"] == "avalanche-2" and prices258._LLAMA_CHAIN["avalanche"] == "avax")
+check("not under Etherscan's paid or shared-quota lists (it is not read through Etherscan)",
+      "avalanche" not in (cfg258.PAID_PLAN_CHAINS | cfg258.SHARED_QUOTA_CHAINS))
+from pathlib import Path as P258
+html258 = (P258(ch258.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("the web picker offers avalanche and links to snowtrace.io",
+      '<option value="avalanche">avalanche</option>' in html258
+      and "avalanche:'https://snowtrace.io'" in html258 and "avalanche:'https://snowtrace.io/tx/'" in html258)
+
+
+section("259. Avalanche through Routescan: keyless, no chainid, paced, limits are errors (add-avalanche-chain 1.2)")
+from chainrecon import config as cfg259, cli as cli259, report as rep259
+from chainrecon.fetchers import etherscan as es259
+import io as io259, contextlib as cl259
+
+
+class Resp259:
+    def __init__(self, data=None, code=200, text="", headers=None):
+        self._data, self.status_code, self.text, self.headers = data, code, text, headers or {}
+
+    def json(self):
+        if self._data is None:
+            raise ValueError("no json")
+        return self._data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise es259.requests.HTTPError(f"{self.status_code} error")
+
+
+CALLS259, QUEUE259, SLEPT259 = [], [], []
+def get259(url, params=None, timeout=None, **kw):
+    CALLS259.append((url, dict(params or {})))
+    return QUEUE259.pop(0) if QUEUE259 else Resp259({"status": "1", "message": "OK", "result": []})
+state259 = (es259.requests.get, cfg259.ETHERSCAN_API_KEY, es259.time.sleep)
+es259.requests.get, es259.time.sleep = get259, (lambda s: SLEPT259.append(s))
+try:
+    cfg259.ETHERSCAN_API_KEY = "SECRETKEY259xyz"
+    ok259 = Resp259({"status": "1", "message": "OK", "result": [{"hash": "0xa"}]})
+    QUEUE259[:] = [ok259]
+    got259 = es259._call("avalanche", {"module": "account", "action": "txlist", "address": "0x" + "59" * 20,
+                                       "page": "1", "offset": "1000"}, cache=False)
+    url259, q259 = CALLS259[-1]
+    check("an Avalanche request goes to api.routescan.io's chain-43114 Etherscan API",
+          url259 == "https://api.routescan.io/v2/network/mainnet/evm/43114/etherscan/api" and got259["result"] == [{"hash": "0xa"}],
+          url259)
+    check("with an Etherscan key set, neither the key nor chainid is sent to Routescan",
+          "apikey" not in q259 and "chainid" not in q259 and "SECRETKEY259xyz" not in repr(q259) and q259["action"] == "txlist",
+          repr(q259))
+    cfg259.ETHERSCAN_API_KEY = ""
+    n259 = len(CALLS259)
+    es259._call("avalanche", {"module": "account", "action": "balance", "address": "0x" + "59" * 20}, cache=False)
+    check("Avalanche is read without ETHERSCAN_API_KEY", len(CALLS259) == n259 + 1)
+    try:
+        es259._call("eth", {"module": "account", "action": "balance", "address": "0x" + "59" * 20}, cache=False)
+        err259 = ""
+    except es259.EtherscanError as e:
+        err259 = str(e)
+    check("an Etherscan chain without the key still stops before any request",
+          "ETHERSCAN_API_KEY" in err259 and len(CALLS259) == n259 + 1, err259)
+
+    SLEPT259.clear()
+    QUEUE259[:] = [Resp259(None, 429, "Too Many Requests", {"Retry-After": "3"}), ok259]
+    got259 = es259._call("avalanche", {"module": "account", "action": "txlist", "address": "0x" + "5a" * 20}, cache=False)
+    check("HTTP 429 is retried, honouring Retry-After", got259["result"] == [{"hash": "0xa"}] and 3.0 in SLEPT259, repr(SLEPT259))
+    QUEUE259[:] = [Resp259(None, 429, "Too Many Requests")] * 5
+    try:
+        es259._call("avalanche", {"module": "account", "action": "txlist", "address": "0x" + "5b" * 20}, cache=False)
+        err259 = ""
+    except es259.EtherscanError as e:
+        err259 = str(e)
+    check("a 429 that does not clear names Routescan and says the wallet is not empty",
+          "Routescan (api.routescan.io) rate limit reached" in err259 and "not empty" in err259, err259)
+
+    p259 = {"module": "account", "action": "txlist", "address": "0x" + "5c" * 20, "page": "1"}
+    QUEUE259[:] = [Resp259({"status": "0", "message": "NOTOK", "result": "Max calls per day limit reached"})]
+    n259 = len(CALLS259)
+    try:
+        es259._call("avalanche", p259)
+        err259 = ""
+    except es259.EtherscanError as e:
+        err259 = str(e)
+    check("a daily-limit answer is raised at once: Routescan, keyless daily limit, not an empty wallet",
+          "daily limit for keyless use is spent" in err259 and "not that the wallet is empty" in err259
+          and len(CALLS259) == n259 + 1, err259)
+    QUEUE259[:] = [ok259]
+    got259 = es259._call("avalanche", p259)
+    check("the limit answer was not cached: the next call asks again and its answer is used",
+          len(CALLS259) == n259 + 2 and got259["result"] == [{"hash": "0xa"}])
+    es259._call("avalanche", p259)
+    check("a good Routescan answer is cached under the chain and params (no second request)", len(CALLS259) == n259 + 2)
+    QUEUE259[:] = [Resp259(None, 429, "You have exceeded 10000 calls/day")]
+    try:
+        es259._call("avalanche", {"module": "account", "action": "txlist", "address": "0x" + "5d" * 20}, cache=False)
+        err259 = ""
+    except es259.EtherscanError as e:
+        err259 = str(e)
+    check("an HTTP 429 that names the daily limit is not retried", "daily limit" in err259, err259)
+    check("Routescan requests are spaced 0.5 s apart (2 a second)", es259.MIN_INTERVAL_ROUTESCAN == 0.5)
+finally:
+    es259.requests.get, cfg259.ETHERSCAN_API_KEY, es259.time.sleep = state259
+
+out259 = io259.StringIO()
+with cl259.redirect_stdout(out259):
+    cli259.console.file = out259
+    try:
+        cli259.chains()
+    finally:
+        cli259.console.file = sys.stdout
+txt259 = out259.getvalue()
+check("`chainrecon chains` lists avalanche under Routescan, not under the Etherscan key",
+      "no API key needed" in txt259 and "avalanche  chainid 43114 — Routescan" in txt259
+      and txt259.index("avalanche") > txt259.index("no API key needed"), txt259)
+check("reports name Routescan as Avalanche's data source", rep259.SOURCES["avalanche"].startswith("Routescan"))
+
+
+section("260. Avalanche in label sources; Binance reserve wallets on the C-Chain (add-avalanche-chain 2.1)")
+from chainrecon.labels import labels as lab260, opensanctions as os260, bulk as bulk260
+import json as json260, pathlib as pl260
+src260 = next(s for s in lab260.SOURCES if s["dataset"] == "eth-labels")
+rows260, note260 = lab260._ethlabels_rows(
+    "address,chainId,label,nameTag\n" + f"{'0x' + '60' * 20},43114,exchange,Ex avax\n"
+    + f"{'0x' + '61' * 20},100,exchange,Ex gnosis\n", src260, "2026-12-01")
+check("eth-labels rows on chainId 43114 are kept as avalanche; Gnosis is still skipped by name",
+      [r["chain"] for r in rows260] == ["avalanche"] and "gnosis" in note260 and "avalanche" not in note260, note260)
+check("snowtrace.io label pages count as Etherscan-derived",
+      lab260._etherscan_tag("x", "https://snowtrace.io/accounts/label/binance"))
+A260 = "0x" + "60" * 20
+check("wallet-attribution `avalanche`, OKX `AVAXC` and OpenSanctions AVAX name the chain",
+      lab260.WA_NETWORKS["avalanche"] == "avalanche" and bulk260.OKX_NETWORKS["AVAXC"] == "avalanche"
+      and os260.chain_for(A260, ["AVAX"]) == ("avalanche", ""))
+sys.path.insert(0, str(pl260.Path("tools").resolve()))
+import refresh_por as por260
+check("Binance PoR code AVAXC is Avalanche (all 35 listed addresses have C-Chain history, 2026-12-01)",
+      por260.BINANCE_NET["AVAXC"] == "avalanche" and por260.EVM_NAMES["avalanche"] == "Avalanche")
+known260 = json260.loads((pl260.Path(lab260.__file__).parent / "known.json").read_text(encoding="utf-8"))
+av260 = [v for v in known260.values() if "listed for Avalanche since" in (v.get("source") or "")]
+check("19 Binance reserve wallets listed only for Avalanche were added (Binance labels 584 → 603)",
+      len(av260) == 19 and all(v.get("entity") == "binance" and v["type"] == "exchange" for v in av260)
+      and sum("market/por/address" in (v.get("source") or "") and v.get("chain") != "bch"
+              for v in known260.values()) == 603, str(len(av260)))
+hit260 = lab260.lookup("0x9f8c163cba728e99993abe7495f06c0a3c8ac8b9")
+check("Binance's busy C-Chain hot wallet 0x9f8c…c8b9 is found as a Binance reserve wallet",
+      bool(hit260) and hit260["type"] == "exchange" and "Avalanche" in hit260.get("source", ""), str(hit260))
+
+
+section("261. A token called AVAX on Avalanche is a counterfeit (add-avalanche-chain 3.1, seen live)")
+from chainrecon import spam as spam261, assets as assets261
+check("the 'AṾAX' token (symbol AVAX) sent to a Binance reserve wallet on the C-Chain is hidden as a counterfeit",
+      spam261.verdict("avalanche", "0x6feac4d63bb8c91be09d0b1f536632b2fe3c53da", "AVAX", "AṾAX")
+      == "counterfeit AVAX (the coin itself is not a token)")
+check("WAVAX (the wrapped coin) is not called a counterfeit",
+      spam261.verdict("avalanche", "0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7", "WAVAX", "Wrapped AVAX") is None)
+check("a token called AVAX on another chain is not judged by Avalanche's coin",
+      spam261.verdict("arbitrum", "0x" + "61" * 20, "AVAX", "Avalanche") is None)
+check("--asset avax means the native coin", assets261.resolve_asset("avax", "avalanche") is None)
+
+section("262. OKX network spellings: ETH_LINEA, DOGE, LTC; rows on unread networks counted (fix-okx-linea-native-spam 1.2)")
+import zipfile as zip262
+from chainrecon.labels import bulk as bulk262
+LINEA262 = "0x0ba37936c50bbcdc7130c67d931e5fe14285b8eb"   # real OKX rows, por_csv_2026110100
+DOGE262, LTC262 = "9rSKieAM9gMDvu1Yc4BiZuJcuSYfjBPogD", "MAnN6293cHa1k8EixZ4asd5Apk2kgD7J8n"
+okx262 = "\n".join([
+    "coin,amount", "ETH,1", "",
+    "coin,Type,Network,Snapshot Height,address,amount,message,signature1,signature2,"
+    "redeem script/ public key,EOA1,EOA2",
+    f"ETH,Non Staking,ETH_LINEA,1,{LINEA262},1,I am an OKX address,SIG,,,,",
+    f"DOGE,Non Staking,DOGE,1,{DOGE262},1,I am an OKX address,SIG,,,,",
+    f"LTC,Non Staking,LTC,1,{LTC262},1,I am an OKX address,SIG,,,,",
+    "APT,Non Staking,APTOS,1,0x" + "77" * 32 + ",1,I am an OKX address,SIG,,,,",
+    "ETH,Non Staking,ETH-ROBINHOOD,1,0x" + "78" * 20 + ",1,I am an OKX address,SIG,,,,",
+]) + "\n"
+zip262p = os.path.join(os.environ["CHAINRECON_HOME"], "okx_por_262.zip")
+with zip262.ZipFile(zip262p, "w") as z:
+    z.writestr("okx_por_2026110100_V1.csv", okx262)
+msg262 = []
+n262, _ = bulk262.import_okx(zip262p, progress=msg262.append)
+check("ETH_LINEA, DOGE and LTC rows are stored on linea, doge and ltc",
+      n262 == 3 and bulk262.OKX_NETWORKS["ETH_LINEA"] == "linea"
+      and bulk262.OKX_NETWORKS["DOGE"] == "doge" and bulk262.OKX_NETWORKS["LTC"] == "ltc", f"{n262} {msg262}")
+hit262 = [labels.lookup(a) for a in (LINEA262, DOGE262, LTC262)]
+check("an OKX Linea, Dogecoin and Litecoin address is labelled OKX",
+      all(h and h["name"] == "OKX deposit address" for h in hit262), str(hit262)[:200])
+check("rows on networks ChainRecon does not read are counted, not stored",
+      any("skipped 2 on networks ChainRecon does not read" in m for m in msg262)
+      and labels.lookup("0x" + "78" * 20) is None, str(msg262))
+check("the summary names no network from the file",
+      not any(w in m for m in msg262 for w in ("APTOS", "ROBINHOOD")), str(msg262))
+check("an ETH_-prefixed network is not mapped by its suffix", "ETH-ROBINHOOD" not in bulk262.OKX_NETWORKS
+      and "ETH_ROBINHOOD" not in bulk262.OKX_NETWORKS)
+bulk262.import_okx(okx_zip)          # back to section 10's set for anything that follows
+
+section("263. A token named after its chain's own coin is a counterfeit on every chain (fix-okx-linea-native-spam 2.2)")
+from chainrecon import spam as spam263, config as cfg263, chains as chains263
+UNKNOWN263 = "0x" + "63" * 20
+check("every EVM chain ChainRecon reads has its coin's ticker",
+      not [c for c in cfg263.CHAINS if c not in spam263._NATIVE],
+      str([c for c in cfg263.CHAINS if c not in spam263._NATIVE]))
+check("the ticker is the chain's own symbol (Polygon: POL and the old MATIC)",
+      all(chains263.symbol(c) in spam263._NATIVE[c] for c in cfg263.CHAINS)
+      and spam263._NATIVE["polygon"] == ("POL", "MATIC"))
+check("a 'BNB' on BSC from an unknown contract is a counterfeit",
+      spam263.verdict("bsc", UNKNOWN263, "BNB", "BNB") == "counterfeit BNB (the coin itself is not a token)")
+check("an 'ETH' on Base is a counterfeit",
+      spam263.verdict("base", UNKNOWN263, "ETH", "Ether") == "counterfeit ETH (the coin itself is not a token)")
+check("'POL' and 'MATIC' on Polygon from an unknown contract are counterfeits",
+      (spam263.verdict("polygon", UNKNOWN263, "POL") or "").startswith("counterfeit POL")
+      and (spam263.verdict("polygon", UNKNOWN263, "MATIC") or "").startswith("counterfeit MATIC"))
+check("look-alike letters do not hide a counterfeit (Cyrillic 'В' in 'BNB')",
+      (spam263.verdict("bsc", UNKNOWN263, "\u0412NB") or "").startswith("counterfeit BNB"))
+check("CELO from its own token contract on Celo is not a counterfeit",
+      spam263.verdict("celo", "0x471EcE3750Da237f93B8E339c536989b8978a438", "CELO", "Celo native asset") is None)
+check("the coin's own contracts keep its ticker (Polygon 0x…1010, Optimism and Mantle 0xdead…0000, Abstract 0x…800a, Stable)",
+      all(spam263.verdict(c, k, spam263._NATIVE[c][0]) is None
+          for c, ks in spam263._NATIVE_CONTRACTS.items() for k in ks))
+check("chains.NATIVE_TOKEN contracts are all listed as the coin's own",
+      all(k in spam263._NATIVE_CONTRACTS.get(c, ()) for c, k in chains263.NATIVE_TOKEN.items()))
+check("a contract allowed on one chain is not allowed on another (0xdead…0000 'ETH' on Base)",
+      (spam263.verdict("base", "0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000", "ETH") or "").startswith("counterfeit ETH"))
+check("another chain's coin is not judged here ('BNB' on Ethereum may be a bridged token)",
+      spam263.verdict("eth", UNKNOWN263, "BNB", "BNB") is None)
+check("wrapped coins are not counterfeits (WBNB, wS, WETH on Mantle)",
+      spam263.verdict("bsc", UNKNOWN263, "WBNB") is None and spam263.verdict("sonic", UNKNOWN263, "wS") is None
+      and spam263.verdict("mantle", "0xdeaddeaddeaddeaddeaddeaddeaddeaddead1111", "WETH") is None)
+
+
+# ---------------------------------------------------------------- Polygon POL system contract
+section("264. Polygon's POL system contract: a transfer() through 0x…1010 is one native move with the real counterpart (fix-native-token-double-row 2.1)")
+from chainrecon import chains as ch264
+from chainrecon.fetchers import etherscan as es264
+P264 = "0x0000000000000000000000000000000000001010"
+A264, B264, C264, D264 = "0x" + "a6" * 20, "0x" + "b6" * 20, "0x" + "c6" * 20, "0x" + "d6" * 20
+POL264 = 10 ** 18
+S264 = ch264.symbol("polygon")          # native rows carry the chain's symbol
+def tok264(h, f, t, v, blk):
+    return tok250(h, f, t, v, blk, c=P264, sym="POL", dec="18")
+def int264(h, f, t, v, blk):
+    return tx250(h, f, t, v, blk, traceId="0", type="call")
+TOKENS264 = [tok264("0x11", A264, B264, 79 * POL264, 20),      # A calls transfer(B, 79) on 0x…1010
+             tok264("0x13", C264, B264, 3 * POL264, 22),       # contract C does it inside a call
+             tok264("0x14", A264, D264, 2 * POL264, 23)]       # a half of another amount stays
+def mine264(rows):          # Etherscan lists only the asked address's rows
+    full = list250(rows)
+    def get(address, *a, **kw):
+        return [r for r in full(address, *a, **kw) if address.lower() in (r["from"], r["to"])]
+    return get
+def native264(normal, internal):
+    es264.get_txs, es264.get_internal_txs, es264.get_token_txs = list250(normal), list250(internal), mine264(TOKENS264)
+def moves264(addr):
+    rows, _ = ch264._evm_native(addr, "polygon", 1000)
+    return sorted((r["hash"], r["from"], r["to"], r["value"], r["symbol"]) for r in rows if r["value"] > 0)
+saved264 = (es264.get_txs, es264.get_internal_txs, es264.get_token_txs, ch264.USE_STORE, ch264.HISTORY_PAGES)
+try:
+    ch264.USE_STORE, ch264.HISTORY_PAGES = False, 5
+    check("Polygon is a NATIVE_TOKEN chain with POL's 18 decimals",
+          ch264.NATIVE_TOKEN.get("polygon") == P264 and ch264.NATIVE_TOKEN_DECIMALS.get("polygon") == 18)
+    native264([tx250("0x11", A264, P264, 79 * POL264, 20), tx250("0x12", A264, B264, 5 * POL264, 21)], [])
+    got264 = moves264(A264)
+    check("sender's view: A → 0x…1010 becomes A → B, a plain send unchanged",
+          [m for m in got264 if m[0] in ("0x11", "0x12")] == [("0x11", A264, B264, 79.0, S264),
+                                                               ("0x12", A264, B264, 5.0, S264)]
+          and P264 not in {m[2] for m in got264}, str(got264))
+    native264([tx250("0x12", A264, B264, 5 * POL264, 21)], [int264("0x11", P264, B264, 79 * POL264, 20),
+                                                           int264("0x13", P264, B264, 3 * POL264, 22)])
+    got264 = moves264(B264)
+    check("receiver's view: internal 0x…1010 → B becomes A → B once (and C → B for the contract-made send)",
+          got264 == [("0x11", A264, B264, 79.0, S264), ("0x12", A264, B264, 5.0, S264),
+                     ("0x13", C264, B264, 3.0, S264)], str(got264))
+    check("no native row goes to or from 0x…1010 any more", P264 not in {x for m in got264 for x in m[1:3]})
+    native264([], [int264("0x13", C264, P264, 3 * POL264, 22), int264("0x13", P264, B264, 3 * POL264, 22)])
+    got264 = moves264(C264)
+    check("contract-made send: both internal halves give one C → B row",
+          [m for m in got264 if m[0] == "0x13"] == [("0x13", C264, B264, 3.0, S264)], str(got264))
+    native264([], [int264("0x14", P264, D264, 1 * POL264, 23)])
+    got264 = moves264(D264)
+    check("a half of another amount is not dropped",
+          ("0x14", P264, D264, 1.0, S264) in got264 and ("0x14", A264, D264, 2.0, S264) in got264, str(got264))
+    es264.get_token_txs = mine264(TOKENS264 + [tok250("0x15", A264, B264, 9 * 10 ** 6, 24, c="0x" + "e6" * 20,
+                                                      sym="USDC", dec="6")])
+    toks264, _ = ch264._evm_token(B264, "polygon", None, 1000)
+    check("Polygon all-token history leaves 0x…1010 out and keeps other tokens",
+          [(r["hash"], r["symbol"]) for r in toks264] == [("0x15", "USDC")], str(toks264))
+    one264, _ = ch264._evm_token(B264, "polygon", P264, 1000)
+    check("asking for 0x…1010 by contract still gives its rows", len(one264) == 2, str(one264))
+    es264.get_txs, es264.get_internal_txs = list250([tx250("0x01", ME250, B250, 25 * 10 ** 18, 10)]), list250([])
+    es264.get_token_txs = list250(TOKEN250)
+    check("Stable unchanged: a native send seen in both lists is one row",
+          [r["hash"] for r in ch264._evm_native(ME250, "stable", 1000)[0] if r["value"] > 0].count("0x01") == 1)
+finally:
+    es264.get_txs, es264.get_internal_txs, es264.get_token_txs, ch264.USE_STORE, ch264.HISTORY_PAGES = saved264
+
+
+# ---------------------------------------------------------------- Abstract L2BaseToken
+section("265. Abstract's L2BaseToken 0x…800a is the coin, not a token: left out of the token history, not read as native (fix-native-token-double-row 2.2)")
+import tempfile as tmp265
+from pathlib import Path as Path265
+from chainrecon import chains as ch265, store as store265, spam as spam265
+from chainrecon.fetchers import etherscan as es265
+L265 = "0x000000000000000000000000000000000000800a"
+BOOT265, ME265, X265 = "0x0000000000000000000000000000000000008001", "0x" + "a7" * 20, "0x" + "b7" * 20
+def eth265(h, f, t, v, blk):
+    return tok250(h, f, t, v, blk, c=L265, sym="ETH", dec="18")
+TOKENS265 = [eth265("0x21", ME265, BOOT265, 16 * 10 ** 12, 30), eth265("0x21", BOOT265, ME265, 6 * 10 ** 12, 30),
+             eth265("0x21", ME265, X265, 10 ** 15, 30),
+             tok250("0x22", X265, ME265, 7 * 10 ** 6, 31, c="0x" + "c7" * 20, sym="USDC", dec="6")]
+check("COIN_CONTRACT: every NATIVE_TOKEN entry plus Abstract's L2BaseToken",
+      ch265.COIN_CONTRACT == {**ch265.NATIVE_TOKEN, "abstract": L265})
+check("every COIN_CONTRACT is the coin's own in spam (never a counterfeit)",
+      all(k in spam265._NATIVE_CONTRACTS.get(c, ()) for c, k in ch265.COIN_CONTRACT.items()))
+check("every NATIVE_TOKEN chain has its decimals",
+      all(c in ch265.NATIVE_TOKEN_DECIMALS for c in ch265.NATIVE_TOKEN))
+check("Abstract is not read as native through the token list", "abstract" not in ch265.NATIVE_TOKEN)
+calls265 = []
+def tokens265(address, *a, **kw):
+    calls265.append(kw.get("contract"))
+    return list250(TOKENS265)(address, *a, **kw)
+saved265 = (es265.get_txs, es265.get_internal_txs, es265.get_token_txs, ch265.USE_STORE, ch265.HISTORY_PAGES,
+            ch265.OFFLINE, store265.DB_PATH)
+try:
+    ch265.USE_STORE, ch265.HISTORY_PAGES = False, 5
+    es265.get_txs = list250([tx250("0x21", ME265, X265, 10 ** 15, 30)])
+    es265.get_internal_txs = list250([tx250("0x21", ME265, BOOT265, 16 * 10 ** 12, 30, traceId="0")])
+    es265.get_token_txs = tokens265
+    rows265, _ = ch265._evm_native(ME265, "abstract", 1000)
+    check("Abstract native history: the normal and internal rows only, no token-list request",
+          sorted((r["to"], r["value"]) for r in rows265) == sorted([(X265, 0.001), (BOOT265, 1.6e-05)])
+          and calls265 == [], str((rows265, calls265)))
+    toks265, _ = ch265._evm_token(ME265, "abstract", None, 1000)
+    check("Abstract all-token history leaves 0x…800a out and keeps other tokens",
+          [(r["hash"], r["symbol"]) for r in toks265] == [("0x22", "USDC")], str(toks265))
+    one265, _ = ch265._evm_token(ME265, "abstract", L265, 1000)
+    check("asking for 0x…800a by contract still gives its rows", len(one265) == 3, str(one265))
+    # rows stored before this change (all-token history with 0x…800a) are filtered when shown
+    store265.DB_PATH = Path265(tmp265.mkdtemp(prefix="cr265-")) / "transfers.sqlite"
+    ch265.USE_STORE, ch265.OFFLINE = True, True
+    old265 = [ch265._token_row(t, "abstract") for t in TOKENS265]
+    store265.save("abstract", ME265, old265, "*", complete=True)
+    shown265 = ch265.transfers(ME265, "abstract", asset=ch265._ALL_TOKENS)
+    check("stored all-token rows of 0x…800a are left out when shown (no --refresh needed)",
+          [(r["hash"], r["symbol"]) for r in shown265] == [("0x22", "USDC")], str(shown265))
+    store265.save("polygon", ME265, [dict(old265[3])] + [dict(old265[2], contract="0x0000000000000000000000000000000000001010", symbol="POL")], "*", complete=True)
+    shown265 = ch265.transfers(ME265, "polygon", asset=ch265._ALL_TOKENS)
+    check("stored all-token rows of Polygon's 0x…1010 are left out too",
+          [r["symbol"] for r in shown265] == ["USDC"], str(shown265))
+finally:
+    (es265.get_txs, es265.get_internal_txs, es265.get_token_txs, ch265.USE_STORE, ch265.HISTORY_PAGES,
+     ch265.OFFLINE, store265.DB_PATH) = saved265
+
+section("266. Bitcoin Cash addresses: CashAddr checksum, legacy and bare spellings become one prefixed CashAddr (add-bch-chain 1.1)")
+from chainrecon import addresses as ad266
+H266 = bytes.fromhex("F5BF48B397DAE70BE82B3CCA4793F8EB2B6CDAC9")
+check("spec vector P2PKH encodes and decodes",
+      ad266.cashaddr_encode("p2pkh", H266) == "bitcoincash:qr6m7j9njldwwzlg9v7v53unlr4jkmx6eylep8ekg2"
+      and ad266.cashaddr_decode("bitcoincash:qr6m7j9njldwwzlg9v7v53unlr4jkmx6eylep8ekg2") == ("p2pkh", H266))
+check("spec vector P2SH encodes and decodes",
+      ad266.cashaddr_encode("p2sh", H266) == "bitcoincash:pr6m7j9njldwwzlg9v7v53unlr4jkmx6eyguug74nh"
+      and ad266.cashaddr_decode("bitcoincash:pr6m7j9njldwwzlg9v7v53unlr4jkmx6eyguug74nh") == ("p2sh", H266))
+check("legacy 1… becomes its CashAddr (as Haskoin answers it)",
+      ad266.bch_cashaddr("1BoatSLRHtKNngkdXEeobR76b53LETtpyT") == "bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lr")
+check("legacy 3… becomes a p… CashAddr",
+      ad266.bch_cashaddr("3CWFddi6m4ndiGyKqzYvsFYagqDLPVMTzC") == "bitcoincash:ppm2qsznhks23z7629mms6s4cwef74vcwvn0h829pq")
+B266 = "bitcoincash:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy"
+check("bare and upper-case spellings give the same prefixed CashAddr",
+      ad266.canonical("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", "bch") == B266
+      and ad266.canonical(B266.upper(), "bch") == B266 and ad266.label_key(B266.upper()) == B266)
+check("one changed character is refused", not ad266.validate(B266[:-1] + "z", "bch")[0])
+check("mixed case is refused", not ad266.validate("bitcoincash:Qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", "bch")[0])
+check("another prefix is refused", ad266.cashaddr_decode("bchtest:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy") is None)
+check("valid CashAddr and legacy pass validate('bch')",
+      ad266.validate(B266, "bch")[0] and ad266.validate("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "bch")[0])
+check("a Litecoin L… or bc1 address is not Bitcoin Cash",
+      not ad266.validate("LVg2kJoFNg45Nbpy53h7Fe1wKyeXVRhMH9", "bch")[0]
+      and not ad266.validate("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "bch")[0])
+check("a CashAddr is not a Bitcoin address, and legacy BTC is unchanged",
+      not ad266.validate(B266, "btc")[0] and ad266.canonical("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc")
+      == "1BoatSLRHtKNngkdXEeobR76b53LETtpyT")
+check("a TON raw address still goes to TON in label_key",
+      ad266.label_key("0:" + "ab" * 32) == ad266.ton_friendly("0:" + "ab" * 32))
+
+section("267. Bitcoin Cash read from Haskoin: totals, Esplora shape, OP_RETURN kept, paging, errors not empty (add-bch-chain 1.2)")
+import requests as rq267
+import importlib.util as ilu267
+from chainrecon.fetchers import http as http267, bitcoin as _bt267
+# earlier sections replace bitcoin.stats & co. for good; read a fresh copy of the module
+spec267 = ilu267.spec_from_file_location("bitcoin_fresh267", _bt267.__file__)
+bt267 = ilu267.module_from_spec(spec267); spec267.loader.exec_module(bt267)
+ME267 = "bitcoincash:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy"
+LEG267 = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+A267 = "bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lr"
+B267 = "bitcoincash:qpad33d7amdzw58kgv8e963dtmfvunp2py5t0eehzf"
+MEMO267 = "=:ETH.ETH:0x1111111111111111111111111111111111111111"
+def htx267(i, ins, outs, height=800000, t=1700000000):
+    return {"txid": f"{i:064x}", "block": {"height": height, "position": 1} if height else {"mempool": t},
+            "time": t, "inputs": [{"coinbase": False, "address": a, "value": v} for a, v in ins],
+            "outputs": [{"address": a, "value": v, "pkscript": "76a9"} for a, v in outs]}
+PAGE267 = [htx267(i, [(A267, 2 * 10 ** 8)], [(ME267, 10 ** 8), (A267, 99_990_000)]) for i in range(100)]
+LAST267 = [htx267(500, [(ME267, 10 ** 8)], [(B267, 60_000_000), (ME267, 39_990_000)]),
+           htx267(501, [(ME267, 10 ** 7)], [(B267, 9_990_000)], height=0)]
+LAST267[0]["outputs"].append({"address": None, "value": 0, "pkscript": "6a" + format(len(MEMO267), "02x") + MEMO267.encode().hex()})
+seen267 = []
+class R267:
+    def __init__(self, code, data): self.status_code, self.headers, self._d = code, {}, data
+    def json(self): return self._d
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise rq267.HTTPError(f"{self.status_code} Server Error", response=self)
+answers267 = {}
+def get267(url, params=None, timeout=30, headers=None):
+    seen267.append((url, dict(params or {})))
+    r = answers267.get("all")
+    if r:
+        return r.pop(0) if isinstance(r, list) else r
+    if url.endswith("/balance"):
+        return R267(200, {"address": ME267, "confirmed": 39_990_000, "unconfirmed": -10_000_000, "utxo": 1,
+                          "txs": 102, "received": 10_100_000_000})
+    off = (params or {}).get("offset", 0)
+    return R267(200, PAGE267 if off == 0 else LAST267)
+saved267 = (http267.requests.get, http267.cache_get, http267.cache_put, http267.time.sleep)
+http267.requests.get, http267.cache_get, http267.time.sleep = get267, (lambda k, m: None), (lambda s: None)
+put267 = []
+http267.cache_put = lambda k, v: put267.append(k)
+try:
+    st267 = bt267.stats("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", "bch")
+    check("balance read from Haskoin: received, sent and balance (confirmed + unconfirmed)",
+          abs(st267["received"] - 101.0) < 1e-9 and abs(st267["balance"] - 0.2999) < 1e-9
+          and abs(st267["sent"] - 100.7001) < 1e-9 and st267["tx_count"] == 102, str(st267))
+    check("the request uses the prefixed CashAddr and api.haskoin.com/bch, no key",
+          seen267[-1][0] == f"https://api.haskoin.com/bch/address/{ME267}/balance" and seen267[-1][1] == {})
+    seen267.clear()
+    txs267 = bt267.raw_txs("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", max_txs=1000, chain="bch")
+    check("history paged with limit/offset and stopped at the short page",
+          [p.get("offset") for _, p in seen267] == [0, 100] and len(txs267) == 102
+          and all(p.get("limit") == 100 for _, p in seen267), str(seen267))
+    check("Haskoin transaction in Esplora's shape",
+          txs267[0]["vin"][0]["prevout"] == {"scriptpubkey_address": A267, "value": 2 * 10 ** 8}
+          and txs267[0]["status"]["block_time"] == 1700000000 and txs267[0]["vout"][0]["value"] == 10 ** 8)
+    check("an unconfirmed transaction keeps time 0", txs267[-1]["status"]["block_time"] == 0)
+    from chainrecon import thorchain as tc267
+    check("the OP_RETURN output keeps its data (THORChain memo readable)",
+          tc267.tx_memo(txs267[100]) == MEMO267, str(txs267[100]["vout"]))
+    rows267 = bt267.transfers("qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", chain="bch")
+    out267 = [r for r in rows267 if r["from"] == ME267]
+    check("transfers: inflows from the funder, outflow to B without change, symbol BCH",
+          sum(1 for r in rows267 if r["to"] == ME267) == 100 and {r["to"] for r in out267} == {B267}
+          and abs(sum(r["value"] for r in out267) - 0.6999) < 1e-9 and rows267[0]["symbol"] == "BCH", str(out267))
+    check("legacy spelling of the same address reads the same CashAddr",
+          bt267.norm(LEG267, "bch") == A267 and bt267.norm(LEG267, "btc") == LEG267)
+    save267 = bt267.HASKOIN_MAX_OFFSET
+    bt267.HASKOIN_MAX_OFFSET = 100
+    seen267.clear(); bt267.WARNINGS.clear()
+    cut267 = bt267.raw_txs(ME267, max_txs=1000, chain="bch")
+    bt267.HASKOIN_MAX_OFFSET = save267
+    check("paging stops at Haskoin's offset limit and says the history was cut",
+          len(cut267) == 100 and len(seen267) == 1 and any("cut at 100" in w for w in bt267.WARNINGS), str(bt267.WARNINGS))
+    answers267["all"] = [R267(429, {}), R267(200, {"address": ME267, "received": 5, "confirmed": 5, "txs": 1})]
+    check("429 is retried", bt267.stats(ME267, "bch")["tx_count"] == 1)
+    answers267["all"] = R267(503, {})
+    put267.clear()
+    try:
+        bt267.raw_txs(ME267, chain="bch"); err267 = ""
+    except bt267.BitcoinError as e:
+        err267 = str(e)
+    check("a 5xx answer is an error naming Haskoin, not an empty history, and nothing is cached",
+          "Haskoin" in err267 and "not empty" in err267 and put267 == [], err267)
+    answers267.clear()
+    os.environ["CHAINRECON_HASKOIN_URL"] = "http://127.0.0.1:3000/bch/"
+    seen267.clear()
+    bt267.stats(ME267, "bch")
+    check("CHAINRECON_HASKOIN_URL replaces the default base",
+          seen267[-1][0] == f"http://127.0.0.1:3000/bch/address/{ME267}/balance", str(seen267))
+finally:
+    os.environ.pop("CHAINRECON_HASKOIN_URL", None)
+    http267.requests.get, http267.cache_get, http267.cache_put, http267.time.sleep = saved267[:4]
+
+section("268. Bitcoin Cash in every per-chain map: symbol, links, dust, price, cluster reason, tokens line, one spelling in CLI and web (add-bch-chain 1.3)")
+from chainrecon import chains as ch268, spam as sp268, prices as pr268, cluster as cl268, render as rd268
+from chainrecon import assets as as268, graphfacts as gf268, mixers as mx268, hacks as hk268, webapp as wa268
+from chainrecon import cli as cli268
+import importlib.util as ilu268, pathlib as pl268
+from chainrecon.fetchers import bitcoin as _bt268
+sp268_ = ilu268.spec_from_file_location("bitcoin_fresh268", _bt268.__file__)
+bt268 = ilu268.module_from_spec(sp268_); sp268_.loader.exec_module(bt268)
+C268 = "bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lr"
+check("bch is a known UTXO chain with symbol BCH",
+      "bch" in ch268.ALL_CHAINS and ch268.is_utxo("bch") and ch268.symbol("bch") == "BCH")
+check("explorer links go to blockchair's Bitcoin Cash pages",
+      ch268.explorer_url(C268, "bch") == "https://blockchair.com/bitcoin-cash/address/" + C268
+      and ch268.tx_url("ab", "bch") == "https://blockchair.com/bitcoin-cash/transaction/ab")
+check("dust 0.01 BCH, CoinGecko id bitcoin-cash",
+      sp268.DUST["bch"] == 0.01 and '"bch": "bitcoin-cash"' in pl268.Path(pr268.__file__).read_text())
+check("norm_addr turns legacy and bare spellings into the prefixed CashAddr",
+      ch268.norm_addr("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "bch") == C268
+      and ch268.norm_addr(C268.split(":")[1].upper(), "bch") == C268)
+# confidence on Bitcoin Cash follows the Bitcoin rule since add-cashfusion-detection (section 293)
+check("cluster: 25 reads by default on Bitcoin Cash",
+      cl268.DEFAULT_MAX_READS["bch"] == 25)
+check("Bitcoin Cash in the cluster, mixer-lead and hacks chain lists",
+      "bch" in gf268.CLUSTER_CHAINS and "bch" in mx268.LEAD_CHAINS and "bch" in hk268.ADDRESS_CHAINS)
+try:
+    as268.resolve_asset("USDT", "bch")
+    tok268 = ""
+except Exception as e:
+    tok268 = str(e)
+check("asking for a token on Bitcoin Cash says tokens are not read", "not read" in tok268, tok268)
+from typer.testing import CliRunner as CR268
+import io as io268
+def run268(args):
+    buf = io268.StringIO()
+    old = cli268.console.file
+    cli268.console.file = buf
+    try:
+        CR268().invoke(cli268.app, args)
+    finally:
+        cli268.console.file = old
+    return " ".join(buf.getvalue().split())
+out268 = run268(["tokens", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "--chain", "bch"])
+check("`tokens --chain bch` says CashTokens are not read and sends no request", "CashTokens" in out268
+      and "not read" in out268, out268)
+check("`chains` lists Bitcoin Cash with Haskoin",
+      "Bitcoin Cash — Haskoin" in run268(["chains"]))
+seen268 = []
+saved268 = cli268.chains_mod.transfers, cli268.chains_mod.balance
+cli268.chains_mod.balance = lambda a, c: seen268.append(("balance", a)) or 0.0
+cli268.chains_mod.transfers = lambda a, c, limit=1000, **k: seen268.append(("transfers", a)) or []
+try:
+    CR268().invoke(cli268.app, ["profile", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "--chain", "bch"])
+    CR268().invoke(cli268.app, ["profile", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "--chain", "btc"])
+finally:
+    cli268.chains_mod.transfers, cli268.chains_mod.balance = saved268
+check("a CLI command sees the CashAddr for --chain bch and the address as typed for btc",
+      seen268[:2] == [("balance", C268), ("transfers", C268)]
+      and seen268[2:] == [("balance", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"), ("transfers", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT")],
+      str(seen268))
+check("web: canon gives the CashAddr on bch and leaves other chains alone",
+      wa268.canon(" 1BoatSLRHtKNngkdXEeobR76b53LETtpyT ", "bch") == C268
+      and wa268.canon("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc") == "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+      and wa268.validate("bitcoincash:qpmgpt0v364u4wkxw6lfaqu9ft0qh53vmvlkq4f9lz", "bch") is not None)
+html268 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("web picker, links and placeholder know bch",
+      '<option value="bch">bch</option>' in html268 and "bch:a=>`https://blockchair.com/bitcoin-cash/address/${a}`" in html268
+      and "Bitcoin Cash address" in html268)
+check("pre-fork note: said for a transfer before 1 August 2017, not after",
+      "split" in bt268.prefork_note([{"timestamp": 1_400_000_000}]) and bt268.prefork_note([{"timestamp": 1_700_000_000}]) == "")
+
+section("269. Bitcoin Cash labels: OFAC BCH list, TagPack, OpenSanctions, OKX, wallet-attribution, Binance PoR — one CashAddr key (add-bch-chain 2.1)")
+import json as json269, zipfile as zip269, pathlib as pl269
+import requests as requests269
+from chainrecon.labels import labels as labels269, opensanctions as os269, bulk as bulk269
+from chainrecon import addresses as ad269
+LEG269, CASH269 = "18M8bJWMzWHDBMxoLqjHHAffdRy4SrzkfB", "qpf2cphc5dkuclkqur7lhj2yuqq9pk3hmukle77vhq"   # real OFAC BCH rows
+OFACSRC269 = next(s for s in labels269.SOURCES if s["format"] == "ofac-tickers")
+class Resp269:
+    def __init__(self, text): self.text = text
+    def raise_for_status(self): pass
+real269 = requests269.get
+try:
+    requests269.get = lambda url, timeout=None, **k: Resp269(f"{LEG269}\n{CASH269}\n" if url.endswith("_BCH.txt")
+                                                             else (f"{LEG269}\n" if url.endswith("_XBT.txt") else ""))
+    rows269, note269, err269 = labels269._fetch_ofac(OFACSRC269, "2026-12-01", 5)
+finally:
+    requests269.get = real269
+by269 = {r["key"]: r["chain"] for r in rows269}
+check("the OFAC BCH list is read: both rows on bch under their prefixed CashAddr",
+      err269 is None and by269.get(ad269.bch_cashaddr(LEG269)) == "bch"
+      and by269.get("bitcoincash:" + CASH269) == "bch", str(by269))
+check("the same legacy address on the XBT list stays a Bitcoin row; BCH is not counted as skipped",
+      by269.get(LEG269.lower()) == "btc" and "BCH" not in note269, str((by269, note269)))
+check("a CashAddr filed under another ticker falls back to bch, a legacy one to btc",
+      labels269.OFAC_ANY_CHAIN[-1] == "bch" and labels269.OFAC_ANY_CHAIN.index("btc") < labels269.OFAC_ANY_CHAIN.index("bch"))
+TP269 = next(s for s in labels269.SOURCES if s["format"] == "tagpacks")
+pack269 = ("title: t\ncreator: c\nconfidence: ownership\nlastmod: 2026-01-01\ncurrency: BCH\ntags:\n"
+           "  - address: '1Dice5ycHmxDHUFVkdKGgrwsDDK1mPES3U'\n    label: satoshidice\n    category: gambling\n")
+tp269, _ = labels269._tagpack_rows({"x.yaml": pack269}, TP269, "2026-12-01", labels269._yaml())
+check("a GraphSense tag with currency BCH is a bch label under its CashAddr",
+      [(r["key"], r["chain"]) for r in tp269] == [(ad269.bch_cashaddr("1Dice5ycHmxDHUFVkdKGgrwsDDK1mPES3U"), "bch")], str(tp269))
+check("OpenSanctions currency BCH picks bch; a legacy address with no currency stays btc",
+      os269.chain_for(LEG269, ["BCH"]) == ("bch", "") and os269.chain_for("bitcoincash:" + CASH269, ["Bitcoin Cash"]) == ("bch", "")
+      and os269.chain_for(LEG269, []) == ("btc", "") and os269.chain_for(CASH269, []) == ("bch", ""))
+check("wallet-attribution's bitcoin-cash network maps to bch", labels269.WA_NETWORKS["bitcoin-cash"] == "bch")
+OKXBCH269 = "33ngcLW8QQtYuR7HjoU4sgtEbeezNocfP8"     # real OKX row, por_csv_2026110100
+okx269 = "\n".join(["coin,amount", "BCH,1", "",
+    "coin,Type,Network,Snapshot Height,address,amount,message,signature1,signature2,redeem script/ public key,EOA1,EOA2",
+    f"BCH,Non Staking,BCH,1,{OKXBCH269},1,I am an OKX address,SIG,,,,"]) + "\n"
+zip269p = os.path.join(os.environ["CHAINRECON_HOME"], "okx_por_269.zip")
+with zip269.ZipFile(zip269p, "w") as z:
+    z.writestr("okx_por_2026110100_V1.csv", okx269)
+n269, _ = bulk269.import_okx(zip269p)
+hit269 = labels.lookup(ad269.bch_cashaddr(OKXBCH269))
+check("an OKX BCH row is stored on bch and found by its CashAddr",
+      n269 == 1 and hit269 and hit269["name"] == "OKX deposit address", str(hit269))
+bulk269.import_okx(okx_zip)          # back to section 10's set
+known269 = json269.loads((pl269.Path(labels269.__file__).parent / "known.json").read_text(encoding="utf-8"))
+bch269 = {k: v for k, v in known269.items() if v.get("chain") == "bch"}
+check("the shipped list holds Binance's 42 BCH reserve wallets, each a prefixed CashAddr",
+      len(bch269) == 42 and all(v["name"].startswith("Binance reserve wallet") and v.get("entity") == "binance"
+                                for v in bch269.values())
+      and all(k.startswith("bitcoincash:") and ad269.cashaddr_decode(k) for k in bch269), str(len(bch269)))
+one269 = next(iter(bch269))
+check("a Binance BCH wallet is found by its CashAddr, entity Binance; Binance labels 603 → 645",
+      ((labels269.lookup(one269) or {}).get("entity") or {}).get("id") == "binance"
+      and sum("market/por/address" in (v.get("source") or "") for v in known269.values()) == 645)
+
+section("270. THORChain on Bitcoin Cash: a BCH memo is a deposit, Midgard's unprefixed BCH legs become CashAddr (add-bch-chain 2.2)")
+from chainrecon import thorchain as tc270
+import importlib.util as ilu270
+from chainrecon.fetchers import bitcoin as _bt270
+sp270 = ilu270.spec_from_file_location("bitcoin_fresh270", _bt270.__file__)
+bt270 = ilu270.module_from_spec(sp270); sp270.loader.exec_module(bt270)
+check("BCH is a THORChain chain read by memo", tc270.CHAIN_MAP["BCH"] == "bch" and "bch" in tc270.MEMO_CHAINS
+      and "bch" in tc270.UTXO_MEMO_CHAINS)
+ME270 = "bitcoincash:qzrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv"   # a real BCH → ETH swap sender (Midgard, 2026-12-01)
+VAULT270 = "bitcoincash:qpad33d7amdzw58kgv8e963dtmfvunp2py5t0eehzf"
+MEMO270 = "=:e:0x04254a7FC6514DEb86a4f89d8F4431799d498Bb7:21655499/0/0:"
+tx270 = {"txid": "5fdad4f44989e068" + "0" * 48, "block": {"height": 900000}, "time": 1764500000,
+         "inputs": [{"coinbase": False, "address": ME270, "value": 30_000_000}],
+         "outputs": [{"address": VAULT270, "value": 29_990_000, "pkscript": "76a9"},
+                     {"address": None, "value": 0, "pkscript": "6a" + format(len(MEMO270), "02x") + MEMO270.encode().hex()}]}
+bt270.raw_txs = lambda address, max_txs=500, chain="btc": [bt270._from_haskoin(tx270)]
+rows270 = bt270.transfers(ME270, chain="bch")
+check("a BCH payment carrying a THORChain swap memo is marked as a deposit",
+      len(rows270) == 1 and rows270[0]["to"] == VAULT270 and rows270[0].get("thorchain") == tc270.DEPOSIT, str(rows270))
+act270 = {"type": "swap", "status": "success", "date": "1764500000000000000",
+          "in": [{"address": "qzrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv", "txID": "5FDAD4F44989E068",
+                  "coins": [{"asset": "BCH.BCH", "amount": "30000000"}]}],
+          "out": [{"address": "0x04254a7fc6514deb86a4f89d8f4431799d498bb7", "txID": "ABC",
+                   "coins": [{"asset": "ETH.ETH", "amount": "2165549"}]}],
+          "metadata": {"swap": {"memo": MEMO270}}}
+lg270 = tc270.legs(act270)
+check("Midgard's unprefixed BCH address is shown as the prefixed CashAddr on bch",
+      lg270["in"][0]["address"] == ME270 and lg270["in"][0]["chain"] == "bch", str(lg270["in"]))
+back270 = dict(act270, **{"in": act270["out"], "out": act270["in"]})
+check("a payout to Bitcoin Cash can be followed with --chain bch",
+      tc270.follow_command(tc270.legs(back270)["out"][0]) == f"chainrecon trace {ME270} --chain bch")
+
+section("271. Shortened Bitcoin Cash addresses show the payload, not the constant prefix (add-bch-chain 3.1)")
+from chainrecon import render as rd271, poisoning as po271
+A271 = "bitcoincash:qzrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv"
+check("terminal and graph nodes: qzrv45gag6…zlj7pv", rd271.shorten(A271) == "qzrv45gag6…zlj7pv"
+      and rd271.shorten("0x" + "ab" * 20) == "0xabababab…ababab")
+check("poisoning compares the CashAddr body after the q/p type letter",
+      po271._body(A271, "bch") == "zrv45gag6uqzx83mwqdjz0twnewmvhdkvv7zlj7pv"
+      and po271.short(A271, "bch") == "bitcoincash:qzrv45g…zlj7pv")
+html271 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("the web shorteners drop the bitcoincash: prefix too",
+      html271.count("if(a.startsWith('bitcoincash:')) a=a.slice(12);") == 2)
+
+section("272. Concurrent web requests read the local stores through a connection of their own thread: no SQLITE_MISUSE (fix-sqlite-threads 2.1)")
+import pathlib as pathlib272, sqlite3 as sqlite272, threading as threading272, json as json272
+from chainrecon.labels import bulk as bulk272, domains as dom272
+from chainrecon import webapp as web272
+dir272 = pathlib272.Path(tempfile.mkdtemp())
+real272 = (bulk272.DB_PATH, bulk272.HIDDEN_PATH)
+bulk272.DB_PATH, bulk272.HIDDEN_PATH = dir272 / "bulk_labels.sqlite", dir272 / "hidden_labels.json"
+bulk272._reset()
+dom272._reset()
+A272 = [f"0x{0x7200 + i:040x}" for i in range(12)]
+row272 = lambda k, n, actor: {"key": k, "chain": "eth", "name": n, "type": "exchange", "category": "exchange",
+                              "upstream": "", "licence": "MIT", "imported_at": "2026-12-01", "lastmod": "",
+                              "confidence": "high", "strength": 2, "kind": "attribution", "actor": actor}
+meta272 = {"dataset": "graphsense-tagpacks", "title": "gs", "source": "gs", "source_kind": "research",
+           "url": "", "licence": "MIT", "imported_at": "2026-12-01"}
+try:
+    bulk272.replace_dataset(meta272, [row272(a, f"Thread X {i}", "thrx" if i % 2 else "thry") for i, a in enumerate(A272)]
+                            + [row272(f"0x{0x9900 + i:040x}", f"pad {i}", "thrx") for i in range(3000)],
+                            entities=[{"id": "thrx", "name": "Thread X"}, {"id": "thry", "name": "Thread Y"}])
+    dom272.store(dom272.parse(cfg173(["claim-thread.app"], allow=["safe.thread.app"], fuzzy=[])), "2026-12-01")
+    labels._KNOWN.clear()
+    urls272 = [f"/api/graph-facts?chain=eth&addresses={','.join(A272)}", f"/api/label?address={A272[1]}",
+               "/api/entity?q=thrx&limit=5", f"/api/graph-facts?chain=eth&addresses={','.join(A272[:6])}"]
+    one272 = web272.create_app().test_client()
+    base272 = {u: (one272.get(u).status_code, one272.get(u).get_json()) for u in urls272}
+    hosts272 = ["claim-thread.app", "a.claim-thread.app", "safe.thread.app", "clean-thread.example"]
+    dbase272 = {h: dom272.check(h)["verdict"] for h in hosts272}
+    check("a lone request of each kind answers 200 with facts for every address",
+          all(st == 200 for st, _ in base272.values()) and len(base272[urls272[0]][1]["facts"]) == 12
+          and base272[urls272[1]][1]["entity"]["id"] == "thrx", str({u: st for u, (st, _) in base272.items()}))
+    bad272, odd272 = [], []
+
+    def hit272(n):
+        c = web272.create_app().test_client()
+        for r in range(25):
+            u = urls272[(n + r) % len(urls272)]
+            try:
+                resp = c.get(u)
+                got = (resp.status_code, resp.get_json())
+                if got != base272[u]:
+                    odd272.append((u, got[0], str(got[1])[:160]))
+                h = hosts272[(n + r) % len(hosts272)]
+                if dom272.check(h)["verdict"] != dbase272[h]:
+                    odd272.append((h, "verdict", dom272.check(h)["verdict"]))
+            except Exception as e:      # the old shared connection raised InterfaceError here
+                bad272.append(repr(e))
+    th272 = [threading272.Thread(target=hit272, args=(n,)) for n in range(8)]
+    [t.start() for t in th272]
+    [t.join() for t in th272]
+    check("8 threads × 25 requests of /api/graph-facts beside /api/label and /api/entity: no 500, no exception, "
+          "every answer equals the lone request's", not bad272 and not odd272,
+          f"{len(bad272)} errors {sorted(set(bad272))[:3]}; {len(odd272)} differ {odd272[:3]}")
+    check("phishing-domain verdicts from those threads equal the lone ones (blocked, allowed, clean)",
+          dbase272["claim-thread.app"] == dbase272["a.claim-thread.app"] != dbase272["clean-thread.example"]
+          and not odd272, str(dbase272))
+    errs272 = []
+    form272 = bulk272.normalise("Thread X")
+    want272 = (bulk272.entity_count(), bulk272.entity_ids_for(form272), bulk272.datasets())
+
+    def look272():
+        for _ in range(200):
+            try:
+                if (bulk272.entity_count(), bulk272.entity_ids_for(form272), bulk272.datasets()) != want272:
+                    errs272.append("wrong answer")
+            except Exception as e:
+                errs272.append(repr(e))
+    th272 = [threading272.Thread(target=look272) for _ in range(8)]
+    [t.start() for t in th272]
+    [t.join() for t in th272]
+    check("8 threads × 200 labels-store lookups at once: no SQLite error, right answers",
+          not errs272 and want272[0] == 2 and want272[1] == ["thrx"],
+          f"{len(errs272)} {sorted(set(errs272))[:3]} want {want272[:2]}")
+    conns272 = {}
+
+    def mine272(n):
+        conns272[n] = bulk272._db()
+        conns272[n].execute("SELECT 1").fetchone()
+    th272 = [threading272.Thread(target=mine272, args=(n,)) for n in range(4)]
+    [t.start() for t in th272]
+    [t.join() for t in th272]
+    try:
+        conns272[0].execute("SELECT 1")
+        cross272 = "used from another thread"
+    except sqlite272.ProgrammingError:
+        cross272 = "refused"
+    check("each thread reads through a connection of its own, made with the default same-thread check",
+          len({id(c) for c in conns272.values()}) == 4 and bulk272._db() not in conns272.values()
+          and cross272 == "refused", f"{len({id(c) for c in conns272.values()})} {cross272}")
+    seen272 = []
+    go272, wrote272 = threading272.Event(), threading272.Event()
+
+    def later272():
+        seen272.append(bulk272.entity_count())
+        go272.set()
+        wrote272.wait(10)
+        seen272.append(bulk272.entity_count())
+    t272 = threading272.Thread(target=later272)
+    t272.start()
+    go272.wait(10)
+    bulk272.replace_dataset(meta272, [row272(A272[0], "Thread X 0", "thrx")],
+                            entities=[{"id": "thrx", "name": "Thread X"}, {"id": "thry", "name": "Thread Y"},
+                                      {"id": "thrz", "name": "Thread Z"}])
+    wrote272.set()
+    t272.join()
+    check("a thread that read before a write sees the written data on its next lookup", seen272 == [2, 3], str(seen272))
+finally:
+    bulk272.DB_PATH, bulk272.HIDDEN_PATH = real272
+    bulk272._reset()
+    dom272._reset()
+    labels._KNOWN.clear()
+
+section("273. Inputs and outputs without an address carry their script type on every backend (fix-addressless-scripts 1.1)")
+from chainrecon.fetchers import bitcoin as bt273
+PK273 = "41" + "04" + "ae" * 64 + "ac"                       # 65-byte key push, OP_CHECKSIG
+PKC273 = "21" + "02" + "11" * 32 + "ac"                      # compressed key
+MS273 = "51" + "21" + "02" + "22" * 32 + "21" + "03" + "33" * 32 + "52ae"   # 1-of-2 bare multisig
+check("pkscript types: P2PK (both key sizes), multisig, OP_RETURN, nonstandard, P2PKH is not P2PK",
+      [bt273._script_type(x) for x in (PK273, PKC273, MS273, "6a0548656c6c6f", "ac", "zz",
+                                       "76a914" + "00" * 20 + "88ac")]
+      == ["p2pk", "p2pk", "multisig", "op_return", "nonstandard", "nonstandard", "nonstandard"])
+# Esplora's shape of tx ea44e972… (block 92,240): Hal Finney's 10 BTC P2PK output into 15kDh…
+ESP273 = {"txid": "ea44e972", "status": {"block_time": 1290000000},
+          "vin": [{"prevout": {"scriptpubkey_type": "p2pk", "value": 1000000000}}],
+          "vout": [{"scriptpubkey_type": "p2pkh", "scriptpubkey_address": "15kDhRAcpgsugmh6mQsTcCHdvbsuYncEEV",
+                    "value": 1000000000}]}
+ESP2_273 = {"txid": "mixed", "status": {"block_time": 1},
+            "vin": [{"prevout": {"scriptpubkey_type": "p2pkh", "scriptpubkey_address": "1A", "value": 100}}],
+            "vout": [{"scriptpubkey_type": "p2pk", "value": 10}, {"scriptpubkey_type": "multisig", "value": 20},
+                     {"scriptpubkey_type": "op_return", "value": 5}, {"scriptpubkey_type": "op_return", "value": 0},
+                     {"scriptpubkey_type": "unknown", "value": 7},
+                     {"scriptpubkey_type": "p2pkh", "scriptpubkey_address": "1B", "value": 50}]}
+check("Esplora: a P2PK input is script:p2pk with its value",
+      list(bt273._in_pairs(ESP273)) == [("script:p2pk", 10.0)])
+check("Esplora outputs: p2pk, multisig, valued OP_RETURN, unknown → nonstandard; a 0-value memo makes no pair",
+      list(bt273._out_pairs(ESP2_273)) == [("script:p2pk", 1e-07), ("script:multisig", 2e-07),
+                                           ("script:op_return", 5e-08), ("script:nonstandard", 7e-08),
+                                           ("1B", 5e-07)])
+check("scripts=False keeps the address-only view (clusters, pool payout match)",
+      list(bt273._in_pairs(ESP273, scripts=False)) == [] and
+      list(bt273._out_pairs(ESP2_273, scripts=False)) == [("1B", 5e-07)])
+check("a coinbase input is never a script party",
+      list(bt273._in_pairs({"vin": [{"is_coinbase": True, "prevout": None}]})) == [])
+HK273 = {"txid": "ea44e972", "time": 1290000000, "block": {"height": 92240},
+         "inputs": [{"coinbase": False, "address": None, "pkscript": PK273, "value": 1000000000}],
+         "outputs": [{"address": "bitcoincash:qq6qel8luq57dy6lfe89swdzla0jn3a9wycks5zchg", "value": 1000000000,
+                      "pkscript": "76a914340cfcffe029e6935f4e4e5839a2ff5f29c7a57188ac"},
+                     {"address": None, "pkscript": MS273, "value": 3},
+                     {"address": None, "pkscript": "6a0548656c6c6f", "value": 0}]}
+hk273 = bt273._from_haskoin(HK273)
+check("Haskoin: the P2PK input and the multisig output get their type from pkscript; the memo stays op_return",
+      list(bt273._in_pairs(hk273)) == [("script:p2pk", 10.0)]
+      and [o.get("scriptpubkey_type") for o in hk273["vout"]] == [None, "multisig", "op_return"]
+      and list(bt273._out_pairs(hk273))[1:] == [("script:multisig", 3e-08)])
+BC273 = {"hash": "x", "confirmed": "2010-11-01T00:00:00Z",
+         "inputs": [{"addresses": ["12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S"], "script_type": "pay-to-pubkey",
+                     "output_value": 5000000000}, {"addresses": None, "script_type": "pay-to-multi-pubkey-hash",
+                                                    "output_value": 4}],
+         "outputs": [{"addresses": ["1Q2TWHE3GMdB6BZKafqwxXtWAWgFt5Jvm3"], "script_type": "pay-to-pubkey",
+                      "value": 1000000000}, {"addresses": None, "script_type": "nonstandard", "value": 6},
+                     {"addresses": None, "script_type": "null-data", "value": 0, "data_hex": "00"}]}
+bc273 = bt273._from_blockcypher(BC273)
+check("BlockCypher: a P2PK entry keeps the derived address BlockCypher indexes it under; one with no address gets its type",
+      list(bt273._in_pairs(bc273)) == [("12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S", 50.0), ("script:multisig", 4e-08)]
+      and list(bt273._out_pairs(bc273)) == [("1Q2TWHE3GMdB6BZKafqwxXtWAWgFt5Jvm3", 10.0), ("script:nonstandard", 6e-08)]
+      and bc273["vout"][2]["scriptpubkey_type"] == "null-data")
+check("is_script tells the sentinel from an address",
+      bt273.is_script("script:p2pk") and not bt273.is_script("1B") and not bt273.is_script(None))
+
+section("274. Transfers take shares and fees over every input and output; verify reconciles P2PK-funded history (fix-addressless-scripts 1.2)")
+from chainrecon import verify as vf274
+ME274 = "15kDhRAcpgsugmh6mQsTcCHdvbsuYncEEV"
+S274 = 100_000_000
+
+
+def tx274(n, vin, vout):
+    def ent(a, v):
+        return ({"scriptpubkey_address": a, "scriptpubkey_type": "p2pkh", "value": int(round(v * S274))}
+                if not a.startswith("@") else {"scriptpubkey_type": a[1:], "value": int(round(v * S274))})
+    return {"txid": f"{n:064x}", "status": {"confirmed": True, "block_time": 1_290_000_000 + n},
+            "vin": [{"prevout": ent(a, v)} for a, v in vin], "vout": [ent(a, v) for a, v in vout]}
+
+
+H274 = [tx274(1, [("@p2pk", 10)], [(ME274, 10)]),                                   # P2PK only, like ea44e972
+        tx274(2, [("@p2pk", 3), ("1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 1)],
+              [(ME274, 1), ("1ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ", 2.99)]),
+        tx274(3, [(ME274, 5)], [("@p2pk", 4), (ME274, 0.999)]),                      # pays only a key + change
+        tx274(4, [(ME274, 2), ("1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 2)],
+              [("@multisig", 1), ("1BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 2.9)])]
+saved274 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs", "stats")}
+store274 = chains.USE_STORE
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H274
+bitcoin.stats = lambda address, chain="btc": {"received": 11.999, "sent": 7.0, "balance": 4.999, "tx_count": 4}
+try:
+    chains.USE_STORE = False
+    rows274 = bitcoin.transfers(ME274, 100)
+    by274 = {}
+    for r in rows274:
+        by274.setdefault(r["hash"][-1], []).append(
+            (r["from"], r["to"], round(r["value"], 8), r.get("kind"), r.get("script_type"),
+             round(r["fee_share"], 8) if "fee_share" in r else None))
+    check("received from a P2PK input only: one 10 BTC row from script:p2pk, kind script",
+          by274.get("1") == [("script:p2pk", ME274, 10.0, "script", "p2pk", None)], str(by274.get("1")))
+    check("mixed inputs: 0.75 from script:p2pk, 0.25 from the address (shares over all inputs)",
+          sorted(by274.get("2", [])) == sorted([("script:p2pk", ME274, 0.75, "script", "p2pk", None),
+                                                ("1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ME274, 0.25, None, None, None)]),
+          str(by274.get("2")))
+    check("a spend paying only a P2PK key and change still makes a row, with the real fee",
+          by274.get("3") == [(ME274, "script:p2pk", 4.0, "script", "p2pk", 0.001)], str(by274.get("3")))
+    check("half the inputs: half of the multisig and of the address output, half the 0.1 fee",
+          sorted(by274.get("4", [])) == sorted([(ME274, "script:multisig", 0.5, "script", "multisig", 0.05),
+                                                (ME274, "1BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", 1.45, None, None, 0.05)]),
+          str(by274.get("4")))
+    ch274 = bitcoin.change(ME274, 100)
+    check("change: 0.999 back in full to received, the address's whole share to sent",
+          round(ch274["received"], 8) == 0.999 and round(ch274["sent"], 8) == 0.999, str(ch274))
+    v274 = vf274.reconcile(ME274, "btc", None, 100)
+    check("verify: received and sent reconcile with the chain's totals → verified",
+          v274["status"] == "verified" and all(c["ok"] for c in v274["checks"]),
+          f"{v274['status']} {[(c['name'], round(c['computed'], 8), c['chain']) for c in v274['checks']]}")
+finally:
+    chains.USE_STORE = store274
+    for n, f in saved274.items():
+        setattr(bitcoin, n, f)
+
+section("275. Script rows are not payments: profile line, no counterparty, node or funder; funder stops at a P2PK origin (fix-addressless-scripts 2.1)")
+from chainrecon import render as rd275, steptrace as st275, funder as fu275, trace as tr275, heuristics as he275
+import io as io275
+from rich.console import Console as Console275
+saved275 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs", "stats")}
+store275 = chains.USE_STORE
+bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H274 if address == ME274 else []
+
+
+def txt275(r):
+    c = Console275(file=io275.StringIO(), width=200)
+    c.print(r)
+    return c.file.getvalue()
+
+
+try:
+    chains.USE_STORE = False
+    chains._READS.clear() if hasattr(chains, "_READS") else None
+    rows275 = bitcoin.transfers(ME274, 100)
+    check("script is a non-payment kind", not he275.is_payment({"kind": "script"}) and not chains.heuristics_ok({"kind": "script"}))
+    prof275 = txt275(rd275.profile_rows_table(ME274, "btc", 4.999, rows275, symbol="BTC"))
+    check("profile: 'Without an address' lists From P2PK, Paid to P2PK and bare multisig with totals",
+          "Without an address" in prof275 and "From P2PK outputs: 2, total 10.75000000 BTC" in prof275
+          and "Paid to P2PK outputs: 1, total 4.00000000 BTC" in prof275
+          and "Paid to bare multisig outputs: 1, total 0.50000000 BTC" in prof275, prof275)
+    cp275 = txt275(rd275.counterparties_rows_table(ME274, "btc", rows275))
+    check("counterparties: no script: party", "script:" not in cp275 and "1AAAA" in cp275, cp275)
+    out275 = chains.flows(ME274, "btc", 50, "out")
+    in275 = chains.flows(ME274, "btc", 50, "in")
+    check("flows: only addresses", all(not a.startswith("script:") for a, _, _ in out275 + in275)
+          and [a for a, _, _ in in275] == ["1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"], f"{out275} {in275}")
+    k275 = [r for r in st275.annotate(rows275, ME274, "btc") if r.get("kind") == "script"]
+    check("side panel rows: no counterparty, named From/Paid to <type> outputs",
+          len(k275) == 4 and all(r["counterparty"] == "" for r in k275)
+          and sorted({r["script_output"] for r in k275}) == ["From P2PK outputs", "Paid to P2PK outputs",
+                                                            "Paid to bare multisig outputs"],
+          str([(r.get("counterparty"), r.get("script_output")) for r in k275]))
+    tr275.prices.native_price, np275 = (lambda chain: None), tr275.prices.native_price
+    try:
+        ids275 = [str(n.get("id")) for d in ("out", "in")
+                  for n in tr275.build_graph(ME274, "btc", 1, 10, direction=d)["nodes"]]
+    finally:
+        tr275.prices.native_price = np275
+    check("trace graph out and in: the address funder and payee are nodes, no script: node",
+          not any(n.startswith("script:") for n in ids275) and "1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" in ids275
+          and "1BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" in ids275, str(ids275))
+    ff275 = fu275.first_funder(ME274, "btc", mined=True)
+    check("funder (mined): the earliest incoming row came from a P2PK output",
+          ff275 and ff275["funder"] == "" and ff275["script"] == "p2pk" and round(ff275["value"], 8) == 10.0, str(ff275))
+    check("funder (plain): skips the script row and names the address funder",
+          (fu275.first_funder(ME274, "btc") or {}).get("funder") == "1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    hops275 = fu275.funding_chain(ME274, "btc", 3)
+    tree275 = txt275(rd275.funding_tree(ME274, hops275, "BTC"))
+    check("funding chain stops at the P2PK origin and says why",
+          len(hops275) == 1 and hops275[0]["script"] == "p2pk" and hops275[0]["terminal"]
+          and "funded from an output without an address (P2PK)" in tree275 and "this script has none" in tree275,
+          tree275)
+    html275 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+    check("web: script rows and a script origin have their own wording",
+          "x.kind==='script'" in html275 and "SCRIPT_NAME[x.script]" in html275)
+finally:
+    chains.USE_STORE = store275
+    for n, f in saved275.items():
+        setattr(bitcoin, n, f)
+
+section("276. Store v21 re-reads UTXO histories; script rows keep kind and type offline and in /api/transfers (fix-addressless-scripts 2.2)")
+import tempfile as tempfile276, sqlite3 as sqlite276
+from pathlib import Path as Path276
+from chainrecon import store as store276, webapp as webapp276
+real276 = store276.DB_PATH
+dir276 = Path276(tempfile276.mkdtemp())
+saved276 = {n: getattr(bitcoin, n) for n in ("transfers", "change", "raw_txs", "stats")}
+store276u, off276 = chains.USE_STORE, chains.OFFLINE
+try:
+    store276.DB_PATH = dir276 / "v20.sqlite"
+    store276._conn().close()
+    c276 = sqlite276.connect(store276.DB_PATH)
+    c276.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) VALUES (?,?,?,?,?,?,?,?)",
+                     [(f"k{c}", c, "h", "a", "b", 1.0, "X", 5) for c in ("btc", "ltc", "bch", "doge", "eth", "tron")])
+    c276.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES (?,?,?,?,?,?)",
+                     [(c, "a", "", 1_800_000_000, 1, 1) for c in ("btc", "ltc", "bch", "doge", "eth")])
+    c276.execute("PRAGMA user_version=20")
+    c276.commit(); c276.close()
+    store276._conn().close()
+    c276 = sqlite276.connect(store276.DB_PATH)
+    left276 = sorted(r[0] for r in c276.execute("SELECT chain FROM transfers"))
+    fet276 = sorted(r[0] for r in c276.execute("SELECT chain FROM fetched"))
+    ver276 = c276.execute("PRAGMA user_version").fetchone()[0]
+    c276.close()
+    check("v20 → v21: btc, ltc, bch, doge rows and fetch records dropped, others kept",
+          "eth" in left276 and not set(left276) & {"btc", "ltc", "bch", "doge"} and fet276 == ["eth"] and ver276 >= 21, str((left276, fet276, ver276)))
+    store276.DB_PATH = dir276 / "new.sqlite"
+    bitcoin.transfers, bitcoin.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    bitcoin.raw_txs = lambda address, max_txs=500, chain="btc": H274 if address == ME274 else []
+    rows276 = bitcoin.transfers(ME274, 100)
+    store276.save("btc", ME274, rows276)
+    back276 = store276.load("btc", ME274)
+    sc276 = sorted((r["from"], r["to"], r.get("kind"), r.get("script_type")) for r in back276 if r.get("kind"))
+    check("stored script rows come back with kind script and their type",
+          sc276 == sorted([("script:p2pk", ME274, "script", "p2pk"), ("script:p2pk", ME274, "script", "p2pk"),
+                           (ME274, "script:p2pk", "script", "p2pk"), (ME274, "script:multisig", "script", "multisig")])
+          and len(back276) == len(rows276), str(sc276))
+    chains.USE_STORE, chains.OFFLINE = True, True
+    if hasattr(chains, "_READS"):
+        chains._READS.clear()
+    bitcoin.raw_txs = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network read offline"))
+    j276 = webapp276.create_app().test_client().get(f"/api/transfers?address={ME274}&chain=btc&per_page=50").get_json()
+    items276 = j276.get("rows") or j276.get("items") or []
+    sc276b = sorted((x.get("kind"), x.get("script_type"), x.get("counterparty"), x.get("script_output"))
+                    for x in items276 if x.get("kind") == "script")
+    check("/api/transfers offline: script rows with kind, script_type, no counterparty, their wording",
+          sc276b == sorted([("script", "p2pk", "", "From P2PK outputs"), ("script", "p2pk", "", "From P2PK outputs"),
+                            ("script", "p2pk", "", "Paid to P2PK outputs"),
+                            ("script", "multisig", "", "Paid to bare multisig outputs")]),
+          f"{list(j276)[:6]} {sc276b}")
+finally:
+    store276.DB_PATH = real276
+    chains.USE_STORE, chains.OFFLINE = store276u, off276
+    for n, f in saved276.items():
+        setattr(bitcoin, n, f)
+
+
+section("277. Fan-out, fan-in and gather-scatter over payment rows (add-flow-patterns 1.1)")
+from chainrecon import patterns as pat277, heuristics as heur277
+H277 = 3600
+T277 = 1_700_000_000
+
+
+def r277(frm, to, v, dt, sym="ETH", h=None, **kw):
+    return dict({"from": frm, "to": to, "value": v, "symbol": sym, "timestamp": T277 + dt,
+                 "hash": h or f"{frm}-{to}-{dt}-{v}"}, **kw)
+
+
+fo5 = [r277("c", f"m{i}", 1.0, i * H277) for i in range(5)]
+d277 = pat277.detect(fo5)
+p277 = d277["patterns"]
+check("fan-out: 5 recipients within 5 h → one fan-out, degree 5, heuristic",
+      len(p277) == 1 and p277[0]["method"] == "fan-out" and p277[0]["centre"] == "c" and p277[0]["degree"] == 5
+      and heur277.is_heuristic(p277[0]) and p277[0]["tx_count"] == 5 and p277[0]["value"] == 5.0, str(p277))
+check("fan-out: equal amounts → confidence medium; rule printed",
+      p277[0]["confidence"] == "medium" and "24 h" in p277[0]["rule"]
+      and "layering" in pat277.describe(p277[0]), str(p277[0]))
+check("fan-out: 4 recipients → nothing", pat277.detect(fo5[:4])["patterns"] == [])
+spread277 = [r277("c", f"m{i}", 1.0, i * 7 * H277) for i in range(6)]
+check("fan-out: 6 recipients spread so no 24 h holds 5 → nothing", pat277.detect(spread277)["patterns"] == [])
+edge277 = [r277("c", f"m{i}", 1.0, i * 6 * H277) for i in range(5)]
+check("fan-out: 5th payment exactly 24 h after the 1st counts",
+      [p["degree"] for p in pat277.detect(edge277)["patterns"]] == [5])
+uneven277 = [r277("c", f"m{i}", v, i) for i, v in enumerate((0.01, 5, 0.3, 40, 2))]
+check("fan-out: very different amounts, under 10 recipients → confidence low",
+      pat277.detect(uneven277)["patterns"][0]["confidence"] == "low")
+wide277 = [r277("c", f"m{i}", v, i) for i, v in enumerate((0.01, 5, 0.3, 40, 2, 7, 1, 9, 3, 11))]
+check("fan-out: 10 recipients → medium whatever the amounts",
+      pat277.detect(wide277)["patterns"][0]["confidence"] == "medium")
+dup277 = [r277("c", "m0", 1.0, i) for i in range(8)] + [r277("c", f"m{i}", 1.0, 10 + i) for i in range(1, 4)]
+check("fan-out: repeated payments to one address count once (4 distinct → nothing)",
+      pat277.detect(dup277)["patterns"] == [])
+fi277 = [r277(f"s{i}", "c", 2.0, i * H277) for i in range(6)]
+pi277 = pat277.detect(fi277)["patterns"]
+check("fan-in: 6 senders within a day → one fan-in, degree 6",
+      [(p["method"], p["centre"], p["degree"]) for p in pi277] == [("fan-in", "c", 6)], str(pi277))
+gs277 = fi277 + [r277("c", f"m{i}", 2.0, 8 * H277 + i * H277) for i in range(6)]
+pg277 = pat277.detect(gs277)["patterns"]
+check("gather-scatter: fan-in then fan-out within 24 h → one gather-scatter instead of two fans",
+      [p["method"] for p in pg277] == ["gather-scatter"] and pg277[0]["senders"] == [f"s{i}" for i in range(6)]
+      and len(pg277[0]["recipients"]) == 6 and pg277[0]["degree"] == 12 and pg277[0]["value_out"] == 12.0,
+      str(pg277))
+late277 = fi277 + [r277("c", f"m{i}", 2.0, 60 * H277 + i) for i in range(6)]
+check("fan-out two days after the fan-in → separate fan-in and fan-out",
+      sorted(p["method"] for p in pat277.detect(late277)["patterns"]) == ["fan-in", "fan-out"])
+small277 = fi277 + [r277("c", f"m{i}", 0.1, 8 * H277 + i) for i in range(6)]
+check("fan-out under half the fan-in's value → separate fans, no gather-scatter",
+      sorted(p["method"] for p in pat277.detect(small277)["patterns"]) == ["fan-in", "fan-out"])
+mixed277 = [r277("c", f"m{i}", 1.0, i, sym="ETH" if i < 3 else "USDT") for i in range(6)]
+check("symbols never mixed: 3 ETH + 3 USDT recipients → nothing", pat277.detect(mixed277)["patterns"] == [])
+noisy277 = ([r277("c", f"m{i}", 1.0, i, kind="coinjoin") for i in range(3)]
+            + [r277("c", f"n{i}", 1.0, 10 + i, noise="dust") for i in range(3)]
+            + [r277("c", f"k{i}", 1.0, 20 + i) for i in range(2)])
+check("coinjoin rows and noise rows do not count", pat277.detect(noisy277)["patterns"] == [])
+notime277 = fo5[:4] + [dict(r277("c", "m9", 1.0, 0), timestamp=None)]
+dn277 = pat277.detect(notime277)
+check("rows without a time are dropped and counted", dn277["patterns"] == [] and dn277["no_time"] == 1, str(dn277))
+ds277 = pat277.detect(fo5 + [r277("hot", f"u{i}", 1.0, i) for i in range(50)], is_service=lambda a: a == "hot")
+check("a service centre is skipped and counted; others still found",
+      [p["centre"] for p in ds277["patterns"]] == ["c"] and ds277["skipped_services"] == 1, str(ds277))
+check("centres limit fan centres", pat277.detect(fo5 + fi277, centres={"x"})["patterns"] == [])
+check("every pattern method has a description", all(m in heur277.METHODS for m in pat277.RULES))
+
+section("278. Scatter-gather and cycle among a graph's transfers; bounded search (add-flow-patterns 1.2)")
+sg278 = [r277("v", f"m{i}", 3.0, i * H277) for i in range(3)] + [r277(f"m{i}", "u", 2.9, 2 * H277 + i * H277) for i in range(3)]
+p278 = pat277.detect(sg278, graph=True)["patterns"]
+sgs278 = [p for p in p278 if p["method"] == "scatter-gather"]
+check("scatter-gather: v → 3 intermediaries → u within a day, exclusive → high",
+      len(sgs278) == 1 and sgs278[0]["centre"] == "v" and sgs278[0]["gatherer"] == "u"
+      and sgs278[0]["intermediaries"] == ["m0", "m1", "m2"] and sgs278[0]["confidence"] == "high"
+      and sgs278[0]["value"] == 9.0 and sgs278[0]["tx_count"] == 6, str(p278))
+check("scatter-gather is graph-only", not [p for p in pat277.detect(sg278)["patterns"] if p["method"] == "scatter-gather"])
+busy278 = sg278 + [r277("m0", "elsewhere", 1.0, 30 * H277)]
+check("scatter-gather: an intermediary with other payments → medium",
+      [p["confidence"] for p in pat277.detect(busy278, graph=True)["patterns"] if p["method"] == "scatter-gather"] == ["medium"])
+slow278 = [r277("v", f"m{i}", 3.0, i) for i in range(3)] + [r277(f"m{i}", "u", 2.9, 2 * 24 * H277 + i) for i in range(3)]
+check("scatter-gather: intermediaries pay u two days later → nothing",
+      not [p for p in pat277.detect(slow278, graph=True)["patterns"] if p["method"] == "scatter-gather"])
+two278 = sg278[:2] + sg278[3:5]
+check("scatter-gather: 2 intermediaries → nothing",
+      not [p for p in pat277.detect(two278, graph=True)["patterns"] if p["method"] == "scatter-gather"])
+dsg278 = pat277.detect(sg278, graph=True, is_service=lambda a: a == "u")
+check("scatter-gather into a service → nothing, counted",
+      not [p for p in dsg278["patterns"] if p["method"] == "scatter-gather"] and dsg278["skipped_services"] >= 1, str(dsg278))
+cy278 = [r277("A", "B", 1.0, 0), r277("B", "C", 0.9, H277), r277("C", "A", 0.8, 2 * H277)]
+pc278 = pat277.detect(cy278, graph=True)["patterns"]
+check("cycle: A → B → C → A in time order → one cycle, medium, starts at A",
+      [(p["method"], p["members"], p["confidence"], p["returned"]) for p in pc278]
+      == [("cycle", ["A", "B", "C"], "medium", 0.8)], str(pc278))
+wrong278 = [r277("A", "B", 1.0, 2 * H277), r277("B", "C", 0.9, H277), r277("C", "A", 0.8, 0)]
+check("cycle: the same payments out of time order → nothing",
+      not [p for p in pat277.detect(wrong278, graph=True)["patterns"] if p["method"] == "cycle"])
+week278 = [r277("A", "B", 1.0, 0), r277("B", "C", 0.9, H277), r277("C", "A", 0.8, 8 * 24 * H277)]
+check("cycle: loop longer than 7 days → nothing",
+      not [p for p in pat277.detect(week278, graph=True)["patterns"] if p["method"] == "cycle"])
+pair278 = [r277("A", "B", 5.0, 0), r277("B", "A", 4.0, H277)]
+check("cycle: two-address loop → confidence low",
+      [p["confidence"] for p in pat277.detect(pair278, graph=True)["patterns"]] == ["low"])
+dust278 = [r277("A", "B", 5.0, 0), r277("B", "A", 0.01, H277)]
+check("cycle: two-address loop with a dust return → dropped", pat277.detect(dust278, graph=True)["patterns"] == [])
+ex278 = [r277("A", "X", 1.0, 0), r277("X", "A", 1.0, H277)]
+dex278 = pat277.detect(ex278, graph=True, is_service=lambda a: a == "X")
+check("cycle through an exchange → dropped and counted",
+      dex278["patterns"] == [] and dex278["skipped_services"] == 1, str(dex278))
+long278 = [r277(f"n{i}", f"n{(i + 1) % 7}", 1.0, i * H277) for i in range(7)]
+check("cycle of 7 addresses (over the cap of 6) → nothing",
+      pat277.detect(long278, graph=True)["patterns"] == [])
+again278 = cy278 + [r277("A", "B", 1.0, 10 * H277), r277("B", "C", 1.0, 11 * H277), r277("C", "A", 1.0, 12 * H277)]
+pa278 = [p for p in pat277.detect(again278, graph=True)["patterns"] if p["method"] == "cycle"]
+check("cycle: one result per member set, the earliest loop",
+      len(pa278) == 1 and pa278[0]["first"] == T277, str(pa278))
+real_max278 = pat277.MAX_STEPS
+try:
+    pat277.MAX_STEPS = 5
+    dense278 = [r277(f"q{i}", f"q{j}", 1.0, i * 10 + j) for i in range(6) for j in range(6) if i != j]
+    check("search over its step limit → cut", pat277.detect(dense278, graph=True)["cut"] is True)
+finally:
+    pat277.MAX_STEPS = real_max278
+check("ordinary small graph → not cut", pat277.detect(cy278, graph=True)["cut"] is False)
+
+section("279. Profile, investigate and /api/profile show the address's own fans (add-flow-patterns 2.1)")
+from typer.testing import CliRunner as Runner279
+import chainrecon.cli as cli279
+import chainrecon.webapp as wa279
+from chainrecon import investigate as inv279
+ME279 = "0x" + "a7" * 20
+ROWS279 = [{"from": ME279, "to": "0x" + f"{i + 1:02x}" * 20, "value": 1.5, "symbol": "ETH",
+            "timestamp": 1_795_000_000 + i * 600, "hash": "0x" + f"{i + 1:02x}" * 32} for i in range(7)]
+CALLS279 = []
+
+
+def run279(args):
+    import io as io279
+    from rich.console import Console as Console279
+    real = cli279.console
+    cli279.console = Console279(record=True, width=400, file=io279.StringIO())
+    try:
+        res = Runner279().invoke(cli279.app, args)
+        return " ".join((cli279.console.export_text() + res.output).split()) or repr(res.exception)
+    finally:
+        cli279.console = real
+
+
+def hist279(addr, chain="eth", limit=1000, asset=None, **kw):
+    CALLS279.append(addr)
+    return [] if asset else [dict(r) for r in ROWS279 if addr.lower() in (r["from"], r["to"])]
+
+
+saved279 = (chains.transfers, chains.balance, prices.native_price, chains.OFFLINE)
+try:
+    chains.transfers, chains.balance = hist279, (lambda a, c="eth": 0.25)
+    prices.native_price = lambda c="eth": None
+    out279 = run279(["profile", ME279, "--chain", "eth"])
+    check("profile: 'Flow patterns' block with a fan-out line and its heuristic tag",
+          "Flow patterns (heuristic" in out279 and "fan-out: 7 recipients in 1 h, 10.5 ETH" in out279
+          and "confidence medium [heuristic: fan-out]" in out279, out279[-600:])
+    check("profile reads no more history for patterns (one read for the profile, one for deposits)",
+          CALLS279.count(ME279) == 2, str(CALLS279))
+    j279 = wa279.create_app().test_client().get(f"/api/profile?address={ME279}&chain=eth").get_json()
+    items279 = (j279.get("patterns") or {}).get("items") or []
+    check("/api/profile: patterns.items with method, degree, line, description, kind heuristic",
+          [(x["method"], x["degree"], x["kind"]) for x in items279] == [("fan-out", 7, "heuristic")]
+          and "fan-out" in items279[0]["line"] and "layering" in items279[0]["description"], str(j279.get("patterns")))
+    check("/api/profile: risk and label unchanged by the pattern", j279["risk"] == labels.risk_score(ME279)
+          and j279["label"] is None)
+    r279 = inv279.analyse(ME279, "eth", None, 1, 3)
+    check("investigate result carries the fan-out", [p["method"] for p in r279["patterns"]["patterns"]] == ["fan-out"],
+          str(r279.get("patterns"))[:300])
+    chains.OFFLINE = True
+    off279 = run279(["profile", ME279, "--chain", "eth"])
+    check("--offline style run gives the same pattern line", "fan-out: 7 recipients in 1 h" in off279)
+    hot279 = labels.type_of
+    labels.type_of = lambda a, *x, **k: "exchange" if a.lower() == ME279 else hot279(a, *x, **k)
+    try:
+        ex279 = run279(["profile", ME279, "--chain", "eth"])
+    finally:
+        labels.type_of = hot279
+    check("profile of a service: no pattern, says it was not checked",
+          "fan-out:" not in ex279 and "1 service address not checked" in ex279, ex279[-400:])
+finally:
+    chains.transfers, chains.balance, prices.native_price, chains.OFFLINE = saved279
+
+section("280. Trace and /api/trace show fans of expanded addresses and cycles among drawn ones (add-flow-patterns 2.2)")
+from chainrecon import trace as tr280, patterns as pat280
+R280, A280, B280 = "0x" + "b1" * 20, "0x" + "b2" * 20, "0x" + "b3" * 20
+T280 = 1_795_100_000
+ROWS280 = ([{"from": R280, "to": "0x" + f"{0xc0 + i:02x}" * 20, "value": 2.0, "symbol": "ETH",
+             "timestamp": T280 + i * 300, "hash": "0x" + f"{0xc0 + i:02x}" * 32} for i in range(6)]
+           + [{"from": R280, "to": A280, "value": 50.0, "symbol": "ETH", "timestamp": T280 + 4000, "hash": "0x" + "e1" * 32},
+              {"from": A280, "to": B280, "value": 49.0, "symbol": "ETH", "timestamp": T280 + 5000, "hash": "0x" + "e2" * 32},
+              {"from": B280, "to": R280, "value": 48.0, "symbol": "ETH", "timestamp": T280 + 6000, "hash": "0x" + "e3" * 32}])
+READS280 = []
+
+
+def hist280(addr, chain="eth", limit=1000, asset=None, **kw):
+    READS280.append(addr.lower())
+    return [] if asset else [dict(r) for r in ROWS280 if addr.lower() in (r["from"], r["to"])]
+
+
+saved280 = (chains.transfers, prices.native_price, pat280.of_graph)
+try:
+    chains.transfers, prices.native_price = hist280, (lambda c="eth": None)
+    tree280, f280 = tr280.build(R280, "eth", 3, 10)
+    from rich.console import Console as Console280
+    import io as io280
+    con280 = Console280(record=True, width=400, file=io280.StringIO())
+    con280.print(tree280)
+    t280 = " ".join(con280.export_text().split())
+    check("tree: Flow patterns block with the root's fan-out and the cycle among drawn addresses",
+          "Flow patterns (heuristic" in t280 and "fan-out: 7 recipients" in t280
+          and "cycle: 0xb1b1b1b1…b1b1b1 → 0xb2b2b2b2…b2b2b2 → 0xb3b3b3b3…b3b3b3 → 0xb1b1b1b1…b1b1b1" in t280, t280[-900:])
+    pf280 = [f for f in f280 if f.get("type") == "pattern"]
+    check("findings: one per pattern, heuristic, risk 0",
+          sorted(f["method"] for f in pf280) == ["cycle", "fan-out"] and all(f["risk"] == 0 and f["kind"] == "heuristic" for f in pf280),
+          str(pf280)[:400])
+    n_reads280 = len(READS280)
+    READS280.clear()
+    g280 = tr280.build_graph(R280, "eth", 3, 10)
+    reads_on280 = len(READS280)
+    gp280 = [x["method"] for x in g280["patterns"]["items"]]
+    nodes280 = {n["id"]: n for n in g280["nodes"]}
+    check("graph JSON: patterns list and node methods",
+          sorted(gp280) == ["cycle", "fan-out"] and nodes280[R280]["patterns"] == ["fan-out", "cycle"]
+          and nodes280[B280]["patterns"] == ["cycle"], f"{g280['patterns']} {nodes280.get(R280)}")
+    pat280.of_graph = lambda *a, **k: {"patterns": [], "skipped_services": 0, "services": [], "no_time": 0, "cut": False}
+    READS280.clear()
+    g280off = tr280.build_graph(R280, "eth", 3, 10)
+    strip280 = lambda g: (sorted((n["id"], n["type"], n["level"], n["terminal"]) for n in g["nodes"]),
+                          sorted((e["from"], e["to"], e["value"], e["tx"]) for e in g["edges"]))
+    check("drawing unchanged: the same nodes and edges with detection off; no extra read",
+          strip280(g280) == strip280(g280off) and len(READS280) == reads_on280, f"{len(READS280)} {reads_on280}")
+    pat280.of_graph = saved280[2]
+    gin280 = tr280.build_graph(B280, "eth", 3, 10, direction="in")
+    check("backward trace: the cycle among drawn addresses is found too",
+          "cycle" in [x["method"] for x in gin280["patterns"]["items"]], str(gin280["patterns"])[:300])
+    j280 = wa279.create_app().test_client().get(f"/api/trace?address={R280}&chain=eth&depth=3&branching=10").get_json()
+    check("/api/trace carries patterns.items with lines",
+          sorted(x["method"] for x in j280["patterns"]["items"]) == ["cycle", "fan-out"]
+          and all("[heuristic:" in x["line"] for x in j280["patterns"]["items"]), str(j280.get("patterns"))[:300])
+    check("pattern findings never change labels or risk", labels.risk_score(R280) == 0 and labels.lookup(R280) is None)
+finally:
+    chains.transfers, prices.native_price, pat280.of_graph = saved280
+
+section("281. case patterns, case export and report case files list flow patterns; no label or risk (add-flow-patterns 2.3)")
+import json as json281, tempfile as tempfile281
+from pathlib import Path as Path281
+from chainrecon import case as case281, casefile as cf281, report as rep281
+S281, A281, B281 = "0x" + "d1" * 20, "0x" + "d2" * 20, "0x" + "d3" * 20
+
+
+def row281(i, frm, to, value, t):
+    return {"key": f"0x{i:064x}:{frm}:{to}::0", "hash": f"0x{i:064x}", "from": frm, "to": to, "value": value,
+            "symbol": "ETH", "timestamp": t, "counterparty": to, "cp_type": "unknown", "cp_label": None}
+
+
+F281 = {"chainrecon_steps": 2, "chain": "eth", "asset": "native", "seed": S281, "fanout": 20,
+        "saved": "2026-12-02T10:00:00Z", "notes": {},
+        "steps": [{"address": S281, "keys": [f"0x{1:064x}:{S281}:{A281}::0"], "edges": [row281(1, S281, A281, 10.0, 1_795_200_000)]},
+                  {"address": A281, "keys": [f"0x{2:064x}:{A281}:{B281}::0"], "edges": [row281(2, A281, B281, 9.0, 1_795_203_600)]},
+                  {"address": B281, "keys": [f"0x{3:064x}:{B281}:{S281}::0"], "edges": [row281(3, B281, S281, 8.0, 1_795_207_200)]}]}
+tmp281 = Path281(tempfile281.mkdtemp(prefix="cr281-"))
+saved281 = (case281.CASES_DIR, chains.transfers, chains.balance, prices.native_price)
+try:
+    case281.CASES_DIR = tmp281 / "cases"
+    case281.new("loop281")
+    (tmp281 / "g.json").write_text(json281.dumps(F281), encoding="utf-8")
+    case281.add_graph("loop281", str(tmp281 / "g.json"))
+    chains.transfers = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network read in case patterns"))
+    o281 = run279(["case", "patterns", "loop281"])
+    check("case patterns: the cycle of the stored graph, as a lead, nothing fetched",
+          "Graph 1" in o281 and "cycle: 0xd1d1d1d1…d1d1d1 → 0xd2d2d2d2…d2d2d2 → 0xd3d3d3d3…d3d3d3 → 0xd1d1d1d1…d1d1d1" in o281
+          and "[heuristic: cycle]" in o281 and "Nothing was fetched" in o281, o281[-500:])
+    w281 = cf281.write("loop281", tmp281 / "out")
+    paths281 = {Path281(p).suffix: Path281(p) for p in w281["paths"]}
+    js281 = json281.loads(paths281[".json"].read_text(encoding="utf-8"))
+    html281 = paths281[".html"].read_text(encoding="utf-8")
+    check("case export JSON: graph patterns with the cycle and the rule text",
+          [x["method"] for x in js281["graphs"][0]["patterns"]["items"]] == ["cycle"]
+          and "7 days" in js281["graphs"][0]["patterns"]["rules"]["cycle"], str(js281["graphs"][0].get("patterns"))[:300])
+    check("case export HTML: a Flow patterns part with the heuristic tag and the cycle line",
+          "<h3>Flow patterns</h3>" in html281 and "heuristic: cycle" in html281 and "cycle: 0xd1d1d1d1" in html281)
+    esc281 = "".join(cf281._patterns_html({"items": [{"method": "cycle", "line": "<b>x</b>"}], "notes": [],
+                                            "rules": {"cycle": "r"}}))
+    check("case export HTML escapes pattern lines", "<b>x</b>" not in esc281 and "&lt;b&gt;x&lt;/b&gt;" in esc281)
+    chains.transfers, chains.balance = hist280, (lambda a, c="eth": 0.0)
+    prices.native_price = lambda c="eth": None
+    d281, raw281, dig281 = rep281.build(R280, "eth", 3, 10)
+    pk281 = [f for f in d281["key_findings"] if f.get("type") == "pattern"]
+    md281 = rep281._render_md(d281, "x.json")
+    h281 = rep281.render_html(d281, raw281, dig281, "x.json")
+    check("report: pattern findings kept beside others, with method and risk 0",
+          sorted(f["method"] for f in pk281) == ["cycle", "fan-out"] and all(f["risk"] == 0 for f in pk281), str(pk281)[:300])
+    check("report Markdown: Flow patterns part with the rule and the cycle line",
+          "**Flow patterns.**" in md281 and "Rule: payments in time order return" in md281 and "cycle:" in md281)
+    check("report HTML: Flow patterns section with description and rule",
+          "<h2>Flow patterns</h2>" in h281 and "Rule: at least 5 distinct recipients within 24 h" in h281
+          and "heuristic: fan-out" in h281)
+    real_of281 = pat280.of_graph
+    pat280.of_graph = lambda *a, **k: {"patterns": [], "skipped_services": 0, "services": [], "no_time": 0, "cut": False}
+    try:
+        d281b, _r, _d = rep281.build(R280, "eth", 3, 10)
+    finally:
+        pat280.of_graph = real_of281
+    check("report risk score and labels equal a run without patterns",
+          d281["summary"]["risk_score"] == d281b["summary"]["risk_score"] and labels.lookup(R280) is None
+          and [f for f in d281["key_findings"] if f.get("type") != "pattern"] == d281b["key_findings"],
+          f"{d281['summary']['risk_score']} {d281b['summary']['risk_score']}")
+finally:
+    case281.CASES_DIR, chains.transfers, chains.balance, prices.native_price = saved281
+
+section("282. Exports carry a patterns node attribute; the page shows patterns as leads (add-flow-patterns 2.4)")
+from chainrecon import export as ex282
+import csv as csv282, io as io282
+saved282 = (chains.transfers, prices.native_price)
+try:
+    chains.transfers, prices.native_price = hist280, (lambda c="eth": None)
+    g282 = tr280.build_graph(R280, "eth", 3, 10)
+    gml282 = ex282.render(g282, "eth", "graphml")
+    check("GraphML: patterns key declared, root node has 'fan-out, cycle'",
+          'attr.name="patterns"' in gml282 and '<data key="n_patterns">fan-out, cycle</data>' in gml282, gml282[:400])
+    gexf282 = ex282.render(g282, "eth", "gexf")
+    check("GEXF: patterns attribute with the methods", 'title="patterns"' in gexf282 and 'value="fan-out, cycle"' in gexf282)
+    rows282 = list(csv282.reader(io282.StringIO(ex282.render(g282, "eth", "csv"))))
+    head282 = rows282[0]
+    check("CSV: from_patterns / to_patterns appended after the old columns",
+          head282[-2:] == ["from_patterns", "to_patterns"] and head282[:22] == ex282.CSV_HEAD[:22], str(head282))
+    fr282 = [r for r in rows282[1:] if r[0] == R280 and r[3] == A280]
+    check("CSV: the cycle edge's ends carry their methods (a fan-out recipient is a member of it)",
+          fr282 and fr282[0][-2] == "fan-out, cycle" and fr282[0][-1] == "fan-out, cycle", str(fr282))
+    evil282 = dict(g282, nodes=[dict(n, patterns=["=cmd()"]) if n["id"] == A280 else n for n in g282["nodes"]])
+    crow282 = [r for r in csv282.reader(io282.StringIO(ex282.render(evil282, "eth", "csv"))) if r and r[3] == A280]
+    check("CSV neutralises a pattern cell that would start a formula", crow282 and crow282[0][-1] == "'=cmd()", str(crow282))
+finally:
+    chains.transfers, prices.native_price = saved282
+saved282b = case281.CASES_DIR
+try:
+    case281.CASES_DIR = tmp281 / "cases"
+    p282 = cf281.write_graph("loop281", 1, "graphml", tmp281 / "out")
+    sg282 = Path281(p282).read_text(encoding="utf-8")
+    check("step graph GraphML: the cycle's members carry 'cycle'", sg282.count('<data key="n_patterns">cycle</data>') == 3, sg282[:300])
+finally:
+    case281.CASES_DIR = saved282b
+html282 = (pl268.Path(wa268.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("web: pattern banner and tooltip lines, escaped; cleared on a new investigation and on Open",
+      'id="patBanner"' in html282 and "esc(p.line)" in html282 and "patternsOf(n.id)" in html282
+      and "PATTERNS=[]; renderPatterns();\n  if(mode()==='step')" in html282 and "journal=J; PATTERNS=[]; renderPatterns();" in html282)
+check("web: saved file leaves patterns out", "patterns:undefined" in html282)
+
+section("283. Bipartite blocks among a graph's transfers (add-bipartite-stack-patterns 1.1)")
+
+
+def bp283(rows, **kw):
+    return [p for p in pat277.detect(rows, graph=True, **kw)["patterns"] if p["method"] == "bipartite"]
+
+
+full283 = [r277(f"s{i}", f"r{j}", 1.0, (i * 3 + j) * H277) for i in range(3) for j in range(3)]
+b283 = bp283(full283)
+check("bipartite: 3 senders each pay the same 3 recipients in 9 h → one block, 9 payments, medium",
+      len(b283) == 1 and b283[0]["senders"] == ["s0", "s1", "s2"] and b283[0]["recipients"] == ["r0", "r1", "r2"]
+      and b283[0]["payments"] == 9 and b283[0]["degree"] == 9 and b283[0]["confidence"] == "medium"
+      and b283[0]["centre"] is None and b283[0]["value"] == 9.0 and heur277.is_heuristic(b283[0]), str(b283))
+check("bipartite: line, rule and description",
+      pat277.line(b283[0]).startswith("bipartite: 3 senders → 3 recipients, 9 payments in 8 h, 9 ETH")
+      and "[heuristic: bipartite]" in pat277.line(b283[0]) and "24 h" in b283[0]["rule"]
+      and "one party" in pat277.describe(b283[0]), pat277.line(b283[0]))
+check("bipartite is graph-only", not [p for p in pat277.detect(full283)["patterns"] if p["method"] == "bipartite"])
+gap283 = [r277(f"s{i}", f"r{j}", 1.0, (i * 4 + j) * H277) for i in range(4) for j in range(4)
+          if (i, j) not in ((0, 3), (3, 0))]
+g283 = bp283(gap283)
+check("bipartite: 4 × 4 with two missing payments → one block, low",
+      len(g283) == 1 and len(g283[0]["senders"]) == 4 and len(g283[0]["recipients"]) == 4
+      and g283[0]["degree"] == 14 and g283[0]["confidence"] == "low", str(g283))
+fans283 = [r277("c", f"m{i}", 1.0, i * H277) for i in range(5)] + [r277(f"n{i}", "d", 1.0, i * H277) for i in range(5)]
+check("fan-out next to fan-in is not a block", bp283(fans283) == [])
+check("scatter-gather is not a block", bp283(sg278) == [])
+slow283 = [r277(f"s{i}", f"r{j}", 1.0, (i * 3 + j) * 6 * H277) for i in range(3) for j in range(3)]
+check("bipartite: the 9 payments spread over 48 h (6 h apart) with no 24 h holding a block → nothing", bp283(slow283) == [])
+two283 = [r277(f"s{i}", f"r{j}", 1.0, (i * 2 + j) * H277) for i in range(3) for j in range(2)]
+check("bipartite: 3 senders × 2 recipients → nothing", bp283(two283) == [])
+mix283 = [dict(r, symbol="USDT") if r["from"] == "s2" else r for r in full283]
+check("bipartite: symbols never mixed (one sender in USDT) → nothing", bp283(mix283) == [])
+ex283 = full283 + [r277(f"s{i}", "X", 1.0, 9 * H277 + i) for i in range(3)]
+dx283 = pat277.detect([r for r in ex283 if r["to"] != "r2"], graph=True, is_service=lambda a: a == "X")
+check("bipartite: block that needs an exchange among its recipients → nothing, exchange counted",
+      not [p for p in dx283["patterns"] if p["method"] == "bipartite"] and dx283["services"] == ["X"], str(dx283))
+kx283 = bp283(ex283, is_service=lambda a: a == "X")
+check("bipartite: exchange taken out, the rest still a block", len(kx283) == 1 and "X" not in kx283[0]["members"], str(kx283))
+mutual283 = full283 + [r277(f"r{j}", f"s{i}", 1.0, 9 * H277 + i * 3 + j) for i in range(3) for j in range(3)]
+check("bipartite: members paying each other back are not one block",
+      all(not (set(p["senders"]) & set(p["recipients"])) for p in bp283(mutual283)), str(bp283(mutual283)))
+rep283 = full283 + [dict(r, timestamp=r["timestamp"] + 3 * 86400, hash=r["hash"] + "-b") for r in full283]
+check("bipartite: the same block three days later → two results", len(bp283(rep283)) == 2, str(bp283(rep283)))
+real_max283 = pat277.MAX_STEPS
+try:
+    pat277.MAX_STEPS = 3
+    check("bipartite search over its step limit → cut", pat277.detect(full283, graph=True)["cut"] is True)
+finally:
+    pat277.MAX_STEPS = real_max283
+
+section("284. Stacks: two bipartite blocks through a shared middle (add-bipartite-stack-patterns 1.2)")
+
+
+def layer284(src, dst, start, v=2.0, tag=""):
+    return [r277(f"{src}{i}", f"{dst}{j}", v, start + (i * 3 + j) * H277, h=f"{tag}{src}{i}-{dst}{j}-{start}")
+            for i in range(3) for j in range(3)]
+
+
+def shapes284(rows, **kw):
+    return [p for p in pat277.detect(rows, graph=True, **kw)["patterns"] if p["method"] in ("bipartite", "stack")]
+
+
+st284 = layer284("s", "m", 0) + layer284("m", "r", 11 * H277, v=1.9)
+p284 = shapes284(st284)
+check("stack: 3 senders → 3 middle → 3 recipients within 20 h → one stack, no bipartite, exclusive → high",
+      [p["method"] for p in p284] == ["stack"] and p284[0]["senders"] == ["s0", "s1", "s2"]
+      and p284[0]["middle"] == ["m0", "m1", "m2"] and p284[0]["recipients"] == ["r0", "r1", "r2"]
+      and p284[0]["payments"] == 18 and p284[0]["value"] == 18.0 and p284[0]["value_out"] == 17.1
+      and p284[0]["confidence"] == "high" and heur277.is_heuristic(p284[0]), str(p284))
+check("stack: line and description",
+      pat277.line(p284[0]).startswith("stack: 3 senders → 3 addresses → 3 recipients in 19 h, 18 ETH in, 17.1 ETH out")
+      and "[heuristic: stack]" in pat277.line(p284[0]) and "layered" in pat277.describe(p284[0]), pat277.line(p284[0]))
+late284 = layer284("s", "m", 0) + layer284("m", "r", (8 + 30) * H277)
+check("stack: second layer 30 h after the first ends → two bipartites",
+      [p["method"] for p in shapes284(late284)] == ["bipartite", "bipartite"], str(shapes284(late284)))
+third284 = layer284("s", "m", 0) + layer284("m", "r", 11 * H277, v=0.6)
+check("stack: second layer moving a third of the value → two bipartites",
+      [p["method"] for p in shapes284(third284)] == ["bipartite", "bipartite"], str(shapes284(third284)))
+busy284 = st284 + [r277("m0", "z", 0.1, 30 * H277)]
+check("stack: a middle address with another payment → medium",
+      [p["confidence"] for p in shapes284(busy284)] == ["medium"], str(shapes284(busy284)))
+before284 = layer284("m", "r", 0) + layer284("s", "m", 11 * H277)
+check("stack: the 'second' layer before the first → two bipartites, no stack",
+      [p["method"] for p in shapes284(before284)] == ["bipartite", "bipartite"], str(shapes284(before284)))
+
+section("285. Bipartite and stack in trace, /api/trace, case patterns, case export and exports (add-bipartite-stack-patterns 2.1)")
+R285 = "0x" + "a1" * 20
+S285 = ["0x" + f"{0xa2 + i:02x}" * 20 for i in range(3)]
+T285 = ["0x" + f"{0xa5 + j:02x}" * 20 for j in range(3)]
+TT285 = 1_795_300_000
+ROWS285 = ([{"from": R285, "to": S285[i], "value": 10.0, "symbol": "ETH", "timestamp": TT285 + i * 60,
+             "hash": "0x" + f"{0x10 + i:02x}" * 32} for i in range(3)]
+           + [{"from": S285[i], "to": T285[j], "value": 3.0, "symbol": "ETH", "timestamp": TT285 + 3600 + (i * 3 + j) * 600,
+               "hash": "0x" + f"{0x20 + i * 3 + j:02x}" * 32} for i in range(3) for j in range(3)])
+READS285 = []
+
+
+def hist285(addr, chain="eth", limit=1000, asset=None, **kw):
+    READS285.append(addr.lower())
+    return [] if asset else [dict(r) for r in ROWS285 if addr.lower() in (r["from"], r["to"])]
+
+
+saved285 = (chains.transfers, prices.native_price, pat280.of_graph)
+try:
+    chains.transfers, prices.native_price = hist285, (lambda c="eth": None)
+    tree285, f285 = tr280.build(R285, "eth", 3, 10)
+    con285 = Console280(record=True, width=400, file=io280.StringIO())
+    con285.print(tree285)
+    t285 = " ".join(con285.export_text().split())
+    check("trace tree: the 3 × 3 block among drawn addresses under Flow patterns",
+          "Flow patterns (heuristic" in t285 and "bipartite: 3 senders → 3 recipients, 9 payments" in t285
+          and "[heuristic: bipartite]" in t285, t285[-700:])
+    pf285 = [f for f in f285 if f.get("type") == "pattern"]
+    bf285 = [f for f in pf285 if f["method"] == "bipartite"]
+    check("trace findings: the block as a heuristic finding with risk 0 and its first sender as address",
+          len(bf285) == 1 and bf285[0]["risk"] == 0 and bf285[0]["address"] == S285[0]
+          and len(bf285[0]["members"]) == 6 and all(f["risk"] == 0 for f in pf285), str(pf285)[:400])
+    check("the root's split into the block's senders stays a scatter-gather of its own",
+          sorted(f["method"] for f in pf285) == ["bipartite"] + ["scatter-gather"] * 3, str([f["method"] for f in pf285]))
+    READS285.clear()
+    g285 = tr280.build_graph(R285, "eth", 3, 10)
+    reads_on285 = len(READS285)
+    n285 = {n["id"]: n for n in g285["nodes"]}
+    check("graph JSON: the block in patterns and on its six nodes, not on the root",
+          [x["method"] for x in g285["patterns"]["items"]].count("bipartite") == 1
+          and all("bipartite" in n285[a]["patterns"] for a in S285 + T285) and "bipartite" not in n285[R285]["patterns"],
+          str(g285["patterns"])[:300])
+    pat280.of_graph = lambda *a, **k: {"patterns": [], "skipped_services": 0, "services": [], "no_time": 0, "cut": False}
+    READS285.clear()
+    g285off = tr280.build_graph(R285, "eth", 3, 10)
+    check("drawing unchanged and no extra read with blocks",
+          strip280(g285) == strip280(g285off) and len(READS285) == reads_on285, f"{len(READS285)} {reads_on285}")
+    pat280.of_graph = saved285[2]
+    gin285 = tr280.build_graph(T285[0], "eth", 3, 10, direction="in")
+    check("backward trace from one recipient draws only it of the three → no block named (drawn rows only)",
+          "bipartite" not in [x["method"] for x in gin285["patterns"]["items"]]
+          and not set(T285[1:]) & {n["id"] for n in gin285["nodes"]}, str(gin285["patterns"])[:300])
+    j285 = wa279.create_app().test_client().get(f"/api/trace?address={R285}&chain=eth&depth=3&branching=10").get_json()
+    check("/api/trace: patterns.items carry the block with its line and description",
+          [x for x in j285["patterns"]["items"] if x["method"] == "bipartite"]
+          and all("bipartite: 3 senders" in x["line"] and "one party" in x["description"]
+                  for x in j285["patterns"]["items"] if x["method"] == "bipartite"), str(j285.get("patterns"))[:300])
+    check("block results never give labels or risk", labels.risk_score(S285[0]) == 0 and labels.lookup(S285[0]) is None)
+    gml285 = ex282.render(g285, "eth", "graphml")
+    import re as re285
+    check("GraphML: the six block members carry 'bipartite', the root does not",
+          len(re285.findall(r'<data key="n_patterns">[^<]*bipartite[^<]*</data>', gml285)) == 6, gml285[:300])
+finally:
+    chains.transfers, prices.native_price, pat280.of_graph = saved285
+
+SX285 = ["0x" + f"{0xe0 + i:02x}" * 20 for i in range(3)]
+MX285 = ["0x" + f"{0xe3 + i:02x}" * 20 for i in range(3)]
+RX285 = ["0x" + f"{0xe6 + i:02x}" * 20 for i in range(3)]
+n285c = [100]
+
+
+def step285(frm, tos, t0, v):
+    edges = []
+    for j, to in enumerate(tos):
+        n285c[0] += 1
+        edges.append(row281(n285c[0], frm, to, v, t0 + j * 600))
+    return {"address": frm, "keys": [e["key"] for e in edges], "edges": edges}
+
+
+F285 = {"chainrecon_steps": 2, "chain": "eth", "asset": "native", "seed": SX285[0], "fanout": 20,
+        "saved": "2026-12-02T12:00:00Z", "notes": {},
+        "steps": [step285(SX285[i], MX285, 1_795_400_000 + i * 1800, 2.0) for i in range(3)]
+                 + [step285(MX285[i], RX285, 1_795_400_000 + 8 * 3600 + i * 1800, 1.9) for i in range(3)]}
+saved285b = (case281.CASES_DIR, chains.transfers)
+try:
+    case281.CASES_DIR = tmp281 / "cases"
+    case281.new("stack285")
+    (tmp281 / "g285.json").write_text(json281.dumps(F285), encoding="utf-8")
+    case281.add_graph("stack285", str(tmp281 / "g285.json"))
+    chains.transfers = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network read in case patterns"))
+    o285 = run279(["case", "patterns", "stack285"])
+    check("case patterns: the stored graph's stack, nothing fetched",
+          "stack: 3 senders → 3 addresses → 3 recipients" in o285 and "[heuristic: stack]" in o285
+          and "bipartite:" not in o285 and "Nothing was fetched" in o285, o285[-500:])
+    check("case patterns: the nine sender → middle → recipient scatter-gathers are folded into the stack",
+          "scatter-gather" not in o285, o285[-500:])
+    w285 = cf281.write("stack285", tmp281 / "out285")
+    p285 = {Path281(p).suffix: Path281(p) for p in w285["paths"]}
+    js285 = json281.loads(p285[".json"].read_text(encoding="utf-8"))
+    check("case export JSON: the stack with its rule",
+          [x["method"] for x in js285["graphs"][0]["patterns"]["items"]] == ["stack"]
+          and "shared middle" in js285["graphs"][0]["patterns"]["rules"]["stack"], str(js285["graphs"][0].get("patterns"))[:300])
+    check("case export HTML: the stack line under Flow patterns",
+          "heuristic: stack" in p285[".html"].read_text(encoding="utf-8"))
+    sg285 = Path281(cf281.write_graph("stack285", 1, "graphml", tmp281 / "out285")).read_text(encoding="utf-8")
+    check("step graph GraphML: the stack's nine members carry 'stack'",
+          sg285.count('<data key="n_patterns">stack</data>') == 9, sg285[:300])
+finally:
+    case281.CASES_DIR, chains.transfers = saved285b
+
+section("286. Coinbase transactions on Litecoin, Dogecoin and Bitcoin Cash: parsing and pool by tag (add-utxo-block-rewards 1.1)")
+from chainrecon.fetchers import bitcoin as btc286
+DOGE_MINER286 = "DTZSTXecLmSXpRGSfht4tAMyqra1wsL7xb"
+BCH_MINER286 = "bitcoincash:qpsjfuc0kk2rl87psshthfn8c4p8kml0lczcghr586"
+LTC_MINER286 = "ltc1qminerminerminerminerminerminerm0abcd"
+POOLS286 = [{"id": 1, "name": "Rabid Pool", "tags": ["Rabid Pool"], "addresses": []},
+            {"id": 2, "name": "F2Pool", "tags": ["/f2pool/"], "addresses": [LTC_MINER286]},
+            {"id": 3, "name": "BlockFills", "tags": ["/BlockfillsPool/"], "addresses": [POOL_A]}]
+# BlockCypher, Dogecoin block 6,482,132 (tx ac7f36d3…, read 2026-12-02): the coinbase input has
+# output_index -1, no address and no value; the script holds the height only (merge mining)
+DOGE_CB286 = btc286._from_blockcypher({
+    "hash": "ac7f36d3853cf42cad54d4130d77f0a6aea7d5885c9d95fc764db7dddcd0ae6e", "block_height": 6482132,
+    "confirmed": "2026-12-02T18:10:41.461Z",
+    "inputs": [{"output_index": -1, "script": "03d4e8620101", "sequence": 4294967295, "script_type": "empty",
+                "age": 6482132}],
+    "outputs": [{"addresses": [DOGE_MINER286], "value": 1000312380031, "script_type": "pay-to-pubkey-hash"}]})
+check("BlockCypher: an input with output_index -1 is a coinbase input with its script",
+      btc286.is_coinbase(DOGE_CB286) and DOGE_CB286["vin"][0] == {"is_coinbase": True, "scriptsig": "03d4e8620101",
+                                                                    "prevout": None}, str(DOGE_CB286["vin"]))
+check("BlockCypher: an ordinary input is still read with its address and value",
+      not btc286.is_coinbase(bc33) and bc33["vin"][0]["prevout"]["value"] == 300_000_000)
+check("Dogecoin coinbase without a tag (merge-mined: height only) names no pool",
+      btc286.coinbase_pool(DOGE_CB286, POOLS286, chain="doge") == "")
+# Haskoin, Bitcoin Cash block 979,999 (tx 4755fd97…, read 2026-12-02)
+BCH_CB286 = btc286._from_haskoin({
+    "txid": "4755fd97a900bd58a7352259b9c1316ed8d49f7eb0634b8acdd7d0c58ae91794", "time": 1796235406,
+    "block": {"height": 979999, "position": 0}, "fee": 0,
+    "inputs": [{"coinbase": True, "txid": "00" * 32, "output": 4294967295,
+                "sigscript": "031ff40e10526162696420506f6f6c20534f4c4f0003144b45", "pkscript": None,
+                "value": None, "address": None}],
+    "outputs": [{"address": BCH_MINER286, "value": 309455851,
+                 "pkscript": "76a9146124f30fb5943f9fc1842ebba667c5427b6feffe88ac"},
+                {"address": None, "value": 0, "pkscript": "6a0e90a7b18cf03d02001d5b00000000"},
+                {"address": "bitcoincash:qrtrtv77m8y9m0ljfughee6zj33pgmv4hccyecmpht", "value": 3125816,
+                 "pkscript": "76a914d635b3ded9c85dbff24f117ce7429462146d95be88ac"}]})
+check("Haskoin: the Bitcoin Cash coinbase is recognised and named by its tag 'Rabid Pool'",
+      btc286.is_coinbase(BCH_CB286) and btc286.coinbase_pool(BCH_CB286, POOLS286, chain="bch") == "Rabid Pool")
+LTC_TAG286 = {"txid": "4d311fb76e06b89a0ffb0dd1bc2fa80d8b10f624b65ff44b8393cb2c345777e8",
+              "status": {"block_time": 1796235000},
+              "vin": [{"is_coinbase": True, "scriptsig": "\x03\x01\x02/F2Pool/ ltc".encode().hex(), "prevout": None}],
+              "vout": [{"scriptpubkey_address": LTC_MINER286, "value": 625000000}]}
+LTC_ADDR286 = {**LTC_TAG286, "vin": [{"is_coinbase": True, "scriptsig": "no tag".encode().hex(), "prevout": None}]}
+check("Esplora (Litecoin): the coinbase is named by its tag, case-insensitively",
+      btc286.coinbase_pool(LTC_TAG286, POOLS286, chain="ltc") == "F2Pool")
+check("a payout address names a pool on Bitcoin only: the same text on Litecoin names none",
+      btc286.coinbase_pool(LTC_ADDR286, POOLS286, chain="ltc") == ""
+      and btc286.coinbase_pool(LTC_ADDR286, POOLS286, chain="btc") == "F2Pool")
+check("Bitcoin by default: payout-address match unchanged (section 232)",
+      btc286.coinbase_pool(PAYOUT232, POOLS232) == "BlockFills")
+
+section("287. Block rewards on Litecoin, Dogecoin and Bitcoin Cash: rows, verify, funder, profile, --offline, store v22 (add-utxo-block-rewards 1.2)")
+import sqlite3 as sqlite287
+from chainrecon.labels import bulk as bulk287
+from chainrecon import store as store287, prices as prices287
+import chainrecon.cli as cli287
+dir287 = pathlib229.Path(tempfile.mkdtemp())
+real287 = (bulk287.DB_PATH, bulk287.HIDDEN_PATH, btc286.raw_txs, btc286.transfers, btc286.stats, btc286.balance,
+           btc286.change, store287.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices287.native_price)
+bulk287.DB_PATH, bulk287.HIDDEN_PATH = dir287 / "bulk_labels.sqlite", dir287 / "hidden_labels.json"
+bulk287._reset()
+# the BCH miner later spends 1 BCH of its reward to another address
+BCH_PAY287 = btc286._from_haskoin({
+    "txid": "77" * 32, "time": 1796240000, "block": {"height": 980010, "position": 3}, "fee": 1000,
+    "inputs": [{"txid": BCH_CB286["txid"], "output": 0, "sigscript": "", "pkscript": "76a9", "value": 309455851,
+                "address": BCH_MINER286}],
+    "outputs": [{"address": "bitcoincash:qrtrtv77m8y9m0ljfughee6zj33pgmv4hccyecmpht", "value": 100000000,
+                 "pkscript": "76a9"},
+                {"address": BCH_MINER286, "value": 209454851, "pkscript": "76a9"}]})
+H287 = {"bch": [BCH_PAY287, BCH_CB286], "doge": [DOGE_CB286], "ltc": [LTC_TAG286]}
+try:
+    bulk287.replace_dataset({"dataset": "mempool-mining-pools", "title": "t", "source": "s", "source_kind": "community",
+                             "url": "", "licence": "MIT", "imported_at": "2026-12-02"}, [], pools=POOLS286)
+    btc286.transfers, btc286.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    btc286.raw_txs = lambda address, max_txs=500, chain="btc": H287.get(chain, [])
+    got287 = {c: [(r["from"], r["to"], round(r["value"], 8), r.get("kind"), r.get("pool"))
+                  for r in btc286.transfers(m, chain=c) if r.get("kind") == "coinbase"]
+              for c, m in (("bch", BCH_MINER286), ("doge", DOGE_MINER286), ("ltc", LTC_MINER286))}
+    check("one block-reward row per chain from `coinbase`, with its value and pool (tag only; Dogecoin unknown)",
+          got287 == {"bch": [("coinbase", BCH_MINER286, 3.09455851, "coinbase", "Rabid Pool")],
+                     "doge": [("coinbase", DOGE_MINER286, 10003.12380031, "coinbase", "")],
+                     "ltc": [("coinbase", LTC_MINER286, 6.25, "coinbase", "F2Pool")]}, str(got287))
+    btc286.stats = lambda address, chain="btc": {"received": 5.18910702, "sent": 3.09455851, "balance": 2.09454851,
+                                                 "tx_count": 2, "funded_outputs": 2}
+    btc286.balance = lambda address, chain="btc": 2.09454851
+    prices287.native_price = lambda chain: None
+    store287.DB_PATH = dir287 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    ver287 = __import__("chainrecon.verify", fromlist=["x"]).reconcile(BCH_MINER286, "bch")
+    check("verify on Bitcoin Cash counts the block reward as received and reconciles (was off by 3.09455851)",
+          ver287["status"] == "verified" and abs(ver287["computed_received"] - 3.09455851) < 1e-8
+          and abs(ver287["chain_received"] - 5.18910702) < 1e-8,
+          str({k: ver287.get(k) for k in ("status", "computed_received", "chain_received", "computed_sent", "notes")}))
+    fun287 = run279(["funder", BCH_MINER286, "--chain", "bch"])
+    check("funder on Bitcoin Cash: newly mined coins with the pool, no funder address",
+          "newly mined coins (block reward, Rabid Pool)" in fun287 and "funded by" not in fun287, fun287)
+    prof287 = run279(["profile", BCH_MINER286, "--chain", "bch"])
+    check("profile on Bitcoin Cash lists the block reward by pool and no counterparty named coinbase",
+          "Block reward (Rabid Pool): 1, total 3.09455851 BCH" in prof287
+          and " coinbase " not in f" {prof287} ".replace("Block reward", ""), prof287[-700:])
+    profd287 = run279(["profile", DOGE_MINER286, "--chain", "doge"])
+    check("profile on Dogecoin shows an unknown miner's block reward",
+          "Block reward (unknown miner): 1, total 10003.12380031 DOGE" in profd287, profd287[-600:])
+    chains.OFFLINE = True
+    off287 = [(r.get("kind"), r.get("pool")) for r in chains.transfers(BCH_MINER286, "bch") if r.get("kind")]
+    chains.OFFLINE = False
+    check("--offline reads the stored Bitcoin Cash block reward with its pool",
+          off287 == [("coinbase", "Rabid Pool")], str(off287))
+    store287.DB_PATH = dir287 / "v21.sqlite"
+    store287._conn().close()
+    c287 = sqlite287.connect(store287.DB_PATH)
+    c287.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) VALUES (?,?,?,?,?,?,?,?)",
+                     [(f"k{c}", c, "h", "a", "b", 1.0, "X", 5) for c in ("btc", "ltc", "bch", "doge", "eth")])
+    c287.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES (?,?,?,?,?,?)",
+                     [(c, "a", "", 1_800_000_000, 1, 1) for c in ("btc", "ltc", "bch", "doge", "eth")])
+    c287.execute("PRAGMA user_version=21")
+    c287.commit(); c287.close()
+    store287._conn().close()
+    c287 = sqlite287.connect(store287.DB_PATH)
+    left287 = sorted(r[0] for r in c287.execute("SELECT chain FROM transfers"))
+    fet287 = sorted(r[0] for r in c287.execute("SELECT chain FROM fetched"))
+    v287 = c287.execute("PRAGMA user_version").fetchone()[0]
+    c287.close()
+    check("v21 → v22: ltc, bch, doge rows and fetch records dropped; btc and others kept",
+          left287 == ["btc", "eth"] and fet287 == ["btc", "eth"] and v287 >= 22, str((left287, fet287, v287)))
+finally:
+    (bulk287.DB_PATH, bulk287.HIDDEN_PATH, btc286.raw_txs, btc286.transfers, btc286.stats, btc286.balance,
+     btc286.change, store287.DB_PATH, chains.USE_STORE, chains.OFFLINE, prices287.native_price) = real287
+    bulk287._reset()
+
+# ---------------------------------------------------------------- add-thorchain-tron-solana
+section("288. THORChain on Tron and Solana: memo chains, Solana hashes keep their case, shipped vault list and labels (add-thorchain-tron-solana 1.1)")
+import json as json288
+from pathlib import Path as Path288
+from chainrecon import thorchain as tc288
+from chainrecon.labels import labels as labels288
+check("Tron and Solana are memo chains; their vault list is read",
+      "tron" in tc288.MEMO_CHAINS and "sol" in tc288.MEMO_CHAINS and tc288.VAULT_CHAINS == ("tron", "sol"))
+SOL_SIG288 = "N5Q6iYGBdoD7g8PKTWhWemZxo7P7FEuiu9xabBQsdkqFeQkqB6Qf564NDsv6ci4M972fC7gnkpYAfXHUJb5p26r"
+check("a Solana signature is sent to Midgard as it is (base58 is case-sensitive)",
+      tc288.midgard_txid(SOL_SIG288) == SOL_SIG288 and tc288.midgard_txid(" " + SOL_SIG288 + " ") == SOL_SIG288)
+check("hex hashes are still upper-case without 0x (Tron, EVM, Bitcoin, XRP)",
+      tc288.midgard_txid("e5733b3586cbce67cbd9b0a9bc2abd9f3b30c58932013ca7312869deecf45928")
+      == "E5733B3586CBCE67CBD9B0A9BC2ABD9F3B30C58932013CA7312869DEECF45928"
+      and tc288.midgard_txid("0x" + "ab" * 32) == "AB" * 32 and tc288.midgard_txid("") == "")
+doc288 = json288.loads((Path288(tc288.__file__).parent / "labels" / "thorchain_vaults.json").read_text(encoding="utf-8"))
+v288 = doc288.get("vaults") or []
+check("thorchain_vaults.json has a source, a date and vaults on tron and sol",
+      "asgard" in (doc288.get("source") or "") and doc288.get("fetched")
+      and {v["chain"] for v in v288} == {"tron", "sol"}, str(doc288)[:200])
+check("every vault is valid on its chain and listed once",
+      all(addresses.validate(v["address"], v["chain"])[0] for v in v288)
+      and len({(v["chain"], v["address"]) for v in v288}) == len(v288)
+      and len(tc288.vault_entries()) == len(v288))
+TRON_VAULT288, SOL_VAULT288 = "TLy6cKtpkVGFT4jKEWnsPpDg41eL48Ci1w", "CJ6oM1NwkarWav97igQF2YhpkVGFjEHGWx3jBsTQ2GtU"
+check("the inbound vaults of 2026-12-02 and the USDT payout vault are listed",
+      tc288.is_vault(TRON_VAULT288, "tron") and tc288.is_vault(SOL_VAULT288, "sol")
+      and tc288.is_vault("TNkwNyP15SMzRiaa14HKH5H4ScYt61toky", "tron"))
+check("a vault is a vault on its own chain only; other addresses are not",
+      not tc288.is_vault(TRON_VAULT288, "sol") and not tc288.is_vault("TQhTdTdxdgyFa5GMaAfJ4GE7Uatg4ymCwH", "tron")
+      and not tc288.is_vault("", "tron"))
+for a288, c288 in ((TRON_VAULT288, "tron"), (SOL_VAULT288, "sol")):
+    hit288 = labels288.lookup(a288)
+    check(f"labels: the {c288} vault is a bridge label 'THORChain: Vault' of entity thorchain, its source named",
+          hit288 and hit288["type"] == "bridge" and hit288["name"] == "THORChain: Vault"
+          and (hit288.get("entity") or {}).get("id") == "thorchain" and "asgard" in (hit288.get("source") or ""),
+          str(hit288)[:200])
+check("a stored mark on a Solana row is a deposit of its sender, as on Bitcoin",
+      tc288.row_kind({"from": "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj", "to": SOL_VAULT288, "hash": SOL_SIG288,
+                      "thorchain": "deposit"}, "sol", "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj") == "deposit")
+check("a transfer to a vault without a memo is not a deposit",
+      tc288.row_kind({"from": "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj", "to": SOL_VAULT288, "hash": "x" * 88},
+                     "sol", "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj") is None)
+
+section("289. Solana: spl-memo text kept, THORChain deposits and payouts marked on SOL rows (add-thorchain-tron-solana 1.2)")
+import copy as copy289
+from chainrecon.fetchers import solana as sol289
+FIX289 = Path288(__file__).resolve().parent / "tools" / "fixtures" / "thorchain"
+dep289 = json288.loads((FIX289 / "sol-N5Q6iYGB.json").read_text(encoding="utf-8"))
+out289 = json288.loads((FIX289 / "sol-5sJo7T33.json").read_text(encoding="utf-8"))
+SOL_ME289 = "Cz879r4GLdkgG67x6tcPKdCwoRTphKnGfaBYYGFLq9sj"
+rows289 = sol289._parse_tx(SOL_SIG288, dep289)
+sol_rows289 = [r for r in rows289 if r["symbol"] == "SOL" and r["from"] == SOL_ME289 and r["to"] == SOL_VAULT288]
+check("deposit N5Q6iYGB…: the SOL row to the vault is marked deposit with its memo",
+      len(sol_rows289) == 1 and sol_rows289[0]["thorchain"] == "deposit"
+      and sol_rows289[0]["memo"].startswith("=:s:0xbbE01Ca273a59f6E079EaCB11fD27dbA67edC947"), str(rows289)[:300])
+check("row_kind: the depositor's row is a THORChain deposit",
+      tc288.row_kind(sol_rows289[0], "sol", SOL_ME289) == "deposit" if sol_rows289 else False)
+SOL_OUT_SIG289 = "5sJo7T33BZ8yqiJhZ716ejJWVW8RfVb1RE5R6FJPJZPEDFf2kKzyU3D2wo7NNLcRVBf8jrDz2CEf2rPdtJUg8Fbr"
+SOL_RCV289 = "F3W3YfREzbGDNY3bwg7v1dFVeA1UaBstxue6uYRnstPm"
+pay289 = [r for r in sol289._parse_tx(SOL_OUT_SIG289, out289) if r["to"] == SOL_RCV289]
+check("payout 5sJo7T33…: the SOL row to the receiver is marked payout, memo OUT:<inbound hash>",
+      len(pay289) == 1 and pay289[0]["thorchain"] == "payout"
+      and pay289[0]["memo"] == "OUT:C62CAB3F92CFD45202FC19CCCE7B01B9630519711DA4BA7A3736B5DFDB527C52"
+      and tc288.row_kind(pay289[0], "sol", SOL_RCV289) == "payout", str(pay289)[:300])
+other289 = copy289.deepcopy(dep289)
+for ins in other289["transaction"]["message"]["instructions"]:
+    if ins.get("program") == "spl-memo":
+        ins["parsed"] = "thanks for lunch"
+rows289b = sol289._parse_tx(SOL_SIG288, other289)
+check("an unrelated memo is kept as text and marks nothing",
+      rows289b and all(r.get("memo") == "thanks for lunch" and "thorchain" not in r for r in rows289b)
+      and tc288.row_kind(rows289b[0], "sol", SOL_ME289) is None, str(rows289b)[:200])
+plain289 = copy289.deepcopy(dep289)
+plain289["transaction"]["message"]["instructions"] = [i for i in plain289["transaction"]["message"]["instructions"]
+                                                      if i.get("program") != "spl-memo"]
+check("a transaction without spl-memo gives rows without memo",
+      all("memo" not in r for r in sol289._parse_tx(SOL_SIG288, plain289)))
+
+section("290. Tron: THORChain memos from raw_data.data, USDT calls marked, USDT payouts from a vault read once, --offline, store v23 (add-thorchain-tron-solana 1.3)")
+import sqlite3 as sqlite290
+import tempfile as tempfile290
+from chainrecon.fetchers import tron as tron290
+from chainrecon import store as store290
+def fx290(name):
+    return json288.loads((FIX289 / name).read_text(encoding="utf-8"))
+trx_dep290, usdt_dep290, trx_out290 = fx290("tron-e5733b35.json"), fx290("tron-6018bb0b.json"), fx290("tron-ee4ea4f0.json")
+r290 = tron290.trx_row(trx_dep290)
+check("TRX deposit e5733b35…: the row carries the memo and is marked deposit",
+      r290 and r290["thorchain"] == "deposit" and r290["memo"].startswith("=:TRON.USDT:TQhTdTdxdgyFa5GMaAfJ4GE7Uatg4ymCwH")
+      and r290["from"] == "TQhTdTdxdgyFa5GMaAfJ4GE7Uatg4ymCwH" and tc288.is_vault(r290["to"], "tron"), str(r290)[:300])
+check("USDT deposit 6018bb0b…: the contract call makes no TRX row but its memo marks the hash",
+      tron290.trx_row(usdt_dep290) is None
+      and tron290.item_mark(usdt_dep290) == ("6018bb0baddc5bfb3694b923995a2bb53c97eb666099f955cd0f3beef8318610", "deposit"))
+o290 = tron290.trx_row(trx_out290)
+check("TRX payout ee4ea4f0…: marked payout to TY49…",
+      o290 and o290["thorchain"] == "payout" and o290["to"] == "TY49waT8C8mmy8Ag4xVKMWqBonjUhgxqii"
+      and o290["memo"].startswith("OUT:6018BB0B"), str(o290)[:300])
+check("a note that is not text or not THORChain's gives no mark",
+      tron290.memo_text({"raw_data": {"data": "ff00fe"}}) == "" and tron290.item_mark({"txID": "ab", "raw_data": {"data": "68656c6c6f"}}) is None
+      and tron290.memo_text({"raw_data": {}}) == "")
+cd290 = usdt_dep290["raw_data"]["contract"][0]["parameter"]["value"]["data"]
+USDT_VAULT290 = tron290.hex_to_base58("41" + cd290[8 + 24:8 + 64])
+USDT290 = "tr7nhqjekqxgtci8q8zy4pl8otszgjlj6t"
+ME290 = "TY49waT8C8mmy8Ag4xVKMWqBonjUhgxqii"
+dep_row290 = {"from": ME290, "to": USDT_VAULT290, "value": 2049.0964, "timestamp": 1796276500,
+              "hash": "6018bb0baddc5bfb3694b923995a2bb53c97eb666099f955cd0f3beef8318610", "symbol": "USDT", "contract": USDT290}
+pay290 = tron290.trc20_row(fx290("trc20-2aa69e89.json"))
+RCV290 = "TRmSZRaMAqLEevAdGwo3R43bRBXamWR5bd"
+dir290 = Path288(tempfile290.mkdtemp())
+real290 = (tron290.native_page, tron290._get, store290.DB_PATH, chains.USE_STORE, chains.OFFLINE)
+calls290 = []
+def fake_get290(path, params=None, timeout=30):
+    calls290.append((path, dict(params or {})))
+    if path == "/wallet/gettransactionbyid":
+        return fx290("tron-2aa69e89.json") if params["value"].startswith("2aa69e89") else {}
+    return {"data": []}
+try:
+    store290.DB_PATH = dir290 / "t.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    tron290._get = fake_get290
+    tron290.native_page = lambda address, **kw: ([trx_dep290, usdt_dep290, trx_out290], None)
+    tc288.reset()
+    nat290, _ = chains._tron_native(ME290, 50)
+    check("the native read of TY49… gives the TRX payout row and notes the USDT call's mark",
+          [r["hash"][:8] for r in nat290 if r["to"] == ME290] == ["ee4ea4f0"]
+          and tc288._marks.get(("tron", dep_row290["hash"])) == "deposit", str(nat290)[:200])
+    check("the USDT row of that hash is a THORChain deposit, with no request to TronGrid",
+          tc288.row_kind(dep_row290, "tron", ME290) == "deposit" and not calls290, str(calls290))
+    check("the mark is in the store too", store290.thorchain_mark("tron", dep_row290["hash"]) == "deposit")
+    check("the TRC-20 fixture is a USDT transfer from the shipped vault TNkwNyP1…",
+          pay290 and pay290["from"] == "TNkwNyP15SMzRiaa14HKH5H4ScYt61toky" and pay290["to"] == RCV290
+          and pay290["contract"] == USDT290, str(pay290))
+    tc288.reset()
+    k290 = tc288.row_kind(pay290, "tron", RCV290)
+    check("USDT payout 2aa69e89…: one gettransactionbyid for its hash, memo OUT: → payout",
+          k290 == "payout" and calls290 == [("/wallet/gettransactionbyid", {"value": pay290["hash"]})], str((k290, calls290)))
+    calls290.clear()
+    check("asked once: the second look uses the noted mark",
+          tc288.row_kind(pay290, "tron", RCV290) == "payout" and not calls290)
+    stranger290 = dict(pay290, **{"from": "TQhTdTdxdgyFa5GMaAfJ4GE7Uatg4ymCwH", "hash": "cd" * 32})
+    check("a USDT transfer from an address not in the vault list causes no request",
+          tc288.row_kind(stranger290, "tron", RCV290) is None and not calls290, str(calls290))
+    novault290 = dict(pay290, hash="ef" * 32)
+    check("a vault transfer TronGrid does not know is left unmarked and not stored",
+          tc288.row_kind(novault290, "tron", RCV290) is None and store290.thorchain_mark("tron", "ef" * 32) is None)
+    tc288.reset(0)
+    calls290.clear()
+    capped290 = dict(pay290, hash="aa" * 32)
+    check("past --max-swaps no memo is read and the cap note counts it",
+          tc288.row_kind(capped290, "tron", RCV290) is None and not calls290 and tc288.unasked() == 1)
+    tc288.reset()
+    chains.OFFLINE = True
+    check("--offline: the stored mark of the USDT payout is found, nothing is asked",
+          tc288.row_kind(pay290, "tron", RCV290) == "payout" and not calls290)
+    check("--offline: an unread vault transfer is not asked about",
+          tc288.row_kind(dict(pay290, hash="bb" * 32), "tron", RCV290) is None and not calls290)
+    chains.OFFLINE = False
+    store290.DB_PATH = dir290 / "v22.sqlite"
+    store290._conn().close()
+    c290 = sqlite290.connect(store290.DB_PATH)
+    c290.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,contract,ts) VALUES (?,?,?,?,?,?,?,?,?)",
+                     [("a", "tron", "h", "x", "y", 1.0, "TRX", None, 5), ("b", "tron", "h2", "x", "y", 1.0, "USDT", USDT290, 5),
+                      ("c", "sol", "s", "x", "y", 1.0, "SOL", None, 5), ("d", "sol", "s2", "x", "y", 1.0, "SPL", "mint", 5),
+                      ("e", "eth", "e", "x", "y", 1.0, "ETH", None, 5)])
+    c290.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES (?,?,?,?,?,?)",
+                     [("tron", "x", "", 1, 1, 1), ("tron", "x", USDT290, 1, 1, 1), ("sol", "x", "", 1, 1, 1),
+                      ("sol", "x", "*", 1, 1, 1), ("eth", "x", "", 1, 1, 1)])
+    c290.execute("PRAGMA user_version=22")
+    c290.commit(); c290.close()
+    store290._conn().close()
+    c290 = sqlite290.connect(store290.DB_PATH)
+    left290 = sorted(r[0] for r in c290.execute("SELECT id FROM transfers"))
+    fet290 = sorted((r[0], r[1]) for r in c290.execute("SELECT chain, asset FROM fetched"))
+    v290 = c290.execute("PRAGMA user_version").fetchone()[0]
+    c290.close()
+    check("v22 → v23: native tron and all sol rows and records dropped; TRC-20 and other chains kept",
+          left290 == ["b", "e"] and fet290 == [("eth", ""), ("tron", USDT290)] and v290 >= 23, str((left290, fet290, v290)))
+finally:
+    (tron290.native_page, tron290._get, store290.DB_PATH, chains.USE_STORE, chains.OFFLINE) = real290
+    tc288.reset()
+
+# ---------------------------------------------------------------- add-cashfusion-detection
+section("291. CashFusion rounds on Bitcoin Cash by their FUZ marker; equal-output on bch; Bitcoin rules unchanged (add-cashfusion-detection 1.1)")
+import json as json291
+from pathlib import Path as Path291
+from chainrecon import coinjoin as cj291
+from chainrecon.fetchers import bitcoin as btc291
+FX291 = Path291(__file__).resolve().parent / "tools" / "fixtures" / "cashfusion"
+# Haskoin, Bitcoin Cash block 822,373 (read 2026-12-02): 63 P2PKH inputs, 80 outputs, output 0
+# `OP_RETURN 04 FUZ\0 20 <session hash>` with value 0, no two outputs of the same amount
+RAW291 = json291.loads((FX291 / "cbe2290bc89db7c2264cd0fac6bb8c55de527e13c65be74eb8cf3acf3d917c42.json")
+                       .read_text(encoding="utf-8"))
+FUSION291 = btc291._from_haskoin(RAW291)
+got291 = cj291.detect(FUSION291, chain="bch")
+check("Haskoin keeps the raw OP_RETURN script as scriptpubkey next to its data",
+      FUSION291["vout"][0]["scriptpubkey"].startswith("6a0446555a0020")
+      and FUSION291["vout"][0]["scriptpubkey_asm"].startswith("OP_RETURN 46555a00"), str(FUSION291["vout"][0]))
+check("real fusion cbe2290b…: protocol cashfusion, confidence high, no denomination, 63 in / 80 out",
+      got291 == {"protocol": "cashfusion", "confidence": "high", "denomination": None, "equal_outputs": 0,
+                 "inputs": 63, "outputs": 80}, str(got291))
+check("CashFusion has a name for case files and traces", cj291.name("cashfusion") == "CashFusion")
+check("no two outputs are equal, so equal-output alone would miss it",
+      len({o["value"] for o in FUSION291["vout"]}) == 80)
+
+
+def fusion291(**change):
+    """The real round with output 0 swapped for another script or value."""
+    raw = json291.loads(json291.dumps(RAW291))
+    raw["outputs"][0].update(change)
+    return btc291._from_haskoin(raw)
+
+
+HASH291 = RAW291["outputs"][0]["pkscript"][14:]
+check("a 33-byte push after FUZ\\0 is not the marker",
+      cj291.detect(fusion291(pkscript="6a0446555a0021" + HASH291 + "00"), chain="bch") is None)
+check("another 4-byte prefix (FUZ\\1) is not the marker",
+      cj291.detect(fusion291(pkscript="6a0446555a0120" + HASH291), chain="bch") is None)
+check("the marker in an output of value above 0 is not a round",
+      cj291.detect(fusion291(value=1000), chain="bch") is None)
+one291 = dict(FUSION291, vin=FUSION291["vin"][:1])
+check("one input with the marker is not a round", cj291.detect(one291, chain="bch") is None)
+check("the same transaction read as Bitcoin, Litecoin or Dogecoin is not a CashFusion round",
+      all((cj291.detect(FUSION291, chain=c) or {}).get("protocol") != "cashfusion" for c in ("btc", "ltc", "doge")))
+
+# invented CashShuffle-like round: five players with two coins each, one equal output and one change each
+EQ291 = 100_000_000
+ins291 = [{"address": f"bitcoincash:qplayer{i}", "value": 60_000_000, "pkscript": "76a914" + f"{i:02d}" * 20 + "88ac"}
+          for i in range(5) for _ in range(2)]
+outs291 = ([{"address": f"bitcoincash:qmixed{i}", "value": EQ291, "pkscript": "76a914" + f"{i + 10:02d}" * 20 + "88ac"}
+            for i in range(5)]
+           + [{"address": f"bitcoincash:qchange{i}", "value": 19_990_000 - i * 1000,
+               "pkscript": "76a914" + f"{i + 20:02d}" * 20 + "88ac"} for i in range(5)])
+SHUFFLE291 = btc291._from_haskoin({"txid": "ab" * 32, "time": 1560000000, "block": {"height": 590000},
+                                   "inputs": ins291, "outputs": outs291})
+sh291 = cj291.detect(SHUFFLE291, chain="bch")
+check("equal-output on Bitcoin Cash: ten inputs of five players, five equal outputs, five changes → medium",
+      sh291 is not None and sh291["protocol"] == "equal-output" and sh291["confidence"] == "medium"
+      and sh291["denomination"] == EQ291 and sh291["equal_outputs"] == 5, str(sh291))
+single291 = btc291._from_haskoin({"txid": "cd" * 32, "time": 1560000000, "block": {"height": 590000},
+                                  "inputs": [dict(ins291[0], value=120_000_000)], "outputs": outs291[:3]})
+check("one payer paying three equal amounts on Bitcoin Cash is not a round",
+      cj291.detect(single291, chain="bch") is None)
+# a Whirlpool-shaped transaction on Bitcoin Cash: the Bitcoin-only rules are not tried there
+WP291 = {"txid": "ef" * 32, "status": {"block_height": 800000},
+         "vin": [{"prevout": {"scriptpubkey": f"0014{i:02d}" + "00" * 19, "scriptpubkey_type": "v0_p2wpkh",
+                              "value": 1_000_000 + 1000 * i}} for i in range(5)],
+         "vout": [{"scriptpubkey": f"0014{i + 10:02d}" + "00" * 19, "scriptpubkey_type": "v0_p2wpkh",
+                   "value": 1_000_000} for i in range(5)]}
+check("Bitcoin: a Whirlpool shape is still whirlpool (default chain unchanged)",
+      (cj291.detect(WP291) or {}).get("protocol") == "whirlpool")
+check("Bitcoin Cash: the same shape is not called whirlpool (Bitcoin-only rule)",
+      (cj291.detect(WP291, chain="bch") or {}).get("protocol") != "whirlpool")
+check("a Bitcoin round is no CashFusion even with the marker bytes: the rule is Bitcoin Cash's own",
+      (cj291.detect(dict(WP291, vout=WP291["vout"] + [{"scriptpubkey": RAW291["outputs"][0]["pkscript"],
+                                                        "value": 0}])) or {}).get("protocol") != "cashfusion")
+
+section("292. Bitcoin Cash fusions in transfers, verify, trace and cluster (add-cashfusion-detection 1.2)")
+from chainrecon import store as store292, prices as prices292, trace as trace292
+P292 = FUSION291["vin"][0]["prevout"]["scriptpubkey_address"]       # an input of the real fusion
+F292 = "bitcoincash:qfunderfunderfunderfunderfunderfunderfund0"
+A292 = "bitcoincash:qcosignercosignercosignercosignercosignerc0"
+# the participant's coin comes from an ordinary payment, then goes into the fusion
+FUND292 = btc291._from_haskoin({
+    "txid": "92" * 32, "time": 1701700000, "block": {"height": 822300, "position": 5},
+    "inputs": [{"txid": "91" * 32, "output": 0, "pkscript": "76a9", "value": 6_000_000, "address": F292}],
+    "outputs": [{"address": P292, "value": 5_873_633, "pkscript": "76a9"},
+                {"address": F292, "value": 126_000, "pkscript": "76a9"}]})
+# an ordinary co-spend of the participant with A, for clustering only
+COSPEND292 = btc291._from_haskoin({
+    "txid": "93" * 32, "time": 1701600000, "block": {"height": 822200, "position": 9},
+    "inputs": [{"txid": "94" * 32, "output": 0, "pkscript": "76a9", "value": 1000, "address": P292},
+               {"txid": "95" * 32, "output": 0, "pkscript": "76a9", "value": 2000, "address": A292}],
+    "outputs": [{"address": F292, "value": 2500, "pkscript": "76a9"}]})
+dir292 = pathlib229.Path(tempfile.mkdtemp())
+real292 = (btc291.raw_txs, btc291.transfers, btc291.stats, btc291.balance, btc291.change, store292.DB_PATH,
+           chains.USE_STORE, chains.OFFLINE, prices292.native_price)
+H292 = [FUSION291, FUND292]
+try:
+    btc291.transfers, btc291.change = REAL_UTXO["transfers"], REAL_UTXO["change"]
+    btc291.raw_txs = lambda address, max_txs=500, chain="btc": H292 if chain == "bch" else []
+    rows292 = btc291.transfers(P292, chain="bch")
+    cj292 = [r for r in rows292 if r["hash"] == FUSION291["txid"]]
+    check("every row of the participant in the fusion is kind coinjoin, protocol cashfusion, confidence high",
+          cj292 and all(r.get("kind") == "coinjoin" and r.get("coinjoin") == "cashfusion"
+                        and r.get("confidence") == "high" and r.get("denomination") is None for r in cj292),
+          str(cj292[:2]))
+    check("the funding payment stays an ordinary row",
+          [r.get("kind") for r in rows292 if r["hash"] == FUND292["txid"]] == [None])
+    check("the fusion's values still add up: the participant's share of the outputs plus its fee share is its coin",
+          abs(sum(r["value"] for r in cj292) + cj292[0]["fee_share"] - 0.05873633) < 1e-8,
+          str((sum(r["value"] for r in cj292), cj292[0].get("fee_share"))))
+    btc291.raw_txs = lambda address, max_txs=500, chain="btc": H292 if chain == "bch" else [FUSION291]
+    check("Bitcoin rows of the same bytes are not marked (the rule is Bitcoin Cash's own)",
+          not any(r.get("kind") == "coinjoin" for r in btc291.transfers(P292, chain="btc")))
+    btc291.raw_txs = lambda address, max_txs=500, chain="btc": H292 if chain == "bch" else []
+    btc291.stats = lambda address, chain="btc": {"received": 0.05873633, "sent": 0.05873633, "balance": 0.0,
+                                                 "tx_count": 2, "funded_outputs": 1}
+    btc291.balance = lambda address, chain="btc": 0.0
+    prices292.native_price = lambda chain: None
+    store292.DB_PATH = dir292 / "transfers.sqlite"
+    chains.USE_STORE, chains.OFFLINE = True, False
+    ver292 = __import__("chainrecon.verify", fromlist=["x"]).reconcile(P292, "bch")
+    check("verify on Bitcoin Cash reconciles with a fusion in the history",
+          ver292["status"] == "verified",
+          str({k: ver292.get(k) for k in ("status", "computed_received", "computed_sent", "chain_sent", "notes")}))
+    steps292 = trace292.coinjoin_steps(P292, "bch")
+    check("trace step: one CashFusion entry with 1 tx and no denomination",
+          len(steps292) == 1 and steps292[0]["protocol"] == "cashfusion" and steps292[0]["tx_count"] == 1
+          and trace292.coinjoin_title(steps292[0], "BCH") == "CoinJoin (CashFusion, 1 tx)", str(steps292))
+    tr292 = run279(["trace", P292, "--chain", "bch"])
+    check("trace --chain bch stops at the fusion and says so",
+          "CoinJoin (CashFusion, 1 tx) — trail obscured, not followed [heuristic: coinjoin]" in tr292, tr292[-900:])
+    check("trace --chain bch does not follow the fusion's other outputs",
+          FUSION291["vout"][5]["scriptpubkey_address"] not in tr292)
+    chains.OFFLINE = True
+    off292 = trace292.coinjoin_steps(P292, "bch")
+    chains.OFFLINE = False
+    check("--offline: the stored rows give the same CashFusion step",
+          [(s_["protocol"], s_["tx_count"]) for s_ in off292] == [("cashfusion", 1)], str(off292))
+    btc291.raw_txs = lambda address, max_txs=500, chain="btc": [FUSION291, COSPEND292] if chain == "bch" else []
+    peers292, skipped292 = btc291.cluster(P292, "bch")
+    check("cluster on Bitcoin Cash: the fusion links nothing and is counted; the ordinary co-spend links A",
+          [a for a, _ in peers292] == [A292] and skipped292 == 1, str((peers292[:3], skipped292)))
+    links292 = btc291.co_inputs(P292, "bch")["links"]
+    check("co_inputs names the fusion's protocol on its link",
+          sorted((l["txid"][:4], l["coinjoin"]) for l in links292) == [("9393", None), (FUSION291["txid"][:4], "cashfusion")],
+          str([(l["txid"][:8], l["coinjoin"]) for l in links292]))
+finally:
+    (btc291.raw_txs, btc291.transfers, btc291.stats, btc291.balance, btc291.change, store292.DB_PATH,
+     chains.USE_STORE, chains.OFFLINE, prices292.native_price) = real292
+
+section("293. Bitcoin Cash clusters use the Bitcoin confidence rule and note (add-cashfusion-detection 2.1)")
+from chainrecon import cluster as cl293, render as rd293
+check("Bitcoin Cash, only narrow links: high, with the same reason as on Bitcoin",
+      cl293._confidence("bch", 0) == cl293._confidence("btc", 0) and cl293._confidence("bch", 0)[0] == "high",
+      str(cl293._confidence("bch", 0)))
+check("Bitcoin Cash, one wide link that is no recognised round: medium, '1 link from wide transactions (≥ 20 inputs)'",
+      cl293._confidence("bch", 1) == ("medium", "1 link from wide transactions (≥ 20 inputs)"),
+      str(cl293._confidence("bch", 1)))
+check("Litecoin and Dogecoin keep medium with 'CoinJoins are not detected'",
+      cl293._confidence("ltc", 0) == ("medium", "CoinJoins are not detected on Litecoin")
+      and cl293._confidence("doge", 0)[0] == "medium")
+check("cluster note on Bitcoin Cash counts skipped rounds like on Bitcoin",
+      rd293.coinjoin_cluster_note("bch", 1).startswith("skipped 1 CoinJoin transaction (heuristic: coinjoin)")
+      and rd293.coinjoin_cluster_note("bch", 0) == "No CoinJoin transaction among the co-spends (heuristic: coinjoin).")
+check("the Litecoin note is unchanged",
+      rd293.coinjoin_cluster_note("ltc", 0) == "CoinJoin transactions are not detected on Litecoin.")
+check("no 'not detected on Bitcoin Cash' wording is left in the code",
+      not any("not detected on Bitcoin Cash" in f.read_text(encoding="utf-8")
+              for f in pathlib229.Path(cl293.__file__).parent.rglob("*.py")))
+
+section("294. Store v24: Bitcoin Cash rows re-read, Bitcoin Cash common-input clusters dropped (add-cashfusion-detection 2.2)")
+import sqlite3 as sqlite294
+from chainrecon import store as store294
+dir294 = pathlib229.Path(tempfile.mkdtemp())
+real294 = store294.DB_PATH
+try:
+    store294.DB_PATH = dir294 / "v23.sqlite"
+    store294._conn().close()
+    c294 = sqlite294.connect(store294.DB_PATH)
+    c294.executemany("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value,symbol,ts) VALUES (?,?,?,?,?,?,?,?)",
+                     [(f"k{c}", c, "h", "a", "b", 1.0, "X", 5) for c in ("btc", "bch", "ltc")])
+    c294.executemany("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES (?,?,?,?,?,?)",
+                     [(c, "a", "", 1_800_000_000, 1, 1) for c in ("btc", "bch", "ltc")])
+    c294.executemany("INSERT INTO clusters(id,chain,method,seed,seed_entity) VALUES (?,?,?,?,?)",
+                     [(1, "bch", "common-input", "qa", None), (2, "btc", "common-input", "1a", None),
+                      (3, "bch", "common-input", "qm", "some-mixer"), (4, "ltc", "common-input", "La", None)])
+    c294.executemany("INSERT INTO cluster_members(chain,method,address,cluster_id,distance) VALUES (?,?,?,?,?)",
+                     [("bch", "common-input", "qa", 1, 0), ("bch", "common-input", "qb", 1, 1),
+                      ("btc", "common-input", "1a", 2, 0), ("bch", "common-input", "qm", 3, 0),
+                      ("ltc", "common-input", "La", 4, 0)])
+    c294.execute("PRAGMA user_version=23")
+    c294.commit(); c294.close()
+    store294._conn().close()
+    c294 = sqlite294.connect(store294.DB_PATH)
+    rows294 = sorted(r[0] for r in c294.execute("SELECT chain FROM transfers"))
+    fet294 = sorted(r[0] for r in c294.execute("SELECT chain FROM fetched"))
+    cl294 = sorted(r[0] for r in c294.execute("SELECT id FROM clusters"))
+    mem294 = sorted(r[0] for r in c294.execute("SELECT address FROM cluster_members"))
+    v294 = c294.execute("PRAGMA user_version").fetchone()[0]
+    c294.close()
+    check("v23 → v24: bch rows and fetch records dropped; btc and ltc kept",
+          rows294 == ["btc", "ltc"] and fet294 == ["btc", "ltc"] and v294 >= 24, str((rows294, fet294, v294)))
+    check("v23 → v24: the bch common-input cluster and its members are gone; btc, ltc and a seeded one stay",
+          cl294 == [2, 3, 4] and mem294 == ["1a", "La", "qm"], str((cl294, mem294)))
+finally:
+    store294.DB_PATH = real294
+
+
+section("295. XRPL EVM: chain, keyless explorer API, pacing, status 2, chains list (add-xrpl-evm-axelar 1.1)")
+from chainrecon import config as cfg295, chains as ch295, spam as spam295, prices as prices295, addresses as addr295
+from chainrecon import cli as cli295, report as rep295
+from chainrecon.fetchers import etherscan as es295
+import io as io295, contextlib as cl295
+A295 = "0x" + "95" * 20
+check("xrplevm: chainid 1440000, an EVM chain with 0x addresses, native symbol XRP",
+      cfg295.CHAINS.get("xrplevm") == 1440000 and ch295.is_evm("xrplevm")
+      and ch295.SYMBOL["xrplevm"] == "XRP" and addr295.validate(A295, "xrplevm")[0])
+check("explorer links go to explorer.xrplevm.org",
+      ch295.EXPLORER["xrplevm"].format(A295) == f"https://explorer.xrplevm.org/address/{A295}"
+      and ch295.TX_EXPLORER["xrplevm"].format("0x1") == "https://explorer.xrplevm.org/tx/0x1")
+check("dust level 3 XRP (about USD 2.8 on 2026-12-02)", spam295.dust_threshold("xrplevm") == 3.0)
+check("prices: CoinGecko ripple for XRP, DefiLlama `xrplevm` for tokens",
+      prices295._COINGECKO_NATIVE["xrplevm"] == "ripple" and prices295._LLAMA_CHAIN["xrplevm"] == "xrplevm")
+check("a token called XRP on XRPL EVM is checked as a counterfeit of the coin", "XRP" in spam295._NATIVE["xrplevm"])
+check("not under Etherscan's paid or shared-quota lists",
+      "xrplevm" not in (cfg295.PAID_PLAN_CHAINS | cfg295.SHARED_QUOTA_CHAINS))
+from pathlib import Path as P295
+html295 = (P295(ch295.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
+check("the web picker offers xrplevm and links to explorer.xrplevm.org",
+      '<option value="xrplevm">xrplevm</option>' in html295
+      and "xrplevm:'https://explorer.xrplevm.org'" in html295 and "xrplevm:'https://explorer.xrplevm.org/tx/'" in html295)
+check("keyless hosts are one map: Avalanche (Routescan) and XRPL EVM (its explorer), each with name, URL, spacing",
+      set(cfg295.KEYLESS_EVM_APIS) == {"avalanche", "xrplevm"}
+      and cfg295.KEYLESS_EVM_APIS["xrplevm"]["url"] == "https://explorer.xrplevm.org/api"
+      and cfg295.KEYLESS_EVM_APIS["xrplevm"]["interval"] == 0.25
+      and cfg295.KEYLESS_EVM_APIS["avalanche"]["interval"] == 0.5 and not hasattr(cfg295, "ROUTESCAN_CHAINS"))
+check("errors and notes name the explorer", es295.source_name("xrplevm") == "XRPL EVM explorer (explorer.xrplevm.org)"
+      and es295.source_name("avalanche") == "Routescan (api.routescan.io)" and es295.source_name("eth") == "Etherscan")
+
+
+class Resp295:
+    def __init__(self, data=None, code=200, text="", headers=None):
+        self._data, self.status_code, self.text, self.headers = data, code, text, headers or {}
+
+    def json(self):
+        if self._data is None:
+            raise ValueError("no json")
+        return self._data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise es295.requests.HTTPError(f"{self.status_code} error")
+
+
+CALLS295, QUEUE295, SLEPT295 = [], [], []
+def get295(url, params=None, timeout=None, **kw):
+    CALLS295.append((url, dict(params or {})))
+    return QUEUE295.pop(0) if QUEUE295 else Resp295({"status": "1", "message": "OK", "result": []})
+state295 = (es295.requests.get, cfg295.ETHERSCAN_API_KEY, es295.time.sleep, es295.time.time, dict(es295._last_keyless))
+es295.requests.get, es295.time.sleep = get295, (lambda s: SLEPT295.append(s))
+try:
+    cfg295.ETHERSCAN_API_KEY = "SECRETKEY295xyz"
+    ok295 = Resp295({"status": "1", "message": "OK", "result": [{"hash": "0xb"}]})
+    QUEUE295[:] = [ok295]
+    got295 = es295._call("xrplevm", {"module": "account", "action": "txlist", "address": A295}, cache=False)
+    url295, q295 = CALLS295[-1]
+    check("an XRPL EVM request goes to explorer.xrplevm.org/api",
+          url295 == "https://explorer.xrplevm.org/api" and got295["result"] == [{"hash": "0xb"}], url295)
+    check("with an Etherscan key set, neither the key nor chainid is sent there",
+          "apikey" not in q295 and "chainid" not in q295 and "SECRETKEY295xyz" not in repr(q295), repr(q295))
+    cfg295.ETHERSCAN_API_KEY = ""
+    n295 = len(CALLS295)
+    es295._call("xrplevm", {"module": "account", "action": "balance", "address": A295}, cache=False)
+    check("XRPL EVM is read without ETHERSCAN_API_KEY", len(CALLS295) == n295 + 1)
+
+    # pacing: each host on its own clock
+    clock295 = [1000.0]
+    es295.time.time = lambda: clock295[0]
+    es295._last_keyless.clear()
+    SLEPT295.clear()
+    es295._call("xrplevm", {"module": "account", "action": "balance", "address": "0x" + "96" * 20}, cache=False)
+    es295._call("avalanche", {"module": "account", "action": "balance", "address": "0x" + "96" * 20}, cache=False)
+    check("the first request to each host does not wait for the other host", SLEPT295 == [], repr(SLEPT295))
+    clock295[0] += 0.1
+    es295._call("xrplevm", {"module": "account", "action": "balance", "address": "0x" + "97" * 20}, cache=False)
+    check("a second XRPL EVM request 0.1 s later waits the rest of 0.25 s",
+          len(SLEPT295) == 1 and abs(SLEPT295[0] - 0.15) < 1e-6, repr(SLEPT295))
+    es295.time.time = state295[3]
+
+    SLEPT295.clear()
+    QUEUE295[:] = [Resp295(None, 429, "Too Many Requests", {"x-ratelimit-reset": "7000"}), ok295]
+    got295 = es295._call("xrplevm", {"module": "account", "action": "txlist", "address": "0x" + "98" * 20}, cache=False)
+    check("HTTP 429 is retried, honouring Blockscout's x-ratelimit-reset (milliseconds)",
+          got295["result"] == [{"hash": "0xb"}] and 7.0 in SLEPT295, repr(SLEPT295))
+    QUEUE295[:] = [Resp295(None, 429, "You have exceeded 10000 calls/day")] + [ok295]
+    got295 = es295._call("xrplevm", {"module": "account", "action": "txlist", "address": "0x" + "99" * 20}, cache=False)
+    check("a host without a daily allowance retries a 429 whatever its text", got295["result"] == [{"hash": "0xb"}])
+    QUEUE295[:] = [Resp295(None, 429, "Too Many Requests")] * 5
+    try:
+        es295._call("xrplevm", {"module": "account", "action": "txlist", "address": "0x" + "9a" * 20}, cache=False)
+        err295 = ""
+    except es295.EtherscanError as e:
+        err295 = str(e)
+    check("a 429 that does not clear names the explorer and says the wallet is not empty",
+          "XRPL EVM explorer (explorer.xrplevm.org) rate limit reached" in err295 and "not empty" in err295, err295)
+
+    p295 = {"module": "account", "action": "txlistinternal", "address": "0x" + "9b" * 20}
+    QUEUE295[:] = [Resp295({"status": "2", "message": "Internal transactions for this address are still being indexed", "result": []})]
+    n295 = len(CALLS295)
+    try:
+        es295._call("xrplevm", p295)
+        err295 = ""
+    except es295.EtherscanError as e:
+        err295 = str(e)
+    check("status 2 is an error: the explorer has not indexed internal transactions yet, not an empty list",
+          "has not indexed this address's internal transactions yet" in err295 and "XRPL EVM explorer" in err295, err295)
+    QUEUE295[:] = [ok295]
+    got295 = es295._call("xrplevm", p295)
+    check("the status-2 answer was not cached: the next call asks again",
+          len(CALLS295) == n295 + 2 and got295["result"] == [{"hash": "0xb"}])
+finally:
+    (es295.requests.get, cfg295.ETHERSCAN_API_KEY, es295.time.sleep, es295.time.time) = state295[:4]
+    es295._last_keyless.clear(); es295._last_keyless.update(state295[4])
+
+out295 = io295.StringIO()
+with cl295.redirect_stdout(out295):
+    cli295.console.file = out295
+    try:
+        cli295.chains()
+    finally:
+        cli295.console.file = sys.stdout
+txt295 = out295.getvalue()
+check("`chainrecon chains` lists xrplevm as keyless, naming its explorer, not under the Etherscan key",
+      "xrplevm    chainid 1440000 — XRPL EVM explorer (explorer.xrplevm.org)" in txt295
+      and txt295.index("xrplevm") > txt295.index("no API key needed"), txt295)
+check("reports name the explorer as XRPL EVM's data source", rep295.SOURCES["xrplevm"].startswith("XRPL EVM explorer"))
+
+
+section("296. XRPL EVM's XRP read as native; Axelar mint and burn rows shown from and to ITS (add-xrpl-evm-axelar 1.2)")
+from chainrecon import chains as ch296, axelar as ax296, prices as prices296
+from chainrecon.fetchers import etherscan as es296
+XRP296 = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+ITS296 = "0xb5fb4be02232b1bba4dc8f81dc24c26980de9e3c"
+ZERO296 = "0x" + "0" * 40
+RCV296 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+SND296 = "0x16a4e49030e2d07d1d58590533651b761841f316"
+H296 = {"in": "0x589ca535ba3bdcffb34c6911ca83563240095af7461516f22b16c7ebc2302430",
+        "mint": "0x" + "a1" * 32, "out": "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6",
+        "burn": "0x" + "b2" * 32}
+
+
+def tok296(h, frm, to, wei, block):
+    return {"hash": h, "from": frm, "to": to, "value": str(wei), "contractAddress": XRP296,
+            "tokenDecimal": "18", "tokenSymbol": "XRP", "tokenName": "XRP",
+            "timeStamp": str(1_796_000_000 + block), "blockNumber": str(block)}
+
+
+NORMAL296 = {SND296: [{"hash": H296["out"], "from": SND296, "to": ITS296, "value": "657614967421125062",
+                       "isError": "0", "timeStamp": "1796213944", "blockNumber": "300"}]}
+TOKENS296 = {RCV296: [tok296(H296["in"], ZERO296, RCV296, 11_800_000_000_000_000_000, 200),
+                      tok296(H296["mint"], ZERO296, RCV296, 5 * 10 ** 18, 150)],
+             SND296: [tok296(H296["out"], SND296, ZERO296, 10 ** 15, 300),
+                      tok296(H296["burn"], SND296, ZERO296, 2 * 10 ** 18, 250)]}
+TXS296 = {H296["in"]: {"to": ITS296, "input": "0x49160658" + "00" * 32},
+          H296["mint"]: {"to": "0x" + "c3" * 20, "input": "0x12345678"},
+          H296["burn"]: {"to": ITS296, "input": "0xda081c73" + "00" * 32}}
+READS296 = []
+
+
+def list296(table):
+    def get(address, chain="eth", limit=1000, sort="desc", *, startblock=None, endblock=None, contract=None, **kw):
+        return [dict(t) for t in table.get(address.lower(), [])
+                if endblock is None or int(t["blockNumber"]) <= int(endblock)][:limit]
+    return get
+
+
+def tx296(h, chain="eth"):
+    READS296.append((h, chain))
+    t = TXS296.get(h)
+    return None if t is None else {"hash": h, "from": "", "to": t["to"], "input": t["input"], "value": 0}
+
+
+saved296 = (es296.get_txs, es296.get_internal_txs, es296.get_token_txs, es296.get_tx,
+            ch296.USE_STORE, ch296.HISTORY_PAGES, ch296.OFFLINE, prices296.native_price)
+try:
+    ch296.USE_STORE, ch296.HISTORY_PAGES, ch296.OFFLINE = False, 1, False
+    prices296.native_price = lambda chain: None
+    es296.get_txs, es296.get_internal_txs = list296(NORMAL296), list296({})
+    es296.get_token_txs, es296.get_tx = list296(TOKENS296), tx296
+    ax296.reset()
+    rows296, _ = ch296._evm_native(RCV296, "xrplevm", 100)
+    by296 = {r["hash"]: r for r in rows296}
+    check("XRPL EVM's coin contract is read as native and left out of token holdings",
+          ch296.NATIVE_TOKEN["xrplevm"] == XRP296 and ch296.COIN_CONTRACT["xrplevm"] == XRP296)
+    check("bridged XRP (a token row from 0x0 inside ITS execute) is native, 11.8 XRP from Axelar's ITS",
+          by296[H296["in"]]["from"] == ITS296 and by296[H296["in"]]["to"] == RCV296
+          and abs(by296[H296["in"]]["value"] - 11.8) < 1e-9 and by296[H296["in"]]["symbol"] == "XRP"
+          and by296[H296["in"]].get("axelar") == "execute", str(by296.get(H296["in"])))
+    check("a mint outside Axelar stays from 0x0 and is said to be minted by the chain",
+          by296[H296["mint"]]["from"] == ZERO296 and by296[H296["mint"]].get("note") == "minted by the chain")
+    check("each mint's transaction is read once from the explorer", sorted(READS296) == sorted(
+          [(H296["in"], "xrplevm"), (H296["mint"], "xrplevm")]), repr(READS296))
+    READS296.clear()
+    rows296, _ = ch296._evm_native(SND296, "xrplevm", 100)
+    out296 = [r for r in rows296 if r["hash"] == H296["out"]]
+    check("a burn in the same transaction as a send to ITS goes to ITS without reading it again: "
+          "0.001 XRP bridged and the 0.6576 XRP gas, both to ITS",
+          sorted(round(r["value"], 6) for r in out296) == [0.001, 0.657615]
+          and all(r["to"] == ITS296 for r in out296) and (H296["out"], "xrplevm") not in READS296, str(out296))
+    burn296 = [r for r in rows296 if r["hash"] == H296["burn"]][0]
+    check("a burn whose own transaction calls ITS (through no row of the history) is read once and goes to ITS",
+          burn296["to"] == ITS296 and burn296.get("axelar") == "transfer" and READS296 == [(H296["burn"], "xrplevm")])
+    ax296.reset(cap=0)
+    READS296.clear()
+    rows296, _ = ch296._evm_native(RCV296, "xrplevm", 100)
+    check("at the cap nothing is read: the mint stays from 0x0 without a note, and the left-out reads are counted",
+          READS296 == [] and all(r["from"] == ZERO296 and not r.get("note") for r in rows296)
+          and ax296.unasked() == 2, str((READS296, ax296.unasked())))
+    ax296.reset()
+    rows296, _ = ch296._evm_native("0x" + "77" * 20, "eth", 100)
+    check("other chains are untouched (no read, no ITS retargeting)", READS296 == [])
+finally:
+    (es296.get_txs, es296.get_internal_txs, es296.get_token_txs, es296.get_tx,
+     ch296.USE_STORE, ch296.HISTORY_PAGES, ch296.OFFLINE, prices296.native_price) = saved296
+    ax296.reset()
+
+
+section("297. Axelar's own list as bridge labels on every mapped chain (add-xrpl-evm-axelar 2.1)")
+from chainrecon import axelar as ax297, config as cfg297, chains as ch297
+from chainrecon.labels import labels as lab297
+import importlib.util as ilu297
+doc297 = ax297._load()
+check("the shipped list names its source (Axelar's mainnet.json at a pinned commit, MIT) and fetch date",
+      "axelar-contract-deployments/blob/5f831550e98e13d95590a600445e4c65b3d6a055" in ax297.source()
+      and "(MIT)" in ax297.source() and ax297.fetched() == "2026-12-03")
+check("every Axelar chain in it maps to a ChainRecon chain, and each mapped chain is one ChainRecon reads",
+      all(v in ch297.ALL_CHAINS for v in doc297["chains"].values()) and len(doc297["chains"]) == 16
+      and ax297.our_chain("xrpl-evm") == "xrplevm" and ax297.our_chain("xrpl") == "xrp"
+      and ax297.our_chain("Ethereum") == "eth" and ax297.our_chain("binance") == "bsc"
+      and ax297.our_chain("sui") is None, str(doc297["chains"]))
+check("the EVM chains in it are exactly those ChainRecon reads that Axelar names (by chainId)",
+      sorted(v for v in doc297["chains"].values() if v not in ("xrp", "sol")) == sorted(
+          ["arbitrum", "avalanche", "base", "berachain", "bsc", "celo", "eth", "hyperevm", "linea", "mantle",
+           "monad", "optimism", "polygon", "xrplevm"]))
+check("ITS is one address on every mapped EVM chain, the one axelar.ITS holds",
+      [e["address"].lower() for e in ax297.entries() if "InterchainTokenService" in e["contracts"]
+       and e["chains"] != ["xrp"] and e["chains"] != ["sol"]] == [ax297.ITS]
+      and ax297.is_its(ax297.ITS.upper().replace("0X", "0x"), "xrplevm") and ax297.is_its(ax297.ITS, "eth"))
+check("the XRP Ledger account is Gateway and ITS, as axelar.XRPL_ACCOUNT holds",
+      ax297.is_its(ax297.XRPL_ACCOUNT, "xrp") and ax297.is_axelar(ax297.XRPL_ACCOUNT, "xrp")
+      and not ax297.is_axelar(ax297.XRPL_ACCOUNT.lower(), "xrp"))
+check("Gateways differ on the older chains (Ethereum 0x4F44…, BNB 0x304a…), and are only Axelar there",
+      ax297.is_axelar("0x4F4495243837681061C4743b74B3eEdf548D56A5", "eth")
+      and not ax297.is_axelar("0x4F4495243837681061C4743b74B3eEdf548D56A5", "bsc")
+      and ax297.is_axelar("0x304acf330bbe08d1e512eefaa92f6a57871fd895", "bsc"))
+check("XRP's ITS token id is kept", ax297.xrp_token_id() == "0xba5a21ca88ef6bba2bfff5088994f90e1077e2a1cc3dcc38bd261f00fce2824f")
+lab297._KNOWN.clear()
+its297 = lab297.lookup("0xB5FB4BE02232B1bBA4dC8f81dc24C26980dE9e3C") or {}
+check("labels why: ITS is a bridge \"Axelar ITS\", entity Axelar, self-published, source and chains named",
+      its297.get("name") == "Axelar ITS" and its297.get("type") == "bridge"
+      and (its297.get("entity") or {}).get("id") == "cr:axelar" and its297.get("source_kind") == "self-published"
+      and "mainnet.json" in its297.get("source", "") and "xrplevm" in its297.get("source", ""), str(its297))
+xr297 = lab297.lookup("rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw") or {}
+check("Axelar's XRP Ledger account is labelled as the Axelar bridge on xrp",
+      xr297.get("name") == "Axelar (XRP Ledger multisig)" and xr297.get("type") == "bridge" and xr297.get("chain") == "xrp",
+      str(xr297))
+gas297 = lab297.lookup("0x2d5d7d31F671F86C782533cc367F14109a082712") or {}
+check("the Gas Service is a bridge label too", gas297.get("name") == "Axelar Gas Service" and gas297.get("type") == "bridge")
+spec297 = ilu297.spec_from_file_location("refresh_axelar297", str(Path(__file__).parent / "tools" / "refresh_axelar.py"))
+tool297 = ilu297.module_from_spec(spec297); spec297.loader.exec_module(tool297)
+fake297 = {"chains": {
+    "ethereum": {"axelarId": "Ethereum", "chainId": 1, "chainType": "evm",
+                 "contracts": {"AxelarGateway": {"address": "0x" + "11" * 20},
+                               "InterchainTokenService": {"address": "0x" + "22" * 20}}},
+    "xrpl-evm": {"axelarId": "xrpl-evm", "chainId": 1440000, "chainType": "evm",
+                 "contracts": {"InterchainTokenService": {"address": "0x" + "22" * 20},
+                               "XRP": {"tokenId": "0xABC"}}},
+    "sui": {"axelarId": "sui", "chainType": "sui", "contracts": {"AxelarGateway": {"address": "0x" + "33" * 32}}},
+    "fantom": {"axelarId": "fantom", "chainId": 250, "chainType": "evm",
+               "contracts": {"AxelarGateway": {"address": "0x" + "44" * 20}}},
+    "xrpl": {"axelarId": "xrpl", "chainType": "xrpl",
+             "contracts": {"AxelarGateway": {"address": "rXXX"}, "InterchainTokenService": {"address": "rXXX"}}}}}
+built297 = tool297.build(fake297, "abc", "2026-12-03")
+check("refresh_axelar: chains mapped by chainId (EVM) or type (XRPL); unread chains (Sui, Fantom) left out; "
+      "one ITS entry across chains; the XRPL account named as multisig",
+      built297["chains"] == {"ethereum": "eth", "xrpl-evm": "xrplevm", "xrpl": "xrp"}
+      and [e["chains"] for e in built297["entries"] if e["address"] == "0x" + "22" * 20] == [["eth", "xrplevm"]]
+      and [e["name"] for e in built297["entries"] if e["address"] == "rXXX"] == ["Axelar (XRP Ledger multisig)"]
+      and built297["xrp_token_id"] == "0xabc" and "blob/abc/" in built297["source"], json.dumps(built297)[:400])
+check("the Axelar licence and notice are shipped",
+      (Path(__file__).parent / "licenses-third-party" / "axelar" / "LICENSE-MIT").exists()
+      and "No code is copied" in (Path(__file__).parent / "licenses-third-party" / "axelar" / "NOTICE").read_text())
+
+
+section("298. Axelar legs decoded from XRPL memos, ITS calldata and ITS payloads (add-xrpl-evm-axelar 2.2)")
+from chainrecon import axelar as ax298
+import copy as copy298
+F298 = Path(__file__).parent / "tools" / "fixtures" / "axelar"
+def fx298(name):
+    return json.loads((F298 / f"{name}.json").read_text(encoding="utf-8"))
+OUT298, PAY298 = fx298("xrpl-out-99FA7EA4"), fx298("xrpl-payout-9257CEBF")
+TR298 = fx298("xrplevm-transfer-94f452bd")["result"]
+EX298 = fx298("xrplevm-execute-589ca535")["result"]
+for t298 in (TR298, EX298):
+    t298["to"], t298["from"], t298["input"] = t298["to"].lower(), t298["from"].lower(), t298["input"].lower()
+SND298, RCV298 = "0x16a4e49030e2d07d1d58590533651b761841f316", "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+
+leg298 = ax298.xrpl_leg(OUT298)
+check("XRPL → XRPL EVM (tx 99FA7EA4…): 12 XRP sent, fee 0.2 XRP, receiver 0xd2f6…0e14 on xrplevm, from the memos",
+      leg298 and leg298["kind"] == "out" and leg298["src_address"] == "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum"
+      and leg298["dst_chain"] == "xrplevm" and leg298["dst_address"] == RCV298
+      and leg298["amount"] == 12.0 and abs(leg298["fee"] - 0.2) < 1e-12 and leg298["token"] == "XRP", str(leg298))
+check("… with the trace command for the receiver",
+      ax298.follow_command(leg298) == f"chainrecon trace {RCV298} --chain xrplevm")
+check("memos decode by their hex type: type, destination_chain, destination_address, gas_fee_amount",
+      ax298.memos(OUT298["tx_json"]) == {"type": "interchain_transfer", "destination_address": RCV298[2:],
+                                         "destination_chain": "xrpl-evm", "gas_fee_amount": "200000"})
+pay298 = ax298.xrpl_leg(PAY298)
+check("an XRPL payout from Axelar's account (tx 9257CEBF…) is a payout with its hub message id and no sender",
+      pay298 and pay298["kind"] == "payout" and pay298["dst_address"] == "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk"
+      and pay298["amount"] == 0.001 and pay298["message_id"].startswith("0xa8b3282b1c2c5205")
+      and pay298["src_address"] == "" and ax298.follow_command(pay298) is None, str(pay298))
+msg298 = copy298.deepcopy(OUT298)
+msg298["tx_json"]["Memos"][0]["Memo"]["MemoData"] = "call_contract".encode().hex()
+m298 = ax298.xrpl_leg(msg298)
+check("a memo type other than interchain_transfer is an Axelar message, not a transfer, and not followed",
+      m298["kind"] == "message" and m298["type"] == "call_contract" and ax298.follow_command(m298) is None)
+far298 = copy298.deepcopy(OUT298)
+for mm in far298["tx_json"]["Memos"]:
+    if bytes.fromhex(mm["Memo"]["MemoType"]).decode() == "destination_chain":
+        mm["Memo"]["MemoData"] = "sui".encode().hex()
+f298 = ax298.xrpl_leg(far298)
+check("a destination chain ChainRecon does not read is shown by name, with no trace command",
+      f298["kind"] == "out" and f298["dst_chain"] is None and f298["dst_chain_name"] == "sui"
+      and ax298.follow_command(f298) is None)
+bad298 = copy298.deepcopy(OUT298)
+for mm in bad298["tx_json"]["Memos"]:
+    if bytes.fromhex(mm["Memo"]["MemoType"]).decode() == "destination_address":
+        mm["Memo"]["MemoData"] = ("not-an-address " * 20).encode().hex()
+b298 = ax298.xrpl_leg(bad298)
+check("an invalid destination address is cut to 120 characters and not followed",
+      len(b298["dst_address"]) <= 120 and ax298.follow_command(b298) is None)
+failed298 = copy298.deepcopy(OUT298); failed298["meta"]["TransactionResult"] = "tecPATH_DRY"
+check("a failed payment is no leg", ax298.xrpl_leg(failed298) is None)
+
+tr298 = ax298.evm_leg(TR298, "xrplevm", SND298)
+check("XRPL EVM → XRPL (interchainTransfer 0x94f452bd…): 0.001 XRP to rhnu1DRT…gfk on the XRP Ledger, gas 0.6576 XRP",
+      tr298 and tr298["kind"] == "out" and tr298["dst_chain"] == "xrp" and tr298["dst_chain_name"] == "xrpl"
+      and tr298["dst_address"] == "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk" and tr298["amount"] == 0.001
+      and abs(tr298["fee"] - 0.657614967421125062) < 1e-12, str(tr298))
+check("… with the trace command on xrp",
+      ax298.follow_command(tr298) == "chainrecon trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp")
+ex298 = ax298.evm_leg(EX298, "xrplevm", RCV298)
+check("an ITS execute paying 0xd2f6…0e14 (0x589ca535…) names its source: xrpl rfFc99…WBum, 11.8 XRP",
+      ex298 and ex298["kind"] == "in" and ex298["src_chain"] == "xrp" and ex298["src_chain_name"] == "xrpl"
+      and ex298["src_address"] == "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum" and abs(ex298["amount"] - 11.8) < 1e-12, str(ex298))
+check("… with the trace command for the sender, inflows first",
+      ax298.follow_command(ex298) == "chainrecon trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp --direction in")
+check("an execute paying someone else names no source for the traced address",
+      ax298.evm_leg(EX298, "xrplevm", "0x" + "11" * 20) is None)
+other298 = dict(TR298, input="0x12345678" + "00" * 64)
+check("another call to ITS is a bridge call without a receiver",
+      ax298.evm_leg(other298, "xrplevm", SND298)["kind"] == "call"
+      and ax298.follow_command(ax298.evm_leg(other298, "xrplevm", SND298)) is None)
+check("a call to another contract is no Axelar leg", ax298.evm_leg(dict(TR298, to="0x" + "22" * 20), "xrplevm", SND298) is None)
+short298 = dict(TR298, input=TR298["input"][:200])
+check("a cut input is not decoded (no crash, no receiver)",
+      ax298.decode_transfer(short298["input"]) is None and ax298.evm_leg(short298, "xrplevm", SND298)["kind"] == "call")
+check("legs name their method: memo on the XRP Ledger, calldata out of EVM, payload for an arrival",
+      ax298.method_of(leg298) == "axelar-memo" and ax298.method_of(tr298) == "axelar-calldata"
+      and ax298.method_of(ex298) == "axelar-payload")
+
+
+section("299. Axelar legs in trace, findings and reports; stored, offline, capped; store v25 (add-xrpl-evm-axelar 2.3)")
+import tempfile as tempfile299, sqlite3 as sqlite299, io as io299
+from pathlib import Path as P299
+from rich.console import Console as Console299
+from chainrecon import store as store299, chains as ch299, axelar as ax299, trace as trace299, prices as prices299
+from chainrecon import report as report299
+from chainrecon.fetchers import xrpl as xrpl299, etherscan as es299
+F299 = P299(__file__).parent / "tools" / "fixtures" / "axelar"
+fx299 = lambda n: json.loads((F299 / f"{n}.json").read_text(encoding="utf-8"))
+OUT299, PAY299 = fx299("xrpl-out-99FA7EA4"), fx299("xrpl-payout-9257CEBF")
+TR299, EX299 = fx299("xrplevm-transfer-94f452bd")["result"], fx299("xrplevm-execute-589ca535")["result"]
+for t299 in (TR299, EX299):
+    t299.update(to=t299["to"].lower(), **{"from": t299["from"].lower()}, input=t299["input"].lower())
+SRC299, ACC299 = "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum", ax299.XRPL_ACCOUNT
+RCV299, SND299, ITS299 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14", "0x16a4e49030e2d07d1d58590533651b761841f316", ax299.ITS
+PAYEE299 = "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk"
+H_OUT299, H_PAY299 = OUT299["hash"], PAY299["hash"]
+H_TR299, H_EX299 = TR299["hash"], EX299["hash"]
+
+
+def text299(tree):
+    c = Console299(record=True, width=260, file=io299.StringIO())
+    c.print(tree)
+    return " ".join(c.export_text().split())
+
+
+RPC299, GETTX299 = [], []
+def rpc299(method, params, cache=True, ttl=3600):
+    RPC299.append((method, params.get("transaction")))
+    return {H_OUT299: OUT299, H_PAY299: PAY299}[params["transaction"]]
+def gettx299(h, chain="eth"):
+    GETTX299.append((h, chain))
+    return {H_TR299: TR299, H_EX299: EX299}.get(h)
+
+
+dir299 = P299(tempfile299.mkdtemp())
+real299 = (store299.DB_PATH, ch299.USE_STORE, ch299.OFFLINE, prices299.native_price, xrpl299.rpc, es299.get_tx,
+           ax299._offline)
+try:
+    store299.DB_PATH = dir299 / "transfers.sqlite"
+    ch299.USE_STORE, ch299.OFFLINE = True, True          # histories from the store
+    prices299.native_price = lambda chain: None
+    xrpl299.rpc, es299.get_tx = rpc299, gettx299
+    xr = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store299.save("xrp", SRC299, [xr(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    store299.save("xrp", PAYEE299, [xr(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000)])
+    store299.save("xrplevm", SND299, [xr(SND299, ITS299, 0.6576, H_TR299, 1795500000),
+                                      xr(SND299, ITS299, 0.001, H_TR299, 1795500000)])
+    store299.save("xrplevm", RCV299, [xr(ITS299, RCV299, 11.8, H_EX299, 1795400000)])
+
+    ax299._offline = lambda: False                     # Axelar reads allowed, histories offline
+    ax299.reset()
+    tree299, find299 = trace299.build(SRC299, "xrp", 3, 5)
+    t299 = text299(tree299)
+    check("trace on xrp: the edge into Axelar's account shows 12 XRP sent, fee 0.2, 11.8 expected, "
+          "receiver 0xd2f6…0e14 on XRPL EVM, as named by the sender",
+          "Axelar: 12 XRP sent, fee 0.2 XRP, about 11.8 XRP expected there → "
+          "0xd2f641d990a132f5c20a0beacdd989c4a7030e14 on XRPL EVM — receiver named by the sender; arrival not checked" in t299,
+          t299[:1500])
+    check("… offers the trace command there and does not follow Axelar's account on the XRP Ledger",
+          f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t299
+          and "not followed on this chain" in t299 and "run `chainrecon crosschain`" not in t299)
+    link299 = [f for f in find299 if f.get("kind") == "link"]
+    check("one link finding: method axelar-memo, protocol axelar, no risk, the follow command",
+          len(link299) == 1 and link299[0]["method"] == "axelar-memo" and link299[0]["protocol"] == "axelar"
+          and link299[0]["risk"] == 0 and link299[0]["follow"] == [f"chainrecon trace {RCV299} --chain xrplevm"]
+          and link299[0]["tx"] == H_OUT299, str(link299))
+    check("the XRP Ledger transaction was read once and the leg stored for the sender",
+          RPC299 == [("tx", H_OUT299)] and store299.axelar_get("xrp", H_OUT299, SRC299)["dst_address"] == RCV299)
+    RPC299.clear()
+    ax299._offline = real299[6]                        # now offline for Axelar too
+    xrpl299.rpc = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no network offline"))
+    t299b = text299(trace299.build(SRC299, "xrp", 3, 5)[0])
+    check("--offline: the same leg from the store, no read",
+          "→ 0xd2f641d990a132f5c20a0beacdd989c4a7030e14 on XRPL EVM" in t299b and RPC299 == [])
+    xrpl299.rpc = rpc299
+    ax299._offline = lambda: False
+
+    t299c = text299(trace299.build(SND299, "xrplevm", 3, 5)[0])
+    check("trace on xrplevm: the edge into ITS names 0.001 XRP to rhnu1DRT…gfk on the XRP Ledger, gas paid",
+          "Axelar: 0.001 XRP (gas paid 0.657615 XRP) → rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk on the XRP Ledger" in t299c
+          and "continue there: chainrecon trace rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk --chain xrp" in t299c, t299c[:1500])
+    check("one read for the transaction although two rows share it", GETTX299 == [(H_TR299, "xrplevm")], repr(GETTX299))
+
+    tin299, fin299 = trace299.build(RCV299, "xrplevm", 2, 5, direction="in")
+    t299d = text299(tin299)
+    check("trace --direction in on xrplevm: the inflow from ITS names its sender rfFc99…WBum on the XRP Ledger",
+          "Axelar: 11.8 XRP sent by rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum on the XRP Ledger" in t299d
+          and "continue there: chainrecon trace rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum --chain xrp --direction in" in t299d,
+          t299d[:1500])
+    check("… as a link by Axelar's payload",
+          [f["method"] for f in fin299 if f.get("kind") == "link"] == ["axelar-payload"])
+    t299e = text299(trace299.build(PAYEE299, "xrp", 2, 5, direction="in")[0])
+    check("trace --direction in on xrp: a payout from Axelar's account with its message id; no sender named",
+          "Axelar payout (message 0xa8b3282b1c2c520543265706f299d68b2f3698e9a06d5b0f0229c32a458a07c3-7925342)" in t299e
+          and "does not name the sender" in t299e and "continue there" not in t299e, t299e[:1500])
+
+    store299.save("xrp", "rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH",
+                  [xr("rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", ACC299, 5.0, "C" * 64, 1795800000)])
+    ax299.reset(cap=0)
+    t299f = text299(trace299.build("rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", "xrp", 2, 5)[0])
+    check("over the cap: the leg is shown as not looked up, nothing is read, the left-out read is counted",
+          "Axelar transfer not looked up: over this command's cap of 50 Axelar reads" in t299f
+          and ax299.unasked() == 1 and store299.axelar_get("xrp", "C" * 64, "rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH") is None,
+          t299f[:800])
+    ax299.reset()
+
+    rep299 = report299._link_lines(link299[0])
+    check("reports list the Axelar leg and its command under cross-chain links",
+          rep299[0].startswith("Axelar: 12 XRP sent") and rep299[-1] == f"continue there: chainrecon trace {RCV299} --chain xrplevm"
+          and "Axelar transfer names" in report299._LINKS_INTRO)
+
+    old299 = dir299 / "old.sqlite"
+    c299 = sqlite299.connect(old299); c299.execute("PRAGMA user_version=24"); c299.commit(); c299.close()
+    store299.DB_PATH = old299
+    store299._conn().close()
+    c299 = sqlite299.connect(old299)
+    v299 = c299.execute("PRAGMA user_version").fetchone()[0]
+    has299 = c299.execute("SELECT name FROM sqlite_master WHERE name='axelar_links'").fetchone()
+    c299.close()
+    check("v24 → v25: the axelar_links table is added, nothing else read again", v299 >= 25 and has299)
+finally:
+    (store299.DB_PATH, ch299.USE_STORE, ch299.OFFLINE, prices299.native_price, xrpl299.rpc, es299.get_tx,
+     ax299._offline) = real299
+    ax299.reset()
+
+
+section("300. After the live check: XRPL EVM balance from its JSON-RPC, Cosmos-side note, grouped and stored Axelar legs (add-xrpl-evm-axelar 3.1)")
+import tempfile as tempfile300
+from pathlib import Path as P300
+from chainrecon import config as cfg300, addresses as addr300, axelar as ax300, verify as verify300
+from chainrecon import chains as ch300, store as store300
+from chainrecon.fetchers import etherscan as es300, xrpl as xrpl300
+RCV300 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+check("an EVM account's Cosmos spelling on XRPL EVM: 0xd2f6…0e14 is ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz",
+      addr300.cosmos_address(RCV300) == "ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz"
+      and addr300.check_bech32(addr300.cosmos_address(RCV300), "ethm")[0])
+POSTS300 = []
+
+
+class R300:
+    status_code = 200
+    def __init__(self, data): self._d = data
+    def json(self): return self._d
+    def raise_for_status(self): pass
+
+
+def post300(url, json=None, timeout=None, **kw):
+    POSTS300.append((url, json))
+    return R300({"jsonrpc": "2.0", "id": 1, "result": "0x71afd498d0000"})
+def get300(*a, **k):
+    raise AssertionError("the explorer's balance is not asked on XRPL EVM")
+saved300 = (es300.requests.post, es300.requests.get, es300.time.sleep, ch300.transfers, ch300.balance)
+try:
+    es300.requests.post, es300.requests.get, es300.time.sleep = post300, get300, (lambda s: None)
+    bal300 = es300.get_balance(RCV300, "xrplevm")
+    check("XRPL EVM's balance comes from rpc.xrplevm.org eth_getBalance (0.002 XRP), not from the explorer",
+          abs(bal300 - 0.002) < 1e-12 and POSTS300[-1][0] == "https://rpc.xrplevm.org"
+          and POSTS300[-1][1]["method"] == "eth_getBalance" and POSTS300[-1][1]["params"] == [RCV300, "latest"],
+          repr(POSTS300))
+    ch300.transfers = lambda *a, **k: [{"from": ax300.ITS, "to": RCV300, "value": 11.8, "hash": "0x1", "timestamp": 1},
+                                       {"from": ax300.ITS, "to": RCV300, "value": 4.29995, "hash": "0x2", "timestamp": 2}]
+    ch300.balance = lambda a, c: 0.002
+    from chainrecon import ibc as ibc300
+    ibc300._STATUS.clear()          # never read here: the Cosmos side is not in the history
+    v300 = verify300.reconcile(RCV300, "xrplevm")
+    check("verify on XRPL EVM: a gap names the chain's Cosmos side and the account to look up there",
+          any("Cosmos side" in n and "ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz" in n
+              and "governance.xrplevm.org/xrplevm/accounts/ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz" in n
+              for n in v300["notes"]), str(v300["notes"]))
+    ch300.transfers = lambda *a, **k: [{"from": "0x" + "11" * 20, "to": "0x" + "22" * 20, "value": 1.0, "hash": "0x3", "timestamp": 1}]
+    ch300.balance = lambda a, c: 7.0
+    check("… and only there", not any("Cosmos side" in n for n in verify300.reconcile("0x" + "22" * 20, "eth")["notes"]))
+finally:
+    es300.requests.post, es300.requests.get, es300.time.sleep, ch300.transfers, ch300.balance = saved300
+
+legs300 = [dict(kind="out", chain="xrplevm", token="XRP", amount=0.001, fee=0.6, dst_chain="xrp",
+                dst_address="rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk", tx_hash=f"0x{i}") for i in range(3)]
+legs300.append(dict(kind="out", chain="xrplevm", token="XRP", amount=0.5, fee=0.1, dst_chain="base",
+                    dst_address="0x" + "33" * 20, tx_hash="0x9"))
+g300 = ax300.group(legs300)
+check("legs to the same receiver are one line: count, summed amount and gas, every hash kept",
+      len(g300) == 2 and g300[0]["count"] == 3 and abs(g300[0]["amount"] - 0.003) < 1e-12
+      and abs(g300[0]["fee"] - 1.8) < 1e-12 and g300[0]["hashes"] == ["0x0", "0x1", "0x2"]
+      and ax300.leg_text(g300[0]).startswith("Axelar, 3 transfers: 0.003 XRP (gas paid 1.8 XRP) → rhnu1DRT"),
+      ax300.leg_text(g300[0]))
+check("a Solana receiver given as 32 raw bytes is written in base58 and can be followed",
+      ax300._address("0x2befd7c0191bc3d3afc4cb8757dbbe74a95c60569fb184f0e1b04a3ecc882582", "sol")
+      == "3xWeeoom7LUpfML89bSVet5TZ8QmTqM6B6uwS2MjYPS9")
+check("the cap note says a new run reads the next 50, since legs read are stored",
+      "running it again reads the next 50" in ax300.not_looked_up_text("cap", "0x" + "ab" * 32, 99)
+      and ax300.not_looked_up_text("cap", "0x" + "ab" * 32, 99).startswith("99 Axelar transfers not looked up"))
+
+F300 = P300(__file__).parent / "tools" / "fixtures" / "axelar"
+OUT300 = json.loads((F300 / "xrpl-out-99FA7EA4.json").read_text(encoding="utf-8"))
+dir300 = P300(tempfile300.mkdtemp())
+real300 = (store300.DB_PATH, ch300.USE_STORE, xrpl300.rpc)
+try:
+    store300.DB_PATH = dir300 / "transfers.sqlite"
+    ch300.USE_STORE = True
+    ax300._noted.clear()
+    xrpl300.rpc = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no tx read"))
+    rows300 = xrpl300.rows_for("rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum", OUT300)
+    ax300.reset(cap=0)
+    leg300, st300 = ax300.leg_for("xrp", OUT300["hash"], "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum")
+    check("an XRP Ledger history read keeps Axelar's memos: the leg is known with no `tx` read, even at cap 0",
+          rows300 and st300 == "found" and leg300["dst_address"] == RCV300 and ax300.unasked() == 0)
+    ax300._noted.clear()
+    leg300b, st300b = ax300.leg_for("xrp", OUT300["hash"], "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum")
+    check("… and stored, so a later run finds it in the store", st300b == "found" and leg300b["amount"] == 12.0)
+finally:
+    store300.DB_PATH, ch300.USE_STORE, xrpl300.rpc = real300
+    ax300._noted.clear()
+    ax300.reset()
+
+section("301. XRPL EVM Cosmos side: the chain's REST API, paged, keyless (add-xrpl-evm-cosmos-side 1.1)")
+import json as json301, os as os301, tempfile as tempfile301
+from pathlib import Path as P301
+from chainrecon import config as cfg301, addresses as addr301
+from chainrecon.fetchers import cosmos as cos301, http as http301
+F301 = P301(__file__).parent / "tools" / "fixtures" / "cosmos"
+ME301 = "ethm16tmyrkvs5ye0tss2p04vmkvfcjnsxrs5t0ugmz"
+
+
+class Resp301:
+    def __init__(self, data=None, code=200):
+        self._data, self.status_code, self.headers, self.text = data, code, {}, ""
+
+    def json(self):
+        if self._data is None:
+            raise ValueError("no json")
+        return self._data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise http301.requests.HTTPError(f"{self.status_code} error", response=self)
+
+
+check("the Cosmos side of XRPL EVM is read from cosmos-api.xrplevm.org (chain-registry REST), keyless",
+      cfg301.KEYLESS_EVM_APIS["xrplevm"]["cosmos"]["rest"] == "https://cosmos-api.xrplevm.org"
+      and cos301.api("xrplevm") and cos301.api("eth") is None and cos301.api("avalanche") is None)
+check("an account's ethm1 spelling decodes back to its 0x address; another prefix does not",
+      addr301.evm_from_cosmos(ME301) == "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+      and addr301.evm_from_cosmos("osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pl") is None
+      and addr301.bech32_decode("osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pl")[0] == "osmo"
+      and addr301.bech32_decode("osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pm") is None)
+
+CALLS301, QUEUE301 = [], []
+SERVE301 = None   # a callable (url, params) → Resp301 answering by page and limit, else the queue
+def get301(url, params=None, timeout=None, **kw):
+    CALLS301.append((url, dict(params or {})))
+    if SERVE301:
+        return SERVE301(url, dict(params or {}))
+    return QUEUE301.pop(0) if QUEUE301 else Resp301({"tx_responses": [], "total": "0"})
+state301 = (http301.requests.get, http301.time.sleep, cfg301.CACHE_DB, http301.FRESH)
+tmp301 = tempfile301.mkdtemp()
+http301.requests.get, http301.time.sleep = get301, (lambda s: None)
+try:
+    cfg301.CACHE_DB = os301.path.join(tmp301, "cache.sqlite")
+    sent301 = json301.loads((F301 / "sent-ethm16tmy.json").read_text(encoding="utf-8"))["tx_responses"]
+    recv301 = json301.loads((F301 / "recv-ethm16tmy.json").read_text(encoding="utf-8"))["tx_responses"]
+
+    def nodes301(full, short=None, order=None):
+        """A REST host over one or two nodes (newest first; `short` lists fewer, the
+        older end cut): page/limit slices with the node's total; `order` picks the node
+        per request (cycled), else always the full one."""
+        n = [0]
+        def serve(url, q):
+            which = (order[n[0] % len(order)] if order else "full"); n[0] += 1
+            src = full[q["query"]] if which == "full" else short[q["query"]]
+            lim, pg = int(q["limit"]), int(q["page"])
+            return Resp301({"tx_responses": src[(pg - 1) * lim: pg * lim], "total": str(len(src))})
+        return serve
+    QS301 = (f"message.sender='{ME301}'", f"transfer.recipient='{ME301}'")
+    SERVE301 = nodes301({QS301[0]: sent301, QS301[1]: recv301})
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301)
+    urls301 = {u for u, _ in CALLS301}
+    check("two queries: sent by the account and coins received by it, newest first, no key; a one-entry probe "
+          "asked 4 times while totals agree, then 100 a page",
+          urls301 == {"https://cosmos-api.xrplevm.org/cosmos/tx/v1beta1/txs"}
+          and [q["query"] for _, q in CALLS301] == [QS301[0]] * 5 + [QS301[1]] * 5
+          and [q["limit"] for _, q in CALLS301] == [1, 1, 1, 1, 100] * 2
+          and all(q["order_by"] == "ORDER_BY_DESC" for _, q in CALLS301)
+          and not any("key" in k.lower() for _, q in CALLS301 for k in q), repr(CALLS301))
+    check("both answers merged by hash, newest first (the two IBC transfers and the two EVM mints); totals kept",
+          len(txs301) == 4 and [int(t["height"]) for t in txs301] == sorted((int(t["height"]) for t in txs301), reverse=True)
+          and info301["pages"] == 2 and not info301["cut"]
+          and info301["totals"] == {"sent": len(sent301), "recv": len(recv301)}, repr(info301))
+
+    def many301(n, start=0):
+        return [{"txhash": f"{start + i:064X}", "height": str(10_000 - start - i)} for i in range(n)]
+    big301 = many301(250)
+    CALLS301.clear()
+    SERVE301 = nodes301({QS301[0]: big301, QS301[1]: []})
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301)
+    check("pages follow `page` until the total; the second query is asked too",
+          len(txs301) == 250 and [q["page"] for _, q in CALLS301 if q["limit"] == 100] == [1, 2, 3, 1]
+          and info301["totals"] == {"sent": 250, "recv": 0}, repr([q["page"] for _, q in CALLS301]))
+    CALLS301.clear()
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301, known={f"{150:064X}"}, totals={"sent": 100, "recv": 0})
+    check("an incremental read stops at a hash already stored when the stored total plus the new ones reach the total",
+          len(txs301) == 150 and [q["page"] for _, q in CALLS301 if q["limit"] == 100] == [1, 2, 1],
+          repr([q["page"] for _, q in CALLS301]))
+    CALLS301.clear()
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301, known={f"{150:064X}"}, totals={"sent": 42, "recv": 0})
+    check("… but reads the query in full when they fall short (an earlier read met the shorter node)",
+          len(txs301) == 250 and [q["page"] for _, q in CALLS301 if q["limit"] == 100] == [1, 2, 1, 2, 3, 1],
+          repr([q["page"] for _, q in CALLS301]))
+    CALLS301.clear()
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301, known={f"{150:064X}"})
+    check("… and in full when no total is stored (a read before this rule)", len(txs301) == 250, len(txs301))
+    CALLS301.clear()
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301, pages=2)
+    check("the page cap cuts the read and says so; no total is kept for the cut query",
+          len(txs301) == 200 and info301["cut"] and info301["totals"]["sent"] is None, repr(info301))
+
+    # two nodes: the shorter lists the newest 150 only (2026-12-04: 42 of 55 for a real account)
+    CALLS301.clear()
+    SERVE301 = nodes301({QS301[0]: big301, QS301[1]: []}, {QS301[0]: big301[:150], QS301[1]: []},
+                        order=["short", "full"])
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301)
+    check("two nodes behind the host: the probe stops when totals differ, the largest total is kept, and a page "
+          "the shorter node ends early is asked again",
+          len(txs301) == 250 and info301["totals"]["sent"] == 250 and not info301["cut"], repr(info301))
+    CALLS301.clear()
+    SERVE301 = nodes301({QS301[0]: big301, QS301[1]: []}, {QS301[0]: big301[:150], QS301[1]: []},
+                        order=["short"])
+    txs301, info301 = COSMOS_REAL("xrplevm", ME301)
+    check("only the shorter node answering: its 150 are read and its total kept (the next read adds the rest)",
+          len(txs301) == 150 and info301["totals"]["sent"] == 150, repr(info301))
+    SERVE301 = None
+
+    CALLS301.clear()
+    QUEUE301[:] = [Resp301({"code": 13, "message": "query cannot be empty", "details": []}, code=500)]
+    try:
+        COSMOS_REAL("xrplevm", ME301)
+        err301 = ""
+    except cos301.CosmosError as e:
+        err301 = str(e)
+    check("a gRPC error body is an error naming cosmos-api.xrplevm.org, not an empty account",
+          "cosmos-api.xrplevm.org" in err301 and "500" in err301 and "query cannot be empty" in err301, err301)
+    QUEUE301[:] = [Resp301(json301.loads((F301 / "client-state-channel-3.json").read_text(encoding="utf-8")))]
+    check("a channel's counterparty chain id comes from its client state", cos301.channel_chain("xrplevm", "channel-3") == "osmosis-1")
+    n301 = len(CALLS301)
+    check("… cached: asked once", cos301.channel_chain("xrplevm", "channel-3") == "osmosis-1" and len(CALLS301) == n301)
+    check("a channel id that is not channel-N is not asked", cos301.channel_chain("xrplevm", "../x") is None and len(CALLS301) == n301)
+    QUEUE301[:] = [Resp301(json301.loads((F301 / "channels.json").read_text(encoding="utf-8")))]
+    ch301 = cos301.transfer_channels("xrplevm")
+    check("open transfer channels listed (13 on 2026-12-03)",
+          len(ch301) == 13 and {"channel": "channel-3", "counterparty_channel": "channel-104325"} in ch301)
+    QUEUE301[:] = [Resp301({"denom": {"base": "uatom", "trace": [{"port_id": "transfer", "channel_id": "channel-2"}]}})]
+    check("an ibc/ denom resolves to its base denom and path",
+          cos301.denom_trace("xrplevm", "ibc/" + "AB" * 32) == {"base": "uatom", "path": "transfer/channel-2"}
+          and cos301.denom_trace("xrplevm", "ibc/../../x") is None)
+finally:
+    http301.requests.get, http301.time.sleep, cfg301.CACHE_DB, http301.FRESH = state301
+
+section("302. XRPL EVM Cosmos side: transactions as history rows (add-xrpl-evm-cosmos-side 1.2)")
+from chainrecon import ibc as ibc302
+F302 = F301
+ME302 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+OSMO302 = "osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pl"
+
+
+def fx302(name):
+    return json301.loads((F302 / name).read_text(encoding="utf-8"))
+
+
+sent302 = [ibc302.parse(t, ME302, "xrplevm") for t in fx302("sent-ethm16tmy.json")["tx_responses"]]
+rows302 = [r for i in sent302 for r in i["rows"]]
+out302 = sorted(r["value"] for r in rows302 if r.get("ibc"))
+fee302 = [r for r in rows302 if r.get("kind") == "fee"]
+check("the two live IBC transfers of ethm16tmy… are 4.23495 and 11.737 XRP to osmo102vq…w7pl over channel-3",
+      out302 == [4.23495, 11.737] and all(r["to"] == OSMO302 and r["from"] == ME302 and r["symbol"] == "XRP"
+                                          and r["ibc"]["channel"] == "channel-3" and r["ibc"]["dst_channel"] == "channel-104325"
+                                          and r["ibc"]["dir"] == "out" for r in rows302 if r.get("ibc")), repr(rows302))
+check("… each with a fee of 0.063 XRP to the fee collector, kind fee",
+      len(fee302) == 2 and all(abs(r["value"] - 0.063) < 1e-12 and r["to"] == ibc302.FEE_COLLECTOR for r in fee302)
+      and addr301.cosmos_address(ibc302.FEE_COLLECTOR) == "ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl")
+check("rows carry the Cosmos hash, block height and time",
+      {r["hash"] for r in rows302} == {"E87BE63C6615BD09" + sent302[1]["hash"][16:], sent302[0]["hash"]}
+      and all(ibc302.is_cosmos_hash(r["hash"]) and r["block"] > 8_800_000 and r["timestamp"] > 1_790_000_000 for r in rows302))
+check("the two Axelar arrivals (4.29995 + 11.8 XRP) less the two transfers and two fees leave 0.002 XRP — the chain's balance",
+      abs(4.29995 + 11.8 - sum(r["value"] for r in rows302) - 0.002) < 1e-9)
+recv302 = [ibc302.parse(t, ME302, "xrplevm") for t in fx302("recv-ethm16tmy.json")["tx_responses"]]
+check("transactions made only of MsgEthereumTx give no row (the explorer has them)",
+      recv302 and all(i["skipped"] == "evm" and not i["rows"] for i in recv302))
+check("the escrow of channel-3 is derived from its name (ICS-20) and matches the chain's",
+      addr301.cosmos_address(ibc302.escrow("channel-3")) == "ethm1krtrt5dvhnw5j46ljgah7q5f9pm3vvakcd053p")
+ME302b = addr301.evm_from_cosmos("ethm1zkw5y8uycwp8w0hfgcpqxtq36q6tslhxq6ld28")
+in302 = ibc302.parse(fx302("ibc-in-9F59204A.json"), ME302b, "xrplevm")["rows"]
+check("an incoming transfer (tx 9F59204A…): 20.015… XRP coming home from an osmo1 sender, no fee row (the relayer paid it)",
+      len(in302) == 1 and in302[0]["from"] == "osmo1m8wg4vxkefhs374qxmmqpyusgz289wmulex5qdwpfx7jnrxzer5s9cv83q"
+      and in302[0]["to"] == ME302b and abs(in302[0]["value"] - 20.015055058183797) < 1e-9 and "contract" not in in302[0]
+      and in302[0]["ibc"]["dir"] == "in" and in302[0]["ibc"]["channel"] == "channel-3", repr(in302))
+check("… and nothing for an account the packet does not pay",
+      ibc302.parse(fx302("ibc-in-9F59204A.json"), ME302, "xrplevm")["rows"] == [])
+ME302c = addr301.evm_from_cosmos("ethm1jrdepstppxs75np3v22kjjuzywwsuql3wts2ga")
+ref302 = ibc302.parse(fx302("ibc-timeout-83774D57.json"), ME302c, "xrplevm")["rows"]
+check("a timed-out transfer's refund comes back from the channel's escrow, marked as a refund",
+      len(ref302) == 1 and ref302[0]["from"] == ibc302.escrow("channel-3") and ref302[0]["to"] == ME302c
+      and abs(ref302[0]["value"] - 0.411025588872876084) < 1e-12 and ref302[0]["ibc"]["dir"] == "refund"
+      and ref302[0]["ibc"]["why"] == "timeout" and ref302[0]["ibc"]["sequence"] == "853", repr(ref302))
+snd302 = fx302("send-latest.json")
+A302 = addr301.evm_from_cosmos("ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l")
+B302 = addr301.evm_from_cosmos("ethm1u0f7l86ecrwgfxkwnhhygm6s282ejsfsnylnuz")
+s302 = ibc302.parse(snd302, A302, "xrplevm")["rows"]
+r302 = ibc302.parse(snd302, B302, "xrplevm")["rows"]
+check("a bank send is a plain row between two 0x spellings; the sender also pays the fee",
+      [(r["from"], r["to"], r.get("kind")) for r in s302] == [(A302, ibc302.FEE_COLLECTOR, "fee"), (A302, B302, None)]
+      and abs(s302[1]["value"] - 12.772254669295795) < 1e-9 and not s302[1].get("ibc")
+      and [(r["from"], r["to"]) for r in r302] == [(A302, B302)], repr(s302))
+
+
+def tx302(msg_types, events, code=0):
+    return {"txhash": "AB" * 32, "height": "100", "timestamp": "2026-12-03T00:00:00Z", "code": code,
+            "tx": {"body": {"messages": [{"@type": t} for t in msg_types]}}, "events": events}
+
+
+def ev302(typ, idx=None, **kv):
+    attrs = [{"key": k, "value": v} for k, v in kv.items()]
+    if idx is not None:
+        attrs.append({"key": "msg_index", "value": str(idx)})
+    return {"type": typ, "attributes": attrs}
+
+
+C302 = "ethm1u0f7l86ecrwgfxkwnhhygm6s282ejsfsnylnuz"
+ME302e = "ethm16f2ll6esyq4qqjwktm68s0ryvadktua0fk267l"
+multi302 = tx302(["/cosmos.bank.v1beta1.MsgMultiSend"], [
+    ev302("message", 0, action="/cosmos.bank.v1beta1.MsgMultiSend", sender=ME302e),
+    ev302("transfer", 0, recipient=C302, sender=ME302e, amount="1000000000000000000axrp"),
+    ev302("transfer", 0, recipient=ME301, sender=ME302e, amount="2000000000000000000axrp,5ibc/" + "CD" * 32)])
+m302 = ibc302.parse(multi302, A302, "xrplevm")["rows"]
+check("a multi-send gives one row per receiver; another denom is a token row under its denom, unpriced (raw units)",
+      [(r["to"], r["value"], r.get("contract")) for r in m302]
+      == [(B302, 1.0, None), (ME302, 2.0, None), (ME302, 5.0, "ibc/" + "CD" * 32)]
+      and m302[2]["symbol"] == "IBC", repr(m302))
+stake302 = tx302(["/cosmos.staking.v1beta1.MsgDelegate"], [
+    ev302("message", 0, action="/cosmos.staking.v1beta1.MsgDelegate", sender=ME302e),
+    ev302("delegate", 0, delegator=ME302e, amount="1000axrp")])
+st302 = ibc302.parse(stake302, A302, "xrplevm")
+check("a delegation without a transfer of money gives no row and nothing pending", st302["rows"] == [] and st302["pending"] == 0)
+# add-xrpl-evm-staking-rows 1.1
+rew302 = ibc302.parse(fx302("reward-E58B95AB.json"), A302, "xrplevm")
+check("a live reward withdrawal (tx E58B95AB…): 14.12144518 XRP from the distribution module, kind reward, plus its 0.16 fee",
+      [(r["from"], r["to"], r.get("kind")) for r in rew302["rows"]]
+      == [(A302, ibc302.FEE_COLLECTOR, "fee"), (ibc302.DISTRIBUTION, A302, "reward")]
+      and abs(rew302["rows"][1]["value"] - 14.121445175936940276) < 1e-9 and abs(rew302["rows"][0]["value"] - 0.16) < 1e-12
+      and rew302["pending"] == 0
+      and addr301.cosmos_address(ibc302.DISTRIBUTION) == "ethm1jv65s3grqf6v6jl3dp4t6c9t9rk99cd8u3272a", repr(rew302["rows"]))
+vote302 = ibc302.parse(fx302("vote-F98B5B31.json"), A302, "xrplevm")
+check("a live governance vote gives only its fee and nothing pending",
+      [r.get("kind") for r in vote302["rows"]] == ["fee"] and vote302["pending"] == 0 and vote302["unknown"] == 0)
+eth302 = ibc302.parse(fx302("ethermint-3C6F63CC.json"), A302, "xrplevm")
+check("a live /ethermint.evm.v1.MsgEthereumTx transaction (3C6F63CC…) gives no row: the explorer lists it",
+      eth302["skipped"] == "evm" and eth302["rows"] == [] and ibc302.is_evm_msg("/cosmos.evm.vm.v1.MsgEthereumTx")
+      and not ibc302.is_evm_msg("/cosmos.bank.v1beta1.MsgSend"))
+poa302 = tx302(["/cosmos.staking.v1beta1.MsgDelegate"], [
+    ev302("message", 0, action="/cosmos.staking.v1beta1.MsgDelegate", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.BONDED_POOL), sender=ME302e, amount="1000000poa")])
+check("a poa delegation (XRPL EVM's bond denom) gives no row", ibc302.parse(poa302, A302, "xrplevm")["rows"] == [])
+del302 = tx302(["/cosmos.staking.v1beta1.MsgDelegate"], [
+    ev302("message", 0, action="/cosmos.staking.v1beta1.MsgDelegate", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.BONDED_POOL), sender=ME302e,
+          amount="3000000000000000000axrp")])
+d302 = ibc302.parse(del302, A302, "xrplevm")
+check("a native delegation is a row to the bonded pool, kind stake, nothing pending",
+      [(r["to"], r["value"], r.get("kind")) for r in d302["rows"]] == [(ibc302.BONDED_POOL, 3.0, "stake")]
+      and d302["pending"] == 0, repr(d302["rows"]))
+und302 = tx302(["/cosmos.staking.v1beta1.MsgUndelegate"], [
+    ev302("message", 0, action="/cosmos.staking.v1beta1.MsgUndelegate", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.NOT_BONDED_POOL),
+          sender=addr301.cosmos_address(ibc302.BONDED_POOL), amount="2000000000000000000axrp"),
+    ev302("transfer", 0, recipient=ME302e, sender=addr301.cosmos_address(ibc302.DISTRIBUTION), amount="500000000000000000axrp"),
+    ev302("unbond", 0, delegator=ME302e, validator="ethmvaloper1x", amount="2000000000000000000axrp")])
+u302 = ibc302.parse(und302, A302, "xrplevm")
+check("a native undelegation: the rewards paid with it are a row, the payout at maturity is pending (2 XRP)",
+      [(r["from"], r["value"], r.get("kind")) for r in u302["rows"]] == [(ibc302.DISTRIBUTION, 0.5, "reward")]
+      and u302["pending"] == 1 and abs(u302["pending_value"] - 2.0) < 1e-12, repr(u302))
+dep302 = tx302(["/cosmos.gov.v1.MsgDeposit"], [
+    ev302("message", 0, action="/cosmos.gov.v1.MsgDeposit", sender=ME302e),
+    ev302("transfer", 0, recipient=addr301.cosmos_address(ibc302.GOV), sender=ME302e, amount="500000000000000000000axrp")])
+g302 = ibc302.parse(dep302, A302, "xrplevm")
+check("a governance deposit is a row to the gov module, kind gov-deposit, and pending (its refund has no transaction)",
+      [(r["to"], r["value"], r.get("kind")) for r in g302["rows"]] == [(ibc302.GOV, 500.0, "gov-deposit")]
+      and g302["pending"] == 1 and abs(g302["pending_value"] - 500.0) < 1e-9, repr(g302))
+fail302 = tx302(["/cosmos.bank.v1beta1.MsgSend"], [
+    ev302("transfer", None, recipient="ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl", sender=ME302e, amount="5axrp")], code=5)
+f302 = ibc302.parse(fail302, A302, "xrplevm")["rows"]
+check("a failed transaction keeps only its fee", [r.get("kind") for r in f302] == ["fee"])
+bad302 = tx302(["/ibc.applications.transfer.v1.MsgTransfer"], [
+    ev302("message", 0, action="/ibc.applications.transfer.v1.MsgTransfer", sender=ME302e),
+    ev302("ibc_transfer", 0, sender=ME302e, receiver="<script>osmo1", denom="axrp", amount="1000000000000000000"),
+    ev302("send_packet", 0, packet_src_channel="channel-3", packet_dst_channel="channel-104325", packet_sequence="9")])
+b302 = ibc302.parse(bad302, A302, "xrplevm")["rows"]
+check("an IBC receiver that is not a bech32 address is not shown", len(b302) == 1 and b302[0]["to"] == ibc302.UNREADABLE)
+check("a foreign token's voucher denom is SHA-256 of its path (IBC); this chain's XRP stays axrp",
+      ibc302.local_denom("transfer/channel-2/uatom") == "ibc/" + __import__("hashlib").sha256(b"transfer/channel-2/uatom").hexdigest().upper()
+      and ibc302.local_denom("axrp") == "axrp")
+QUEUE301[:] = []
+saved302 = (cos301.channel_chain,)
+try:
+    cos301.channel_chain = lambda chain, ch: {"channel-3": "osmosis-1"}.get(ch)
+    ann302 = ibc302.annotate({"rows": [dict(r, ibc=dict(r["ibc"])) for r in rows302 if r.get("ibc")]}, "xrplevm")
+    check("the counterparty chain id is filled from the channel and named in words",
+          all(r["ibc"]["chain_id"] == "osmosis-1" for r in ann302["rows"])
+          and ibc302.chain_name("osmosis-1") == "Osmosis (osmosis-1)" and ibc302.chain_name("foo-1") == "foo-1")
+finally:
+    (cos301.channel_chain,) = saved302
+
+section("303. XRPL EVM Cosmos side in the history: merged, stored, incremental, offline; store v26 (add-xrpl-evm-cosmos-side 2.1)")
+import sqlite3 as sqlite303
+from chainrecon import store as store303, chains as ch303, ibc as ibc303
+from chainrecon.fetchers import etherscan as es303
+ME303 = "0xd2f641d990a132f5c20a0beacdd989c4a7030e14"
+SENT303 = fx302("sent-ethm16tmy.json")["tx_responses"]
+RECV303 = fx302("recv-ethm16tmy.json")["tx_responses"]
+ASKED303 = []
+
+
+def acct303(chain, addr, known=None, pages=10, totals=None):
+    ASKED303.append((addr, set(known or ())))
+    txs = [t for t in SENT303 + RECV303 if t["txhash"] not in (known or set())]
+    return txs, {"pages": 2, "cut": False}
+
+
+def evm303(kind):
+    def f(address, chain, limit=1000, sort="desc", **kw):
+        if kind == "tokentx":
+            return [{"hash": "0xa3dcef4d8e", "from": "0x" + "00" * 20, "to": ME303, "value": str(int(4.29995e18)),
+                     "contractAddress": "0x" + "ee" * 20, "tokenDecimal": "18", "tokenSymbol": "XRP",
+                     "timeStamp": "1796244000", "blockNumber": "8877926"},
+                    {"hash": "0x589ca535ba", "from": "0x" + "00" * 20, "to": ME303, "value": str(int(11.8e18)),
+                     "contractAddress": "0x" + "ee" * 20, "tokenDecimal": "18", "tokenSymbol": "XRP",
+                     "timeStamp": "1796245000", "blockNumber": "8878079"}]
+        return []
+    return f
+
+
+real303 = (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, cos301.account_txs, cos301.channel_chain,
+           es303.get_txs, es303.get_internal_txs, es303.get_token_txs, ax300.mark_coin_rows if False else ch303._axelar.mark_coin_rows)
+dir303 = P301(tempfile301.mkdtemp())
+try:
+    store303.DB_PATH = dir303 / "transfers.sqlite"
+    ch303.USE_STORE, ch303.OFFLINE = True, False
+    cos301.account_txs, cos301.channel_chain = acct303, (lambda chain, ch: "osmosis-1")
+    es303.get_txs, es303.get_internal_txs, es303.get_token_txs = evm303("txlist"), evm303("internal"), evm303("tokentx")
+    ch303._axelar.mark_coin_rows = lambda rows, chain: rows
+    ibc303._STATUS.clear()
+    rows303 = ch303.transfers(ME303, "xrplevm")
+    ibcrows303 = [r for r in rows303 if ibc303.is_cosmos_hash(r.get("hash", ""))]
+    net303 = sum(r["value"] for r in rows303 if r["to"] == ME303) - sum(r["value"] for r in rows303 if r["from"] == ME303)
+    check("an XRPL EVM history holds the EVM rows and the Cosmos side's: 2 IBC transfers and 2 fees",
+          len(rows303) == 6 and len(ibcrows303) == 4 and sorted(r.get("kind") or "" for r in ibcrows303) == ["", "", "fee", "fee"],
+          repr(rows303))
+    check("… so in and out add up to the chain's balance of 0.002 XRP", abs(net303 - 0.002) < 1e-9, net303)
+    check("… the Cosmos account asked is the address's ethm1 spelling", ASKED303[-1] == (ME301, set()))
+    check("the IBC rows carry their counterparty chain", all(r["ibc"]["chain_id"] == "osmosis-1" for r in ibcrows303 if r.get("ibc")))
+    check("parsed transactions are stored per account; the read is recorded as complete",
+          len(store303.cosmos_load("xrplevm", ME303)) == 2 and store303.cosmos_read_get("xrplevm", ME303)["state"] == "read"
+          and ibc303.status_note(ME303, "xrplevm") is None)
+    flows303 = ch303.flows(ME303, "xrplevm", 5)
+    check("flows show the IBC receiver and never the fee collector",
+          [f[0] for f in flows303] == ["osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pl"] and abs(flows303[0][1] - 15.97195) < 1e-9,
+          repr(flows303))
+    ibc303._STATUS.clear()
+    ch303.transfers(ME303, "xrplevm", fresh=True)
+    check("a later read passes the stored hashes, so only newer pages are asked",
+          ASKED303[-1][1] == {t["txhash"] for t in SENT303}, repr(ASKED303[-1]))
+    ch303.OFFLINE = True
+    n303 = len(ASKED303)
+    ibc303._STATUS.clear()
+    off303 = ch303.transfers(ME303, "xrplevm")
+    check("--offline: the Cosmos-side rows come from the store and nothing is asked",
+          len(ASKED303) == n303 and sorted(r["value"] for r in off303) == sorted(r["value"] for r in rows303))
+    check("… and the stored IBC details are found again by hash",
+          store303.cosmos_tx("xrplevm", SENT303[0]["txhash"], ME303)["rows"][1]["ibc"]["channel"] == "channel-3")
+    ch303.OFFLINE = False
+
+    def boom303(*a, **k):
+        raise cos301.CosmosError("cosmos-api.xrplevm.org answered HTTP 503")
+    cos301.account_txs = boom303
+    ibc303._STATUS.clear()
+    got303, st303 = ibc303.read(ME303, "xrplevm")
+    check("a failed read keeps the stored rows and says why, naming the host",
+          len(got303) == 4 and st303["state"] == "failed"
+          and "cosmos-api.xrplevm.org" in ibc303.status_note(ME303, "xrplevm"), repr(st303))
+    cos301.account_txs = lambda chain, addr, known=None, pages=10, totals=None: ([], {"pages": 10, "cut": True})
+    ibc303._STATUS.clear()
+    ibc303.read(ME303, "xrplevm")
+    check("a capped read says older Cosmos-side moves were not read", "not read (cap" in ibc303.status_note(ME303, "xrplevm"))
+    check("other chains have no Cosmos side", ibc303.history_rows(ME303, "eth") == [] and ibc303.status_note(ME303, "eth") is None)
+
+    old303 = dir303 / "old.sqlite"
+    store303.DB_PATH = old303
+    store303._conn().close()
+    c303 = sqlite303.connect(old303)
+    c303.execute("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES ('xrplevm',?,'',1,1,1)", (ME303,))
+    c303.execute("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES ('eth',?,'',1,1,1)", (ME303,))
+    c303.execute("PRAGMA user_version=25"); c303.commit(); c303.close()
+    store303._conn().close()
+    c303 = sqlite303.connect(old303)
+    v303 = c303.execute("PRAGMA user_version").fetchone()[0]
+    left303 = [r[0] for r in c303.execute("SELECT chain FROM fetched")]
+    tabs303 = {r[0] for r in c303.execute("SELECT name FROM sqlite_master WHERE name LIKE 'cosmos_%'")}
+    c303.close()
+    check("v25 → v26: Cosmos tables added; XRPL EVM fetch records dropped so the next read takes the Cosmos side in",
+          v303 >= 26 and left303 == ["eth"] and {"cosmos_txs", "cosmos_reads"} <= tabs303, repr((v303, left303, tabs303)))
+finally:
+    (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, cos301.account_txs, cos301.channel_chain,
+     es303.get_txs, es303.get_internal_txs, es303.get_token_txs, ch303._axelar.mark_coin_rows) = real303
+    ibc303._STATUS.clear()
+
+section("304. XRPL EVM Cosmos side in trace, step trace, verify, labels and tokens (add-xrpl-evm-cosmos-side 2.2)")
+from chainrecon import trace as trace304, steptrace as step304, verify as verify304, prices as prices304
+from chainrecon import report as report304
+from chainrecon.labels import labels as labels304
+ME304 = ME303
+EVM304 = [{"from": "0x" + "00" * 20, "to": ME304, "value": 4.29995, "hash": "0xa3dcef4d8e", "timestamp": 1796244000, "symbol": "XRP"},
+          {"from": "0x" + "00" * 20, "to": ME304, "value": 11.8, "hash": "0x589ca535ba", "timestamp": 1796245000, "symbol": "XRP"}]
+P304 = [ibc302.annotate(ibc302.parse(t, ME304, "xrplevm"), "xrplevm") for t in SENT303]
+IN304 = ibc302.parse(fx302("ibc-in-9F59204A.json"), ME302b, "xrplevm")
+dir304 = P301(tempfile301.mkdtemp())
+real304 = (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, cos301.channel_chain, ch303.balance)
+try:
+    store303.DB_PATH = dir304 / "transfers.sqlite"
+    ch303.USE_STORE, ch303.OFFLINE = True, True
+    prices304.native_price = lambda chain: None
+    cos301.channel_chain = lambda chain, ch: {"channel-3": "osmosis-1"}.get(ch)
+    P304 = [ibc302.annotate(i, "xrplevm") for i in P304]
+    strip304 = lambda rows: [{k: v for k, v in r.items() if k not in ("ibc", "block")} for r in rows]
+    store303.save("xrplevm", ME304, EVM304 + strip304([r for i in P304 for r in i["rows"]]))
+    store303.cosmos_put("xrplevm", ME304, P304)
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"pending": 0})
+    store303.save("xrplevm", ME302b, strip304(IN304["rows"]))
+    store303.cosmos_put("xrplevm", ME302b, [ibc302.annotate(IN304, "xrplevm")])
+    store303.cosmos_read_put("xrplevm", ME302b, "read", {})
+    ibc302._STATUS.clear()
+    tree304, find304 = trace299.build(ME304, "xrplevm", 3, 5)
+    t304 = text299(tree304)
+    check("trace on xrplevm: the IBC transfers are one line — 15.972 XRP to osmo102vq…w7pl on Osmosis over channel-3, fees 0.126",
+          "IBC: 2 transfers: 15.9719 XRP → osmo102vq2rxm6qk57m3dvndfpckq8lnyyhrzrgw7pl on Osmosis (osmosis-1) over channel-3; "
+          "fee 0.126 XRP — receiver named by the transfer; Osmosis is not read by ChainRecon [link]" in t304, t304[:1500])
+    check("… not followed, no trace command offered, the fee collector never an edge",
+          "not followed (ChainRecon does not read that chain)" in t304 and "continue there" not in t304
+          and ibc302.FEE_COLLECTOR not in t304)
+    l304 = [f for f in find304 if f.get("kind") == "link"]
+    check("one link finding: protocol ibc, method ibc-event, no risk, no follow command",
+          len(l304) == 1 and l304[0]["protocol"] == "ibc" and l304[0]["method"] == "ibc-event" and l304[0]["risk"] == 0
+          and l304[0]["follow"] == [] and l304[0]["tx_count"] == 2 and abs(l304[0]["value_reached"] - 15.97195) < 1e-9, repr(l304))
+    check("reports list it under cross-chain links as named by the transfer",
+          report304._link_lines(l304[0])[0].startswith("IBC: 2 transfers: 15.9719 XRP") and "IBC" in report304._LINKS_INTRO)
+    t304b = text299(trace299.build(ME302b, "xrplevm", 2, 5, direction="in")[0])
+    check("trace --direction in: the IBC arrival names its osmo1 sender on Osmosis",
+          "IBC: 20.0151 XRP from osmo1m8wg4vxkefhs374qxmmqpyusgz289wmulex5qdwpfx7jnrxzer5s9cv83q on Osmosis (osmosis-1) over channel-3" in t304b
+          and "funds came to XRPL EVM's Cosmos side from another chain" in t304b and "funds left" not in t304b,
+          t304b[:1200])
+    store303.cosmos_read_put("xrplevm", ME304, "cut", {"pending": 2, "pending_value": 7.5})
+    ibc302._STATUS.clear()
+    t304c = text299(trace299.build(ME304, "xrplevm", 1, 5)[0])
+    check("a capped Cosmos read and moves settling outside transactions are said under the node",
+          "older Cosmos-side moves not read (cap" in t304c
+          and "2 staking/governance move(s) settle outside transactions (7.5 XRP); not counted" in t304c, t304c[:1000])
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"pending": 0})
+    ibc302._STATUS.clear()
+
+    ch303.balance = lambda a, c: 0.002
+    v304 = verify304.reconcile(ME304, "xrplevm")
+    check("verify: EVM arrivals, IBC transfers and fees add up to the balance, without the Cosmos-side note",
+          v304["checks"] and v304["checks"][0]["ok"] and not any("Cosmos side" in n for n in v304["notes"]), repr(v304))
+    store303.cosmos_read_put("xrplevm", ME304, "failed", {"error": "cosmos-api.xrplevm.org answered HTTP 503"})
+    ibc302._STATUS.clear()
+    ch303.balance = lambda a, c: 9.0
+    v304b = verify304.reconcile(ME304, "xrplevm")
+    check("… the note stays when the Cosmos read failed, saying why and naming the ethm1 account",
+          any("Cosmos side not read: cosmos-api.xrplevm.org answered HTTP 503" in n and ME301 in n for n in v304b["notes"]),
+          repr(v304b["notes"]))
+    store303.cosmos_read_put("xrplevm", ME304, "read", {"pending": 0})
+    ibc302._STATUS.clear()
+
+    lst304 = step304.annotate(ch303.transfers(ME304, "xrplevm"), ME304, "xrplevm")
+    ibcl304 = [r for r in lst304 if r.get("ibc_leg")]
+    feel304 = [r for r in lst304 if r.get("kind") == "fee"]
+    check("step trace: IBC rows have no node to add and say where they went; fee rows say they are fees",
+          len(ibcl304) == 2 and all(r["counterparty"] == "" and "on Osmosis (osmosis-1) over channel-3" in r["ibc_leg"]
+                                    for r in ibcl304)
+          and len(feel304) == 2 and all(r["counterparty"] == "" and r["fee_text"] for r in feel304), repr(ibcl304[:1]))
+    html304 = (P301(__file__).parent / "src" / "chainrecon" / "web" / "index.html").read_text(encoding="utf-8")
+    check("… and the page shows those texts", "x.ibc_leg?" in html304 and "x.kind==='fee'?" in html304)
+
+    labels304._KNOWN = {}
+    check("IBC escrows labelled as bridges by channel and chain, also under their ethm1 spelling",
+          labels304.label_of(ibc302.escrow("channel-3")) == "IBC escrow (channel-3 → osmosis-1)"
+          and labels304.type_of(ibc302.escrow("channel-3")) == "bridge"
+          and labels304.label_of(addr301.label_key("ethm1krtrt5dvhnw5j46ljgah7q5f9pm3vvakcd053p")) == "IBC escrow (channel-3 → osmosis-1)"
+          and labels304.label_of(ibc302.escrow("channel-0")) == "IBC escrow (channel-0 → injective-1)")
+    asked304 = []
+    saved304b = prices304._ask_batch
+    prices304._ask_batch = lambda *a, **k: asked304.append(a)
+    ch303.OFFLINE = False
+    pr304 = prices304.token_prices([{"contract": "ibc/" + "CD" * 32, "symbol": "uatom"}], "xrplevm")
+    ch303.OFFLINE = True
+    prices304._ask_batch = saved304b
+    check("an IBC denom is never sent to a price API and has no price", pr304 == {"ibc/" + "cd" * 32: None} and asked304 == [])
+finally:
+    (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, cos301.channel_chain, ch303.balance) = real304
+    ibc302._STATUS.clear()
+    labels304._KNOWN = {}
+
+section("305. XRPL EVM staking rows in verify, trace, step trace, labels; store v27 (add-xrpl-evm-staking-rows 2.1)")
+from chainrecon import heuristics as heur305
+ME305 = A302
+EVM305 = [{"from": "0xe3d3ef9f00000000000000000000000000004130", "to": ME305, "value": 4.95802725,
+           "hash": "0x37e212e6ef", "timestamp": 1765964515, "symbol": "XRP"}]
+P305 = [ibc302.parse(fx302("reward-E58B95AB.json"), ME305, "xrplevm"),
+        ibc302.parse(fx302("vote-F98B5B31.json"), ME305, "xrplevm"),
+        ibc302.parse(fx302("ethermint-3C6F63CC.json"), ME305, "xrplevm"),
+        ibc302.parse(fx302("send-latest.json"), ME305, "xrplevm")]
+P305 = [i for i in P305 if not i.get("skipped")]
+dir305 = P301(tempfile301.mkdtemp())
+real305 = (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance)
+try:
+    store303.DB_PATH = dir305 / "transfers.sqlite"
+    ch303.USE_STORE, ch303.OFFLINE = True, True
+    prices304.native_price = lambda chain: None
+    rows305 = [r for i in P305 for r in i["rows"]]
+    store303.save("xrplevm", ME305, EVM305 + strip304(rows305))
+    store303.cosmos_put("xrplevm", ME305, P305)
+    store303.cosmos_read_put("xrplevm", ME305, "read", {"pending": 0})
+    ibc302._STATUS.clear()
+    net305 = 4.95802725 + 14.121445175936940276 - 0.16 - 0.04 - 12.772254669295795 - 0.12
+    ch303.balance = lambda a, c: net305
+    v305 = verify304.reconcile(ME305, "xrplevm")
+    check("verify counts the reward row (EVM arrival once, reward, send, fees add up to the balance), no staking note",
+          v305["checks"] and v305["checks"][0]["ok"] and not any("Cosmos side" in n for n in v305["notes"]),
+          repr((v305["checks"], v305["notes"], [(r["value"], r.get("kind")) for r in rows305])))
+    check("reward, stake and governance-deposit rows are not payments (flows, clusters, patterns)",
+          all(not heur305.is_payment({"kind": k}) for k in ("reward", "stake", "gov-deposit")))
+    t305 = text299(trace299.build(ME305, "xrplevm", 2, 5, direction="in")[0])
+    check("the trace never follows the distribution module",
+          ibc302.DISTRIBUTION not in t305 and "jv65s3" not in t305, t305[:1200])
+    lst305 = step304.annotate(ch303.transfers(ME305, "xrplevm"), ME305, "xrplevm")
+    rw305 = [r for r in lst305 if r.get("kind") == "reward"]
+    check("step trace: the reward row has no node to add and says it is a staking reward",
+          len(rw305) == 1 and rw305[0]["counterparty"] == "" and rw305[0]["direction"] == "in"
+          and rw305[0]["module_text"] == "Staking reward from the distribution module", repr(rw305))
+    check("… stake rows say which way they moved", ibc302.module_text({"kind": "stake", "to": ibc302.BONDED_POOL}, ME305)
+          == "Moved into the staking pool" and "x.module_text?" in html304)
+    labels304._KNOWN = {}
+    check("module accounts labelled as services, also under their ethm1 spelling",
+          labels304.label_of(ibc302.DISTRIBUTION) == "XRPL EVM distribution module (staking rewards)"
+          and labels304.type_of(ibc302.DISTRIBUTION) == "service"
+          and labels304.label_of(addr301.label_key("ethm1jv65s3grqf6v6jl3dp4t6c9t9rk99cd8u3272a"))
+          == "XRPL EVM distribution module (staking rewards)"
+          and labels304.label_of(ibc302.GOV) == "XRPL EVM governance module (deposits)")
+    store303.cosmos_read_put("xrplevm", ME305, "read", {"pending": 1, "pending_value": 500.0})
+    ibc302._STATUS.clear()
+    ch303.balance = lambda a, c: net305 + 500
+    v305b = verify304.reconcile(ME305, "xrplevm")
+    check("a pending deposit keeps the note on a mismatch, with its count and amount",
+          any("1 staking/governance move(s) settle outside transactions (500 XRP); not counted" in n for n in v305b["notes"]),
+          repr(v305b["notes"]))
+
+    old305 = dir305 / "old.sqlite"
+    store303.DB_PATH = old305
+    store303._conn().close()
+    c305 = sqlite303.connect(old305)
+    c305.execute("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value) VALUES ('a','xrplevm','3C6F63CC',?,?,4.9)", ("0x1", ME305))
+    c305.execute("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value) VALUES ('b','xrplevm','0x37e2',?,?,4.9)", ("0x1", ME305))
+    c305.execute("INSERT INTO cosmos_txs(chain,address,tx_hash,height,payload,fetched_at) VALUES ('xrplevm',?,'3C6F63CC',1,'{}',1)", (ME305,))
+    c305.execute("INSERT INTO cosmos_reads(chain,address,state,detail,fetched_at) VALUES ('xrplevm',?,'read','{}',1)", (ME305,))
+    c305.execute("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES ('xrplevm',?,'',1,1,1)", (ME305,))
+    c305.execute("PRAGMA user_version=26"); c305.commit(); c305.close()
+    store303._conn().close()
+    c305 = sqlite303.connect(old305)
+    got305 = (c305.execute("PRAGMA user_version").fetchone()[0],
+              [r[0] for r in c305.execute("SELECT tx_hash FROM transfers")],
+              c305.execute("SELECT COUNT(*) FROM cosmos_txs").fetchone()[0],
+              c305.execute("SELECT COUNT(*) FROM cosmos_reads").fetchone()[0],
+              c305.execute("SELECT COUNT(*) FROM fetched").fetchone()[0])
+    c305.close()
+    check("v26 → v27: Cosmos-side rows, reads and XRPL EVM fetch records dropped; EVM rows kept",
+          got305[0] >= 27 and got305[1:] == (["0x37e2"], 0, 0, 0), repr(got305))
+finally:
+    (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance) = real305
+    ibc302._STATUS.clear()
+    labels304._KNOWN = {}
+
+section("306. XRPL EVM block events: CometBFT RPC search, block results, end-block rows (add-xrpl-evm-block-payouts 1.1)")
+import json as json306
+from chainrecon import ibc as ibc306
+ME306 = "0x1552ff9a8b8edc6017c52cff94845e63e0f5bf39"
+E306 = "ethm1z4f0lx5t3mwxq9799nlefpz7v0s0t0eed7w3w8"
+GOV306 = "ethm10d07y265gmmuvt4z0w9aw880jnsr700jpva843"
+check("block events are read from cosmos-rpc.xrplevm.org (chain-registry RPC), keyless",
+      cfg301.KEYLESS_EVM_APIS["xrplevm"]["cosmos"]["rpc"] == "https://cosmos-rpc.xrplevm.org"
+      and cos301.rpc_url("xrplevm") == "https://cosmos-rpc.xrplevm.org" and cos301.rpc_url("eth") is None)
+check("the proposer's ethm1 spelling is its 0x address", addr301.evm_from_cosmos(E306) == ME306)
+res306 = {h: json306.loads((F301 / f"block-results-{h}.json").read_text(encoding="utf-8")) for h in (8796368, 3611758)}
+srch306 = json306.loads((F301 / "block-search-ethm1z4f0.json").read_text(encoding="utf-8"))
+CALLS301.clear()
+state306 = (http301.requests.get, http301.time.sleep, cfg301.CACHE_DB)
+tmp306 = tempfile301.mkdtemp()
+http301.requests.get, http301.time.sleep = get301, (lambda s: None)
+try:
+    cfg301.CACHE_DB = os301.path.join(tmp306, "cache.sqlite")
+    ALL306 = srch306["result"]["blocks"]
+    SHORT306 = [x for x in ALL306 if int(x["block"]["header"]["height"]) >= 3277622]
+    QR306, QS306 = f"transfer.recipient='{E306}'", f"transfer.sender='{E306}'"
+
+    def rpc306(full, short=None, order=None):
+        n = [0]
+        def serve(url, q):
+            which = (order[n[0] % len(order)] if order else "full"); n[0] += 1
+            src = (full if which == "full" else short).get(q["query"].strip('"'), [])
+            pp, pg = int(q["per_page"]), int(q["page"])
+            return Resp301({"jsonrpc": "2.0", "id": -1,
+                            "result": {"blocks": src[(pg - 1) * pp: pg * pp], "total_count": str(len(src))}})
+        return serve
+    SERVE301 = rpc306({QR306: ALL306})
+    blocks306, info306 = BLOCKS_REAL("xrplevm", E306)
+    check("two block searches: transfers to and from the account, newest first, a probe asked 4 times while totals agree, then 100 a page, no key",
+          {u for u, _ in CALLS301} == {"https://cosmos-rpc.xrplevm.org/block_search"}
+          and [q["query"] for _, q in CALLS301] == ['"' + QR306 + '"'] * 5 + ['"' + QS306 + '"'] * 5
+          and [q["per_page"] for _, q in CALLS301] == [1, 1, 1, 1, 100] * 2
+          and all(q["order_by"] == '"desc"' for _, q in CALLS301)
+          and not any("key" in k.lower() for _, q in CALLS301 for k in q), repr(CALLS301))
+    check("38 blocks found (2026-12-04), newest first, with their time",
+          len(blocks306) == 38 and blocks306[0] == {"height": 8796368, "time": "2026-11-27T08:59:20.575713035Z"}
+          and [b["height"] for b in blocks306] == sorted((b["height"] for b in blocks306), reverse=True)
+          and info306["pages"] == 2 and not info306["cut"], repr(info306))
+    CALLS301.clear()
+    SERVE301 = rpc306({QR306: ALL306}, {QR306: SHORT306}, order=["short", "full"])
+    blocks306, info306 = BLOCKS_REAL("xrplevm", E306)
+    check("the shorter node's 27 blocks and the other's 38: the larger total wins, the short page is asked again",
+          len(SHORT306) == 27 and len(blocks306) == 38 and min(b["height"] for b in blocks306) == 1589172
+          and not info306["cut"], repr(info306))
+    CALLS301.clear()
+    SERVE301 = rpc306({QR306: ALL306}, {QR306: SHORT306}, order=["short", "short", "full", "short"])
+    blocks306, info306 = BLOCKS_REAL("xrplevm", E306)
+    check("… also when the full node answers only the third probe", len(blocks306) == 38, repr(info306))
+    CALLS301.clear()
+    SERVE301 = rpc306({QR306: ALL306})
+    blocks306, _ = BLOCKS_REAL("xrplevm", E306, stop_height=6359612)
+    check("a stop height keeps only blocks above it",
+          [b["height"] for b in blocks306][:3] == [8796368, 8366307, 7810357] and min(b["height"] for b in blocks306) > 6359612,
+          repr([b["height"] for b in blocks306]))
+    many306 = [{"block": {"header": {"height": str(9000 - i), "time": "2026-01-01T00:00:00Z"}}} for i in range(700)]
+    CALLS301.clear()
+    SERVE301 = rpc306({QR306: many306})
+    blocks306, info306 = BLOCKS_REAL("xrplevm", E306, pages=2)
+    check("the page cap cuts the search and says so", len(blocks306) == 200 and info306["cut"], repr(info306))
+    SERVE301 = None
+
+    CALLS301.clear()
+    QUEUE301[:] = [Resp301(res306[8796368])]
+    ev306 = BLOCK_EVENTS_REAL("xrplevm", 8796368)
+    check("block_results asked by height; its finalize events returned",
+          CALLS301 == [("https://cosmos-rpc.xrplevm.org/block_results", {"height": 8796368})]
+          and any(e.get("type") == "active_proposal" for e in ev306), repr(CALLS301))
+    gone306 = {"jsonrpc": "2.0", "id": -1, "error": {"code": -32603, "message": "Internal error",
+               "data": "height 1589172 is not available, lowest height is 3199201"}}
+    CALLS301.clear()
+    QUEUE301[:] = [Resp301(gone306, code=500), Resp301(res306[8796368])]
+    check("a block one node no longer holds is asked again (another node behind the host may have it)",
+          len(BLOCK_EVENTS_REAL("xrplevm", 1589172)) == len(ev306) and len(CALLS301) == 2)
+    QUEUE301[:] = [Resp301(gone306, code=500)] * 3
+    try:
+        BLOCK_EVENTS_REAL("xrplevm", 1589172)
+        err306 = None
+    except cos301.BlockUnavailable as e:
+        err306 = str(e)
+    check("… three times; then BlockUnavailable naming the host and the lowest height",
+          err306 and "cosmos-rpc.xrplevm.org" in err306 and "lowest height is 3199201" in err306, repr(err306))
+    QUEUE301[:] = [Resp301({"jsonrpc": "2.0", "id": -1, "error": {"code": -32603, "message": "Internal error",
+                    "data": "offset 4: got tag"}}, code=500)]
+    try:
+        BLOCK_EVENTS_REAL("xrplevm", 5)
+        err306 = None
+    except cos301.BlockUnavailable:
+        err306 = "unavailable"
+    except cos301.CosmosError as e:
+        err306 = str(e)
+    check("another RPC error is a CosmosError naming the host and HTTP 500, never an empty block",
+          err306 and "cosmos-rpc.xrplevm.org answered HTTP 500" in err306, repr(err306))
+    QUEUE301[:] = [Resp301({"jsonrpc": "2.0", "id": -1})]
+    try:
+        cos301.block_search("xrplevm", "x")
+        err306 = None
+    except cos301.CosmosError as e:
+        err306 = str(e)
+    check("an answer without a result is an error", err306 and "without a result" in err306, repr(err306))
+finally:
+    http301.requests.get, http301.time.sleep, cfg301.CACHE_DB = state306
+
+ev306 = res306[8796368]["result"]["finalize_block_events"]
+p306 = ibc306.parse_block(ev306, 8796368, "2026-11-27T08:59:20.575713035Z", ME306, "xrplevm")
+check("block 8796368: one 1000 XRP refund from the governance module, kind gov-deposit, hash block:8796368",
+      [(r["from"], r["to"], r["value"], r.get("kind"), r["hash"], r["block"]) for r in p306["rows"]]
+      == [(addr301.evm_from_cosmos(GOV306), ME306, 1000.0, "gov-deposit", "block:8796368", 8796368)]
+      and p306["ts"] == 1795769960 and ibc306.GOV == addr301.evm_from_cosmos(GOV306), repr(p306["rows"]))
+p306 = ibc306.parse_block(res306[3611758]["result"]["finalize_block_events"], 3611758, "", "0xd255ffeb30202a0049d65ef4783c64675b65f3af", "xrplevm")
+check("block 3611758: the validator's 1000000 poa is not money, no row", p306["rows"] == [], repr(p306["rows"]))
+twice306 = [{"type": "transfer", "attributes": [{"key": "recipient", "value": E306}, {"key": "sender", "value": GOV306},
+             {"key": "amount", "value": "500000000000000000000axrp"}, {"key": "mode", "value": "EndBlock"}]}] * 2
+p306 = ibc306.parse_block(twice306 + [{"type": "transfer", "attributes": [
+    {"key": "recipient", "value": E306}, {"key": "sender", "value": "ethm1y69ary732dmngmj2g2e8m2ssedugya4mvh4nlx"},
+    {"key": "amount", "value": "7axrp"}]}], 9, "", ME306, "xrplevm")
+check("the same refund twice in one block stays two rows (block:9, block:9#2); another payer is a plain row",
+      [r["hash"] for r in p306["rows"]] == ["block:9", "block:9#2", "block:9"]
+      and p306["rows"][2].get("kind") is None and p306["rows"][2]["from"] == addr301.evm_from_cosmos("ethm1y69ary732dmngmj2g2e8m2ssedugya4mvh4nlx"))
+check("block hashes recognised; Cosmos tx hashes and EVM hashes are not block hashes",
+      ibc306.is_block_hash("block:9#2") and ibc306.block_height("block:9#2") == 9
+      and not ibc306.is_block_hash("3C6F" * 16) and not ibc306.is_block_hash("block:x") and not ibc306.is_block_hash("0xab"))
+
+section("307. XRPL EVM block events stored: full search each run, new heights only, offline; store v28 (add-xrpl-evm-block-payouts 1.2)")
+import sqlite3 as sqlite307
+from chainrecon import store as store307, chains as ch307
+SRCH307 = [{"height": int(b["block"]["header"]["height"]), "time": b["block"]["header"]["time"]}
+           for b in srch306["result"]["blocks"]]
+FOUND307, ASKED307, GONE307 = list(SRCH307), [], set()
+
+
+def blocks307(chain, addr, stop_height=0, pages=5):
+    ASKED307.append(("search", addr, stop_height))
+    return list(FOUND307), {"pages": 1, "cut": False}
+
+
+def events307(chain, height):
+    ASKED307.append(("block", height))
+    if height in GONE307:
+        raise cos301.BlockUnavailable(f"cosmos-rpc.xrplevm.org: height {height} is not available")
+    if height == 8796368:
+        return res306[8796368]["result"]["finalize_block_events"]
+    return [{"type": "transfer", "attributes": [{"key": "recipient", "value": E306}, {"key": "sender", "value": GOV306},
+             {"key": "amount", "value": "500000000000000000000axrp"}]}]
+
+
+real307 = (store307.DB_PATH, ch307.USE_STORE, ch307.OFFLINE, cos301.account_blocks, cos301.block_events, cos301.MAX_BLOCKS)
+dir307 = P301(tempfile301.mkdtemp())
+try:
+    store307.DB_PATH = dir307 / "transfers.sqlite"
+    ch307.USE_STORE, ch307.OFFLINE = True, False
+    cos301.account_blocks, cos301.block_events = blocks307, events307
+    ibc306._STATUS.clear()
+    rows307, st307 = ibc306.read(ME306, "xrplevm")
+    brows307 = [r for r in rows307 if ibc306.is_block_hash(r["hash"])]
+    check("first read: the search is asked in full (no stop height) and all 38 blocks are read",
+          ASKED307[0] == ("search", E306, 0) and len([a for a in ASKED307 if a[0] == "block"]) == 38
+          and st307["blocks"]["state"] == "read" and st307["blocks"]["new"] == 38, repr(st307))
+    check("… each block a gov-deposit row to the account; block 8796368 is 1000 XRP",
+          len(brows307) == 38 and all(r.get("kind") == "gov-deposit" and r["to"] == ME306 for r in brows307)
+          and [r["value"] for r in brows307 if r["hash"] == "block:8796368"] == [1000.0])
+    c307 = sqlite307.connect(store307.DB_PATH)
+    got307 = (c307.execute("SELECT COUNT(*) FROM cosmos_blocks").fetchone()[0],
+              c307.execute("SELECT state FROM cosmos_block_reads").fetchall())
+    c307.close()
+    check("blocks and the read's state are stored", got307 == (38, [("read",)]), repr(got307))
+    ASKED307.clear()
+    FOUND307[:] = [{"height": 8899000, "time": "2026-12-04T00:00:00Z"}] + SRCH307[:20]   # the shorter node
+    ibc306._STATUS.clear()
+    rows307, st307 = ibc306.read(ME306, "xrplevm")
+    check("next run: the search is asked again, only the new block is read, blocks the shorter answer lacks stay",
+          [a for a in ASKED307 if a[0] == "block"] == [("block", 8899000)] and ("search", E306, 0) in ASKED307
+          and len([r for r in rows307 if ibc306.is_block_hash(r["hash"])]) == 39, repr(ASKED307))
+    ASKED307.clear()
+    ch307.OFFLINE = True
+    ibc306._STATUS.clear()
+    rows307, st307 = ibc306.read(ME306, "xrplevm")
+    check("offline: stored blocks used, the RPC not asked, the stored state kept",
+          ASKED307 == [] and len([r for r in rows307 if ibc306.is_block_hash(r["hash"])]) == 39
+          and st307["blocks"]["state"] == "read", repr(st307))
+    ch307.OFFLINE = False
+
+    ME307 = "0x" + "ab" * 20
+    FOUND307[:] = [{"height": 100 + i, "time": ""} for i in range(5)]
+    GONE307.update({101})
+    cos301.MAX_BLOCKS = 3
+    ASKED307.clear()
+    ibc306._STATUS.clear()
+    _, st307 = ibc306.read(ME307, "xrplevm")
+    check("cap and unavailable blocks: 3 asked (one unavailable), 2 left; the read is cut, not stored as read",
+          st307["blocks"]["state"] == "cut" and st307["blocks"]["left"] == 2 and st307["blocks"]["unavailable"] == 1
+          and st307["blocks"]["new"] == 2, repr(st307["blocks"]))
+    c307 = sqlite307.connect(store307.DB_PATH)
+    hs307 = [r[0] for r in c307.execute("SELECT height FROM cosmos_blocks WHERE address=? ORDER BY height DESC", (ME307,))]
+    c307.close()
+    check("… the unavailable block is not stored, so the next run asks it again", 101 not in hs307 and len(hs307) == 2, repr(hs307))
+    GONE307.clear()
+    cos301.MAX_BLOCKS = 100
+    ibc306._STATUS.clear()
+    _, st307 = ibc306.read(ME307, "xrplevm")
+    check("… and the next run reads the rest", st307["blocks"]["state"] == "read" and st307["blocks"]["new"] == 3, repr(st307["blocks"]))
+
+    def fail307(chain, addr, stop_height=0, pages=5):
+        raise cos301.CosmosError("cosmos-rpc.xrplevm.org answered HTTP 502")
+    cos301.account_blocks = fail307
+    ibc306._STATUS.clear()
+    rows307, st307 = ibc306.read(ME306, "xrplevm")
+    check("a failed search: state failed with the host named, stored rows still returned",
+          st307["blocks"]["state"] == "failed" and "cosmos-rpc.xrplevm.org" in st307["blocks"]["error"]
+          and len([r for r in rows307 if ibc306.is_block_hash(r["hash"])]) == 39, repr(st307["blocks"]))
+
+    old307 = dir307 / "old.sqlite"
+    store307.DB_PATH = old307
+    store307._conn().close()
+    c307 = sqlite307.connect(old307)
+    c307.execute("DROP TABLE cosmos_blocks"); c307.execute("DROP TABLE cosmos_block_reads")
+    c307.execute("INSERT INTO transfers(id,chain,tx_hash,from_addr,to_addr,value) VALUES ('a','xrplevm','3C6F63CC',?,?,4.9)", ("0x1", ME306))
+    c307.execute("INSERT INTO cosmos_txs(chain,address,tx_hash,height,payload,fetched_at) VALUES ('xrplevm',?,'3C6F63CC',1,'{}',1)", (ME306,))
+    c307.execute("INSERT INTO fetched(chain,address,asset,fetched_at,rows,complete) VALUES ('xrplevm',?,'',1,1,1)", (ME306,))
+    c307.execute("PRAGMA user_version=27"); c307.commit(); c307.close()
+    store307._conn().close()
+    c307 = sqlite307.connect(old307)
+    got307 = (c307.execute("PRAGMA user_version").fetchone()[0], c307.execute("SELECT COUNT(*) FROM transfers").fetchone()[0],
+              c307.execute("SELECT COUNT(*) FROM cosmos_txs").fetchone()[0], c307.execute("SELECT COUNT(*) FROM fetched").fetchone()[0],
+              c307.execute("SELECT COUNT(*) FROM cosmos_blocks").fetchone()[0])
+    c307.close()
+    check("v27 → v28: block tables added, every stored row kept, XRPL EVM fetch records dropped so the next read takes the block events in",
+          got307[0] >= 28 and got307[1:] == (1, 1, 0, 0), repr(got307))
+finally:
+    (store307.DB_PATH, ch307.USE_STORE, ch307.OFFLINE, cos301.account_blocks, cos301.block_events, cos301.MAX_BLOCKS) = real307
+    ibc306._STATUS.clear()
+
+section("308. XRPL EVM block payouts in verify, notes, step trace and links (add-xrpl-evm-block-payouts 2.1)")
+GOVX308 = ibc306.GOV
+DEP308 = {"hash": "D" * 64, "height": 6000000, "ts": 1790000000, "pending": 1, "pending_value": 500.0,
+          "rows": [{"from": ME306, "to": GOVX308, "value": 500.0, "timestamp": 1790000000, "hash": "D" * 64,
+                    "symbol": "XRP", "block": 6000000, "kind": "gov-deposit"}]}
+REF308 = ibc306.parse_block([{"type": "transfer", "attributes": [
+    {"key": "recipient", "value": E306}, {"key": "sender", "value": GOV306},
+    {"key": "amount", "value": "500000000000000000000axrp"}, {"key": "mode", "value": "EndBlock"}]}],
+    6359612, "2026-06-01T00:00:00Z", ME306, "xrplevm")
+dir308 = P301(tempfile301.mkdtemp())
+real308 = (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance)
+try:
+    store303.DB_PATH = dir308 / "transfers.sqlite"
+    ch303.USE_STORE, ch303.OFFLINE = True, True
+    prices304.native_price = lambda chain: None
+    store303.save("xrplevm", ME306, [{"from": "0x" + "11" * 20, "to": ME306, "value": 510.0, "hash": "0xfeed",
+                                     "timestamp": 1780000000, "symbol": "XRP"}])
+    store303.cosmos_put("xrplevm", ME306, [DEP308])
+    store303.cosmos_read_put("xrplevm", ME306, "read", {"pending": 1, "pending_value": 500.0})
+    store303.cosmos_blocks_put("xrplevm", ME306, [REF308])
+    store303.cosmos_block_read_put("xrplevm", ME306, "read", {"new": 1, "left": 0, "unavailable": 0})
+    ibc302._STATUS.clear()
+    ch303.balance = lambda a, c: 510.0
+    v308 = verify304.reconcile(ME306, "xrplevm")
+    check("verify counts the refund paid in a block: 510 in, 500 deposit out, 500 back = 510, no note",
+          v308["checks"] and v308["checks"][0]["ok"] and not any("Cosmos side" in n for n in v308["notes"])
+          and ibc306.status_note(ME306, "xrplevm") is None, repr(v308))
+    check("the refund row is not a payment (kind gov-deposit)",
+          not heur305.is_payment(REF308["rows"][0]) if hasattr(heur305, "is_payment") else "gov-deposit" in heur305.NOT_PAYMENTS)
+
+    store303.cosmos_block_read_put("xrplevm", ME306, "failed", {"error": "cosmos-rpc.xrplevm.org answered HTTP 502"})
+    ibc302._STATUS.clear()
+    n308 = ibc306.status_note(ME306, "xrplevm")
+    check("block read failed: the note names the host and keeps the pending count and amount",
+          "payouts without a transaction not read from cosmos-rpc.xrplevm.org: cosmos-rpc.xrplevm.org answered HTTP 502" in n308
+          and "1 staking/governance move(s) settle outside transactions (500 XRP); not counted" in n308, n308)
+    ch303.balance = lambda a, c: 1010.0
+    ibc302._STATUS.clear()
+    v308 = verify304.reconcile(ME306, "xrplevm")
+    check("… and verify gives it on a mismatch", any("cosmos-rpc.xrplevm.org" in n for n in v308["notes"]), repr(v308["notes"]))
+    store303.cosmos_block_read_put("xrplevm", ME306, "cut", {"new": 100, "left": 7, "unavailable": 2, "search_cut": False})
+    ibc302._STATUS.clear()
+    n308 = ibc306.status_note(ME306, "xrplevm")
+    check("block read cut: the note names the unread blocks and why; the pending count is not repeated",
+          n308 == "9 block(s) with payouts without a transaction not read yet (7 over the cap of 100 blocks a command; "
+                  "2 not held by the node that answered); `chainrecon --fresh` (or a run after 24 h) reads them", n308)
+    store303.cosmos_block_read_put("xrplevm", ME306, "cut", {"new": 0, "left": 0, "unavailable": 0, "search_cut": True})
+    ibc302._STATUS.clear()
+    n308 = ibc306.status_note(ME306, "xrplevm")
+    check("… a short search alone says so", n308 == "payouts without a transaction partly read (block search incomplete: "
+          "page cap, or the RPC's node answered short); `chainrecon --fresh` (or a run after 24 h) reads them", n308)
+    ibc302._STATUS.clear()
+    store303.cosmos_block_read_put("xrplevm", ME306, "read", {})
+    check("block read done: no note even with a pending deposit stored", ibc306.status_note(ME306, "xrplevm") is None
+          and ibc306.open_pending(ibc306.status(ME306, "xrplevm")) == 0)
+
+    r308 = dict(REF308["rows"][0])
+    check("step trace text: the refund is named and says it was paid in a block",
+          ibc306.module_text(r308, ME306) == "Governance deposit refunded (paid in block 6359612, no transaction)"
+          and ibc306.module_text(DEP308["rows"][0], ME306) == "Governance deposit", ibc306.module_text(r308, ME306))
+    check("a block row links to the explorer's block page; a transaction still links to its tx page",
+          ch303.tx_url("block:6359612", "xrplevm") == "https://explorer.xrplevm.org/block/6359612"
+          and ch303.tx_url("block:6359612#2", "xrplevm") == "https://explorer.xrplevm.org/block/6359612"
+          and ch303.tx_url("D" * 64, "xrplevm") == "https://explorer.xrplevm.org/tx/" + "D" * 64)
+    html308 = (P301(__file__).parent / "src" / "chainrecon" / "web" / "index.html").read_text(encoding="utf-8")
+    check("the page links block rows to the block page too", "/^block:\\d+(#\\d+)?$/" in html308 and "'block/'" in html308)
+finally:
+    (store303.DB_PATH, ch303.USE_STORE, ch303.OFFLINE, prices304.native_price, ch303.balance) = real308
+    ibc302._STATUS.clear()
+
+section("309. Axelarscan's record of both legs: hub hop, state, amounts, errors (add-axelarscan-legs 1.1)")
+from pathlib import Path as P309
+from chainrecon import axelar as ax309
+from chainrecon.fetchers import axelarscan as as309, http as http309
+import requests as requests309
+F309 = P309(__file__).parent / "tools" / "fixtures" / "axelarscan"
+IDX309 = {("txHash", "99fa7ea43b40be50597b6aa2cc022047c48a39e71bb96efe4f7bf69cdf6b1e24"): "tx-99FA7EA4",
+          ("txHash", "8c9c7b65b3337a2bcee98e35eff72eefc0bd4c66795fd9a9eb984f461a37d7bb"): "tx-99FA7EA4-hub",
+          ("txHash", "94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6"): "tx-94f452bd",
+          ("txHash", "a8b3282b1c2c520543265706f299d68b2f3698e9a06d5b0f0229c32a458a07c3"): "tx-94f452bd-hub",
+          ("txHash", "589ca535ba3bdcffb34c6911ca83563240095af7461516f22b16c7ebc2302430"): "tx-589ca535",
+          ("messageId", "0x99fa7ea43b40be50597b6aa2cc022047c48a39e71bb96efe4f7bf69cdf6b1e24"): "msg-589ca535-parent",
+          ("txHash", "9257cebfbc8681ff6995859144bc2ab25dafdda11a18a7ee0c9415a4d738783f"): "tx-9257CEBF",
+          ("messageId", "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6-3"): "msg-9257CEBF-parent"}
+ASKED309 = []
+
+
+def fx309(name):
+    return json.loads((F309 / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def search309(**body):
+    (k, v), = body.items()
+    ASKED309.append((k, v))
+    key = (k, v.lower().removeprefix("0x")) if k == "txHash" else (k, v)
+    return fx309(IDX309[key])["data"] if key in IDX309 else []
+
+
+H_XRP309 = "99FA7EA43B40BE50597B6AA2CC022047C48A39E71BB96EFE4F7BF69CDF6B1E24"
+H_ITS309 = "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6"
+H_EXE309 = "0x589ca535ba3bdcffb34c6911ca83563240095af7461516f22b16c7ebc2302430"
+H_PAY309 = "9257CEBFBC8681FF6995859144BC2AB25DAFDDA11A18A7EE0C9415A4D738783F"
+r309 = ax309.record_from("xrp", H_XRP309, search309)
+check("XRP Ledger payment 99FA7EA4…: arrived on XRPL EVM in 0x589ca535…, 11.8 XRP to 0xd2f6…0e14, two requests",
+      r309 and r309["direction"] == "out" and r309["state"] == "arrived" and r309["dst_chain"] == "xrplevm"
+      and r309["dst_tx"] == H_EXE309 and r309["amount"] == 11.8 and r309["token"] == "XRP"
+      and r309["dst_address"] == "0xd2f641d990a132f5c20a0beacdd989c4a7030e14" and len(ASKED309) == 2, repr(r309))
+ASKED309.clear()
+r309 = ax309.record_from("xrp", H_PAY309, search309)
+check("payout 9257CEBF… on the XRP Ledger: sent by 0x16a4…f316 on XRPL EVM in 0x94f452bd…, 0.001 XRP",
+      r309 and r309["direction"] == "in" and r309["state"] == "arrived" and r309["src_chain"] == "xrplevm"
+      and r309["src_address"] == "0x16a4e49030e2d07d1d58590533651b761841f316" and r309["src_tx"] == H_ITS309
+      and r309["amount"] == 0.001 and ASKED309[1] == ("messageId", "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6-3"),
+      repr(r309))
+ASKED309.clear()
+r309 = ax309.record_from("xrplevm", H_ITS309, search309)
+check("ITS call 0x94f452bd… on XRPL EVM: arrived on the XRP Ledger in 9257CEBF…, 0.001 XRP to rhnu1…gfk",
+      r309 and r309["direction"] == "out" and r309["dst_chain"] == "xrp" and r309["dst_tx"] == H_PAY309
+      and r309["dst_address"] == "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk" and r309["amount"] == 0.001, repr(r309))
+r309 = ax309.record_from("xrplevm", H_EXE309, search309)
+check("ITS execute 0x589ca535…: sent by rfFc99…WBum on the XRP Ledger in 99FA7EA4…",
+      r309 and r309["direction"] == "in" and r309["src_chain"] == "xrp" and r309["src_address"] == "rfFc99eqqQgShHQbmM4qFdo4edUnMcWBum"
+      and r309["src_tx"].upper() == H_XRP309, repr(r309))
+check("no message for a transaction: no record", ax309.record_from("xrp", "AB" * 32, search309) is None)
+
+called309 = fx309("tx-99FA7EA4")["data"]
+called309 = [dict(called309[0], status="called", simplified_status="called", executed=None)]
+r309 = ax309.record_from("xrp", H_XRP309, lambda **b: called309)
+check("a message not yet past the hub: on its way, raw status kept, destination from the transfer",
+      r309["state"] == "pending" and r309["status"] == "called" and r309["dst_chain"] == "xrplevm" and r309["dst_tx"] == "",
+      repr(r309))
+hub309 = [dict(m, simplified_status="failed", status="error") if m.get("call", {}).get("parentMessageID") else m
+          for m in fx309("tx-99FA7EA4-hub")["data"]]
+r309 = ax309.record_from("xrp", H_XRP309, lambda **b: fx309("tx-99FA7EA4")["data"] if b.get("txHash") == H_XRP309 else hub309)
+check("a failed last message: failed", r309["state"] == "failed" and r309["status"] == "error", repr(r309))
+odd309 = [dict(fx309("tx-99FA7EA4-hub")["data"][0])]
+odd309[0]["interchain_transfer"] = dict(odd309[0]["interchain_transfer"], destinationAddress="x" * 500, decimals="18")
+r309 = ax309.record_from("xrplevm", H_EXE309, lambda **b: odd309 if "txHash" in b else [])
+check("untrusted text is cut; an odd decimals field gives no amount on an EVM chain",
+      len(r309["dst_address"]) <= ax309.TEXT_CAP and r309["amount"] is None, repr(r309))
+
+real309 = http309.request_json
+try:
+    seen309 = []
+    def ok309(url, params=None, **k):
+        seen309.append((url, k.get("body"), k.get("cache")))
+        return {"data": [{"message_id": "m"}, "junk"], "total": 1}
+    http309.request_json = ok309
+    got309 = AXELARSCAN_REAL(txHash=H_XRP309)
+    check("search: one POST to api.axelarscan.io with the hash only, not cached, junk entries dropped",
+          got309 == [{"message_id": "m"}] and seen309 == [("https://api.axelarscan.io/gmp/searchGMP",
+                                                           {"txHash": H_XRP309, "size": 10}, False)]
+          and http309.MIN_INTERVAL.get("api.axelarscan.io") == 0.5, repr(seen309))
+    for name309, answer309, want309 in (
+            ("an HTTP 400", {"__status__": 400}, "api.axelarscan.io answered HTTP 400"),
+            ("an error body", {"error": "bad request"}, "api.axelarscan.io answered without a message list: bad request"),
+            ("no list", {"data": None}, "api.axelarscan.io answered without a message list")):
+        http309.request_json = lambda url, params=None, _a=answer309, **k: _a
+        try:
+            AXELARSCAN_REAL(messageId="m")
+            msg309 = None
+        except as309.AxelarscanError as e:
+            msg309 = str(e)
+        check(f"search: {name309} raises naming the host", msg309 == want309, repr(msg309))
+    def down309(url, params=None, **k):
+        raise requests309.ConnectionError("down")
+    http309.request_json = down309
+    try:
+        AXELARSCAN_REAL(txHash="x")
+        msg309 = None
+    except as309.AxelarscanError as e:
+        msg309 = str(e)
+    check("search: no connection raises naming the host", msg309 == "api.axelarscan.io request failed: ConnectionError")
+    try:
+        AXELARSCAN_REAL(senderAddress="0x16a4e49030e2d07d1d58590533651b761841f316")
+        bad309 = False
+    except ValueError:
+        bad309 = True
+    check("search: no address search is possible", bad309)
+finally:
+    http309.request_json = real309
+
+
+section("310. Axelarscan records stored, reused, capped and offline; store v29 (add-axelarscan-legs 1.2)")
+import tempfile as tempfile310, sqlite3 as sqlite310, time as time310
+from pathlib import Path as P310
+from chainrecon import store as store310, chains as ch310, axelar as ax310
+from chainrecon.fetchers import axelarscan as as310
+dir310 = P310(tempfile310.mkdtemp())
+real310 = (store310.DB_PATH, ch310.USE_STORE, ch310.OFFLINE, as310.search)
+ASKED310 = []
+
+
+def fake310(**body):
+    ASKED310.append(body)
+    return search309(**body)
+
+
+try:
+    store310.DB_PATH = dir310 / "transfers.sqlite"
+    ch310.USE_STORE, ch310.OFFLINE = True, False
+    as310.search = fake310
+    ax310.reset()
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    check("first lookup: two requests, the record stored as arrived",
+          s310 == "found" and r310["state"] == "arrived" and len(ASKED310) == 2
+          and store310.axelarscan_get("xrp", H_XRP309)["dst_tx"] == H_EXE309, repr((r310, s310)))
+    ASKED310.clear()
+    ax310.reset()
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    check("second run: an arrived record is reused, no request", s310 == "found" and r310["amount"] == 11.8 and ASKED310 == [])
+
+    pend310 = fx309("tx-99FA7EA4")["data"]
+    pend310 = [dict(pend310[0], status="called", simplified_status="called", executed=None)]
+    as310.search = lambda **b: ASKED310.append(b) or pend310
+    H_P310 = "CD" * 32
+    pend310[0]["call"] = dict(pend310[0]["call"], transactionHash=H_P310.lower())
+    r310, s310 = ax310.scan("xrp", H_P310)
+    ASKED310.clear()
+    r310b, s310b = ax310.scan("xrp", H_P310)
+    check("a pending record is reused within the hour", r310["state"] == "pending" and r310b["state"] == "pending"
+          and ASKED310 == [])
+    c310 = sqlite310.connect(store310.DB_PATH)
+    c310.execute("UPDATE axelarscan_messages SET fetched_at=? WHERE tx_hash=?", (int(time310.time()) - 3700, H_P310))
+    c310.commit(); c310.close()
+    ax310.scan("xrp", H_P310)
+    check("… and asked again when older than an hour", len(ASKED310) == 1, repr(ASKED310))
+
+    as310.search = lambda **b: []
+    r310, s310 = ax310.scan("xrp", "EF" * 32)
+    check("no message: not found, stored as notfound", r310 is None and s310 == "notfound"
+          and store310.axelarscan_get("xrp", "EF" * 32)["state"] == "notfound")
+
+    def boom310(**b):
+        raise as310.AxelarscanError("api.axelarscan.io answered HTTP 503")
+    as310.search = boom310
+    r310, s310 = ax310.scan("xrp", "AA" * 32)
+    check("an error: failed, nothing stored, the error kept for the note",
+          r310 is None and s310 == "failed" and store310.axelarscan_get("xrp", "AA" * 32) is None
+          and ax310.scan_error() == "api.axelarscan.io answered HTTP 503")
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    check("… an arrived record is still served from the store", s310 == "found" and r310["state"] == "arrived")
+
+    ch310.OFFLINE = True
+    as310.search = lambda **b: (_ for _ in ()).throw(AssertionError("no network offline"))
+    r310, s310 = ax310.scan("xrp", H_XRP309)
+    r310b, s310b = ax310.scan("xrp", "BB" * 32)
+    check("--offline: stored records, nothing asked; an unknown leg is offline",
+          s310 == "found" and r310b is None and s310b == "offline")
+    ch310.OFFLINE = False
+
+    as310.search = lambda **b: ASKED310.append(b) or []
+    ASKED310.clear()
+    ax310.reset()
+    st310 = [ax310.scan("xrplevm", "0x%064x" % i)[1] for i in range(60)]
+    check("60 legs: 50 looked up, 10 at the cap and counted", st310.count("notfound") == 50 and st310.count("cap") == 10
+          and ax310.scan_unasked() == 10 and len(ASKED310) == 50, repr(st310[48:52]))
+    ax310.reset(cap=0)
+    check("the Axelarscan cap does not touch the chain-read cap", ax310._state["cap"] == 0 and ax310._scan["cap"] == 50)
+    ax310.reset()
+
+    old310 = dir310 / "old.sqlite"
+    c310 = sqlite310.connect(old310); c310.execute("PRAGMA user_version=28"); c310.commit(); c310.close()
+    store310.DB_PATH = old310
+    store310._conn().close()
+    c310 = sqlite310.connect(old310)
+    v310 = c310.execute("PRAGMA user_version").fetchone()[0]
+    has310 = c310.execute("SELECT name FROM sqlite_master WHERE name='axelarscan_messages'").fetchone()
+    c310.close()
+    check("v28 → v29: the axelarscan_messages table is added", v310 == 29 and has310)
+finally:
+    store310.DB_PATH, ch310.USE_STORE, ch310.OFFLINE, as310.search = real310
+    ax310.reset()
+
+
+section("311. Axelarscan's record in trace, findings and reports; payout sender followed; mismatch kept apart (add-axelarscan-legs 2.1)")
+import tempfile as tempfile311
+from pathlib import Path as P311
+from chainrecon import store as store311, chains as ch311, axelar as ax311, trace as trace311, prices as prices311
+from chainrecon import report as report311
+from chainrecon.fetchers import xrpl as xrpl311, etherscan as es311, axelarscan as as311
+dir311 = P311(tempfile311.mkdtemp())
+real311 = (store311.DB_PATH, ch311.USE_STORE, ch311.OFFLINE, prices311.native_price, xrpl311.rpc, es311.get_tx,
+           ax311._offline, as311.search)
+ASK311 = []
+try:
+    store311.DB_PATH = dir311 / "transfers.sqlite"
+    ch311.USE_STORE, ch311.OFFLINE = True, True
+    prices311.native_price = lambda chain: None
+    xrpl311.rpc, es311.get_tx = rpc299, gettx299
+    as311.search = lambda **b: ASK311.append(b) or search309(**b)
+    xr = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store311.save("xrp", SRC299, [xr(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    store311.save("xrp", PAYEE299, [xr(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000)])
+    store311.save("xrplevm", SND299, [xr(SND299, ITS299, 0.001, H_TR299, 1795500000)])
+    ax311._offline = lambda: False
+    ax311.reset()
+
+    tree311, find311 = trace311.build(SRC299, "xrp", 3, 5)
+    t311 = text299(tree311)
+    check("trace on xrp: under the leg, Axelarscan says it arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP; no mismatch",
+          "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP" in t311 and "differs" not in t311
+          and f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t311, t311[:1500])
+    link311 = [f for f in find311 if f.get("kind") == "link"][0]
+    check("the finding carries the Axelarscan line, its state, still no risk",
+          link311["lines"][-1].startswith("Axelarscan: arrived") and link311["axelarscan"]["state"] == "arrived"
+          and link311["risk"] == 0 and link311["follow"] == [f"chainrecon trace {RCV299} --chain xrplevm"], repr(link311))
+    check("reports list the Axelarscan line under the leg",
+          any(x.startswith("Axelarscan: arrived on XRPL EVM") for x in report311._link_lines(link311)))
+
+    t311b = text299(trace311.build(PAYEE299, "xrp", 2, 5, direction="in")[0])
+    check("trace --direction in on xrp: the payout's sender named by Axelarscan, and the command to follow it",
+          "Axelarscan: sent by 0x16a4e49030e2d07d1d58590533651b761841f316 on XRPL EVM in 0x94f452…dc87e6, 0.001 XRP" in t311b
+          and "continue there: chainrecon trace 0x16a4e49030e2d07d1d58590533651b761841f316 --chain xrplevm --direction in" in t311b,
+          t311b[:1500])
+    t311c = text299(trace311.build(SND299, "xrplevm", 3, 5)[0])
+    check("trace on xrplevm: the ITS call arrived on the XRP Ledger in 9257CEBF…, 0.001 XRP",
+          "Axelarscan: arrived on the XRP Ledger in 9257CEBF…38783F, 0.001 XRP" in t311c, t311c[:1500])
+
+    ASK311.clear()
+    ax311.reset()
+    trace311.build(SRC299, "xrp", 3, 5)
+    check("a second run asks Axelarscan nothing: the arrived record is stored", ASK311 == [], repr(ASK311))
+
+    other311 = json.loads(json.dumps(fx309("tx-99FA7EA4-hub")["data"]))
+    for m311 in other311:
+        if m311["call"].get("parentMessageID"):
+            m311["interchain_transfer"]["destinationAddress"] = "0x" + "ab" * 20
+    store311.DB_PATH = dir311 / "second.sqlite"
+    store311.save("xrp", SRC299, [xr(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    as311.search = lambda **b: other311 if b.get("txHash", "").startswith("8c9c") else search309(**b)
+    ax311.reset()
+    t311d = text299(trace311.build(SRC299, "xrp", 3, 5)[0])
+    check("Axelarscan names another receiver: both shown, the mismatch named, the command from the memos",
+          "differs from chain data: receiver 0x" + "ab" * 20 + " (the sender named " + RCV299 + ")" in t311d
+          and f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t311d
+          and "trace 0x" + "ab" * 20 not in t311d, t311d[:1500])
+
+    store311.DB_PATH = dir311 / "third.sqlite"
+    store311.save("xrp", SRC299, [xr(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    as311.search = lambda **b: []
+    ax311.reset()
+    t311e = text299(trace311.build(SRC299, "xrp", 3, 5)[0])
+    check("no message on Axelarscan: said so, never 'did not arrive'; the chain-data leg and command stay",
+          "Axelarscan: not found on Axelarscan (not a sign that it did not arrive)" in t311e
+          and f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t311e, t311e[:1500])
+
+    store311.DB_PATH = dir311 / "fourth.sqlite"
+    store311.save("xrp", PAYEE299, [xr(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000)])
+    as311.search = real311[7]                      # the selftest guard: every lookup fails
+    ax311.reset()
+    t311f = text299(trace311.build(PAYEE299, "xrp", 2, 5, direction="in")[0])
+    check("Axelarscan cannot be asked: the payout line as before, a line naming api.axelarscan.io, no command",
+          "the XRP Ledger does not name the sender" in t311f
+          and "Axelarscan: not looked up — api.axelarscan.io could not be asked" in t311f
+          and "continue there" not in t311f, t311f[:1500])
+
+    g311 = {"kind": "out", "chain": "xrp", "dst_chain": "xrplevm", "dst_address": RCV299, "token": "XRP",
+            "amount": 36.0, "fee": 0.6, "count": 3, "hashes": [H_OUT299, "EE" * 32, "FF" * 32]}
+    as311.search = lambda **b: search309(**b)
+    store311.DB_PATH = dir311 / "fifth.sqlite"
+    ax311.reset(scan_cap=2)
+    lines311, follow311, sum311 = ax311.scan_group(g311, "xrp")
+    check("a group of 3 with a cap of 2: newest looked up first, counts per state, the rest at the cap",
+          lines311 == ["Axelarscan: 2 of 3 looked up — 1 arrived (11.8 XRP), 1 not found, 1 not looked up "
+                       "(cap of 50; a new run looks up the next ones)"] and sum311 == {"counts": {"arrived": 1, "notfound": 1, "cap": 1}, "of": 3},
+          repr((lines311, sum311)))
+    gp311 = {"kind": "payout", "chain": "xrp", "dst_chain": "xrp", "dst_address": PAYEE299, "token": "XRP",
+             "amount": 0.002, "count": 2, "hashes": [H_PAY309, "DD" * 32]}
+    store311.DB_PATH = dir311 / "sixth.sqlite"
+    ax311.reset()
+    linesp311, followp311, _ = ax311.scan_group(gp311, "xrp")
+    check("a group of payouts: the senders Axelarscan names are in the line and give the command",
+          linesp311 == ["Axelarscan: 2 of 2 looked up — 1 arrived (0.001 XRP), 1 not found; "
+                        "sent by 0x16a4e49030e2d07d1d58590533651b761841f316 on XRPL EVM"]
+          and followp311 == ["chainrecon trace 0x16a4e49030e2d07d1d58590533651b761841f316 --chain xrplevm --direction in"],
+          repr((linesp311, followp311)))
+finally:
+    (store311.DB_PATH, ch311.USE_STORE, ch311.OFFLINE, prices311.native_price, xrpl311.rpc, es311.get_tx,
+     ax311._offline, as311.search) = real311
+    ax311.reset()
+
+
+section("312. Axelar legs in the step listing, from the store only (add-axelar-step-trace 1.1)")
+import tempfile as tempfile312
+from pathlib import Path as P312
+from chainrecon import store as store312, chains as ch312, axelar as ax312, steptrace as st312
+from chainrecon.fetchers import xrpl as xrpl312, etherscan as es312, axelarscan as as312
+dir312 = P312(tempfile312.mkdtemp())
+real312 = (store312.DB_PATH, ch312.USE_STORE, ch312.OFFLINE, xrpl312.rpc, es312.get_tx, ax312._offline, as312.search)
+GAS312 = "0x2d5d7d31f671f86c782533cc367f14109a082712"
+H_GAS312 = "0x" + "77" * 32
+try:
+    store312.DB_PATH = dir312 / "transfers.sqlite"
+    ch312.USE_STORE, ch312.OFFLINE = True, True       # history from the store; Axelar reads stay "online"
+    xrpl312.rpc, es312.get_tx = rpc299, gettx299
+    as312.search = lambda **b: search309(**b)
+    ax312._offline = lambda: False
+    xr312 = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store312.save("xrp", SRC299, [xr312(SRC299, ACC299, 12.0, H_OUT299, 1795700000),
+                                  xr312(SRC299, "rUnread" + "1" * 26, 1.0, "AB" * 32, 1795600000)])
+    store312.save("xrp", PAYEE299, [xr312(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000),
+                                    xr312(ACC299, PAYEE299, 0.002, "DC" * 32, 1795500000)])
+    store312.save("xrplevm", SND299, [xr312(SND299, ITS299, 0.001, H_TR299, 1795500000),
+                                      xr312(SND299, ITS299, 0.6566, H_TR299, 1795500000),
+                                      xr312(GAS312, SND299, 0.48, H_GAS312, 1795400000)])
+    ax312.reset()
+    trace299_312 = __import__("chainrecon.trace", fromlist=["build"])
+    trace299_312.build(SRC299, "xrp", 3, 5)                       # the CLI stores legs and records
+    trace299_312.build(PAYEE299, "xrp", 2, 5, direction="in")
+    trace299_312.build(SND299, "xrplevm", 3, 5)
+    store312.axelar_put("xrplevm", H_GAS312, SND299, None)       # a gas refund: no leg
+
+    NET312 = []
+
+    def no_net312(*a, **k):
+        NET312.append((a, k))
+        raise AssertionError("the listing must not read")
+    xrpl312.rpc = es312.get_tx = as312.search = no_net312
+    ax312.reset()
+
+    def ax_rows312(addr, chain):
+        res = st312.listing(ch312.transfers(addr, chain, limit=1000), addr, chain, per_page=200, noise="show")
+        return [r for r in res["rows"] if "axelar" in r]
+
+    src312 = {r["hash"]: r for r in ax_rows312(SRC299, "xrp")}
+    a312 = src312[H_OUT299]["axelar"]
+    check("rfFc99's 12 XRP row: the leg, Axelarscan's arrival, the follow entry to XRPL EVM; counterparty unchanged",
+          a312["state"] == "found" and a312["leg"].startswith("Axelar: 12 XRP sent")
+          and a312["scan"] == "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP"
+          and a312["follow"] == [{"chain": "xrplevm", "address": RCV299, "direction": "out", "source": ax312.SOURCE}]
+          and src312[H_OUT299]["counterparty"] == ACC299 and src312[H_OUT299]["cp_type"] == "bridge", repr(a312))
+    check("a row to a non-Axelar address has no axelar field", "AB" * 32 not in src312)
+
+    pay312 = {r["hash"]: r["axelar"] for r in ax_rows312(PAYEE299, "xrp")}
+    check("a payout of rhnu1: the sender Axelarscan names, followed --direction in, source Axelarscan",
+          pay312[H_PAY299]["follow"] == [{"chain": "xrplevm", "address": SND299, "direction": "in",
+                                          "source": ax312.SCAN_SOURCE}]
+          and pay312[H_PAY299]["scan"].startswith("Axelarscan: sent by " + SND299), repr(pay312[H_PAY299]))
+    check("a payout never read: state unread, no lines", pay312["DC" * 32]["state"] == "unread"
+          and pay312["DC" * 32]["leg"] == "" and pay312["DC" * 32]["follow"] == [], repr(pay312["DC" * 32]))
+
+    snd312 = ax_rows312(SND299, "xrplevm")
+    tr312 = [r["axelar"] for r in snd312 if r["hash"] == H_TR299]
+    gas312 = [r["axelar"] for r in snd312 if r["hash"] == H_GAS312]
+    check("both rows of one ITS call (transfer and gas) carry the same leg",
+          len(tr312) == 2 and tr312[0] == tr312[1] and tr312[0]["state"] == "found"
+          and tr312[0]["follow"][0]["address"] == PAYEE299, repr(tr312))
+    check("a Gas Service refund: state none", gas312 and gas312[0]["state"] == "none", repr(gas312))
+    check("the listing made no request to the XRP Ledger, the explorer or Axelarscan", NET312 == [], repr(NET312[:3]))
+finally:
+    (store312.DB_PATH, ch312.USE_STORE, ch312.OFFLINE, xrpl312.rpc, es312.get_tx, ax312._offline,
+     as312.search) = real312
+    ax312.reset()
+
+section("313. /api/axelar: one leg looked up on request, input checked first; caps per web request (add-axelar-step-trace 1.2)")
+import tempfile as tempfile313
+from pathlib import Path as P313
+from chainrecon import store as store313, chains as ch313, axelar as ax313, webapp as wa313
+from chainrecon.fetchers import xrpl as xrpl313, etherscan as es313, axelarscan as as313
+dir313 = P313(tempfile313.mkdtemp())
+real313 = (store313.DB_PATH, ch313.USE_STORE, ch313.OFFLINE, xrpl313.rpc, es313.get_tx, as313.search)
+NET313 = []
+try:
+    store313.DB_PATH = dir313 / "transfers.sqlite"
+    ch313.USE_STORE, ch313.OFFLINE = True, False
+    xr313 = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store313.save("xrp", PAYEE299, [xr313(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000),
+                                    xr313("rPlain" + "1" * 27, PAYEE299, 5.0, "AB" * 32, 1795500000)])
+    xrpl313.rpc = lambda m, p, **k: NET313.append(("xrpl", m)) or rpc299(m, p)
+    es313.get_tx = lambda h, chain="eth": NET313.append(("evm", h)) or gettx299(h, chain)
+    as313.search = lambda **b: NET313.append(("axelarscan", b)) or search309(**b)
+    c313 = wa313.create_app().test_client()
+    get313 = lambda q: c313.get("/api/axelar?" + q)
+
+    bad313 = [get313(f"address={PAYEE299}&chain=eth&tx={H_PAY299}"),
+              get313(f"address={PAYEE299}&chain=xrp&tx=0x{H_PAY299}"),
+              get313(f"address={PAYEE299}&chain=xrp&tx={'EE' * 32}"),
+              get313(f"address={PAYEE299}&chain=xrp&tx={'AB' * 32}"),
+              get313(f"address=0x123&chain=xrplevm&tx=0x{'ab' * 32}")]
+    check("another chain, a malformed hash, a hash not in the history, a non-Axelar row, a bad address: 400, nothing asked",
+          [r.status_code for r in bad313] == [400] * 5 and NET313 == []
+          and "not in this address's stored history" in bad313[2].get_json()["error"],
+          repr([(r.status_code, r.get_json()) for r in bad313]))
+
+    ax313.reset(cap=0, scan_cap=0)              # spent by an earlier request …
+    r313 = get313(f"address={PAYEE299}&chain=xrp&tx={H_PAY299}")
+    j313 = r313.get_json()
+    check("… a new request gets fresh caps: one XRP Ledger read and at most 3 Axelarscan requests; the sender named",
+          r313.status_code == 200 and j313["state"] == "found"
+          and j313["follow"] == [{"chain": "xrplevm", "address": SND299, "direction": "in", "source": ax313.SCAN_SOURCE}]
+          and sum(1 for n in NET313 if n[0] == "xrpl") == 1 and 1 <= sum(1 for n in NET313 if n[0] == "axelarscan") <= 3,
+          repr((j313, NET313)))
+    check("… and stored: leg and record", store313.axelar_get("xrp", H_PAY299, PAYEE299) is not None
+          and store313.axelarscan_get("xrp", H_PAY299)["state"] == "arrived")
+    NET313.clear()
+    j313b = get313(f"address={PAYEE299}&chain=xrp&tx={H_PAY299.lower()}").get_json()
+    check("asked again (hash in any case): the same answer from the store, no request", j313b == j313 and NET313 == [],
+          repr(NET313))
+
+    store313.save("xrp", SRC299, [xr313(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    ch313.OFFLINE = True
+    j313c = get313(f"address={SRC299}&chain=xrp&tx={H_OUT299}").get_json()
+    check("offline and never read: state unread with the reason, nothing asked",
+          j313c["state"] == "unread" and j313c["reason"] == ax313.NOT_LOOKED_UP["offline"] and NET313 == [], repr(j313c))
+    j313d = get313(f"address={PAYEE299}&chain=xrp&tx={H_PAY299}").get_json()
+    check("offline and stored: the stored answer", j313d == j313, repr(j313d))
+    ch313.OFFLINE = False
+
+    ax313._state["asked"] = ax313._state["cap"]
+    c313.get(f"/api/transfers?address={PAYEE299}&chain=xrp")
+    check("every API request starts with the Axelar caps at zero", ax313._state["asked"] == 0 and ax313._scan["asked"] == 0,
+          repr((ax313._state, ax313._scan)))
+finally:
+    store313.DB_PATH, ch313.USE_STORE, ch313.OFFLINE, xrpl313.rpc, es313.get_tx, as313.search = real313
+    ax313.reset()
+
+section("314. Axelar lines on the page's arrows, the same as under the CLI edge (add-axelar-step-trace 1.3)")
+import tempfile as tempfile314
+from pathlib import Path as P314
+from chainrecon import store as store314, chains as ch314, axelar as ax314, trace as trace314, prices as prices314
+from chainrecon.fetchers import xrpl as xrpl314, etherscan as es314, axelarscan as as314
+dir314 = P314(tempfile314.mkdtemp())
+real314 = (store314.DB_PATH, ch314.USE_STORE, ch314.OFFLINE, prices314.native_price, xrpl314.rpc, es314.get_tx,
+           ax314._offline, as314.search)
+try:
+    store314.DB_PATH = dir314 / "transfers.sqlite"
+    ch314.USE_STORE, ch314.OFFLINE = True, True
+    prices314.native_price = lambda chain: None
+    xrpl314.rpc, es314.get_tx = rpc299, gettx299
+    as314.search = lambda **b: search309(**b)
+    ax314._offline = lambda: False
+    xr314 = lambda frm, to, v, h, ts: {"from": frm, "to": to, "value": v, "hash": h, "timestamp": ts, "symbol": "XRP"}
+    store314.save("xrp", SRC299, [xr314(SRC299, ACC299, 12.0, H_OUT299, 1795700000)])
+    store314.save("xrp", PAYEE299, [xr314(ACC299, PAYEE299, 0.001, H_PAY299, 1795600000)])
+    ax314.reset()
+    t314 = text299(trace314.build(SRC299, "xrp", 3, 5)[0])
+    ax314.reset()
+    g314 = trace314.build_graph(SRC299, "xrp", 3, 5)
+    e314 = [e for e in g314["edges"] if e["to"] == ACC299][0]
+    check("the CLI tree is unchanged: leg, Axelarscan line, continue command",
+          "Axelar: 12 XRP sent" in t314 and "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP" in t314
+          and f"continue there: chainrecon trace {RCV299} --chain xrplevm" in t314, t314[:1200])
+    check("/api/trace's arrow to Axelar carries the same lines the CLI stored, and the follow entry",
+          len(e314.get("axelar", [])) == 1 and e314["axelar"][0]["lines"][0].startswith("Axelar: 12 XRP sent")
+          and e314["axelar"][0]["lines"][1] == "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP"
+          and all(l in t314 for l in e314["axelar"][0]["lines"])
+          and e314["axelar"][0]["follow"] == [{"chain": "xrplevm", "address": RCV299, "direction": "out",
+                                              "source": ax314.SOURCE}], repr(e314))
+    ax314.reset()
+    trace314.build(PAYEE299, "xrp", 2, 5, direction="in")      # the CLI reads and stores the payout
+    ax314.reset()
+    gp314 = trace314.build_graph(PAYEE299, "xrp", 2, 5, direction="in")
+    ep314 = [e for e in gp314["edges"] if e["from"] == ACC299][0]
+    check("an incoming payout arrow: the sender Axelarscan names, followed --direction in, source Axelarscan",
+          ep314["axelar"][0]["follow"] == [{"chain": "xrplevm", "address": SND299, "direction": "in",
+                                           "source": ax314.SCAN_SOURCE}], repr(ep314))
+    check("an arrow to a plain address has no axelar field",
+          all("axelar" not in e for e in g314["edges"] if e["to"] != ACC299))
+    store314.DB_PATH = dir314 / "unread.sqlite"
+    store314.save("xrp", SRC299, [xr314(SRC299, ACC299, 12.0, H_OUT299, 1795700000),
+                                  xr314(SRC299, ACC299, 3.0, "AC" * 32, 1795600000)])
+    NET314 = []
+    xrpl314.rpc = lambda *a, **k: NET314.append(a) or rpc299(*a, **k)
+    as314.search = lambda **b: NET314.append(b) or search309(**b)
+    ax314.reset()
+    gu314 = trace314.build_graph(SRC299, "xrp", 3, 5)
+    eu314 = [e for e in gu314["edges"] if e["to"] == ACC299][0]
+    check("the page's auto trace reads no Axelar leg and asks Axelarscan nothing: unread legs are named, with where to look them up",
+          NET314 == [] and eu314["axelar"] == [{"lines": ["2 Axelar transfers not looked up: not read yet; Look up in the "
+                                                          "address's Transfers tab, or `chainrecon trace`, reads it "
+                                                          "(newest tx " + H_OUT299[:16] + "…)"], "follow": []}],
+          repr((NET314, eu314.get("axelar"))))
+    ax314.reset()
+    tu314 = text299(trace314.build(SRC299, "xrp", 3, 5)[0])
+    check("… while the CLI trace on the same store reads them as before",
+          "Axelarscan: arrived on XRPL EVM in 0x589ca5…302430, 11.8 XRP" in tu314 and NET314, tu314[:600])
+finally:
+    (store314.DB_PATH, ch314.USE_STORE, ch314.OFFLINE, prices314.native_price, xrpl314.rpc, es314.get_tx,
+     ax314._offline, as314.search) = real314
+    ax314.reset()
+
+section("315. The page: Axelar lines in the listing, Look up, continue links, arrow panel, saved files (add-axelar-step-trace 2.1)")
+html315 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html315
+defs315 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "pill", "card", "kv", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "continueUrl", "axelarHtml", "axUnread", "addLabel", "groupId",
+    "transfersHtml", "arrowCount", "arrowHtml"))
+EVIL315 = "<img src=x onerror=alert(1)>"
+ax315 = {"tx": "99FA", "state": "found", "leg": "Axelar: 12 XRP sent " + EVIL315, "scan": "Axelarscan: arrived " + EVIL315,
+         "scan_state": "found", "reason": "",
+         "follow": [{"chain": "xrplevm", "address": RCV299, "direction": "out", "source": "named by the sender"},
+                    {"chain": "osmosis", "address": "osmo1x", "direction": "out", "source": "x"}]}
+row315 = lambda k, a: {"key": k, "hash": k, "from": SRC299, "to": ACC299, "direction": "out", "counterparty": ACC299,
+                       "value": 12, "symbol": "XRP", "timestamp": 1795700000, "noise": None, "cp_label": "Axelar",
+                       "cp_type": "bridge", "axelar": a}
+listing315 = {"chain": "xrp", "symbol": "XRP", "total": 3, "page": 1, "pages_total": 1, "hidden": {}, "note": None,
+              "history_cut": None,
+              "rows": [row315("a", ax315), row315("b", {"tx": "DC", "state": "unread", "leg": "", "scan": "",
+                                                        "scan_state": "", "follow": [], "reason": ""}),
+                       row315("c", {"tx": "DC", "state": "unread", "leg": "", "scan": "", "scan_state": "",
+                                    "follow": [], "reason": ""})]}
+arrow315 = {"from": SRC299, "to": ACC299, "value": 12, "tx": 1, "symbol": "XRP", "auto": True,
+            "axelar": [{"lines": ["Axelar: 12 XRP sent → " + RCV299, "Axelarscan: arrived " + EVIL315],
+                        "follow": [{"chain": "xrplevm", "address": RCV299, "direction": "out", "source": "s"}]}]}
+state315 = {"view": "chronology", "direction": "both", "counterparty": "", "noise": "hide", "page": 1}
+node315 = shutil100.which("node")
+if node315 and "function axelarHtml(" in defs315:
+    script315 = ("const document={querySelectorAll:()=>['xrp','xrplevm'].map(value=>({value}))};\n" + defs315
+                 + "\nconst offeredChains=()=>['xrp','xrplevm'];\nconst r=" + json100.dumps(listing315)
+                 + ", s=" + json100.dumps(state315) + ", e=" + json100.dumps(arrow315) + ";\n"
+                 "process.stdout.write(JSON.stringify([transfersHtml(r,s), arrowHtml(e,[],'xrp',{offered:['xrp','xrplevm']}),"
+                 " continueUrl({address:'rhnu1',chain:'xrp',direction:'in'}), axUnread(r.rows)]));")
+    out315 = sp100.run([node315, "-"], input=script315, capture_output=True, text=True, timeout=30)
+    lst315, arr315, url315, unread315 = (json100.loads(out315.stdout) if out315.returncode == 0 else ["", "", "", []])
+    check("the listing shows the leg and Axelarscan's line under the counterparty, hostile text as text",
+          "Axelar: 12 XRP sent &lt;img" in lst315 and "Axelarscan: arrived &lt;img" in lst315 and "<img" not in lst315,
+          out315.stderr[:300] or lst315[:500])
+    check("a continue link on a chain the page reads fills in a step-by-step investigation in a new tab",
+          f'href="/?address={RCV299}&amp;chain=xrplevm&amp;direction=out&amp;mode=step" target="_blank" rel="noopener"'
+          in lst315, lst315[:1500])
+    check("a follow entry on a chain not read here is named without a link",
+          "osmo1x on osmosis (not read here)" in lst315 and "chain=osmosis" not in lst315)
+    check("unread rows offer Look up; the page button names the count once per transaction and the time",
+          lst315.count('class="axlook" data-tx="DC"') == 2 and unread315 == ["DC"]
+          and "Look up this page&#39;s Axelar legs" not in lst315 and "Look up this page's Axelar legs (1, about 2 s)" in lst315,
+          lst315[-900:])
+    check("the continue URL carries mode=step and the direction", url315 == "/?address=rhnu1&chain=xrp&direction=in&mode=step",
+          url315)
+    check("an auto-trace arrow into Axelar lists its lines and continue link in the panel, escaped",
+          "Axelar</b> — funds cross chains here" in arr315 and "Axelarscan: arrived &lt;img" in arr315
+          and "<img" not in arr315 and "mode=step" in arr315, arr315[:800])
+else:
+    check("the Axelar lines are escaped (node not found: source check only)",
+          "esc(l)" in js_decl100("axelarHtml") and "esc(continueUrl(f))" in js_decl100("axelarHtml"))
+look315 = js_fn99("lookUpAxelar")
+check("Look up asks /api/axelar one transaction at a time, paced, and stops at the first error",
+      "'/api/axelar?'" in look315 and "await new Promise(ok=>setTimeout(ok,AX_LOOK_MS))" in look315
+      and "catch(e){ txMsg(e.message,true); return; }" in look315 and "AX_LOOK_MAX=50" in html315
+      and "axUnread(txShown&&txShown.rows).slice(0,AX_LOOK_MAX)" in html315)
+check("clicking an Axelar arrow opens the panel instead of the explorer",
+      "if(arrowCount(e)>1||e.axelar){ inspectArrow(e); return; }" in html315)
+check("saved investigation files leave the Axelar lines out (they come from the store)",
+      "edges:(s.graph.edges||[]).map(e=>({...e,axelar:undefined}))" in js_fn99("investigationFile")
+      and "axelar" not in str(__import__("chainrecon.steptrace", fromlist=["ARROW_FIELDS"]).ARROW_FIELDS))
+check("a link fills in step mode too (mode read from the link)", "set('#mode',p.get('mode'));" in html315)
+
+section("316. Overview flows: in/out counts and totals, dust kept, fakes and self left out, tokens from the store only (add-panel-overview-flows 1.1)")
+import tempfile as tempfile316
+from pathlib import Path as P316
+from chainrecon import store as store316, chains as ch316, exposure as ex316, prices as pr316, webapp as wa316
+ME316 = "0x" + "a1" * 20
+OTHER316 = "0x" + "b2" * 20
+USDT316 = "0xdac17f958d2ee523a2206206994597c13d831ec7"
+ev316 = lambda frm, to, v, h, ts, **k: {"from": frm, "to": to, "value": v, "hash": "0x" + h * 32, "timestamp": ts,
+                                         "symbol": k.pop("symbol", "ETH"), **k}
+rows316 = [ev316(OTHER316, ME316, 1.5, "01", 1795700000), ev316(OTHER316, ME316, 0.001, "02", 1795600000),
+           ev316(ME316, OTHER316, 0.75, "03", 1795500000), ev316(ME316, ME316, 9.0, "04", 1795400000),
+           ev316(ME316, OTHER316, 0.25, "05", 1795300000)]
+f316 = ex316.flows(ME316, "eth", rows316, None, 2000.0)
+check("in: 2 transfers 1.501 ETH (dust kept and counted), out: 2 transfers 1.0 ETH, USD at the given price",
+      f316["in"] == {"count": 2, "value": 1.501, "usd": 3002.0} and f316["out"] == {"count": 2, "value": 1.0, "usd": 2000.0}
+      and f316["dust"] == 1 and f316["dust_in"] == 1 and f316["dust_out"] == 0, repr(f316))
+check("a self-transfer is left out and counted apart; no tokens read", f316["self"] == 1 and f316["tokens_read"] is False
+      and f316["tokens"] == [] and f316["cut"] is False, repr(f316))
+check("a read of `limit` rows is flagged as cut", ex316.flows(ME316, "eth", rows316, None, None, limit=5)["cut"] is True)
+check("no price: totals without USD", ex316.flows(ME316, "eth", rows316)["in"]["usd"] is None)
+tok316 = [ev316(OTHER316, ME316, 100.0, "11", 1795700000, symbol="USDT", contract=USDT316),
+          ev316(ME316, OTHER316, 40.0, "12", 1795600000, symbol="USDT", contract=USDT316),
+          ev316(OTHER316, ME316, 5000.0, "13", 1795500000, symbol="FAKE", contract="0x" + "cc" * 20, flagged=True)]
+NET316 = []
+real316 = (store316.DB_PATH, ch316.USE_STORE, ch316.OFFLINE, ch316.balance, pr316._ask_batch, pr316.native_price,
+           ch316.transfers)
+try:
+    pr316._ask_batch = lambda *a, **k: NET316.append(a)
+    tp316 = pr316.token_prices([{"contract": USDT316, "symbol": "USDT"}, {"contract": "0x" + "dd" * 20, "symbol": "X"}],
+                               "eth", asking=False)
+    check("token prices with asking=False: a stablecoin at 1, an uncached token unpriced, no request",
+          tp316 == {USDT316: 1.0, "0x" + "dd" * 20: None} and NET316 == [], repr((tp316, NET316)))
+    ft316 = ex316.flows(ME316, "eth", rows316, tok316, 2000.0, tp316)
+    check("tokens: USDT in 100 / out 40 with USD, the flagged fake left out and counted",
+          ft316["tokens"] == [{"contract": USDT316, "symbol": "USDT", "in": 100.0, "out": 40.0, "in_count": 1,
+                               "out_count": 1, "in_usd": 100.0, "out_usd": 40.0}]
+          and ft316["token_fake"] == 1 and ft316["tokens_total"] == 1, repr(ft316["tokens"]))
+
+    store316.DB_PATH = P316(tempfile316.mkdtemp()) / "transfers.sqlite"
+    ch316.USE_STORE, ch316.OFFLINE = True, True
+    ch316.balance = lambda a, c: 0.5
+    pr316.native_price = lambda c: None
+    store316.save("eth", ME316, rows316)
+    c316 = wa316.create_app().test_client()
+    j316 = c316.get(f"/api/profile?address={ME316}&chain=eth").get_json()
+    check("/api/profile carries flows; no token rows stored → tokens not read",
+          j316["flows"]["in"]["count"] == 2 and j316["flows"]["out"]["value"] == 1.0
+          and j316["flows"]["tokens_read"] is False, repr(j316.get("flows")))
+    store316.save("eth", ME316, tok316[:2], asset_key="*")
+    j316b = c316.get(f"/api/profile?address={ME316}&chain=eth").get_json()
+    check("stored USDT rows → token flows with USD, no price request",
+          [(t["symbol"], t["in"], t["out"], t["in_usd"]) for t in j316b["flows"]["tokens"]] == [("USDT", 100.0, 40.0, 100.0)]
+          and NET316 == [], repr(j316b["flows"]["tokens"]))
+finally:
+    (store316.DB_PATH, ch316.USE_STORE, ch316.OFFLINE, ch316.balance, pr316._ask_batch, pr316.native_price,
+     ch316.transfers) = real316
+
+section("317. /api/exposure: counterparties by category and direction, sanctions first, cluster attribution, input checked (add-panel-overview-flows 1.2)")
+import tempfile as tempfile317
+from pathlib import Path as P317
+from chainrecon import store as store317, chains as ch317, exposure as ex317, prices as pr317, webapp as wa317
+from chainrecon.labels import labels as lb317
+ME317 = "0x" + "a1" * 20
+EXC317, SAN317, MIX317, UNK317 = ("0x" + c * 20 for c in ("e1", "e2", "e3", "e4"))
+HITS317 = {EXC317: {"name": "Some Exchange hot wallet", "type": "exchange"},
+           SAN317: {"name": "Listed Exchange <img src=x>", "type": "exchange",
+                    "sanctioned_by": [{"list": "OFAC SDN", "authority": "US"}]},
+           MIX317: {"name": "Mixer pool", "type": "mixer"}}
+BTC317, BEXC317, BMEM317 = "bc1q" + "a" * 38, "bc1q" + "e" * 38, "bc1q" + "m" * 38
+real317 = (lb317.lookup, lb317.risk_categories, lb317.entity_of, store317.DB_PATH, ch317.USE_STORE, ch317.OFFLINE,
+           pr317.native_price)
+try:
+    lb317.lookup = lambda a: ({**HITS317[a], "risk_categories": []} if a in HITS317
+                              else {"name": "BTC Exchange", "type": "exchange", "risk_categories": []} if a == BEXC317
+                              else None)
+    lb317.entity_of = lambda a: None
+    ev317 = lambda frm, to, v, h: {"from": frm, "to": to, "value": v, "hash": "0x" + h * 32, "timestamp": 1795000000 + int(h, 16),
+                                   "symbol": "ETH"}
+    rows317 = [ev317(EXC317, ME317, 2.0, "01"), ev317(EXC317, ME317, 1.0, "02"), ev317(UNK317, ME317, 0.5, "03"),
+               ev317(ME317, SAN317, 1.25, "04"), ev317(ME317, MIX317, 0.5, "05"), ev317(ME317, UNK317, 0.25, "06")]
+    g317 = ex317.group(ME317, "eth", rows317, 2000.0)
+    brief317 = lambda side: [(g["category"], g["value"], g["txs"], g["counterparties"], g["usd"]) for g in g317[side]]
+    check("received: exchange 3.0 ETH in 2 transfers, unlabelled 0.5; largest first, USD at the price",
+          brief317("in") == [("exchange", 3.0, 2, 1, 6000.0), ("unknown", 0.5, 1, 1, 1000.0)], repr(brief317("in")))
+    check("sent: a sanctioned exchange counts as sanctioned, before its type; mixer and unlabelled apart",
+          brief317("out") == [("sanctioned", 1.25, 1, 1, 2500.0), ("mixer", 0.5, 1, 1, 1000.0), ("unknown", 0.25, 1, 1, 500.0)],
+          repr(brief317("out")))
+    check("a group's top counterparty carries the label as given (escaped on the page)",
+          g317["out"][0]["top"][0]["label"] == "Listed Exchange <img src=x>" and g317["out"][0]["top"][0]["address"] == SAN317)
+    lb317.risk_categories = lambda a, hit=None: [{"category": "hack"}] if a == MIX317 else []
+    check("a risk category of scam or hack puts a labelled mixer under scam",
+          ex317.category_of(MIX317) == "scam" and ex317.category_of("") == "none" and ex317.category_of(UNK317) == "unknown")
+    lb317.risk_categories = lambda a, hit=None: []
+    check("the categories are listed in a fixed order with a text each",
+          ex317.CATEGORIES[0] == "sanctioned" and ex317.CATEGORIES[-1] == "none"
+          and set(ex317.CATEGORY_TEXT) == set(ex317.CATEGORIES))
+
+    store317.DB_PATH = P317(tempfile317.mkdtemp()) / "transfers.sqlite"
+    ch317.USE_STORE, ch317.OFFLINE = True, True
+    cid317 = store317.cluster_create("btc", "common-input", BEXC317, "{}", 1795000000)
+    store317.cluster_write(cid317, "btc", "common-input", {}, [
+        {"address": BEXC317, "distance": 0, "links": 1}, {"address": BMEM317, "distance": 1, "links": 1}])
+    brow317 = [{"from": BMEM317, "to": BTC317, "value": 0.4, "hash": "ab" * 32, "timestamp": 1795000000, "symbol": "BTC"}]
+    gb317 = ex317.group(BTC317, "btc", brow317)
+    top317 = gb317["in"][0]["top"][0]
+    check("BTC: an unlabelled member of a stored cluster with a labelled exchange member counts as exchange, via cluster",
+          gb317["in"][0]["category"] == "exchange" and top317["via"] == "cluster" and top317["member"] == BEXC317
+          and top317["label"] == "BTC Exchange" and gb317["priced"] is False, repr(gb317["in"]))
+    check("on an EVM chain no cluster is looked at", ex317._cluster_label("eth", UNK317, {}) is None)
+
+    pr317.native_price = lambda c: None
+    store317.save("eth", ME317, rows317)
+    c317 = wa317.create_app().test_client()
+    j317 = c317.get(f"/api/exposure?address={ME317}&chain=eth").get_json()
+    check("/api/exposure answers offline from the store, with the category list and symbol",
+          [g["category"] for g in j317["in"]] == ["exchange", "unknown"] and j317["symbol"] == "ETH"
+          and j317["priced"] is False and len(j317["categories"]) == len(ex317.CATEGORIES), repr(j317)[:400])
+    r317 = c317.get("/api/exposure?address=0x123&chain=eth")
+    check("an invalid address: 400 before any read", r317.status_code == 400 and "error" in r317.get_json())
+finally:
+    (lb317.lookup, lb317.risk_categories, lb317.entity_of, store317.DB_PATH, ch317.USE_STORE, ch317.OFFLINE,
+     pr317.native_price) = real317
+
+section("318. The side panel resizes: clamp, stored width, drag, keys, reset (add-panel-overview-flows 2.1)")
+html318 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html318
+defs318 = "\n".join(js_decl100(n) for n in ("SIDE_W", "sideClamp", "sideStored"))
+node318 = shutil100.which("node")
+if node318 and "function sideStored(" in defs318:
+    out318 = sp100.run([node318, "-"], input=defs318 + "\nprocess.stdout.write(JSON.stringify(["
+                       "sideClamp(500,1600), sideClamp(100,1600), sideClamp(2000,1600), sideClamp(500,400),"
+                       "sideStored('640',1600), sideStored(null,1600), sideStored('abc',1600), sideStored('5000',1600),"
+                       "sideStored('-20',1600), sideStored('1e3',1600)]));", capture_output=True, text=True, timeout=30)
+    got318 = json100.loads(out318.stdout) if out318.returncode == 0 else []
+    check("width clamped to [300, 60% of the window], never under 300 on a narrow window",
+          got318[:4] == [500, 300, 960, 300], out318.stderr[:300] or repr(got318))
+    check("a stored width is read as plain digits only and clamped; anything else gives 352",
+          got318[4:] == [640, 352, 352, 960, 352, 352], repr(got318))
+else:
+    check("the width helpers exist (node not found: source check only)", "function sideClamp(" in defs318)
+grip318 = js_fn99("bindSideGrip")
+set318 = js_fn99("setSideWidth")
+check("the edge is a focusable separator next to the panel",
+      '<div class="sidegrip" id="sideGrip" role="separator" aria-orientation="vertical" aria-controls="side"' in html318
+      and 'tabindex="0"' in html318[html318.find('id="sideGrip"'):html318.find('id="sideGrip"') + 400])
+check("drag, keys (24 px) and double-click resize; the width is saved after a drag, a key or a reset",
+      "setPointerCapture" in grip318 and "ArrowLeft'?SIDE_W.step" in grip318
+      and "addEventListener('dblclick',()=>setSideWidth(SIDE_W.def,true))" in grip318
+      and "setSideWidth($('#side').getBoundingClientRect().width,true)" in grip318
+      and "localStorage.setItem(SIDE_W.key,String(v))" in set318)
+check("the graph is resized and redrawn, its zoom kept (no fit)",
+      "network.setSize('100%','100%'); network.redraw();" in set318 and "fit(" not in set318)
+check("the width is applied on load and re-clamped when the window changes",
+      "\nbindSideGrip();" in html318 and "addEventListener('resize'" in grip318)
+
+section("319. Profile rows: incoming and outgoing, dust named, left-out rows, tokens escaped, not read yet, cut (add-panel-overview-flows 2.2)")
+html319 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html319
+defs319 = "\n".join(js_decl100(n) for n in ("fmtUsd", "esc", "kv", "flowAmt", "flowsHtml"))
+side319 = {"count": 480, "value": 203.414106, "usd": 165.85}
+fl319 = [{"in": side319, "out": {"count": 421, "value": 159.580494, "usd": None}, "dust_in": 477, "dust_out": 0,
+          "self": 1, "fake": 0, "coinjoin": 0, "tokens_read": False, "tokens": [], "cut": False, "rows": 901},
+         {"in": side319, "out": side319, "dust_in": 0, "self": 0, "fake": 2, "coinjoin": 0, "tokens_read": True,
+          "tokens": [{"contract": "0xc", "symbol": "<img src=x onerror=alert(1)>", "in": 5, "out": 0, "in_usd": None,
+                      "out_usd": None}], "tokens_total": 12, "token_fake": 3, "cut": True, "rows": 1000},
+         {"in": side319, "out": side319, "tokens_read": True, "tokens": [], "token_fake": 0}, None]
+node319 = shutil100.which("node")
+if node319 and "function flowsHtml(" in defs319:
+    out319 = sp100.run([node319, "-"], input=defs319 + "\nconst F=" + json100.dumps(fl319)
+                       + ";\nprocess.stdout.write(JSON.stringify(F.map(f=>flowsHtml(f,'XRP'))));",
+                       capture_output=True, text=True, timeout=30)
+    h319 = json100.loads(out319.stdout) if out319.returncode == 0 else ["", "", "", "x"]
+    check("incoming and outgoing: count, total, USD when priced, dust named",
+          "<b>480</b> · 203.414106 XRP ≈ $165.85" in h319[0] and "(477 dust)" in h319[0]
+          and "<b>421</b> · 159.580494 XRP</span>" in h319[0], out319.stderr[:300] or h319[0])
+    check("left-out rows named; tokens not read yet said so",
+          "1 self-transfer" in h319[0] and "not read yet" in h319[0], h319[0])
+    check("a token symbol with markup shows as text; more tokens and fakes counted; a cut read named",
+          "&lt;img src=x onerror=alert(1)&gt;" in h319[1] and "<img" not in h319[1] and "+11 more tokens" in h319[1]
+          and "3 fake token rows left out" in h319[1] and "2 fake / lookalike" in h319[1]
+          and "latest 1000 transfers read" in h319[1], h319[1])
+    check("tokens read but none stored; an older server without flows shows nothing",
+          "none stored" in h319[2] and h319[3] == "", repr(h319[2:]))
+else:
+    check("flowsHtml escapes (node not found: source check only)", "esc(t.symbol" in defs319)
+check("the Profile card shows the flows under the transfer count",
+      "kv('transfers',p.txs)+\n      flowsHtml(p.flows,p.symbol)+" in html319)
+
+section("320. The counterparties ring: halves by direction, segments by weight, legend, list, escaping (add-panel-overview-flows 2.3)")
+html320 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html320
+defs320 = "\n".join(js_decl100(n) for n in ("fmtUsd", "esc", "short", "kv", "card", "flowAmt", "EXP_COLOR", "EXP_SIDE",
+                                              "expWeight", "expPct", "ringArc", "ringSvg", "expAmt", "exposureHtml", "expListHtml"))
+grp320 = lambda cat, text, v, usd, top=(), n=1: {"category": cat, "text": text, "value": v, "usd": usd, "txs": 2,
+                                                 "counterparties": n, "top": list(top)}
+x320 = {"priced": True, "cut": True, "rows": 1000, "self": 1, "fake": 0, "coinjoin": 0,
+        "in": [grp320("exchange", "Exchange", 3.0, 300.0,
+                      [{"address": "0xe1", "label": "<img src=x onerror=alert(1)>", "value": 3.0, "usd": 300.0, "txs": 2,
+                        "via": ""}], n=4),
+               grp320("unknown", "Unlabelled", 1.0, 100.0,
+                      [{"address": "0xu1", "label": None, "value": 1.0, "usd": 100.0, "txs": 1, "via": "cluster",
+                        "member": "0xm"},
+                       {"address": "osmo1abc", "label": "IBC transfer", "value": 1, "usd": None, "txs": 1, "foreign": True}])],
+        "out": []}
+node320 = shutil100.which("node")
+if node320 and "function ringSvg(" in defs320:
+    out320 = sp100.run([node320, "-"], input=defs320 + "\nconst X=" + json100.dumps(x320) + ";\n"
+                       "process.stdout.write(JSON.stringify([ringSvg(X), exposureHtml(X,'ETH',null),"
+                       " exposureHtml(X,'ETH',{dir:'in',cat:'exchange'}), exposureHtml(X,'ETH',{dir:'in',cat:'unknown'}),"
+                       " exposureHtml({in:[],out:[]},'ETH',null), exposureHtml({error:'<b>x</b>'},'ETH',null),"
+                       " ringArc(110,110,100,62,-88,88), expWeight({priced:false},{value:2,usd:9}), [expPct(1,1000),expPct(0,5),expPct(1,0)]]));",
+                       capture_output=True, text=True, timeout=30)
+    r320 = json100.loads(out320.stdout) if out320.returncode == 0 else [""] * 9
+    check("received on the left: two segments, exchange 75% and unlabelled 25%; sent empty drawn as a faint half",
+          r320[0].count('class="ringseg" data-dir="in"') == 2 and "Received from · Exchange · 75%" in r320[0]
+          and "Received from · Unlabelled · 25%" in r320[0] and "Sent to: nothing" in r320[0]
+          and 'data-dir="out"' not in r320[0], out320.stderr[:300] or r320[0][:600])
+    check("the legend lists both sides with shares, amounts and transfer counts; cut and left-out rows named",
+          "Received from" in r320[1] and "Exchange <span class=\"muted\">75%</span>" in r320[1]
+          and "3 ETH ≈ $300.00 · 2 tx" in r320[1] and "latest 1000 transfers read" in r320[1]
+          and "left out: 1 self-transfers" in r320[1] and "USD at today" in r320[1], r320[1][-900:])
+    check("an open group lists its counterparties: a label with markup as text, linked to its Overview, +N more",
+          "&lt;img src=x onerror=alert(1)&gt;" in r320[2] and "<img" not in r320[2]
+          and 'class="expcp" data-a="0xe1"' in r320[2] and "+3 more" in r320[2], r320[2][-900:])
+    check("a counterparty attributed via a cluster says so; one on another chain (IBC) is not linked",
+          "via cluster (heuristic)" in r320[3] and 'data-a="osmo1abc"' not in r320[3] and "IBC transfer" in r320[3],
+          r320[3][-900:])
+    check("no rows: 'No transfers to group'; an error shown escaped",
+          "No transfers to group" in r320[4] and "&lt;b&gt;x&lt;/b&gt;" in r320[5], repr(r320[4:6]))
+    check("an arc path is a closed annular sector; unpriced answers are sized by amount; a tiny share reads <1%",
+          r320[6].startswith("M") and r320[6].endswith("Z") and r320[6].count("A") == 2 and r320[7] == 2 and r320[8] == ["<1%", "0%", "0%"], repr(r320[6:]))
+else:
+    check("the ring helpers exist (node not found: source check only)", "function ringSvg(" in defs320)
+ins320, load320 = js_fn99("inspect"), js_fn99("loadExposure")
+check("Overview holds a place for the ring and fills it after the profile, dropping an answer for a node no longer open",
+      'id="exposureCard"' in ins320 and "loadExposure(addr,c,seq);" in ins320
+      and "/api/exposure?address=${q(addr)}&chain=${c}" in load320 and "if(seq!==inspectSeq) return;" in load320)
+check("a segment or legend row opens its list; a counterparty opens its Overview",
+      "querySelectorAll('.ringseg,a.expseg')" in load320 and "inspect(a.dataset.a)" in load320)
+
+
+section("321. Indirect exposure: pro-rata hops to labelled services, time windows, bounds and unresolved reasons (add-indirect-exposure 1.1)")
+from chainrecon import exposure as ex321, chains as ch321
+from chainrecon.labels import labels as lb321
+ME321 = "0x" + "a1" * 20
+X321, Y321, Z321, W321, B321 = ("0x" + c * 20 for c in ("b1", "b2", "b3", "b4", "b5"))
+EXC321, MIX321, SAN321 = ("0x" + c * 20 for c in ("e1", "e3", "e2"))
+HITS321 = {EXC321: {"name": "Some Exchange", "type": "exchange"}, MIX321: {"name": "Mixer pool", "type": "mixer"},
+           SAN321: {"name": "<img src=x>", "type": "exchange", "sanctioned_by": [{"list": "OFAC SDN"}]}}
+real321 = (lb321.lookup, lb321.risk_categories, lb321.entity_of, ch321.OFFLINE)
+ev321 = lambda frm, to, v, t: {"from": frm, "to": to, "value": v, "hash": "0x%064x" % (t * 7 + int(v * 1000)),
+                               "timestamp": 1795000000 + t, "symbol": "ETH"}
+
+
+def reader321(hist, log):
+    def rd(a):
+        log.append(a)
+        h = hist[a]
+        if isinstance(h, Exception):
+            raise h
+        return h
+    return rd
+
+
+def brief321(res, d):
+    return ([(g["category"], g["value"], g["min_hops"]) for g in res[d]["groups"]],
+            {u["reason"]: u["value"] for u in res[d]["unresolved"]})
+
+
+try:
+    lb321.lookup = lambda a: {**HITS321[a], "risk_categories": []} if a in HITS321 else None
+    lb321.risk_categories = lambda a, hit=None: []
+    lb321.entity_of = lambda a: None
+    # the spec's scenario: 10 ETH to X; X sends 4 to Y and 6 to an exchange; Y sends 4 to a mixer
+    rows321 = [ev321(ME321, X321, 10.0, 100), ev321(ME321, EXC321, 1.0, 101)]
+    hist321 = {X321: ([ev321(ME321, X321, 10.0, 100), ev321(X321, Y321, 4.0, 110), ev321(X321, EXC321, 6.0, 111),
+                       ev321(X321, MIX321, 50.0, 50)], None),          # the 50 ETH left before 10 ETH arrived
+               Y321: ([ev321(X321, Y321, 4.0, 110), ev321(Y321, MIX321, 4.0, 120)], None)}
+    log321 = []
+    r321 = ex321.indirect(ME321, "eth", rows321, 2, 2000.0, reader321(hist321, log321))
+    g321, u321 = brief321(r321, "out")
+    check("two hops: exchange 6 ETH at 1 hop, mixer 4 ETH at 2 hops; a transfer before the receipt is not counted",
+          g321 == [("exchange", 6.0, 1), ("mixer", 4.0, 2)] and u321 == {} and r321["out"]["base"] == 10.0, repr(r321["out"]))
+    mx321 = r321["out"]["groups"][1]["top"][0]
+    check("a reached counterparty carries its path, hops and USD; the method is named; reads counted",
+          mx321["path"] == [X321, Y321] and mx321["hops"] == 2 and mx321["usd"] == 8000.0
+          and r321["method"] == "pro-rata" and r321["reads"] == 2 and log321 == [X321, Y321], repr(mx321))
+    check("the labelled direct counterparty is not part of the indirect base", r321["in"]["base"] == 0
+          and r321["in"]["groups"] == [] and r321["in"]["unresolved"] == [])
+    # one exchange reached through X (many small rows, 6 ETH) and through Z (one 2 ETH row): the path shown carried most
+    hist321p = {X321: ([ev321(X321, EXC321, 1.0, 110 + i) for i in range(6)], None),
+                Z321: ([ev321(Z321, EXC321, 2.0, 110)], None)}
+    r321p = ex321.indirect(ME321, "eth", [ev321(ME321, X321, 6.0, 100), ev321(ME321, Z321, 2.0, 100)], 2, None,
+                           reader321(hist321p, []))
+    c321p = r321p["out"]["groups"][0]["top"][0]
+    check("a counterparty reached along several paths shows the one that carried the largest total, and how many",
+          c321p["value"] == 8.0 and c321p["path"] == [X321] and c321p["paths"] == 2 and c321p["hops"] == 1, repr(c321p))
+    r321 = ex321.indirect(ME321, "eth", rows321, 1, None, reader321(hist321, []))
+    g321, u321 = brief321(r321, "out")
+    check("hops=1: what X passed on to unlabelled Y is unresolved (hop limit); Y is not read",
+          g321 == [("exchange", 6.0, 1)] and u321 == {"hops": 4.0} and r321["reads"] == 1
+          and r321["out"]["groups"][0]["usd"] is None, repr(r321["out"]))
+    # pro rata: 10 ETH in, X's window sends 15 (10 exchange, 5 mixer) → 2/3 and 1/3
+    hist321b = {X321: ([ev321(X321, EXC321, 10.0, 110), ev321(X321, MIX321, 5.0, 111)], None)}
+    r321 = ex321.indirect(ME321, "eth", [ev321(ME321, X321, 10.0, 100)], 2, None, reader321(hist321b, []))
+    g321, _ = brief321(r321, "out")
+    check("pro rata: 10 ETH over a 15 ETH window is shared 2/3 exchange, 1/3 mixer",
+          g321 == [("exchange", 6.66666667, 1), ("mixer", 3.33333333, 1)], repr(g321))
+    # window smaller than the amount: the rest is not seen
+    hist321c = {X321: ([ev321(X321, EXC321, 3.0, 110)], None)}
+    r321 = ex321.indirect(ME321, "eth", [ev321(ME321, X321, 10.0, 100)], 2, None, reader321(hist321c, []))
+    g321, u321 = brief321(r321, "out")
+    check("the window holds less than came in: the rest is unresolved (not seen); totals add up to the base",
+          g321 == [("exchange", 3.0, 1)] and u321 == {"not_seen": 7.0}, repr(r321["out"]))
+    # received: backward, only transfers before the payment
+    hist321d = {X321: ([ev321(SAN321, X321, 8.0, 90), ev321(EXC321, X321, 2.0, 95), ev321(MIX321, X321, 9.0, 200),
+                        ev321(X321, ME321, 5.0, 100)], None)}
+    r321 = ex321.indirect(ME321, "eth", [ev321(X321, ME321, 5.0, 100)], 2, None, reader321(hist321d, []))
+    g321, u321 = brief321(r321, "in")
+    check("received: followed back through what X got before it paid; sanctioned counts first",
+          g321 == [("sanctioned", 4.0, 1), ("exchange", 1.0, 1)] and u321 == {} and r321["in"]["base"] == 5.0, repr(r321["in"]))
+    # busy, offline, error, loop, small, reads
+    busy321 = [ev321(X321, EXC321, 0.01, 200 + i) for i in range(ex321.BUSY)]
+    hist321e = {X321: (busy321, None), Y321: ex321.Offline(Y321), Z321: RuntimeError("HTTP 500"),
+                W321: ([ev321(W321, ME321, 2.0, 300)], None), B321: ([ev321(B321, EXC321, 1.0, 300)], {"cut": True})}
+    rows321e = [ev321(ME321, X321, 3.0, 100), ev321(ME321, Y321, 2.5, 100), ev321(ME321, Z321, 2.0, 100),
+                ev321(ME321, W321, 2.0, 100), ev321(ME321, B321, 1.5, 100), ev321(ME321, "0x" + "c1" * 20, 0.05, 100)]
+    r321 = ex321.indirect(ME321, "eth", rows321e, 2, None, reader321(hist321e, []), max_reads=5)
+    _, u321 = brief321(r321, "out")
+    check("busy (1000 rows or a cut read), offline, read error, loop and too-small each named; totals add up",
+          u321 == {"busy": 4.5, "offline": 2.5, "error": 2.0, "loop": 2.0, "small": 0.05}
+          and r321["errors"] == [Z321 + ": HTTP 500"] and r321["reads"] == 4
+          and abs(sum(u321.values()) - r321["out"]["base"]) < 1e-9, repr(u321) + repr(r321["errors"]))
+    r321 = ex321.indirect(ME321, "eth", rows321e, 2, None, reader321(hist321e, []), max_reads=2)
+    _, u321 = brief321(r321, "out")
+    check("the read budget is spent on the largest shares first (an offline miss spends none); the rest is unresolved (read budget)",
+          u321 == {"busy": 3.0, "offline": 2.5, "error": 2.0, "reads": 2.0 + 1.5, "small": 0.05}
+          and r321["reads"] == 2, repr(u321))
+    try:
+        ex321.indirect(ME321, "eth", rows321, 4)
+        bad321 = False
+    except ValueError:
+        bad321 = True
+    check("hops outside 1–3 is refused", bad321)
+    # the default reader: offline and not stored → Offline
+    ch321.OFFLINE = True
+    try:
+        ex321.read_history("0x" + "d9" * 20, "eth")
+        off321 = False
+    except ex321.Offline:
+        off321 = True
+    check("offline: an intermediary with no stored history is not fetched", off321)
+finally:
+    lb321.lookup, lb321.risk_categories, lb321.entity_of, ch321.OFFLINE = real321
+
+
+section("322. /api/exposure?indirect=1: hops checked before any read, direct answer unchanged without it, offline from the store (add-indirect-exposure 1.2)")
+import tempfile as tempfile322
+from pathlib import Path as P322
+from chainrecon import store as store322, chains as ch322, exposure as ex322, prices as pr322, webapp as wa322
+from chainrecon.labels import labels as lb322
+ME322, X322, Y322, EXC322 = ("0x" + c * 20 for c in ("a1", "b1", "b2", "e1"))
+real322 = (lb322.lookup, lb322.risk_categories, lb322.entity_of, store322.DB_PATH, ch322.USE_STORE, ch322.OFFLINE,
+           pr322.native_price, ch322.transfers)
+ev322 = lambda frm, to, v, t: {"from": frm, "to": to, "value": v, "hash": "0x%064x" % (t * 13 + int(v * 100)),
+                               "timestamp": 1795000000 + t, "symbol": "ETH"}
+try:
+    lb322.lookup = lambda a: {"name": "Some Exchange", "type": "exchange", "risk_categories": []} if a == EXC322 else None
+    lb322.risk_categories = lambda a, hit=None: []
+    lb322.entity_of = lambda a: None
+    pr322.native_price = lambda c: 2000.0
+    store322.DB_PATH = P322(tempfile322.mkdtemp()) / "transfers.sqlite"
+    ch322.USE_STORE, ch322.OFFLINE = True, True
+    store322.save("eth", ME322, [ev322(ME322, X322, 4.0, 10), ev322(ME322, Y322, 1.0, 10), ev322(EXC322, ME322, 9.0, 5)])
+    store322.save("eth", X322, [ev322(ME322, X322, 4.0, 10), ev322(X322, EXC322, 4.0, 20)])
+    c322 = wa322.create_app().test_client()
+    plain322 = c322.get(f"/api/exposure?address={ME322}&chain=eth").get_json()
+    j322 = c322.get(f"/api/exposure?address={ME322}&chain=eth&indirect=1").get_json()
+    ind322 = j322.get("indirect") or {}
+    check("without indirect the answer has no indirect part; with it the direct part is the same",
+          "indirect" not in plain322 and {k: v for k, v in j322.items() if k != "indirect"} == plain322, repr(j322)[:400])
+    check("offline: the stored intermediary is followed to the exchange, the other is unresolved (offline); 2 hops by default",
+          ind322.get("hops") == 2 and [(g["category"], g["value"], g["usd"]) for g in ind322["out"]["groups"]] == [("exchange", 4.0, 8000.0)]
+          and [(u["reason"], u["value"]) for u in ind322["out"]["unresolved"]] == [("offline", 1.0)]
+          and ind322["out"]["groups"][0]["top"][0]["path"] == [X322], repr(ind322)[:600])
+    calls322 = []
+    ch322.transfers = lambda *a, **k: calls322.append(a) or []
+    bad322 = [c322.get(f"/api/exposure?address={ME322}&chain=eth&indirect=1&hops={h}") for h in ("4", "0", "x")]
+    check("hops=4, 0 or x: 400 before any read",
+          [r.status_code for r in bad322] == [400, 400, 400] and calls322 == [] and "hops" in bad322[0].get_json()["error"])
+    one322 = c322.get(f"/api/exposure?address={ME322}&chain=eth&indirect=1&hops=1")
+    check("hops=1 is accepted", one322.status_code == 200 and one322.get_json()["indirect"]["hops"] == 1)
+finally:
+    (lb322.lookup, lb322.risk_categories, lb322.entity_of, store322.DB_PATH, ch322.USE_STORE, ch322.OFFLINE,
+     pr322.native_price, ch322.transfers) = real322
+
+
+section("323. chainrecon exposure: direct table, --indirect with unresolved reasons, --json as the route, bad input (add-indirect-exposure 1.3)")
+import tempfile as tempfile323
+from pathlib import Path as P323
+from typer.testing import CliRunner as Runner323
+from chainrecon import store as store323, chains as ch323, prices as pr323, cli as cli323
+from chainrecon.labels import labels as lb323
+ME323, X323, Y323, EXC323 = ("0x" + c * 20 for c in ("a1", "b1", "b2", "e1"))
+real323 = (lb323.lookup, lb323.risk_categories, lb323.entity_of, store323.DB_PATH, ch323.USE_STORE, ch323.OFFLINE,
+           pr323.native_price)
+ev323 = lambda frm, to, v, t: {"from": frm, "to": to, "value": v, "hash": "0x%064x" % (t * 17 + int(v * 100)),
+                               "timestamp": 1795000000 + t, "symbol": "ETH"}
+try:
+    lb323.lookup = lambda a: ({"name": "Exchange <b>[red]x[/red]</b>", "type": "exchange", "risk_categories": []}
+                              if a == EXC323 else None)
+    lb323.risk_categories = lambda a, hit=None: []
+    lb323.entity_of = lambda a: None
+    pr323.native_price = lambda c: None
+    store323.DB_PATH = P323(tempfile323.mkdtemp()) / "transfers.sqlite"
+    ch323.USE_STORE = True
+    store323.save("eth", ME323, [ev323(ME323, X323, 4.0, 10), ev323(ME323, Y323, 1.0, 10), ev323(EXC323, ME323, 9.0, 5)])
+    store323.save("eth", X323, [ev323(ME323, X323, 4.0, 10), ev323(X323, EXC323, 4.0, 20)])
+    import io as io323
+    from rich.console import Console as Console323
+    con323 = cli323.console
+
+    class Out323:
+        def __init__(self, r, text):
+            self.exit_code, self.output = r.exit_code, text + r.output
+
+    def run323_(args):
+        cli323.console = Console323(record=True, width=200, file=io323.StringIO())
+        try:
+            r = Runner323().invoke(cli323.app, args)
+            return Out323(r, cli323.console.export_text())
+        finally:
+            cli323.console = con323
+
+    class run323:
+        invoke = staticmethod(lambda app, args, **k: run323_(args))
+    a323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth"], terminal_width=200)
+    check("direct: received and sent tables with category, amount and share; a label's markup shows as text",
+          a323.exit_code == 0 and "Received from" in a323.output and "Sent to" in a323.output
+          and "9 ETH" in a323.output and "Exchange <b>[red]x[/red]</b>" in a323.output and "100%" in a323.output
+          and "Indirect" not in a323.output, a323.output[-1500:])
+    b323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth", "--indirect", "--hops", "1"],
+                         terminal_width=200)
+    check("--indirect: method line, the exchange reached through the stored intermediary, offline rest unresolved",
+          b323.exit_code == 0 and "heuristic, pro-rata" in b323.output and "1 hop(s); 1 of at most" in b323.output
+          and "unresolved: not stored (offline)" in b323.output and "0xb1b1b1b1…b1b1b1" in b323.output,
+          b323.output[-1800:])
+    c323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth", "--indirect", "--json"])
+    j323 = json100.loads(c323.output) if c323.exit_code == 0 else {}
+    check("--json prints the route's answer: direct groups, categories, indirect with 2 hops",
+          [g["category"] for g in j323.get("in", [])] == ["exchange"] and j323["indirect"]["hops"] == 2
+          and j323["symbol"] == "ETH" and len(j323["categories"]) == 9
+          and j323["indirect"]["out"]["groups"][0]["value"] == 4.0, c323.output[:500])
+    d323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth", "--indirect", "--hops", "4"])
+    e323 = run323.invoke(cli323.app, ["--offline", "exposure", "0x123", "--chain", "eth"])
+    check("--hops 4 and a bad address are refused before any read",
+          d323.exit_code == 1 and "--hops must be 1–3" in d323.output and e323.exit_code == 1
+          and "is not an eth address" in e323.output, d323.output + e323.output)
+finally:
+    (lb323.lookup, lb323.risk_categories, lb323.entity_of, store323.DB_PATH, ch323.USE_STORE, ch323.OFFLINE,
+     pr323.native_price) = real323
+
+
+section("324. Indirect ring: inner arcs under Unlabelled, legend with hops and unresolved, paths escaped and linked, button (add-indirect-exposure 2.1)")
+html324 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html324
+defs324 = "\n".join(js_decl100(n) for n in (
+    "fmtUsd", "esc", "short", "kv", "card", "flowAmt", "EXP_COLOR", "EXP_SIDE", "expWeight", "expPct", "ringArc",
+    "EXP_UNRESOLVED", "expIndParts", "ringInner", "ringSvg", "expAmt", "exposureHtml", "expShort", "expIndirectHtml",
+    "expIndListHtml", "expListHtml"))
+g324 = lambda cat, text, v, top=(): {"category": cat, "text": text, "value": v, "usd": None, "txs": 1,
+                                     "counterparties": 1, "top": list(top)}
+x324 = {"priced": False, "rows": 10, "self": 0, "fake": 0, "coinjoin": 0,
+        "in": [g324("bridge", "Bridge / swap", 1.0), g324("unknown", "Unlabelled", 1.0)],
+        "out": [g324("unknown", "Unlabelled", 4.0)]}
+ind324 = {"hops": 2, "reads": 3, "reads_max": 25, "method": "pro-rata", "small": 0.01, "busy": 1000, "errors": ["0xz: <b>500</b>"],
+          "in": {"base": 1.0, "usd": None, "groups": [], "unresolved": [{"reason": "offline", "text": "not stored (offline)",
+                                                                         "value": 1.0, "usd": None}]},
+          "out": {"base": 4.0, "usd": None,
+                  "groups": [{"category": "exchange", "text": "Exchange", "value": 3.0, "usd": None, "min_hops": 2, "reached": 3,
+                              "top": [{"address": "0xe1", "label": "<img src=x onerror=alert(1)>", "value": 3.0, "usd": None,
+                                       "hops": 2, "path": ["0xb1", "0xb2<script>"], "paths": 3, "via": ""}]}],
+                  "unresolved": [{"reason": "busy", "text": "busy address (likely an unlabelled service)", "value": 1.0, "usd": None}]}}
+node324 = shutil100.which("node")
+if node324 and "function ringInner(" in defs324:
+    out324 = sp100.run([node324, "-"], input=defs324 + "\nconst X=" + json100.dumps(x324) + ", I=" + json100.dumps(ind324) + ";\n"
+                       "const Y={...X,indirect:I};\n"
+                       "process.stdout.write(JSON.stringify([ringSvg(X), ringSvg(Y), exposureHtml(X,'ETH',null),"
+                       " exposureHtml(Y,'ETH',null), exposureHtml(Y,'ETH',{ind:true,dir:'out',cat:'exchange'}),"
+                       " exposureHtml({...X,in:[g('bridge')],out:[]},'ETH',null)]));".replace(
+                           "g('bridge')", json100.dumps(g324("bridge", "Bridge / swap", 1.0))),
+                       capture_output=True, text=True, timeout=30)
+    r324 = json100.loads(out324.stdout) if out324.returncode == 0 else [""] * 6
+    check("no indirect answer: no inner ring; with one, inner arcs sit under each Unlabelled segment",
+          'data-ring="ind"' not in r324[0] and r324[1].count('data-ring="ind"') == 3
+          and r324[1].count('data-cat="unresolved"') == 2 and 'data-dir="out" data-cat="exchange"' in r324[1],
+          out324.stderr[:300] or r324[1][-600:])
+    check("unresolved drawn grey; the inner ring sits inside the outer one",
+          'fill="#2f3744"' in r324[1] and "A58 58" in r324[1] and "A38 38" in r324[1], r324[1][-400:])
+    check("a direct answer with unlabelled counterparties offers the button with a hop choice; none without",
+          'id="expMore"' in r324[2] and "<option selected>2</option>" in r324[2] and 'id="expMore"' not in r324[5]
+          and 'id="expMore"' not in r324[3], r324[2][-500:])
+    check("indirect legend: shares of the unlabelled value with hops, unresolved reasons, method, reads, a read error escaped",
+          "heuristic, pro-rata" in r324[3] and "75% · 2 hops" in r324[3] and "unresolved: busy address" in r324[3]
+          and "unresolved: not stored (offline)" in r324[3] and "3 of at most 25 histories read" in r324[3]
+          and "&lt;b&gt;500&lt;/b&gt;" in r324[3] and "<b>500" not in r324[3], r324[3][-1200:])
+    check("an open indirect group lists reached counterparties with their path; labels and path addresses escaped and linked",
+          "&lt;img src=x onerror=alert(1)&gt;" in r324[4] and "<img" not in r324[4] and "<script>" not in r324[4]
+          and 'class="expcp mono" data-a="0xb1"' in r324[4] and 'data-a="0xb2&lt;script&gt;"' in r324[4]
+          and "+2 more" in r324[4] and "3 ETH · 2 hops" in r324[4] and "mostly via" in r324[4] and "(3 paths)" in r324[4],
+          r324[4][-1200:])
+else:
+    check("the indirect ring helpers exist (node not found: source check only)", "function ringInner(" in defs324)
+load324 = js_fn99("loadExposure")
+check("the button asks /api/exposure with indirect=1 and the chosen hops; an old answer is not drawn after another inspect",
+      "&indirect=1&hops=${hops}" in load324 and "if(seq!==inspectSeq) return;" in load324
+      and "loadExposure(addr,c,seq,n);" in load324 and "Following unlabelled counterparties" in load324)
+check("unresolved segments do not open a list; indirect and direct segments open their own",
+      "if(s.dataset.cat==='unresolved') return;" in load324 and "pick(s.dataset.ring==='ind'" in load324)
+
 # ---------------------------------------------------------------- Blockscout
-section("187. Optimism from Blockscout without a key or after Etherscan's paid-plan answer; no key sent there; other errors do not switch (add-blockscout-fallback 1.1)")
-import io as io187
-import contextlib as ctx187
-from chainrecon import config as config187
-from chainrecon.fetchers import etherscan as es187, http as http187
-class Resp187:
+section("325. Optimism from Blockscout without a key or after Etherscan's paid-plan answer; no key sent there; other errors do not switch (add-blockscout-fallback 1.1)")
+import io as io325
+import contextlib as ctx325
+from chainrecon import config as config325
+from chainrecon.fetchers import etherscan as es325, http as http325
+class Resp325:
     def __init__(self, payload, code=200, headers=None):
         self.payload, self.status_code, self.headers = payload, code, headers or {}
     def raise_for_status(self):
         if self.status_code >= 400:
-            raise es187.requests.HTTPError(f"{self.status_code} Server Error")
+            raise es325.requests.HTTPError(f"{self.status_code} Server Error")
     def json(self): return self.payload
-sent187 = []          # (url, params)
-answers187 = []
-def get187(url, params=None, timeout=30):
-    sent187.append((url, dict(params or {})))
-    a = answers187.pop(0)
-    return a if isinstance(a, Resp187) else Resp187(a)
-real187 = (es187.requests.get, config187.ETHERSCAN_API_KEY, es187.time.sleep, http187.FRESH,
-           config187.BLOCKSCOUT_API_KEY)
-es187.requests.get, es187.time.sleep, http187.FRESH = get187, (lambda s: None), True
-config187.BLOCKSCOUT_API_KEY = ""
-OK187 = {"status": "1", "message": "OK", "result": [{"hash": "0xop", "blockNumber": "5"}]}
-NOT_ON_PLAN187 = {"status": "0", "message": "NOTOK",
+sent325 = []          # (url, params)
+answers325 = []
+def get325(url, params=None, timeout=30):
+    sent325.append((url, dict(params or {})))
+    a = answers325.pop(0)
+    return a if isinstance(a, Resp325) else Resp325(a)
+real325 = (es325.requests.get, config325.ETHERSCAN_API_KEY, es325.time.sleep, http325.FRESH,
+           config325.BLOCKSCOUT_API_KEY)
+es325.requests.get, es325.time.sleep, http325.FRESH = get325, (lambda s: None), True
+config325.BLOCKSCOUT_API_KEY = ""
+OK325 = {"status": "1", "message": "OK", "result": [{"hash": "0xop", "blockNumber": "5"}]}
+NOT_ON_PLAN325 = {"status": "0", "message": "NOTOK",
                   "result": "Free API access is not supported for this chain. Please upgrade your api plan"}
-W187 = "0x" + "87" * 20
-def run187(fn):
-    err = io187.StringIO()
-    with ctx187.redirect_stderr(err):
+W325 = "0x" + "87" * 20
+def run325(fn):
+    err = io325.StringIO()
+    with ctx325.redirect_stderr(err):
         try:
             return fn(), err.getvalue()
-        except es187.EtherscanError as e:
+        except es325.EtherscanError as e:
             return e, err.getvalue()
 try:
     # no key: Blockscout only, no apikey, no chainid
-    config187.ETHERSCAN_API_KEY = ""
-    es187._switched.clear(); sent187.clear(); answers187[:] = [OK187]
-    got, err = run187(lambda: es187.get_txs(W187, "optimism"))
+    config325.ETHERSCAN_API_KEY = ""
+    es325._switched.clear(); sent325.clear(); answers325[:] = [OK325]
+    got, err = run325(lambda: es325.get_txs(W325, "optimism"))
     check("without a key Optimism is read from explorer.optimism.io",
-          got == OK187["result"] and [u for u, _ in sent187] == ["https://explorer.optimism.io/api"], str(sent187))
+          got == OK325["result"] and [u for u, _ in sent325] == ["https://explorer.optimism.io/api"], str(sent325))
     check("no apikey and no chainid go to Blockscout",
-          all("apikey" not in q and "chainid" not in q for _, q in sent187), str(sent187))
+          all("apikey" not in q and "chainid" not in q for _, q in sent325), str(sent325))
     check("without a key, other chains still stop before any request",
-          isinstance(run187(lambda: es187.get_txs(W187, "eth"))[0], es187.EtherscanError) and len(sent187) == 1)
+          isinstance(run325(lambda: es325.get_txs(W325, "eth"))[0], es325.EtherscanError) and len(sent325) == 1)
     # free key: Etherscan, paid-plan answer, switch once, repeat there
-    config187.ETHERSCAN_API_KEY = "SECRET187KEY"
-    es187._switched.clear(); sent187.clear(); answers187[:] = [NOT_ON_PLAN187, OK187, OK187]
-    got, err = run187(lambda: es187.get_txs(W187, "optimism"))
-    got2, err2 = run187(lambda: es187.get_internal_txs(W187, "optimism"))
-    hosts = [u.split("/")[2] for u, _ in sent187]
+    config325.ETHERSCAN_API_KEY = "SECRET325KEY"
+    es325._switched.clear(); sent325.clear(); answers325[:] = [NOT_ON_PLAN325, OK325, OK325]
+    got, err = run325(lambda: es325.get_txs(W325, "optimism"))
+    got2, err2 = run325(lambda: es325.get_internal_txs(W325, "optimism"))
+    hosts = [u.split("/")[2] for u, _ in sent325]
     check("a free key: Etherscan's paid-plan answer moves Optimism to Blockscout, the request is repeated there",
-          got == OK187["result"] and got2 == OK187["result"]
+          got == OK325["result"] and got2 == OK325["result"]
           and hosts == ["api.etherscan.io", "explorer.optimism.io", "explorer.optimism.io"], str(hosts))
     check("the switch is said once on stderr", "explorer.optimism.io" in err and err2 == "", repr((err, err2)))
     check("the Etherscan key is never sent to Blockscout",
-          all("SECRET187KEY" not in str(q) for u, q in sent187 if "optimism.io" in u), str(sent187))
+          all("SECRET325KEY" not in str(q) for u, q in sent325 if "optimism.io" in u), str(sent325))
     check("source_name says Blockscout after the switch",
-          es187.source_name("optimism") == "Blockscout (explorer.optimism.io)" and es187.source_name("eth") == "Etherscan")
+          es325.source_name("optimism") == "Blockscout (explorer.optimism.io)" and es325.source_name("eth") == "Etherscan")
     # paid plan: Etherscan serves it, Blockscout untouched
-    es187._switched.clear(); sent187.clear(); answers187[:] = [OK187]
-    got, _ = run187(lambda: es187.get_txs(W187, "optimism"))
-    check("a paid plan keeps Etherscan", got == OK187["result"]
-          and [u.split("/")[2] for u, _ in sent187] == ["api.etherscan.io"], str(sent187))
+    es325._switched.clear(); sent325.clear(); answers325[:] = [OK325]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
+    check("a paid plan keeps Etherscan", got == OK325["result"]
+          and [u.split("/")[2] for u, _ in sent325] == ["api.etherscan.io"], str(sent325))
     # Etherscan outage does not switch
-    es187._switched.clear(); sent187.clear(); answers187[:] = [Resp187({}, 502)]
-    got, _ = run187(lambda: es187.get_txs(W187, "optimism"))
+    es325._switched.clear(); sent325.clear(); answers325[:] = [Resp325({}, 502)]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
     check("an Etherscan 502 on Optimism is reported, Blockscout is not asked",
-          isinstance(got, es187.EtherscanError) and "502" in str(got) and "SECRET187KEY" not in str(got)
-          and len(sent187) == 1 and "optimism" not in es187._switched, str(got))
+          isinstance(got, es325.EtherscanError) and "502" in str(got) and "SECRET325KEY" not in str(got)
+          and len(sent325) == 1 and "optimism" not in es325._switched, str(got))
     # Base: no keyless source
-    sent187.clear(); answers187[:] = [NOT_ON_PLAN187]
-    got, _ = run187(lambda: es187.get_txs(W187, "base"))
+    sent325.clear(); answers325[:] = [NOT_ON_PLAN325]
+    got, _ = run325(lambda: es325.get_txs(W325, "base"))
     check("Base's paid-plan error says no keyless source is available, no other host asked",
-          isinstance(got, es187.EtherscanError) and "No keyless source" in str(got) and len(sent187) == 1, str(got))
+          isinstance(got, es325.EtherscanError) and "No keyless source" in str(got) and len(sent325) == 1, str(got))
     # keyless 429: one request, reported with the reset time and the key hint
-    config187.ETHERSCAN_API_KEY = ""
-    sent187.clear(); answers187[:] = [Resp187({}, 429, {"x-ratelimit-reset": "1077434"})]
-    got, _ = run187(lambda: es187.get_txs(W187, "optimism"))
+    config325.ETHERSCAN_API_KEY = ""
+    sent325.clear(); answers325[:] = [Resp325({}, 429, {"x-ratelimit-reset": "1077434"})]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
     check("keyless 429: one request, error names the host, ~18 min to reset and BLOCKSCOUT_API_KEY",
-          isinstance(got, es187.EtherscanError) and "explorer.optimism.io" in str(got)
-          and "18 min" in str(got) and "BLOCKSCOUT_API_KEY" in str(got) and len(sent187) == 1, str(got))
-    sent187.clear(); answers187[:] = [Resp187({}, 429)]
-    got, _ = run187(lambda: es187.get_txs(W187, "optimism"))
+          isinstance(got, es325.EtherscanError) and "explorer.optimism.io" in str(got)
+          and "18 min" in str(got) and "BLOCKSCOUT_API_KEY" in str(got) and len(sent325) == 1, str(got))
+    sent325.clear(); answers325[:] = [Resp325({}, 429)]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
     check("keyless 429 without a reset header still says what to do, no time given",
-          isinstance(got, es187.EtherscanError) and "BLOCKSCOUT_API_KEY" in str(got)
+          isinstance(got, es325.EtherscanError) and "BLOCKSCOUT_API_KEY" in str(got)
           and "min until" not in str(got), str(got))
     # cache keys
-    http187.FRESH = False
-    sent187.clear(); answers187[:] = [OK187]
-    W187b = "0x" + "88" * 20
-    a1, _ = run187(lambda: es187.get_txs(W187b, "optimism"))
-    a2, _ = run187(lambda: es187.get_txs(W187b, "optimism"))
-    conn187 = es187._db()
-    keys187 = [k for (k,) in conn187.execute("SELECT key FROM cache WHERE key LIKE ?", (f"%{W187b}%",))]
-    conn187.close()
+    http325.FRESH = False
+    sent325.clear(); answers325[:] = [OK325]
+    W325b = "0x" + "88" * 20
+    a1, _ = run325(lambda: es325.get_txs(W325b, "optimism"))
+    a2, _ = run325(lambda: es325.get_txs(W325b, "optimism"))
+    conn325 = es325._db()
+    keys325 = [k for (k,) in conn325.execute("SELECT key FROM cache WHERE key LIKE ?", (f"%{W325b}%",))]
+    conn325.close()
     check("Blockscout answers are cached under blockscout:optimism:, without a key",
-          a1 == a2 == OK187["result"] and len(sent187) == 1
-          and keys187 and all(k.startswith("blockscout:optimism:") and "apikey" not in k for k in keys187), str(keys187))
+          a1 == a2 == OK325["result"] and len(sent325) == 1
+          and keys325 and all(k.startswith("blockscout:optimism:") and "apikey" not in k for k in keys325), str(keys325))
 finally:
-    (es187.requests.get, config187.ETHERSCAN_API_KEY, es187.time.sleep, http187.FRESH,
-     config187.BLOCKSCOUT_API_KEY) = real187
-    es187._switched.clear()
+    (es325.requests.get, config325.ETHERSCAN_API_KEY, es325.time.sleep, http325.FRESH,
+     config325.BLOCKSCOUT_API_KEY) = real325
+    es325._switched.clear()
 
-section("188. Blockscout status 2 (internal transactions not yet indexed): rows kept, list cut with the indexing note, not cached, not stored; pages stay at 1,000 (add-blockscout-fallback 1.2)")
-from chainrecon import chains as chains188, store as store188, config as config188
-from chainrecon.fetchers import etherscan as es188, http as http188
-sent188 = []
-W188 = "0x" + "18" * 20
-def internal188(n, start=100):
+section("326. Blockscout status 2 (internal transactions not yet indexed): rows kept, list cut with the indexing note, not cached, not stored; pages stay at 1,000 (add-blockscout-fallback 1.2)")
+from chainrecon import chains as chains326, store as store326, config as config326
+from chainrecon.fetchers import etherscan as es326, http as http326
+sent326 = []
+W326 = "0x" + "18" * 20
+def internal326(n, start=100):
     return [{"hash": f"0xi{i:04x}", "blockNumber": str(start + i), "timeStamp": str(1_700_000_000 + i),
-             "from": "0x" + "aa" * 20, "to": W188, "value": str(10 ** 18), "isError": "0",
+             "from": "0x" + "aa" * 20, "to": W326, "value": str(10 ** 18), "isError": "0",
              "traceId": "0"} for i in range(n)]
-def normal188(n):
+def normal326(n):
     return [{"hash": f"0xn{i:05x}", "blockNumber": str(10_000 + i), "timeStamp": str(1_700_100_000 + i),
-             "from": "0x" + "bb" * 20, "to": W188, "value": str(10 ** 18), "isError": "0"} for i in range(n)]
-mode188 = {"internal_status": "2", "normal_rows": 300}
-class Resp188:
+             "from": "0x" + "bb" * 20, "to": W326, "value": str(10 ** 18), "isError": "0"} for i in range(n)]
+mode326 = {"internal_status": "2", "normal_rows": 300}
+class Resp326:
     status_code = 200
     def __init__(self, p): self.p = p
     def raise_for_status(self): pass
     def json(self): return self.p
-def get188(url, params=None, timeout=30):
+def get326(url, params=None, timeout=30):
     params = dict(params or {})
-    sent188.append((url, params))
+    sent326.append((url, params))
     if params.get("action") == "txlistinternal":
-        rows = internal188(40)
-        st = mode188["internal_status"]
+        rows = internal326(40)
+        st = mode326["internal_status"]
         msg = ("Some internal transactions within this block range have not yet been processed"
                if st == "2" else "OK")
-        return Resp188({"status": st, "message": msg, "result": rows})
-    n = mode188["normal_rows"]
+        return Resp326({"status": st, "message": msg, "result": rows})
+    n = mode326["normal_rows"]
     end = int(params.get("endblock", "99999999"))
-    rows = [r for r in normal188(n) if int(r["blockNumber"]) <= end][::-1]
-    return Resp188({"status": "1", "message": "OK", "result": rows[:int(params.get("offset", "1000"))]})
-real188 = (es188.requests.get, config188.ETHERSCAN_API_KEY, es188.time.sleep, http188.FRESH, chains188.USE_STORE,
-           config188.BLOCKSCOUT_API_KEY)
-es188.requests.get, es188.time.sleep = get188, (lambda s: None)
-config188.ETHERSCAN_API_KEY = config188.BLOCKSCOUT_API_KEY = ""
-es188._switched.clear()
+    rows = [r for r in normal326(n) if int(r["blockNumber"]) <= end][::-1]
+    return Resp326({"status": "1", "message": "OK", "result": rows[:int(params.get("offset", "1000"))]})
+real326 = (es326.requests.get, config326.ETHERSCAN_API_KEY, es326.time.sleep, http326.FRESH, chains326.USE_STORE,
+           config326.BLOCKSCOUT_API_KEY)
+es326.requests.get, es326.time.sleep = get326, (lambda s: None)
+config326.ETHERSCAN_API_KEY = config326.BLOCKSCOUT_API_KEY = ""
+es326._switched.clear()
 try:
-    http188.FRESH = False
-    chains188._READS.clear()
-    rows188 = chains188.transfers(W188, "optimism")
-    internal_rows = [r for r in rows188 if r.get("internal")]
+    http326.FRESH = False
+    chains326._READS.clear()
+    rows326 = chains326.transfers(W326, "optimism")
+    internal_rows = [r for r in rows326 if r.get("internal")]
     check("the 40 rows of an unfinished internal list are used", len(internal_rows) == 40, str(len(internal_rows)))
-    cut188 = chains188.history_cut(W188, "optimism")
-    summ188 = chains188.cut_summary(cut188) if cut188 else {}
+    cut326 = chains326.history_cut(W326, "optimism")
+    summ326 = chains326.cut_summary(cut326) if cut326 else {}
     check("the history is cut with the indexing reason",
-          bool(cut188) and cut188.get("indexing") and "not finished indexing" in summ188.get("note", ""), str(summ188))
-    check("the read is not stored (no fetch record)", store188.history("optimism", W188.lower(), "") is None)
-    sent188.clear()
-    mode188["internal_status"] = "1"
-    chains188.transfers(W188, "optimism")
+          bool(cut326) and cut326.get("indexing") and "not finished indexing" in summ326.get("note", ""), str(summ326))
+    check("the read is not stored (no fetch record)", store326.history("optimism", W326.lower(), "") is None)
+    sent326.clear()
+    mode326["internal_status"] = "1"
+    chains326.transfers(W326, "optimism")
     check("a later read asks the explorer again for the internal list",
-          any(q.get("action") == "txlistinternal" for _, q in sent188), str([q.get("action") for _, q in sent188]))
-    rec188 = store188.history("optimism", W188.lower(), "")
+          any(q.get("action") == "txlistinternal" for _, q in sent326), str([q.get("action") for _, q in sent326]))
+    rec326 = store326.history("optimism", W326.lower(), "")
     check("once indexed, the history is stored complete and no longer cut",
-          bool(rec188) and rec188.get("complete") and not chains188.history_cut(W188, "optimism"), str(rec188))
-    conn188 = es188._db()
-    st2 = [k for (k, p) in conn188.execute("SELECT key, payload FROM cache WHERE key LIKE 'blockscout:%'")
+          bool(rec326) and rec326.get("complete") and not chains326.history_cut(W326, "optimism"), str(rec326))
+    conn326 = es326._db()
+    st2 = [k for (k, p) in conn326.execute("SELECT key, payload FROM cache WHERE key LIKE 'blockscout:%'")
            if '"status": "2"' in p]
-    conn188.close()
+    conn326.close()
     check("a status-2 answer is never in cache.sqlite", st2 == [], str(st2))
     # the indexing flag also reaches an oldest-first read
-    mode188["internal_status"] = "2"
-    http188.FRESH = True
-    _, h188 = chains188._evm_native(W188, "optimism", 200, oldest=True)
-    check("an oldest-first read of an unfinished list is cut with the indexing flag", h188.cut and h188.indexing)
+    mode326["internal_status"] = "2"
+    http326.FRESH = True
+    _, h326 = chains326._evm_native(W326, "optimism", 200, oldest=True)
+    check("an oldest-first read of an unfinished list is cut with the indexing flag", h326.cut and h326.indexing)
     # page size on Blockscout
-    sent188.clear()
-    W188b = "0x" + "19" * 20
-    mode188["normal_rows"], mode188["internal_status"] = 6000, "1"
-    chains188.transfers(W188b, "optimism", limit=5000)
-    offs = [int(q["offset"]) for u, q in sent188 if q.get("action") == "txlist"]
+    sent326.clear()
+    W326b = "0x" + "19" * 20
+    mode326["normal_rows"], mode326["internal_status"] = 6000, "1"
+    chains326.transfers(W326b, "optimism", limit=5000)
+    offs = [int(q["offset"]) for u, q in sent326 if q.get("action") == "txlist"]
     check("with --limit 5000 every txlist request to Blockscout asks for at most 1,000 rows",
-          offs and max(offs) <= 1000 and all("explorer.optimism.io" in u for u, _ in sent188), str(offs))
+          offs and max(offs) <= 1000 and all("explorer.optimism.io" in u for u, _ in sent326), str(offs))
 finally:
-    (es188.requests.get, config188.ETHERSCAN_API_KEY, es188.time.sleep, http188.FRESH,
-     chains188.USE_STORE, config188.BLOCKSCOUT_API_KEY) = real188
-    es188._switched.clear()
-    chains188._READS.clear()
+    (es326.requests.get, config326.ETHERSCAN_API_KEY, es326.time.sleep, http326.FRESH,
+     chains326.USE_STORE, config326.BLOCKSCOUT_API_KEY) = real326
+    es326._switched.clear()
+    chains326._READS.clear()
 
-section("189. BLOCKSCOUT_API_KEY: api.blockscout.com with chain_id and the key; keys stay with their service; keyed 429 retried; 401/402 named (add-blockscout-fallback 1.3)")
-from chainrecon import config as config189
-from chainrecon.fetchers import etherscan as es189, http as http189
-sent189, answers189 = [], []
-def get189(url, params=None, timeout=30):
-    sent189.append((url, dict(params or {})))
-    a = answers189.pop(0)
-    return a if isinstance(a, Resp187) else Resp187(a)
-real189 = (es189.requests.get, config189.ETHERSCAN_API_KEY, config189.BLOCKSCOUT_API_KEY, es189.time.sleep, http189.FRESH)
-es189.requests.get, es189.time.sleep, http189.FRESH = get189, (lambda s: None), True
-W189 = "0x" + "89" * 20
+section("327. BLOCKSCOUT_API_KEY: api.blockscout.com with chain_id and the key; keys stay with their service; keyed 429 retried; 401/402 named (add-blockscout-fallback 1.3)")
+from chainrecon import config as config327
+from chainrecon.fetchers import etherscan as es327, http as http327
+sent327, answers327 = [], []
+def get327(url, params=None, timeout=30):
+    sent327.append((url, dict(params or {})))
+    a = answers327.pop(0)
+    return a if isinstance(a, Resp325) else Resp325(a)
+real327 = (es327.requests.get, config327.ETHERSCAN_API_KEY, config327.BLOCKSCOUT_API_KEY, es327.time.sleep, http327.FRESH)
+es327.requests.get, es327.time.sleep, http327.FRESH = get327, (lambda s: None), True
+W327 = "0x" + "89" * 20
 try:
-    es189._switched.clear()
-    config189.ETHERSCAN_API_KEY, config189.BLOCKSCOUT_API_KEY = "", "proapi_SECRET189"
-    answers189[:] = [OK187]
-    got, _ = run187(lambda: es189.get_txs(W189, "optimism"))
-    u, q = sent189[0]
+    es327._switched.clear()
+    config327.ETHERSCAN_API_KEY, config327.BLOCKSCOUT_API_KEY = "", "proapi_SECRET327"
+    answers327[:] = [OK325]
+    got, _ = run325(lambda: es327.get_txs(W327, "optimism"))
+    u, q = sent327[0]
     check("with a Blockscout key Optimism goes to api.blockscout.com with chain_id=10 and the key",
-          got == OK187["result"] and len(sent189) == 1 and u == "https://api.blockscout.com/v2/api"
-          and q.get("chain_id") == "10" and q.get("apikey") == "proapi_SECRET189" and "chainid" not in q, str(sent189))
-    check("source_name names api.blockscout.com", es189.source_name("optimism") == "Blockscout (api.blockscout.com)")
+          got == OK325["result"] and len(sent327) == 1 and u == "https://api.blockscout.com/v2/api"
+          and q.get("chain_id") == "10" and q.get("apikey") == "proapi_SECRET327" and "chainid" not in q, str(sent327))
+    check("source_name names api.blockscout.com", es327.source_name("optimism") == "Blockscout (api.blockscout.com)")
     # both keys: Etherscan first, then Blockscout; neither key at the other service
-    config189.ETHERSCAN_API_KEY = "ETHSECRET189"
-    es189._switched.clear(); sent189.clear(); answers189[:] = [NOT_ON_PLAN187, OK187]
-    run187(lambda: es189.get_txs(W189, "optimism"))
-    hosts189 = [(u.split("/")[2], q.get("apikey")) for u, q in sent189]
+    config327.ETHERSCAN_API_KEY = "ETHSECRET327"
+    es327._switched.clear(); sent327.clear(); answers327[:] = [NOT_ON_PLAN325, OK325]
+    run325(lambda: es327.get_txs(W327, "optimism"))
+    hosts327 = [(u.split("/")[2], q.get("apikey")) for u, q in sent327]
     check("each key goes only to its own service",
-          hosts189 == [("api.etherscan.io", "ETHSECRET189"), ("api.blockscout.com", "proapi_SECRET189")], str(hosts189))
+          hosts327 == [("api.etherscan.io", "ETHSECRET327"), ("api.blockscout.com", "proapi_SECRET327")], str(hosts327))
     # keyed 429: retried, then an error without the key
-    sent189.clear(); answers189[:] = [Resp187({}, 429) for _ in range(5)]
-    got, _ = run187(lambda: es189.get_txs("0x" + "90" * 20, "optimism"))
+    sent327.clear(); answers327[:] = [Resp325({}, 429) for _ in range(5)]
+    got, _ = run325(lambda: es327.get_txs("0x" + "90" * 20, "optimism"))
     check("keyed 429 is retried four times, then an error naming api.blockscout.com without the key",
-          isinstance(got, es189.EtherscanError) and len(sent189) == 5 and "api.blockscout.com" in str(got)
-          and "proapi_SECRET189" not in str(got), str(got))
-    sent189.clear(); answers189[:] = [Resp187({"error": "Proceed with API key"}, 402)]
-    got, _ = run187(lambda: es189.get_txs("0x" + "91" * 20, "optimism"))
+          isinstance(got, es327.EtherscanError) and len(sent327) == 5 and "api.blockscout.com" in str(got)
+          and "proapi_SECRET327" not in str(got), str(got))
+    sent327.clear(); answers327[:] = [Resp325({"error": "Proceed with API key"}, 402)]
+    got, _ = run325(lambda: es327.get_txs("0x" + "91" * 20, "optimism"))
     check("402 from api.blockscout.com names the key or a paid plan, not the key's value",
-          isinstance(got, es189.EtherscanError) and "BLOCKSCOUT_API_KEY" in str(got) and "402" in str(got)
-          and "proapi_SECRET189" not in str(got), str(got))
-    sent189.clear(); answers189[:] = [Resp187({}, 500)]
-    got, _ = run187(lambda: es189.get_txs("0x" + "92" * 20, "optimism"))
-    check("a server error's text has the key redacted", isinstance(got, es189.EtherscanError)
-          and "proapi_SECRET189" not in str(got), str(got))
-    check("the Blockscout key is redacted by config.redact", "proapi_SECRET189" not in config189.redact(
-          "https://api.blockscout.com/v2/api?apikey=proapi_SECRET189 and proapi_SECRET189"))
+          isinstance(got, es327.EtherscanError) and "BLOCKSCOUT_API_KEY" in str(got) and "402" in str(got)
+          and "proapi_SECRET327" not in str(got), str(got))
+    sent327.clear(); answers327[:] = [Resp325({}, 500)]
+    got, _ = run325(lambda: es327.get_txs("0x" + "92" * 20, "optimism"))
+    check("a server error's text has the key redacted", isinstance(got, es327.EtherscanError)
+          and "proapi_SECRET327" not in str(got), str(got))
+    check("the Blockscout key is redacted by config.redact", "proapi_SECRET327" not in config327.redact(
+          "https://api.blockscout.com/v2/api?apikey=proapi_SECRET327 and proapi_SECRET327"))
     # cache key holds neither key nor chain_id
-    http189.FRESH = False
-    sent189.clear(); answers189[:] = [OK187]
-    W189b = "0x" + "93" * 20
-    run187(lambda: es189.get_txs(W189b, "optimism"))
-    conn189 = es189._db()
-    keys189 = [k for (k,) in conn189.execute("SELECT key FROM cache WHERE key LIKE ?", (f"%{W189b}%",))]
-    conn189.close()
+    http327.FRESH = False
+    sent327.clear(); answers327[:] = [OK325]
+    W327b = "0x" + "93" * 20
+    run325(lambda: es327.get_txs(W327b, "optimism"))
+    conn327 = es327._db()
+    keys327 = [k for (k,) in conn327.execute("SELECT key FROM cache WHERE key LIKE ?", (f"%{W327b}%",))]
+    conn327.close()
     check("the cache key holds no key and no chain_id",
-          keys189 and all(k.startswith("blockscout:optimism:") and "SECRET" not in k and "chain_id" not in k
-                          for k in keys189), str(keys189))
+          keys327 and all(k.startswith("blockscout:optimism:") and "SECRET" not in k and "chain_id" not in k
+                          for k in keys327), str(keys327))
     # a chain without a Blockscout source still needs Etherscan's key
-    config189.ETHERSCAN_API_KEY = ""
-    sent189.clear()
-    got, _ = run187(lambda: es189.get_txs(W189, "base"))
+    config327.ETHERSCAN_API_KEY = ""
+    sent327.clear()
+    got, _ = run325(lambda: es327.get_txs(W327, "base"))
     check("Base without an Etherscan key stops before any request, Blockscout key or not",
-          isinstance(got, es189.EtherscanError) and sent189 == [], str(got))
+          isinstance(got, es327.EtherscanError) and sent327 == [], str(got))
+    # keyless explorers from main (merge, 1.4): no Blockscout key, no chain_id
+    http327.FRESH = True
+    for c327, h327 in (("xrplevm", "explorer.xrplevm.org"), ("avalanche", "api.routescan.io")):
+        sent327.clear(); answers327[:] = [OK325]
+        run325(lambda: es327.get_txs("0x" + "94" * 20, c327))
+        check(f"{c327} with BLOCKSCOUT_API_KEY set goes to {h327} with no apikey and no chain_id",
+              len(sent327) == 1 and sent327[0][0].split("/")[2] == h327
+              and "apikey" not in sent327[0][1] and "chain_id" not in sent327[0][1], str(sent327))
+    # the switch line names the host actually used
+    config327.ETHERSCAN_API_KEY = "ETHSECRET327"
+    es327._switched.clear(); sent327.clear(); answers327[:] = [NOT_ON_PLAN325, OK325]
+    _, err327 = run325(lambda: es327.get_txs("0x" + "95" * 20, "optimism"))
+    check("with the Blockscout key the switch line names api.blockscout.com and the key, not 'no key sent'",
+          "api.blockscout.com" in err327 and "with BLOCKSCOUT_API_KEY" in err327
+          and "no key sent" not in err327 and "proapi_SECRET327" not in err327, err327)
 finally:
-    (es189.requests.get, config189.ETHERSCAN_API_KEY, config189.BLOCKSCOUT_API_KEY, es189.time.sleep,
-     http189.FRESH) = real189
-    es189._switched.clear()
+    (es327.requests.get, config327.ETHERSCAN_API_KEY, config327.BLOCKSCOUT_API_KEY, es327.time.sleep,
+     http327.FRESH) = real327
+    es327._switched.clear()
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
+
 if FAILED:
     for f in FAILED:
         print(f"  failed: {f}")

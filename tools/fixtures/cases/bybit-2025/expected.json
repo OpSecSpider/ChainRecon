@@ -1,7 +1,7 @@
 {
  "tree": [
   "⚪ 0x47666Fab…9486E2",
-  "├── ──10000.0000 ETH (1 tx)──▶ ⚪ 0x09278b36…a11377",
+  "├── ──10000.0000 ETH (1 tx)──▶ 🔴 0x09278b36…a11377  [Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)]",
   "│   ├── ──454.1904 ETH (14 tx)──▶ ⚪ 0x1f9b4d91…6887ce",
   "│   │   ├── ──1109.6600 ETH (20 tx)──▶ ⚪ 0x91888723…47e8a5",
   "│   │   ├── ──812.7900 ETH (13 tx)──▶ ⚪ 0x6ff46021…33d45f",
@@ -13,7 +13,7 @@
   "│   └── ──292.2840 ETH (1 tx)──▶ ⚪ 0x9f01d5ce…ffe3cb",
   "│       ├── ──209.2807 ETH (1 tx)──▶ ⚪ 0xe7c3363e…3f80d0",
   "│       └── ──83.0000 ETH (2 tx)──▶ ⚪ 0xf3de3c0d…509127",
-  "├── ──10000.0000 ETH (1 tx)──▶ ⚪ 0x0e8c1e28…9d6b35",
+  "├── ──10000.0000 ETH (1 tx)──▶ 🔴 0x0e8c1e28…9d6b35  [Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)]",
   "│   ├── ──393.7159 ETH (2 tx)──▶ ⚪ 0xe8e8035d…8203a3",
   "│   │   ├── ──50.0000 ETH (1 tx)──▶ ⚪ 0x08ca7aba…1120ab",
   "│   │   ├── ──50.0000 ETH (1 tx)──▶ ⚪ 0x112b1ed4…cf14a2",
@@ -24,18 +24,143 @@
   "│   │   └── ──259.9800 ETH (6 tx)──▶ ⚪ 0x9618511a…47e48c",
   "│   └── ──348.6639 ETH (14 tx)──▶ ⚪ 0x1f9b4d91…6887ce",
   "│       └── ↳ already visited (cycle)",
-  "└── ──10000.0000 ETH (1 tx)──▶ ⚪ 0x140c9ab9…20c3e3",
-  "    ├── ──456.8690 ETH (1 tx)──▶ ⚪ 0x5282928f…54150e",
-  "    │   ├── ──456.8690 ETH (1 tx)──▶ ⚪ 0xbd74aaa3…56cfcb",
-  "    │   ├── ──334.1568 ETH (1 tx)──▶ ⚪ 0xa1198f74…abefc5",
-  "    │   └── ──330.0000 ETH (1 tx)──▶ ⚪ 0x7918d12e…2147ac",
-  "    ├── ──449.9611 ETH (2 tx)──▶ ⚪ 0x08fc9a68…ad5541",
-  "    │   ├── ──229.4321 ETH (1 tx)──▶ ⚪ 0xb12baaaf…7221f9",
-  "    │   └── ──220.5289 ETH (1 tx)──▶ ⚪ 0x1fc9296c…1c029f",
-  "    └── ──393.3187 ETH (2 tx)──▶ ⚪ 0x7d603bd2…e8b943",
-  "        └── ──393.3187 ETH (2 tx)──▶ ⚪ 0xc1ebef3d…18f821"
+  "├── ──10000.0000 ETH (1 tx)──▶ 🔴 0x140c9ab9…20c3e3  [Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)]",
+  "│   ├── ──456.8690 ETH (1 tx)──▶ ⚪ 0x5282928f…54150e",
+  "│   │   ├── ──456.8690 ETH (1 tx)──▶ ⚪ 0xbd74aaa3…56cfcb",
+  "│   │   ├── ──334.1568 ETH (1 tx)──▶ ⚪ 0xa1198f74…abefc5",
+  "│   │   └── ──330.0000 ETH (1 tx)──▶ ⚪ 0x7918d12e…2147ac",
+  "│   ├── ──449.9611 ETH (2 tx)──▶ ⚪ 0x08fc9a68…ad5541",
+  "│   │   ├── ──229.4321 ETH (1 tx)──▶ ⚪ 0xb12baaaf…7221f9",
+  "│   │   └── ──220.5289 ETH (1 tx)──▶ ⚪ 0x1fc9296c…1c029f",
+  "│   └── ──393.3187 ETH (2 tx)──▶ ⚪ 0x7d603bd2…e8b943",
+  "│       └── ──393.3187 ETH (2 tx)──▶ ⚪ 0xc1ebef3d…18f821",
+  "└── Flow patterns (heuristic — leads, not labels)",
+  "    ├── 0x47666fab…9486e2 gather-scatter: 11 senders, then 41 recipients in 1 h, 401,347 ETH in, 400,001 ETH out — confidence medium [heuristic: gather-scatter]",
+  "    ├── 0x600f50bb…1582fc gather-scatter: 7 senders, then 5 recipients in 39 h, 1,453.4 ETH in, 1,672.07 ETH out — confidence medium [heuristic: gather-scatter]",
+  "    ├── 0x09278b36…a11377 fan-out: 75 recipients in 4 h, 10,086.7 ETH — confidence medium [heuristic: fan-out]",
+  "    ├── 0xe8e8035d…8203a3 gather-scatter: 6 senders, then 49 recipients in 25 h, 1,561.8 ETH in, 1,561.7 ETH out — confidence medium [heuristic: gather-scatter]",
+  "    ├── 0x1f9b4d91…6887ce gather-scatter: 9 senders, then 13 recipients in 23 h, 2,513.38 ETH in, 2,504.06 ETH out — confidence medium [heuristic: gather-scatter]",
+  "    ├── 0x140c9ab9…20c3e3 gather-scatter: 5 senders, then 33 recipients in 3 h, 257.74 ETH in, 4,975.24 ETH out — confidence medium [heuristic: gather-scatter]",
+  "    ├── 0xc4679d63…031cc5 gather-scatter: 5 senders, then 6 recipients in 14 h, 1,326.29 ETH in, 1,322.14 ETH out — confidence medium [heuristic: gather-scatter]",
+  "    ├── 0x0e8c1e28…9d6b35 fan-out: 62 recipients in 2 h, 10,042.6 ETH — confidence medium [heuristic: fan-out]",
+  "    └── cycle: 0x7918d12e…2147ac → 0x5282928f…54150e → 0x7918d12e…2147ac in 14 min, 330 ETH out, 330 ETH back — confidence low [heuristic: cycle]"
  ],
- "findings": [],
+ "findings": [
+  {
+   "address": "0x09278b36863be4ccd3d0c22d643e8062d7a11377",
+   "type": "pattern",
+   "kind": "heuristic",
+   "method": "fan-out",
+   "confidence": "medium",
+   "label": "0x09278b36…a11377 fan-out: 75 recipients in 4 h, 10,086.7 ETH — confidence medium [heuristic: fan-out]",
+   "value_reached": 10086.69721662,
+   "tx_count": 96
+  },
+  {
+   "address": "0x09278b36863be4ccd3d0c22d643e8062d7a11377",
+   "type": "scam",
+   "kind": "attribution",
+   "label": "Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)",
+   "value_reached": 10000.0,
+   "tx_count": 1
+  },
+  {
+   "address": "0x0e8c1e2881f35ef20343264862a242fb749d6b35",
+   "type": "pattern",
+   "kind": "heuristic",
+   "method": "fan-out",
+   "confidence": "medium",
+   "label": "0x0e8c1e28…9d6b35 fan-out: 62 recipients in 2 h, 10,042.6 ETH — confidence medium [heuristic: fan-out]",
+   "value_reached": 10042.56899017,
+   "tx_count": 93
+  },
+  {
+   "address": "0x0e8c1e2881f35ef20343264862a242fb749d6b35",
+   "type": "scam",
+   "kind": "attribution",
+   "label": "Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)",
+   "value_reached": 10000.0,
+   "tx_count": 1
+  },
+  {
+   "address": "0x140c9ab92347734641b1a7c124ffdee58c20c3e3",
+   "type": "pattern",
+   "kind": "heuristic",
+   "method": "gather-scatter",
+   "confidence": "medium",
+   "label": "0x140c9ab9…20c3e3 gather-scatter: 5 senders, then 33 recipients in 3 h, 257.74 ETH in, 4,975.24 ETH out — confidence medium [heuristic: gather-scatter]",
+   "value_reached": 257.73976683,
+   "tx_count": 48
+  },
+  {
+   "address": "0x140c9ab92347734641b1a7c124ffdee58c20c3e3",
+   "type": "scam",
+   "kind": "attribution",
+   "label": "Bybit hack (2025-02-21) — operated by or closely connected to TraderTraitor (FBI)",
+   "value_reached": 10000.0,
+   "tx_count": 1
+  },
+  {
+   "address": "0x1f9b4d915a6d2c65251d72522f297904bf6887ce",
+   "type": "pattern",
+   "kind": "heuristic",
+   "method": "gather-scatter",
+   "confidence": "medium",
+   "label": "0x1f9b4d91…6887ce gather-scatter: 9 senders, then 13 recipients in 23 h, 2,513.38 ETH in, 2,504.06 ETH out — confidence medium [heuristic: gather-scatter]",
+   "value_reached": 2513.38143566,
+   "tx_count": 150
+  },
+  {
+   "address": "0x47666fab8bd0ac7003bce3f5c3585383f09486e2",
+   "type": "pattern",
+   "kind": "heuristic",
+   "method": "gather-scatter",
+   "confidence": "medium",
+   "label": "0x47666fab…9486e2 gather-scatter: 11 senders, then 41 recipients in 1 h, 401,347 ETH in, 400,001 ETH out — confidence medium [heuristic: gather-scatter]",
+   "value_reached": 401346.98699179,
+   "tx_count": 54
+  },
+  {
+   "address": "0x600f50bb691ce42ef3f6804cb2d3dbbea61582fc",
+   "type": "pattern",
+   "kind": "heuristic",
+   "method": "gather-scatter",
+   "confidence": "medium",
+   "label": "0x600f50bb…1582fc gather-scatter: 7 senders, then 5 recipients in 39 h, 1,453.4 ETH in, 1,672.07 ETH out — confidence medium [heuristic: gather-scatter]",
+   "value_reached": 1453.3968161,
+   "tx_count": 51
+  },
+  {
+   "address": "0x7918d12e381643ac66347162a04c81b0862147ac",
+   "type": "pattern",
+   "kind": "heuristic",
+   "method": "cycle",
+   "confidence": "low",
+   "label": "cycle: 0x7918d12e…2147ac → 0x5282928f…54150e → 0x7918d12e…2147ac in 14 min, 330 ETH out, 330 ETH back — confidence low [heuristic: cycle]",
+   "value_reached": 329.99979,
+   "tx_count": 2
+  },
+  {
+   "address": "0xc4679d63183f67046f1778cc13ff24458a031cc5",
+   "type": "pattern",
+   "kind": "heuristic",
+   "method": "gather-scatter",
+   "confidence": "medium",
+   "label": "0xc4679d63…031cc5 gather-scatter: 5 senders, then 6 recipients in 14 h, 1,326.29 ETH in, 1,322.14 ETH out — confidence medium [heuristic: gather-scatter]",
+   "value_reached": 1326.286685,
+   "tx_count": 60
+  },
+  {
+   "address": "0xe8e8035dbb36a3faf41ecf8888de4032ac8203a3",
+   "type": "pattern",
+   "kind": "heuristic",
+   "method": "gather-scatter",
+   "confidence": "medium",
+   "label": "0xe8e8035d…8203a3 gather-scatter: 6 senders, then 49 recipients in 25 h, 1,561.8 ETH in, 1,561.7 ETH out — confidence medium [heuristic: gather-scatter]",
+   "value_reached": 1561.7985848,
+   "tx_count": 61
+  }
+ ],
  "graph": {
   "nodes": [
    [
@@ -54,14 +179,14 @@
    ],
    [
     "0x09278b36863be4ccd3d0c22d643e8062d7a11377",
-    "unknown",
+    "scam",
     false,
     null,
     1
    ],
    [
     "0x0e8c1e2881f35ef20343264862a242fb749d6b35",
-    "unknown",
+    "scam",
     false,
     null,
     1
@@ -75,7 +200,7 @@
    ],
    [
     "0x140c9ab92347734641b1a7c124ffdee58c20c3e3",
-    "unknown",
+    "scam",
     false,
     null,
     1

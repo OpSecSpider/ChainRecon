@@ -1,0 +1,34 @@
+{
+ "data": [
+  {
+   "message_id": "0x8c9c7b65b3337a2bcee98e35eff72eefc0bd4c66795fd9a9eb984f461a37d7bb-7929868",
+   "status": "executed",
+   "simplified_status": "received",
+   "call": {
+    "chain": "axelar",
+    "transactionHash": "8C9C7B65B3337A2BCEE98E35EFF72EEFC0BD4C66795FD9A9EB984F461A37D7BB",
+    "parentMessageID": "0x99fa7ea43b40be50597b6aa2cc022047c48a39e71bb96efe4f7bf69cdf6b1e24",
+    "returnValues": {
+     "sourceChain": "axelar",
+     "destinationChain": "xrpl-evm",
+     "sender": "axelar1aqcj54lzz0rk22gvqgcn8fr5tx4rzwdv5wv5j9dmnacgefvd7wzsy2j2mr",
+     "messageId": "0x8c9c7b65b3337a2bcee98e35eff72eefc0bd4c66795fd9a9eb984f461a37d7bb-7929868"
+    }
+   },
+   "executed": {
+    "chain": "xrpl-evm",
+    "transactionHash": "0x589ca535ba3bdcffb34c6911ca83563240095af7461516f22b16c7ebc2302430",
+    "sourceChain": "axelar"
+   },
+   "interchain_transfer": {
+    "symbol": "XRP",
+    "amount": "11800000000000000000",
+    "decimals": 18,
+    "sourceAddress": "726646633939657171516753684851626d4d347146646f346564556e4d635742756d",
+    "destinationAddress": "0xd2f641d990a132f5c20a0beacdd989c4a7030e14",
+    "destinationChain": "xrpl-evm"
+   }
+  }
+ ],
+ "total": 1
+}

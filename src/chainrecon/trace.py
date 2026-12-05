@@ -5,7 +5,9 @@ from rich.text import Text
 
 from chainrecon.fetchers import etherscan
 from chainrecon.labels import labels
-from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin, deadend
+from chainrecon import config, render, assets, prices, offramp, heuristics, coinjoin, deadend, thorchain, chainflip, patterns
+from chainrecon import axelar
+from chainrecon import ibc
 
 
 def _outflows(address, chain, top, asset, direction="out", rest=False):
@@ -18,10 +20,11 @@ def coinjoin_steps(address, chain, asset=None, direction="out"):
     """Where this address's funds entered (out) or came out of (in) CoinJoin rounds.
 
     One entry per protocol: {protocol, name, confidence, denominations (sats),
-    value, tx_count, txids}. Bitcoin's own coin only; read from the same
-    transfers `flows` reads, so no extra request (design.md decision 4).
+    value, tx_count, txids}. The chain's own coin on Bitcoin and Bitcoin Cash
+    only; read from the same transfers `flows` reads, so no extra request
+    (design.md decision 4; add-cashfusion-detection).
     """
-    if chain != "btc" or asset is not None:
+    if chain not in ("btc", "bch") or asset is not None:
         return []
     from chainrecon import chains
     me = chains.norm_addr(address, chain)
@@ -106,12 +109,15 @@ def history_cut(address, chain, asset=None):
 class _Ctx:
     """Holds constant tracing context so it isn't threaded through every arg."""
     def __init__(self, chain, branching, asset, symbol, price, direction="out"):
+        self.flows = {}         # address -> its flows, read once (a channel check looks ahead)
         self.chain = chain
         self.branching = branching
         self.asset = asset
         self.symbol = symbol
         self.price = price
         self.direction = direction
+        self.expanded = []      # addresses the walk expanded, and those it drew (flow patterns)
+        self.drawn = set()
 
 
 def _edge_text(ctx, to, val, cnt):
@@ -141,14 +147,21 @@ def _record_finding(findings, ctx, to, val, cnt, memos=()):
          "risk_categories": hit.get("risk_categories") or []}
     if memos:
         f["memo"] = ", ".join(memos)
+        tags = [int(m[4:]) for m in memos if ctx.chain == "xrp" and m.startswith("tag ")]
+        if tags:
+            f["dest_tags"] = tags        # what a request to the service names
     findings.append(f)
 
 
 def _deposit_memos(sender, to, ctx):
-    """Memos of `sender`'s deposits into exchange wallet `to` (TON) — each names an account."""
-    if ctx.direction != "out" or labels.type_of(to) != "exchange":
-        return []
+    """Memos of `sender`'s deposits into exchange wallet `to` (TON) — each names an
+    account; on the XRP Ledger the destination tags ("tag N") into a labelled exchange
+    or a shared deposit account (add-xrp-chain decision 5)."""
     from chainrecon import chains
+    if ctx.direction != "out":
+        return []
+    if labels.type_of(to) != "exchange" and not (ctx.chain == "xrp" and chains.shared_deposit(to, "xrp")):
+        return []
     return [d["memo"] for d in chains.exchange_deposits(sender, ctx.chain, asset=ctx.asset, only_to=to)]
 
 
@@ -173,6 +186,184 @@ def _tornado_lines(child, sender, to, ctx, findings):
             findings.append(tornado.finding(sender, item, ctx.symbol))
 
 
+def thorchain_edge(address, to, chain, asset=None, direction="out"):
+    """THORChain transactions on the edge address→to (out) or to→address (in), from the
+    chain's own data (spec thorchain-swaps): ([tx hashes], every tx on the edge is one)."""
+    if chain not in thorchain.EVM_ROUTER_CHAINS + thorchain.MEMO_CHAINS:
+        return [], False
+    if chain in thorchain.EVM_ROUTER_CHAINS and not thorchain.is_router(to, chain):
+        return [], False            # on EVM chains only a router edge can be THORChain's
+    from chainrecon import chains
+    me = chains.norm_addr(address, chain)
+    want = thorchain.DEPOSIT if direction == "out" else thorchain.PAYOUT
+    near, far = ("from", "to") if direction == "out" else ("to", "from")
+    rows = [r for r in chains.transfers(address, chain, asset=asset)
+            if r.get(near) == me and r.get(far) == to and (r.get("value") or 0) > 0 and not r.get("kind")]
+    every = {r.get("hash") for r in rows}
+    hits = list(dict.fromkeys(r["hash"] for r in rows
+                              if r.get("hash") and thorchain.row_kind(r, chain, me) == want))
+    return hits, bool(hits) and set(hits) == every
+
+
+def _thorchain_lines(child, address, to, ctx, findings):
+    """Under an edge that is a THORChain or MAYAChain deposit (out) or payout (in): the other
+    side of each swap as the protocol records it. When the whole edge is the protocol's,
+    returns the protocol's name ("THORChain or MAYAChain" while no record named it), else ""."""
+    hashes, whole = thorchain_edge(address, to, ctx.chain, ctx.asset, ctx.direction)
+    kind = thorchain.DEPOSIT if ctx.direction == "out" else thorchain.PAYOUT
+    proto = thorchain.router_protocol(to, ctx.chain)     # None for a Bitcoin-like memo
+    named = {proto} if proto else set()
+    for h in hashes:
+        res = thorchain.lookup(h, proto)
+        if res["status"] == "found":
+            named.add(res["protocol"])
+        if res["status"] == "found":
+            for sw in res["swaps"]:
+                child.add(Text(f"↳ {thorchain.swap_text(sw, ctx.direction)}", style="magenta"))
+                for leg in sw["out"] if ctx.direction == "out" else []:
+                    cmd = thorchain.follow_command(leg)
+                    if cmd:
+                        child.add(Text(f"  continue there: {cmd}", style="dim"))
+        elif res["status"] == "none":
+            child.add(Text(f"↳ {res['reason']} (tx {h[:16]}…)", style="dim"))
+        else:
+            child.add(Text(f"↳ {thorchain.not_looked_up_text(res)} (tx {h[:16]}…)", style="yellow"))
+        if findings is not None:
+            f = thorchain.finding(address, ctx.chain, h, kind, res)
+            amt = sum(x["amount"] or 0 for sw in res["swaps"] for x in sw["in"]) if ctx.direction == "out" else 0
+            f.update(risk=0, value_reached=round(amt, 8), symbol=ctx.symbol, usd_reached=None, tx_count=1)
+            findings.append(f)
+    if not whole:
+        return ""
+    return " or ".join(thorchain.pname(p) for p in thorchain.MEMO_ORDER if p in named) or "THORChain or MAYAChain"
+
+
+def _axelar_lines(child, address, to, ctx, findings) -> bool:
+    """Under an edge into (out) or from (in) an Axelar address: what each transaction names
+    on the other side (spec axelar-bridge). True when the edge is Axelar's."""
+    got = axelar.edge_lines(address, to, ctx.chain, ctx.asset, ctx.direction, ctx.symbol)
+    if got is None:
+        return False
+    for g in got["groups"]:
+        child.add(Text(f"↳ {g['leg']}", style="magenta"))
+        for line in g["scan_lines"]:
+            child.add(Text(f"  {line}", style="cyan"))
+        for cmd in g["commands"]:
+            child.add(Text(f"  continue there: {cmd}", style="dim"))
+        if findings is not None:
+            findings.append(g["finding"])
+    for m in got["missed"]:
+        child.add(Text(f"↳ {m['line']}", style="yellow"))
+        if findings is not None:
+            findings.append(m["finding"])
+    return True
+
+
+def _ibc_lines(child, address, to, ctx, findings) -> bool:
+    """Under an edge to (out) or from (in) an account on another chain reached by IBC from
+    XRPL EVM's Cosmos side: the transfer's chain, channel, amount and fee (spec
+    xrplevm-cosmos-side). True when the edge is IBC's; the other chain is not read."""
+    legs = ibc.edge_legs(address, to, ctx.chain, ctx.asset, ctx.direction)
+    for g in legs:
+        child.add(Text(f"↳ {ibc.leg_text(g)}", style="magenta"))
+        if findings is not None:
+            findings.append(ibc.finding(address, ctx.chain, g, ctx.symbol))
+    return bool(legs)
+
+
+# label types whose node the trace never expands: a channel check would read their history for nothing
+_STOP_TYPES = ("exchange", "mixer", "sanctioned", "dex", "bridge")
+
+
+def _ctx_outflows(ctx, address):
+    """An address's flows in this trace, read once."""
+    k = address.lower()
+    if k not in ctx.flows:
+        ctx.flows[k] = _outflows(address, ctx.chain, ctx.branching, ctx.asset, ctx.direction)
+    return ctx.flows[k]
+
+
+def chainflip_edge(address, to, chain, asset=None, direction="out", depth_left=0, branching=0, neighbours=(),
+                   flows_of=None):
+    """Chainflip rows on the edge address→to (out) or to→address (in), from the chains' own
+    data (spec chainflip-swaps): (deposit rows, payout rows, kind) where kind is `vault`
+    (to is a Vault), `channel` (to passed the funds on to a Vault, or took a Bitcoin vault
+    swap), `payout` (the edge is part of a Chainflip payout) or "".
+
+    Histories are read only where a Vault is in sight: `to` itself, a Vault among `to`'s own
+    top flows (the flows the trace reads anyway when it expands `to`, so only while
+    `depth_left` > 0), or one among `neighbours` (the other ends of this node's edges)."""
+    if chain not in chainflip.CHAINS:
+        return [], [], ""
+    from chainrecon import chains
+    vault_to = chainflip.is_vault(to, chain)
+
+    def rows_here():
+        me = chains.norm_addr(address, chain)
+        near, far = ("from", "to") if direction == "out" else ("to", "from")
+        mine = [r for r in chains.transfers(address, chain, asset=asset)
+                if r.get(near) == me and (r.get("value") or 0) > 0 and not r.get("kind")]
+        return me, mine, [r for r in mine if r.get(far) == to]
+
+    if direction == "out":
+        if vault_to:
+            return rows_here()[2], [], "vault"
+        if chain == "btc":
+            me, _, rows = rows_here()
+            marked = [r for r in rows if chainflip.row_kind(r, chain, me) == chainflip.DEPOSIT]
+            if marked:
+                return marked, [], "channel"
+        if depth_left > 0 and labels.type_of(to) not in _STOP_TYPES:
+            nxt = flows_of(to) if flows_of else _outflows(to, chain, branching or 10, asset, "out")
+            if any(chainflip.is_vault(t, chain) for t, _, _ in nxt):
+                ch = chainflip.channel_rows(rows_here()[2], to, chain, asset)
+                if ch:
+                    return ch, [], "channel"
+        return [], [], ""
+    if vault_to:
+        return [], rows_here()[2], "vault"
+    if any(chainflip.is_vault(n, chain) for n in neighbours):
+        _, mine, rows = rows_here()
+        paid = {r.get("hash") for r in mine if chainflip.is_vault(r.get("from"), chain)}
+        if rows and paid and {r.get("hash") for r in rows} <= paid:
+            return [], rows, "payout"          # an input swept together with the vault's
+    return [], [], ""
+
+
+def _chainflip_lines(child, address, to, ctx, findings, depth_left, neighbours=()):
+    """Under a Chainflip edge: each deposit's swap as Chainflip records it, or the payout note.
+    Returns the edge's kind (see chainflip_edge)."""
+    deps, pays, kind = chainflip_edge(address, to, ctx.chain, ctx.asset, ctx.direction, depth_left,
+                                      ctx.branching, neighbours, lambda a: _ctx_outflows(ctx, a))
+    for h in list(dict.fromkeys(r["hash"] for r in deps if r.get("hash"))):
+        res = chainflip.lookup(h, ctx.chain)
+        if res["status"] == "found":
+            for sw in res["swaps"]:
+                child.add(Text(f"↳ {thorchain.swap_text(sw, 'out')}", style="magenta"))
+                for leg in sw["out"]:
+                    cmd = thorchain.follow_command(leg)
+                    if cmd:
+                        child.add(Text(f"  continue there: {cmd}", style="dim"))
+        elif res["status"] == "none":
+            child.add(Text(f"↳ {res['reason']} (tx {h[:16]}…)", style="dim"))
+        else:
+            child.add(Text(f"↳ {chainflip.not_looked_up_text(res)} (tx {h[:16]}…)", style="yellow"))
+        if findings is not None:
+            f = chainflip.finding(address, ctx.chain, h, chainflip.DEPOSIT, res)
+            amt = sum(x["amount"] or 0 for sw in res["swaps"] for x in sw["in"])
+            f.update(risk=0, value_reached=round(amt, 8), symbol=ctx.symbol, usd_reached=None, tx_count=1)
+            findings.append(f)
+    hashes = list(dict.fromkeys(r["hash"] for r in pays if r.get("hash")))
+    if hashes:
+        child.add(Text(f"↳ {chainflip.PAYOUT_TEXT} ({len(hashes)} tx)", style="cyan"))
+        if findings is not None:
+            for h in hashes[:20]:
+                f = chainflip.finding(address, ctx.chain, h, chainflip.PAYOUT, None)
+                f.update(risk=0, value_reached=0, symbol=ctx.symbol, usd_reached=None, tx_count=1)
+                findings.append(f)
+    return kind
+
+
 def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
     if depth <= 0:
         return
@@ -185,6 +376,18 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
     if not is_root and labels.type_of(address) == "dex":
         node.add(Text("↳ DEX swap — the funds come back to the sender in another token; "
                       "trace the sender with --asset to follow them", style="cyan"))
+        return
+    if not is_root and thorchain.is_router(address, ctx.chain):
+        name = thorchain.pname(thorchain.router_protocol(address, ctx.chain))
+        node.add(Text(f"↳ {name} router — the swaps are shown on the edge above; "
+                      f"{name}'s vault pays out on the other chain", style="cyan"))
+        return
+    if not is_root and chainflip.is_vault(address, ctx.chain):
+        if ctx.direction == "out":
+            node.add(Text("↳ Chainflip Vault — every user's swaps pass through it; the swaps are shown on the "
+                          "edge above, and Chainflip pays out on the other chain", style="cyan"))
+        else:
+            node.add(Text("↳ Chainflip Vault — it pays out every user's swaps; not followed", style="cyan"))
         return
     if not is_root and labels.type_of(address) == "bridge":
         node.add(Text("↳ bridge — funds leave this chain; run `chainrecon crosschain` "
@@ -234,20 +437,79 @@ def _expand(node, address, ctx, depth, seen, findings=None, is_root=False):
                       + (f" ≈{usd}" if ctx.price is not None else ""), style="magenta"))
         if findings is not None:
             findings.append(coinjoin_finding(address, step, ctx.symbol, ctx.price))
-    outs = _outflows(address, ctx.chain, ctx.branching, ctx.asset, ctx.direction)
+    outs = _ctx_outflows(ctx, address)
+    ctx.expanded.append(address)
+    ctx.drawn.update([address] + [to for to, _, _ in outs])
+    _thorchain_unmarked_note(node, address, ctx)
     cut = history_cut(address, ctx.chain, ctx.asset)
     if cut:
         node.add(Text(f"↳ {cut['note']}", style="yellow"))
+    cosmos_note = ibc.status_note(address, ctx.chain) if ctx.asset is None else None
+    if cosmos_note:
+        node.add(Text(f"↳ {cosmos_note}", style="yellow"))
     labels.enrich([to for to, _, _ in outs], ctx.chain)
     for to, val, cnt in outs:
         memos = _deposit_memos(address, to, ctx)
         _record_finding(findings, ctx, to, val, cnt, memos)
         child = node.add(_edge_text(ctx, to, val, cnt))
         _tornado_lines(child, address, to, ctx, findings)
-        for memo in memos:
-            child.add(Text(f"↳ deposit memo {memo} — names one account at "
-                           f"{labels.company(labels.label_of(to), to)}, which holds its KYC", style="bold green"))
+        vault = _thorchain_lines(child, address, to, ctx, findings)
+        cf = _chainflip_lines(child, address, to, ctx, findings, depth - 1, [t for t, _, _ in outs])
+        if cf in ("channel", "payout"):
+            what = ("Chainflip deposit address — not followed (it serves many users); the swap above says "
+                    "where the funds went") if cf == "channel" else \
+                   "swept together with the Chainflip vault's payout — not followed"
+            child.add(Text(f"↳ {what}", style="cyan"))
+            continue
+        if _ibc_lines(child, address, to, ctx, findings):
+            what = ("funds left XRPL EVM's Cosmos side for another chain" if ctx.direction == "out"
+                    else "funds came to XRPL EVM's Cosmos side from another chain")
+            child.add(Text(f"↳ IBC — {what}; not followed (ChainRecon does not read that chain)", style="cyan"))
+            continue
+        if _axelar_lines(child, address, to, ctx, findings):
+            child.add(Text("↳ Axelar — funds cross chains here; the line above names the other side; "
+                           "not followed on this chain", style="cyan"))
+            continue
+        if vault and not thorchain.is_router(to, ctx.chain):
+            # a vault of THORChain's or MAYAChain's: its own history is everyone's swaps
+            child.add(Text(f"↳ {vault} vault — not followed; the swap above says where the funds went",
+                           style="cyan"))
+            continue
+        if ctx.chain == "xrp":
+            for memo in memos:
+                child.add(Text(f"↳ destination {memo} — identifies the depositor at "
+                               f"{labels.company(labels.label_of(to), to) if labels.label_of(to) else 'the service'}"
+                               ", which holds its KYC", style="bold green"))
+            if _shared_deposit_stop(child, to, ctx):
+                continue
+        else:
+            for memo in memos:
+                child.add(Text(f"↳ deposit memo {memo} — names one account at "
+                               f"{labels.company(labels.label_of(to), to)}, which holds its KYC", style="bold green"))
         _expand(child, to, ctx, depth - 1, seen, findings)
+
+
+SHARED_DEPOSIT_NOTE = ("shared deposit account (requires destination tags) — likely a service; "
+                       "not followed: its other deposits are other customers'")
+
+
+def _shared_deposit_stop(child, to, ctx) -> bool:
+    """An XRP account that requires destination tags is a service's shared deposit
+    account: the trace says so and stops there (add-xrp-chain decision 5)."""
+    from chainrecon import chains
+    if ctx.direction != "out" or not chains.shared_deposit(to, ctx.chain):
+        return False
+    child.add(Text(f"↳ {SHARED_DEPOSIT_NOTE}", style="cyan"))
+    return True
+
+
+def _thorchain_unmarked_note(node, address, ctx):
+    """Offline, a Bitcoin-like history stored before THORChain marks existed has none."""
+    from chainrecon import chains, store
+    if ctx.chain in thorchain.UTXO_MEMO_CHAINS and ctx.asset is None and chains.OFFLINE \
+            and store.thorchain_unmarked(ctx.chain, chains.norm_addr(address, ctx.chain)):
+        node.add(Text("↳ THORChain/MAYAChain marks not available: this history was stored before they were "
+                      "kept; re-run without --offline", style="dim"))
 
 
 def build(address, chain, depth, branching, asset=None, direction="out"):
@@ -263,8 +525,38 @@ def build(address, chain, depth, branching, asset=None, direction="out"):
 
     root = Tree(render.addr_label(address))
     findings = []
-    _expand(root, address, ctx, depth, set(), findings, is_root=True)
+    from chainrecon import chains
+    with chains.recording() as read:
+        _expand(root, address, ctx, depth, set(), findings, is_root=True)
+    res = trace_patterns(read, ctx.chain, ctx.asset, ctx.expanded, ctx.drawn | {address})
+    pattern_lines(root, res)
+    findings.extend(patterns.finding(p, price) for p in res["patterns"])
     return root, findings
+
+
+def trace_patterns(rows_read, chain, asset, expanded, drawn):
+    """Flow patterns of a trace from the rows its walk read (spec flow-patterns)."""
+    from chainrecon import chains
+    histories = {}
+    for a in expanded:
+        k = chains.norm_addr(a, chain)
+        if k in rows_read:
+            address, rows = rows_read[k]
+            histories[address] = rows
+    return patterns.of_graph(histories, chain, asset, histories.keys(), drawn)
+
+
+def pattern_lines(root, res):
+    """The 'Flow patterns' block under the tree: leads, not labels."""
+    notes = patterns.notes(res)
+    if not res["patterns"] and not notes:
+        return
+    block = root.add(Text("Flow patterns (heuristic — leads, not labels)", style="bold magenta"))
+    from chainrecon import untrusted
+    for p in res["patterns"]:
+        block.add(Text(untrusted.plain(patterns.line(p, render.shorten)), style="magenta"))
+    for n in notes:
+        block.add(Text(n, style="dim"))
 
 
 def build_tree(address, chain, depth, branching, asset=None, direction="out"):
@@ -299,7 +591,7 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
         if key not in nodes:
             nodes[key] = {
                 "id": key,
-                "short": addr[:10] + "…" + addr[-6:],
+                "short": render.shorten(addr),
                 "type": labels.type_of(addr),
                 "label": labels.label_of(addr),
                 "entity": labels.entity_of(addr),
@@ -315,6 +607,16 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
         else:
             nodes[key]["level"] = min(nodes[key]["level"], hop)
         return nodes[key]
+
+    memo = {}
+    expanded = []       # addresses the walk expanded (flow patterns)
+
+    def gflows(addr):
+        """An address's flows (and what --branching leaves out), read once."""
+        k = addr.lower()
+        if k not in memo:
+            memo[k] = _outflows(addr, chain, branching, asset, direction, rest=True)
+        return memo[k]
 
     def _walk(addr, d, seen, is_root, hop=0):
         _node(addr, hop, is_root)
@@ -344,7 +646,8 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
                           "usd": prices.usd(step["value"], price)})
         # what --branching leaves out, from the same read: the page draws it as a
         # summary node (add-graph-summaries decision 3); the tree and exports ignore it
-        outs, others = _outflows(addr, chain, branching, asset, direction, rest=True)
+        outs, others = gflows(addr)
+        expanded.append(addr)
         if others["count"]:
             nodes[key]["others"] = {"count": others["count"], "value": round(others["value"], 8),
                                     "tx": others["tx"], "usd": prices.usd(others["value"], price)}
@@ -359,17 +662,51 @@ def build_graph(address, chain, depth, branching, asset=None, direction="out"):
             src, dst = (key, _norm(to)) if direction == "out" else (_norm(to), key)
             edge = {"from": src, "to": dst, "value": round(val, 4), "tx": cnt,
                     "usd": prices.usd(val, price)}
-            if direction == "out" and labels.type_of(to) == "exchange":
-                from chainrecon import chains as _ch
-                memos = [m["memo"] for m in _ch.exchange_deposits(addr, chain, asset=asset, only_to=to)]
+            from chainrecon import chains as _ch
+            shared = direction == "out" and chain == "xrp" and _ch.shared_deposit(to, chain)
+            if direction == "out" and (labels.type_of(to) == "exchange" or shared):
+                deps = _ch.exchange_deposits(addr, chain, asset=asset, only_to=to)
+                memos = [m["memo"] for m in deps]
                 if memos:
                     edge["memo"] = ", ".join(memos)
+                tags = [m["dest_tag"] for m in deps if m.get("dest_tag") is not None]
+                if tags:
+                    edge["dest_tags"] = tags
+            hashes, whole = thorchain_edge(addr, to, chain, asset, direction)
+            if hashes:
+                edge["thorchain"] = hashes[:20]
+            cf_dep, cf_pay, cf_kind = chainflip_edge(addr, to, chain, asset, direction, d - 1, branching,
+                                                     [t for t, _, _ in outs], lambda a: gflows(a)[0])
+            if cf_dep or cf_pay:
+                edge["chainflip"] = list(dict.fromkeys(r["hash"] for r in cf_dep + cf_pay if r.get("hash")))[:20]
+            with axelar.stored_only():        # the page stays fast: stored legs only (add-axelar-step-trace)
+                ax = axelar.edge_lines(addr, to, chain, asset, direction, symbol)
+            if ax:
+                edge["axelar"] = [{"lines": [g["leg"]] + g["scan_lines"], "follow": g["follow"]} for g in ax["groups"]] + \
+                    [{"lines": [m["line"]], "follow": []} for m in ax["missed"]]
             edges.append(edge)
+            if cf_kind in ("channel", "payout"):
+                nodes[_norm(to)].update(terminal=True, note="Chainflip deposit address — not followed"
+                                        if cf_kind == "channel" else "swept with a Chainflip payout — not followed")
+                continue
+            if whole and not thorchain.is_router(to, chain):
+                nodes[_norm(to)].update(terminal=True, note="THORChain or MAYAChain vault — not followed")
+                continue
+            if shared:
+                nodes[_norm(to)].update(terminal=True, note=SHARED_DEPOSIT_NOTE)
+                continue
             _walk(to, d - 1, seen, False, hop + 1)
 
-    _walk(address, depth, set(), True, 0)
+    with _c.recording() as read:
+        _walk(address, depth, set(), True, 0)
     for n in nodes.values():                 # labels found by enrichment after the node was made
         if n["type"] != "coinjoin":
             n["type"], n["label"] = labels.type_of(n["id"]), labels.label_of(n["id"])
+    res = trace_patterns(read, chain, asset, expanded, [k for k, n in nodes.items() if n["type"] != "coinjoin"])
+    on = patterns.by_address(res)
+    for k, n in nodes.items():
+        if k in on:
+            n["patterns"] = on[k]
     return {"nodes": list(nodes.values()), "edges": edges,
-            "symbol": symbol, "direction": direction, "history_cut": cuts}
+            "symbol": symbol, "direction": direction, "history_cut": cuts,
+            "patterns": patterns.as_json(res, render.shorten)}

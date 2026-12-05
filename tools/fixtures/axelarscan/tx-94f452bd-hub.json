@@ -1,0 +1,63 @@
+{
+ "data": [
+  {
+   "message_id": "0xa8b3282b1c2c520543265706f299d68b2f3698e9a06d5b0f0229c32a458a07c3-7925342",
+   "status": "executed",
+   "simplified_status": "received",
+   "call": {
+    "chain": "axelar",
+    "transactionHash": "A8B3282B1C2C520543265706F299D68B2F3698E9A06D5B0F0229C32A458A07C3",
+    "parentMessageID": "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6-3",
+    "returnValues": {
+     "sourceChain": "axelar",
+     "destinationChain": "xrpl",
+     "sender": "axelar1aqcj54lzz0rk22gvqgcn8fr5tx4rzwdv5wv5j9dmnacgefvd7wzsy2j2mr",
+     "messageId": "0xa8b3282b1c2c520543265706f299d68b2f3698e9a06d5b0f0229c32a458a07c3-7925342"
+    }
+   },
+   "executed": {
+    "chain": "xrpl",
+    "transactionHash": "9257CEBFBC8681FF6995859144BC2AB25DAFDDA11A18A7EE0C9415A4D738783F",
+    "sourceChain": "axelar"
+   },
+   "interchain_transfer": {
+    "symbol": "XRP",
+    "amount": "1000",
+    "decimals": 6,
+    "sourceAddress": "0x16a4e49030e2d07d1d58590533651b761841f316",
+    "destinationAddress": "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk",
+    "destinationChain": "xrpl"
+   }
+  },
+  {
+   "message_id": "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6-3",
+   "status": "executed",
+   "simplified_status": "received",
+   "call": {
+    "chain": "xrpl-evm",
+    "transactionHash": "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6",
+    "parentMessageID": null,
+    "returnValues": {
+     "sourceChain": "xrpl-evm",
+     "destinationChain": "axelar",
+     "sender": "0xB5FB4BE02232B1bBA4dC8f81dc24C26980dE9e3C",
+     "messageId": "0x94f452bd6a66f4f325df7b22ce0efa61c7217543cf818265d9d87d26a0dc87e6-3"
+    }
+   },
+   "executed": {
+    "chain": "axelar",
+    "transactionHash": "a8b3282b1c2c520543265706f299d68b2f3698e9a06d5b0f0229c32a458a07c3",
+    "sourceChain": "xrpl-evm"
+   },
+   "interchain_transfer": {
+    "symbol": "XRP",
+    "amount": "1000000000000000",
+    "decimals": 18,
+    "sourceAddress": "0x16A4E49030E2D07D1D58590533651b761841f316",
+    "destinationAddress": "rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk",
+    "destinationChain": "xrpl"
+   }
+  }
+ ],
+ "total": 2
+}

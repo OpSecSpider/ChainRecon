@@ -23,7 +23,8 @@ in `openspec/specs/`; this page explains why they exist.
 
 ## Chain data is attacker-controlled
 
-Anyone can deploy a token with any symbol, put any comment in a TON transfer, or
+Anyone can deploy a token with any symbol, put any comment in a TON transfer or
+any memo in an XRP payment, issue an XRP Ledger token with any currency code, or
 name a TON account. Those strings reach every output:
 
 | Output | Defence | Where |
@@ -77,12 +78,24 @@ Any web page in the user's browser can send requests to 127.0.0.1. So:
 
 Every address the user investigates is sent to the chain's API (for Optimism without
 a paid Etherscan plan: api.blockscout.com with `BLOCKSCOUT_API_KEY`, else
-explorer.optimism.io) and, for prices
-and labels, to CoinGecko, tonapi and Tronscan. `update-labels` sends no address:
+explorer.optimism.io) and, for labels,
+to tonapi and Tronscan. CoinGecko receives native coin ids only; DefiLlama
+(coins.llama.fi) receives the contracts of tokens the address holds, which
+together can point to the wallet, but not the address itself. `update-labels` sends no address:
 it only downloads from raw.githubusercontent.com, github.com / codeload.github.com,
 zenodo.org, with `--okx`, www.okx.com / static.okx.com and, with `--opensanctions`,
 data.opensanctions.org (public dataset files over https; no address, key or user data
-is sent, and an artifact URL pointing elsewhere is refused). This is inherent and documented,
+is sent, and an artifact URL pointing elsewhere is refused) and, with `--icij`,
+offshoreleaks-data.icij.org (one GET for the public Offshore Leaks archive, with
+`If-Modified-Since` once a copy is stored; no address, entity name, key or user data
+is sent, a redirect to another host is refused). Matching ICIJ names against entities
+runs locally; the ICIJ REST and Reconciliation APIs are not used, because they would
+receive the names under investigation. With `--bitcoinheist` it also contacts
+archive.ics.uci.edu (one GET for the public BitcoinHeist zip; nothing else is sent,
+a redirect to another host is refused, the file is deleted after import). Mining
+pool names and coinbase tags from mempool's list are untrusted text: tags are
+compared as literal substrings, never compiled as regular expressions, and names
+are printed as text (escaped in the web page). This is inherent and documented,
 but a change must not add a host that receives addresses without saying so in
 its design.
 
@@ -92,9 +105,47 @@ ChainRecon also calls mempool.space's Lightning index
 received the address; no address is in that request. It is not called with
 `--offline`, nor for Litecoin or Dogecoin.
 
-**Known gap:** `--offline` covers transfer histories and freeze checks only.
-Balances (`chains.balance`), CoinGecko prices and tonapi/Tronscan enrichment still
-contact the network, so an "offline" run can still send the address out. See
+THORChain's Midgard (`gateway.liquify.com`, or `CHAINRECON_MIDGARD_URL`) receives,
+during `trace`, `report`, `investigate` and `crosschain`, only the hashes of transactions
+the chain data already shows as THORChain deposits or payouts (to or from a router, or
+with a THORChain OP_RETURN memo) — public transactions of THORChain's own vaults, never
+the address under investigation. The hash still tells the gateway that someone looked at
+that swap. `chainrecon thorchain ADDRESS` sends the address the user typed and says so
+before it asks. Midgard's answer (memos, addresses, asset names, refund reasons) is
+untrusted text: cut to 200 characters, escaped in HTML and neutralised in CSV, and a
+"continue there" command is printed only for an address that validates on its chain.
+
+MAYAChain's Midgard (`midgard.mayachain.info`, or `CHAINRECON_MAYA_MIDGARD_URL`) receives
+the same kind of hash: a transaction to or from a MAYAChain router, or a Bitcoin-like memo
+transaction that THORChain's Midgard has no record of — so such a hash reaches both
+hosts. No address under investigation is sent; `chainrecon mayachain ADDRESS` sends the
+address the user typed and says so first. Its answers are treated like THORChain's.
+
+Chainflip's status API (`chainflip-swap.chainflip.io`, or `CHAINRECON_CHAINFLIP_URL`)
+receives only the hash of a deposit the chain data already shows as Chainflip's (to a
+Vault, through a channel address that passed the funds to a Vault, or a Bitcoin vault
+swap) — or the hash, swap id or channel id the user gives `chainrecon chainflip`. It never
+receives an address: the command refuses one. The hash still tells the host that someone
+looked at that swap. Its answer (addresses, asset names, failure reasons) is untrusted
+text: cut, escaped in HTML, neutralised in CSV, and a "continue there" command only for an
+address that validates on its chain. The host's rate limit is respected (4 s apart, no
+retry, stop after 429); ChainRecon does not bypass Cloudflare.
+
+The XRP Ledger server (xrplcluster.com, or `CHAINRECON_XRPL_URL`) receives the XRP
+address under investigation and, during a trace, the addresses the trace reaches
+(their histories and `account_info`, which says whether an account requires
+destination tags), like every chain API. Nothing else is sent; no key exists. An
+X-address is decoded locally: only its classic address is sent, never its tag.
+`CHAINRECON_XRPL_URL`'s path and query are kept out of error text. Memos (decoded
+from hex, cut to 200 characters, printable characters only), token currency codes
+and the delivered-amount note are untrusted text and go through the same defences
+as TON comments. An amount is never taken from a payment's `Amount` field, which a
+partial payment can inflate; only the metadata's `delivered_amount` counts.
+
+**Known gap:** `--offline` covers transfer histories, freeze checks and prices
+(cache only, change `fix-offline-prices`). Balances (`chains.balance`) and
+tonapi/Tronscan enrichment still contact the network, so an "offline" run can
+still send the address out. See
 `openspec/specs/network-access/spec.md`.
 
 ## Supply chain

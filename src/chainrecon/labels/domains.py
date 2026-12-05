@@ -13,6 +13,13 @@ host or a parent), then a look-alike check of the host without its TLD against
 a few fuzzy targets. Path entries ("sites.google.com/view/…") are matched by
 ChainRecon (design.md decision 4a).
 
+ScamSniffer's crypto-phishing list (github.com/scamsniffer/scam-database,
+blacklist/domains.json, GPL-3.0, published with a 7-day delay) is the second
+source (add-scamsniffer-domains): blocked hosts only. MetaMask's allowlist
+answers for MetaMask's blocklist; a host it allowlists that ScamSniffer lists is
+"disputed", shown with both lists. Blocklists are looked up in the database by
+primary key; the small lists are held in memory.
+
 A verdict is a fact about a website with its source. It never labels an address
 and never changes a risk score.
 """
@@ -20,6 +27,7 @@ import datetime as dt
 import json
 import re
 import sqlite3
+import threading
 from typing import Dict, List, Optional
 
 import requests
@@ -32,6 +40,22 @@ TITLE = "MetaMask eth-phishing-detect"
 URL = "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json"
 REPO = "github.com/MetaMask/eth-phishing-detect"
 LICENCE = "DBAD-1.2"
+
+SS_SOURCE = "scamsniffer-scam-database"
+SS_TITLE = "ScamSniffer"
+SS_URL = "https://raw.githubusercontent.com/scamsniffer/scam-database/main/blacklist/domains.json"
+SS_REPO = "github.com/scamsniffer/scam-database"
+SS_LICENCE = "GPL-3.0"
+SS_MIN_ENTRIES = 100_000            # add-scamsniffer-domains decision 1 (363,424 on 2026-11-27)
+SS_MIN_VALID = 0.9                  # fewer valid hosts means the format changed
+
+# Domain lists in the order they are named (add-scamsniffer-domains decision 1)
+SOURCES: Dict[str, dict] = {
+    SOURCE: {"title": TITLE, "url": URL, "repo": REPO, "licence": LICENCE, "delay": ""},
+    SS_SOURCE: {"title": SS_TITLE, "url": SS_URL, "repo": SS_REPO, "licence": SS_LICENCE,
+                "delay": "public list lags by 7 days"},
+}
+ORDER = (SOURCE, SS_SOURCE)
 
 MAX_BYTES = 50 * 1024 * 1024        # decision 6: a larger body is refused
 MIN_BLOCKED = 10_000                # decision 6: fewer means a truncated or replaced file
@@ -135,10 +159,10 @@ def _entry(raw) -> Optional[tuple]:
     return ("path", f"{host}/{path}") if path else ("block", host)
 
 
-# ---------------------------------------------------------------- the list
+# ---------------------------------------------------------------- the lists
 
 def parse(cfg) -> dict:
-    """Check a downloaded config.json (decision 6) and return its lists.
+    """Check a downloaded MetaMask config.json (decision 6) and return its lists.
 
     Returns {"block", "path", "allow", "fuzzy": set, "tolerance", "version",
     "skipped"}. Raises ValueError with the reason a config is refused.
@@ -169,47 +193,79 @@ def parse(cfg) -> dict:
     return out
 
 
-def store(parsed: dict, imported_at: str, version: str = "") -> int:
-    """Replace the stored list in one transaction; returns the blocked count."""
+def parse_hosts(data) -> dict:
+    """Check a downloaded ScamSniffer domains.json (add-scamsniffer-domains decision 1):
+    a JSON array of host names. Returns {"block", "path", "allow", "fuzzy": set,
+    "skipped"}; raises ValueError with the reason it is refused."""
+    if not isinstance(data, list):
+        raise ValueError("not a JSON array")
+    if len(data) < SS_MIN_ENTRIES:
+        raise ValueError(f"too short: {len(data)} domains "
+                         f"(fewer than {SS_MIN_ENTRIES:,}: truncated or replaced)")
+    out = {k: set() for k in LISTS}
+    skipped = 0
+    for raw in data:
+        e = _entry(raw)
+        if e is None:
+            skipped += 1
+            continue
+        out[e[0]].add(e[1])
+    if skipped > len(data) * (1 - SS_MIN_VALID):
+        raise ValueError(f"{skipped:,} of {len(data):,} entries are not domains: format changed upstream")
+    out["skipped"] = skipped
+    return out
+
+
+def store(parsed: dict, imported_at: str, version: str = "", source: str = SOURCE) -> int:
+    """Replace one source's stored list in one transaction; returns its blocked count.
+    Other sources' rows are not touched."""
+    meta = SOURCES[source]
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(bulk.DB_PATH)
     count = len(parsed["block"]) + len(parsed["path"])
+    if not version and "tolerance" in parsed:
+        version = f"{parsed['version']}; tolerance {parsed['tolerance']}"
     try:
         with c:
             c.execute(_DOMAINS_SQL)
             c.execute(_SOURCES_SQL)
-            c.execute("DELETE FROM phishing_domains WHERE source = ?", (SOURCE,))
+            c.execute("DELETE FROM phishing_domains WHERE source = ?", (source,))
             for lst in LISTS:
                 c.executemany("INSERT OR IGNORE INTO phishing_domains VALUES (?, ?, ?)",
-                              [(SOURCE, lst, d) for d in sorted(parsed[lst])])
+                              [(source, lst, d) for d in sorted(parsed.get(lst) or ())])
             c.execute(f"INSERT OR REPLACE INTO phishing_sources VALUES "
                       f"({','.join('?' * len(SOURCE_COLS))})",
-                      (SOURCE, TITLE, URL, LICENCE, count, parsed.get("skipped", 0), imported_at,
-                       version or f"{parsed['version']}; tolerance {parsed['tolerance']}"))
+                      (source, meta["title"], meta["url"], meta["licence"], count,
+                       parsed.get("skipped", 0), imported_at, version))
     finally:
         c.close()
     _reset()
     return count
 
 
-def stored() -> Optional[dict]:
-    """The stored list's metadata, or None when it was never downloaded."""
+def stored(source: str = SOURCE) -> Optional[dict]:
+    """One source's stored metadata, or None when it was never downloaded."""
+    return stored_all().get(source)
+
+
+def stored_all() -> Dict[str, dict]:
+    """{source id: metadata} of every stored list, in ORDER."""
     if not bulk.DB_PATH.exists():
-        return None
+        return {}
     c = sqlite3.connect(bulk.DB_PATH)
     try:
         if not bulk._has_table(c, "phishing_sources"):
-            return None
-        r = c.execute(f"SELECT {', '.join(SOURCE_COLS)} FROM phishing_sources WHERE source = ?",
-                      (SOURCE,)).fetchone()
-        return dict(zip(SOURCE_COLS, r)) if r else None
+            return {}
+        rows = {r[0]: dict(zip(SOURCE_COLS, r)) for r in
+                c.execute(f"SELECT {', '.join(SOURCE_COLS)} FROM phishing_sources")}
     finally:
         c.close()
+    return {s: rows[s] for s in ORDER if s in rows}
 
 
-def _kept() -> str:
+def _kept(source: str) -> str:
     try:
-        prev = stored()
+        prev = stored(source)
     except sqlite3.Error:
         prev = None
     if prev and prev.get("count"):
@@ -218,74 +274,120 @@ def _kept() -> str:
     return "no previous copy to keep"
 
 
-def update(timeout: int = 30) -> tuple:
-    """Download the list and store it. Returns (name, count, error, note) like
-    labels.update(); a failure leaves the previous copy in place."""
-    name = f"{TITLE} — phishing domains"
+def _fetch(url: str, timeout: int):
+    """The JSON body at `url`, streamed under the size cap."""
+    resp = requests.get(url, timeout=timeout, stream=True)
+    resp.raise_for_status()
+    body = bytearray()
+    for chunk in resp.iter_content(1 << 16):
+        body += chunk
+        if len(body) > MAX_BYTES:
+            resp.close()
+            raise ValueError(f"larger than {MAX_BYTES // (1024 * 1024)} MB: refused")
+    return json.loads(bytes(body).decode("utf-8"))
+
+
+def update(timeout: int = 30, source: str = SOURCE) -> tuple:
+    """Download one source's list and store it. Returns (name, count, error, note)
+    like labels.update(); a failure leaves that source's previous copy in place."""
+    meta = SOURCES[source]
+    name = f"{meta['title']} — phishing domains"
     today = dt.date.today().isoformat()
     try:
-        resp = requests.get(URL, timeout=timeout, stream=True)
-        resp.raise_for_status()
-        body = bytearray()
-        for chunk in resp.iter_content(1 << 16):
-            body += chunk
-            if len(body) > MAX_BYTES:
-                resp.close()
-                raise ValueError(f"larger than {MAX_BYTES // (1024 * 1024)} MB: refused")
-        cfg = json.loads(bytes(body).decode("utf-8"))
+        data = _fetch(meta["url"], timeout)
     except Exception as e:      # noqa: BLE001 — any failed download keeps the old copy
-        return name, 0, f"{e or type(e).__name__}; {_kept()}", ""
+        return name, 0, f"{e or type(e).__name__}; {_kept(source)}", ""
     try:
-        parsed = parse(cfg)
+        parsed = parse(data) if source == SOURCE else parse_hosts(data)
     except ValueError as e:
-        return name, 0, f"refused: {e}; {_kept()}", ""
+        return name, 0, f"refused: {e}; {_kept(source)}", ""
     try:
-        n = store(parsed, today)
+        n = store(parsed, today, source=source)
     except sqlite3.Error as e:
-        return name, 0, f"could not store the list: {e}; {_kept()}", ""
-    note = f"licence: {LICENCE} ({REPO}); {len(parsed['path'])} of them are pages (host/path)"
+        return name, 0, f"could not store the list: {e}; {_kept(source)}", ""
+    note = f"licence: {meta['licence']} ({meta['repo']})"
+    if parsed["path"]:
+        note += f"; {len(parsed['path'])} of them are pages (host/path)"
+    elif source == SOURCE:
+        note += "; 0 of them are pages (host/path)"
+    if meta.get("delay"):
+        note += f"; {meta['delay']}"
     if parsed["skipped"]:
         note += f"; skipped {parsed['skipped']} entries that are not domains"
     return name, n, None, note
 
 
+def update_all(timeout: int = 30) -> List[tuple]:
+    """Every source in ORDER, each on its own (decision 1)."""
+    return [update(timeout, source=s) for s in ORDER]
+
+
 # ---------------------------------------------------------------- lookup
 
 _cache: Optional[dict] = None
+# fix-sqlite-threads: blocklist lookups go through a connection of the calling
+# thread (web requests run in threads of their own), tied to the _cache it was
+# opened for; the in-memory lists stay shared and are only read.
+_local = threading.local()
+
+
+def _drop_conn() -> None:
+    held = getattr(_local, "conn", None)
+    if held is not None:
+        try:
+            held.close()
+        except sqlite3.Error:
+            pass
+    _local.conn = _local.lists = None
+
+
+def _conn(lists: dict) -> sqlite3.Connection:
+    """This thread's connection for the blocklist lookups of `lists`."""
+    if getattr(_local, "conn", None) is None or _local.lists is not lists:
+        _drop_conn()
+        _local.conn, _local.lists = sqlite3.connect(bulk.DB_PATH), lists
+    return _local.conn
 
 
 def _reset() -> None:
     global _cache
+    _drop_conn()        # other threads reopen on their next lookup (a new _cache)
     _cache = None
 
 
 def _load() -> Optional[dict]:
-    """The stored lists as in-memory sets, loaded once per process."""
+    """The stored sources' metadata and their small lists (allow, fuzzy, path) in
+    memory, loaded once per process; blocklists stay in the database and are
+    looked up by primary key (add-scamsniffer-domains decision 3)."""
     global _cache
     if _cache is None:
-        meta = None
         try:
-            meta = stored()
+            metas = stored_all()
         except sqlite3.Error:
-            meta = None
-        if not meta:
+            metas = {}
+        if not metas:
             _cache = {}             # no list: remembered until the next store()
             return None
-        lists = {k: set() for k in LISTS}
-        c = sqlite3.connect(bulk.DB_PATH)
-        try:
-            for lst, d in c.execute("SELECT list, domain FROM phishing_domains WHERE source = ?",
-                                    (SOURCE,)):
-                if lst in lists:
-                    lists[lst].add(d)
-        finally:
-            c.close()
+        small = {k: set() for k in ("allow", "fuzzy")}
+        paths: Dict[str, set] = {s: set() for s in metas}
+        conn = sqlite3.connect(bulk.DB_PATH)
+        rows = conn.execute("SELECT source, list, domain FROM phishing_domains "
+                            "WHERE list IN ('allow', 'fuzzy', 'path')").fetchall()
+        conn.close()
+        for src, lst, d in rows:
+            if src not in metas:
+                continue
+            if lst == "path":
+                paths[src].add(d)
+            elif src == SOURCE:
+                small[lst].add(d)
         tol = 1
-        m = re.search(r"tolerance (\d+)", meta.get("version") or "")
+        m = re.search(r"tolerance (\d+)", (metas.get(SOURCE) or {}).get("version") or "")
         if m:
             tol = int(m.group(1))
-        _cache = {"meta": meta, "tolerance": tol,
-                  "fuzzy": [(t, _fuzzy_form(t)) for t in sorted(lists.pop("fuzzy"))], **lists}
+        _cache = {"metas": metas, "meta": metas.get(SOURCE) or next(iter(metas.values())),
+                  "tolerance": tol, "allow": small["allow"], "paths": paths,
+                  "fuzzy": [(t, _fuzzy_form(t)) for t in sorted(small["fuzzy"])]}
     return _cache or None
 
 
@@ -318,28 +420,56 @@ def levenshtein(a: str, b: str) -> int:
     return prev[-1]
 
 
+def _blocked_in(lists: dict, source: str, chain: List[str]) -> str:
+    """The most specific of `chain` on `source`'s blocklist, or ''."""
+    q = ",".join("?" * len(chain))
+    found = {d for (d,) in _conn(lists).execute(
+        f"SELECT domain FROM phishing_domains WHERE source = ? AND list = 'block' AND domain IN ({q})",
+        (source, *chain))}
+    return next((h for h in chain if h in found), "")
+
+
+def _page_in(paths: set, host: str, path: str) -> str:
+    segs = path.split("/")
+    for k in range(len(segs), 0, -1):
+        p = f"{host}/{'/'.join(segs[:k])}"
+        if p in paths:
+            return p
+    return ""
+
+
 def _match(lists: dict, host: str, path: str) -> tuple:
-    """(verdict, matched entry) of one host form, by MetaMask's order (decision 4)."""
+    """(verdict, matched entry, listed_by, allowlisted entry) of one host form
+    across every stored source (add-scamsniffer-domains decision 4)."""
     chain = _parents(host)
-    for h in chain:
-        if h in lists["allow"]:
-            return "allowlisted", h
-    for h in chain:
-        if h in lists["block"]:
-            return "blocked", h
-    if path and lists["path"]:
-        segs = path.split("/")
-        for k in range(len(segs), 0, -1):
-            p = f"{host}/{'/'.join(segs[:k])}"
-            if p in lists["path"]:
-                return "blocked-page", p
+    allow = next((h for h in chain if h in lists["allow"]), "")
+    listed = []
+    for src in lists["metas"]:
+        hit = _blocked_in(lists, src, chain)
+        if hit:
+            listed.append({"source": src, "matched": hit, "page": False})
+    if not listed and path:
+        for src, paths in lists["paths"].items():
+            hit = _page_in(paths, host, path) if paths else ""
+            if hit:
+                listed.append({"source": src, "matched": hit, "page": True})
+    if allow:
+        # MetaMask's allowlist answers for MetaMask's own blocklist; another list
+        # that blocks the host is shown, not overruled
+        others = [x for x in listed if x["source"] != SOURCE]
+        if others:
+            return "disputed", others[0]["matched"], others, allow
+        return "allowlisted", allow, [], allow
+    if listed:
+        page = all(x["page"] for x in listed)
+        return ("blocked-page" if page else "blocked"), listed[0]["matched"], listed, ""
     form = _fuzzy_form(host)
     if form and lists["tolerance"] > 0:
         for target, tform in lists["fuzzy"]:
             if abs(len(form) - len(tform)) <= lists["tolerance"] \
                     and levenshtein(form, tform) <= lists["tolerance"]:
-                return "lookalike", target
-    return "unlisted", ""
+                return "lookalike", target, [], ""
+    return "unlisted", "", [], ""
 
 
 def _age(meta: dict, today: Optional[dt.date] = None) -> Optional[int]:
@@ -350,15 +480,45 @@ def _age(meta: dict, today: Optional[dt.date] = None) -> Optional[int]:
     return ((today or dt.date.today()) - d).days
 
 
-def _text(verdict: str, matched: str, host: str, meta: dict, letters: bool) -> str:
-    when = meta.get("imported_at") or "on an unknown date"
-    src = f"{TITLE}, downloaded {when}"
-    via = " after replacing look-alike letters" if letters else ""
+def _title(source: str) -> str:
+    return SOURCES[source]["title"]
+
+
+def _by(listed: List[dict], metas: dict, host: str) -> str:
+    """'MetaMask eth-phishing-detect, downloaded 2026-11-27; ScamSniffer, downloaded …, matched x.app'."""
+    out = []
+    for x in listed:
+        when = (metas.get(x["source"]) or {}).get("imported_at") or "on an unknown date"
+        part = f"{_title(x['source'])}, downloaded {when}"
+        if x["page"] or x["matched"] != host:
+            part += f", matched {x['matched']}"
+        out.append(part)
+    return "; ".join(out)
+
+
+def _unlisted_text(metas: dict) -> str:
+    missing = [s for s in ORDER if s not in metas]
+    delay = SOURCES[SS_SOURCE]["delay"]
+    if not missing:
+        return f"not on the lists (a site missing from them may still be phishing; ScamSniffer's {delay})"
+    have = [s for s in ORDER if s in metas]
+    t = f"not on the {' or '.join(_title(s) for s in have)} list (a site missing from it may still be phishing"
+    if SS_SOURCE in metas:
+        t += f"; ScamSniffer's {delay}"
+    return t + "; " + "; ".join(f"{_title(s)} list not downloaded: run chainrecon update-labels"
+                                for s in missing) + ")"
+
+
+def _text(verdict: str, matched: str, host: str, lists: dict, letters: bool, listed: List[dict]) -> str:
+    metas = lists["metas"]
+    via = "; after replacing look-alike letters" if letters else ""
     if verdict == "blocked":
-        sub = "" if matched == host and not letters else f"; matched {matched}"
-        return f"known phishing domain ({src}{sub}{via})"
+        return f"known phishing domain ({_by(listed, metas, host)}{via})"
     if verdict == "blocked-page":
-        return f"known phishing page ({src}; matched {matched}{via})"
+        return f"known phishing page ({_by(listed, metas, host)}{via})"
+    if verdict == "disputed":
+        return (f"listed as phishing by {_by(listed, metas, host)}; allowlisted by {TITLE} "
+                f"— check the site yourself{via}")
     if verdict == "lookalike":
         if letters:
             return (f"looks like {matched}: written with look-alike letters "
@@ -367,25 +527,28 @@ def _text(verdict: str, matched: str, host: str, meta: dict, letters: bool) -> s
     if verdict == "allowlisted":
         return f"not flagged: allowlisted by {TITLE}"
     if verdict == "unlisted":
-        return "not on the list (a site missing from the list may still be phishing)"
+        return _unlisted_text(metas)
     return verdict
 
 
-NO_LIST = "phishing domain list not downloaded: run chainrecon update-labels"
-_RANK = {"blocked": 0, "blocked-page": 1, "lookalike": 2, "unlisted": 3, "allowlisted": 4,
-         "no-list": 5, "not-a-domain": 6}
+NO_LIST = "phishing domain lists not downloaded: run chainrecon update-labels"
+_RANK = {"blocked": 0, "blocked-page": 1, "lookalike": 2, "disputed": 3, "unlisted": 4,
+         "allowlisted": 5, "no-list": 6, "not-a-domain": 7}
 
 
 def check(text: str, today: Optional[dt.date] = None) -> dict:
-    """The verdict on one domain or URL, offline (design.md decisions 4-5).
+    """The verdict on one domain or URL, offline (decisions 4-5).
 
-    Returns {input, host, plain, path, verdict, matched, letters, text, source,
-    url, licence, downloaded, age_days}. `verdict` is one of blocked,
-    blocked-page, lookalike, allowlisted, unlisted, no-list, not-a-domain.
+    Returns {input, host, plain, path, verdict, matched, listed_by, allowlisted,
+    letters, text, source, url, licence, downloaded, age_days}. `verdict` is one
+    of blocked, blocked-page, lookalike, disputed, allowlisted, unlisted,
+    no-list, not-a-domain. `listed_by` holds {source, title, matched,
+    downloaded} per list that blocks it; source/url/licence/downloaded describe
+    the first of them (MetaMask's list for allowlisted and look-alike answers).
     """
     out = {"input": text, "host": "", "plain": "", "path": "", "verdict": "", "matched": "",
-           "letters": False, "text": "", "source": TITLE, "url": URL, "licence": LICENCE,
-           "downloaded": "", "age_days": None}
+           "listed_by": [], "allowlisted": "", "letters": False, "text": "", "source": "",
+           "url": "", "licence": "", "downloaded": "", "age_days": None}
     try:
         n = normalise(text)
     except NotADomain as e:
@@ -396,24 +559,44 @@ def check(text: str, today: Optional[dt.date] = None) -> dict:
     if lists is None:
         out.update(verdict="no-list", text=NO_LIST)
         return out
-    meta = lists["meta"]
-    verdict, matched = _match(lists, n["host"], n["path"])
+    verdict, matched, listed, allow = _match(lists, n["host"], n["path"])
     letters = False
     if n["plain"] and verdict in ("unlisted", "allowlisted"):
         # the same name in Latin letters: an allowlisted or fuzzy-target site
         # spelt with look-alike letters is an impersonation, not that site
-        v2, m2 = _match(lists, n["plain"], n["path"])
-        if v2 == "allowlisted":
-            verdict, matched, letters = "lookalike", m2, True
+        v2, m2, l2, a2 = _match(lists, n["plain"], n["path"])
+        if v2 in ("allowlisted", "disputed"):
+            verdict, matched, listed, allow, letters = "lookalike", a2, [], "", True
         elif v2 != "unlisted":
-            verdict, matched, letters = v2, m2, True
-    out.update(verdict=verdict, matched=matched, letters=letters,
-               downloaded=meta.get("imported_at") or "", age_days=_age(meta, today))
-    t = _text(verdict, matched, n["host"], meta, letters)
-    if out["age_days"] is not None and out["age_days"] > STALE_DAYS:
-        t += f"; list is {out['age_days']} days old"
+            verdict, matched, listed, allow, letters = v2, m2, l2, a2, True
+    metas = lists["metas"]
+    first = listed[0]["source"] if listed else (SOURCE if SOURCE in metas and verdict in (
+        "allowlisted", "lookalike") else "")
+    meta = metas.get(first) or {}
+    out.update(verdict=verdict, matched=matched, letters=letters, allowlisted=allow,
+               listed_by=[{"source": x["source"], "title": _title(x["source"]), "matched": x["matched"],
+                           "downloaded": (metas.get(x["source"]) or {}).get("imported_at") or ""}
+                          for x in listed])
+    if first:
+        out.update(source=_title(first), url=SOURCES[first]["url"], licence=SOURCES[first]["licence"],
+                   downloaded=meta.get("imported_at") or "", age_days=_age(meta, today))
+    t = _text(verdict, matched, n["host"], lists, letters, listed)
+    for s, m in metas.items():
+        age = _age(m, today)
+        if age is not None and age > STALE_DAYS:
+            t += f"; {_title(s)} list is {age} days old"
     out["text"] = t
     return out
+
+
+def sources_info() -> List[dict]:
+    """{source, title, url, licence, downloaded, count} per stored list, for JSON."""
+    try:
+        metas = stored_all()
+    except sqlite3.Error:
+        metas = {}
+    return [{"source": s, "title": _title(s), "url": SOURCES[s]["url"], "licence": SOURCES[s]["licence"],
+             "downloaded": m.get("imported_at") or "", "count": m.get("count")} for s, m in metas.items()]
 
 
 def rank(verdict: str) -> int:
@@ -468,14 +651,21 @@ def flagged_in(text: str, lookalikes: bool = False) -> Optional[dict]:
     return None
 
 
+def lists_named(r: dict) -> str:
+    """'MetaMask eth-phishing-detect, ScamSniffer': the lists behind a verdict."""
+    return ", ".join(x["title"] for x in r.get("listed_by") or []) or TITLE
+
+
 def short(r: dict) -> str:
     """A verdict in a few words for a line that names the domain already."""
     if r["verdict"] == "blocked":
-        return f"known phishing domain ({TITLE})"
+        return f"known phishing domain ({lists_named(r)})"
     if r["verdict"] == "blocked-page":
-        return f"known phishing page ({TITLE})"
+        return f"known phishing page ({lists_named(r)})"
     if r["verdict"] == "lookalike":
         return f"looks like {r['matched']} (possible impersonation; not on the list)"
+    if r["verdict"] == "disputed":
+        return f"listed as phishing by {lists_named(r)}; allowlisted by {TITLE}"
     return r["text"]
 
 
@@ -483,9 +673,10 @@ def case_domains(case: dict, limit: int = MAX_CASE_DOMAINS) -> dict:
     """The domains named in a case's notes and address notes, each with its
     verdict and where it was found (design.md decision 8). Offline.
 
-    Returns {source, url, licence, downloaded, list (bool), domains: [{domain,
-    verdict, matched, text, found_in: [{note: at} | {address: a}]}], more}:
-    blocked and look-alike first, at most `limit`, `more` counting the rest.
+    Returns {sources: [{source, title, url, licence, downloaded, count}],
+    downloaded, list (bool), domains: [{domain, verdict, matched, listed_by,
+    text, found_in: [{note: at} | {address: a}]}], more}: blocked, look-alike
+    and disputed first, at most `limit`, `more` counting the rest.
     """
     found: Dict[str, List[dict]] = {}
     texts = [({"note": n.get("at")}, n.get("text") or "") for n in case.get("notes") or []
@@ -499,13 +690,14 @@ def case_domains(case: dict, limit: int = MAX_CASE_DOMAINS) -> dict:
     rows = []
     for i, (d, where) in enumerate(found.items()):
         r = check(d)
-        rows.append({"domain": d, "verdict": r["verdict"], "matched": r["matched"], "text": r["text"],
+        rows.append({"domain": d, "verdict": r["verdict"], "matched": r["matched"],
+                     "listed_by": r["listed_by"], "text": r["text"],
                      "found_in": where, "_i": i})
     rows.sort(key=lambda r: (rank(r["verdict"]), r["_i"]))
     for r in rows:
         r.pop("_i")
     meta = (_load() or {}).get("meta") or {}
-    return {"source": TITLE, "url": URL, "licence": LICENCE, "list": bool(meta),
+    return {"sources": sources_info(), "list": bool(meta),
             "downloaded": meta.get("imported_at") or "", "domains": rows[:limit],
             "more": max(0, len(rows) - limit)}
 

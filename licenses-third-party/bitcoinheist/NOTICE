@@ -1,0 +1,19 @@
+BitcoinHeist Ransomware Address Dataset
+Cuneyt Gurcan Akcora, Yitao Li, Yulia R. Gel, Murat Kantarcioglu:
+"BitcoinHeist: Topological Data Analysis for Ransomware Detection on the Bitcoin
+Blockchain". UCI Machine Learning Repository, dataset 526,
+https://archive.ics.uci.edu/dataset/526/bitcoinheistransomwareaddressdataset,
+DOI 10.24432/C5BG8V.
+
+The dataset is licensed under a Creative Commons Attribution 4.0 International
+(CC BY 4.0) license: https://creativecommons.org/licenses/by/4.0/
+Its ransomware addresses come from three studies, named in each label's upstream:
+Montreal (Paquet-Clouston, Haslhofer, Dupont), Princeton (Huang et al.) and Padua
+(Conti, Gangwal, Ruj).
+
+ChainRecon ships none of this data. `chainrecon update-labels --bitcoinheist`
+downloads the public zip on the user's machine, only when asked, keeps only the
+rows labelled with a ransomware family (address, family, study, last date seen)
+in ~/.chainrecon/bulk_labels.sqlite and deletes the zip. Anyone who publishes
+labels taken from it must credit the authors and the UCI Machine Learning
+Repository and state the licence.

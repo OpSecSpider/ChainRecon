@@ -1,0 +1,860 @@
+{
+ "jsonrpc": "2.0",
+ "id": -1,
+ "result": {
+  "height": "8796368",
+  "txs_results": null,
+  "finalize_block_events": [
+   {
+    "type": "fee_market",
+    "attributes": [
+     {
+      "key": "base_fee",
+      "value": "571000000.000000000000000000",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "evm_fee_market",
+    "attributes": [
+     {
+      "key": "base_fee",
+      "value": "571000000",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "coin_spent",
+    "attributes": [
+     {
+      "key": "spender",
+      "value": "ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl",
+      "index": true
+     },
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "coin_received",
+    "attributes": [
+     {
+      "key": "receiver",
+      "value": "ethm1jv65s3grqf6v6jl3dp4t6c9t9rk99cd8u3272a",
+      "index": true
+     },
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "transfer",
+    "attributes": [
+     {
+      "key": "recipient",
+      "value": "ethm1jv65s3grqf6v6jl3dp4t6c9t9rk99cd8u3272a",
+      "index": true
+     },
+     {
+      "key": "sender",
+      "value": "ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl",
+      "index": true
+     },
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "attributes": [
+     {
+      "key": "sender",
+      "value": "ethm17xpfvakm2amg962yls6f84z3kell8c5lthdzgl",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper14vrxdx8mvkdmj5psayngfevg8avt6396xyzp8g",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper14vrxdx8mvkdmj5psayngfevg8avt6396xyzp8g",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1t47cwkee9lhwjw7m96uldegk0wnazdx6v6xscm",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1t47cwkee9lhwjw7m96uldegk0wnazdx6v6xscm",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1gavp35mdw5s8khlcwnywm3dywn2ylefvqe6f3u",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1gavp35mdw5s8khlcwnywm3dywn2ylefvqe6f3u",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1pzex5emt3vnr04ueyjfpnpdaxnan8r48pd7gjw",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1pzex5emt3vnr04ueyjfpnpdaxnan8r48pd7gjw",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1e5l0hp498n03yedhquydfjqgnc3evzfzz9nj9l",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1e5l0hp498n03yedhquydfjqgnc3evzfzz9nj9l",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1nkxe6c5yjl58t8xkxzepvztass7amz3ejn4vkf",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1nkxe6c5yjl58t8xkxzepvztass7amz3ejn4vkf",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper16f2ll6esyq4qqjwktm68s0ryvadktua0xxqkxz",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper16f2ll6esyq4qqjwktm68s0ryvadktua0xxqkxz",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1pmld3lwkf0thqu6deeq6lvrn2tswtf8m09lspx",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1pmld3lwkf0thqu6deeq6lvrn2tswtf8m09lspx",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper154ysyzvcjqz49wtlq8cr3v7877dpqtaq42gq7s",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper154ysyzvcjqz49wtlq8cr3v7877dpqtaq42gq7s",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper17jyye6zpx0ff265zlk9lcu8fl4p0rnr99kt2wf",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper17jyye6zpx0ff265zlk9lcu8fl4p0rnr99kt2wf",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper12vjex6esyvucujpqegxjjc8smf62mfrdgplpjp",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper12vjex6esyvucujpqegxjjc8smf62mfrdgplpjp",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1aqhjmqxqtyjxnl963ap6qlvd0ups6eu8gdt6vg",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper1aqhjmqxqtyjxnl963ap6qlvd0ups6eu8gdt6vg",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper18mwvc5xkdwrsqlhnx2typezy0wlhfddnxlnu6x",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper18mwvc5xkdwrsqlhnx2typezy0wlhfddnxlnu6x",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper10a0smqe4z2ct76ezhwzag5cq2pnel25qx30xnc",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper10a0smqe4z2ct76ezhwzag5cq2pnel25qx30xnc",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "commission",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper12yg0pvvehnr82dqgtjp6xrvhdgcrp7kmjazzr9",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "rewards",
+    "attributes": [
+     {
+      "key": "amount",
+      "value": "",
+      "index": true
+     },
+     {
+      "key": "validator",
+      "value": "ethmvaloper12yg0pvvehnr82dqgtjp6xrvhdgcrp7kmjazzr9",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "BeginBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "coin_spent",
+    "attributes": [
+     {
+      "key": "spender",
+      "value": "ethm10d07y265gmmuvt4z0w9aw880jnsr700jpva843",
+      "index": true
+     },
+     {
+      "key": "amount",
+      "value": "1000000000000000000000axrp",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "EndBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "coin_received",
+    "attributes": [
+     {
+      "key": "receiver",
+      "value": "ethm1z4f0lx5t3mwxq9799nlefpz7v0s0t0eed7w3w8",
+      "index": true
+     },
+     {
+      "key": "amount",
+      "value": "1000000000000000000000axrp",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "EndBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "transfer",
+    "attributes": [
+     {
+      "key": "recipient",
+      "value": "ethm1z4f0lx5t3mwxq9799nlefpz7v0s0t0eed7w3w8",
+      "index": true
+     },
+     {
+      "key": "sender",
+      "value": "ethm10d07y265gmmuvt4z0w9aw880jnsr700jpva843",
+      "index": true
+     },
+     {
+      "key": "amount",
+      "value": "1000000000000000000000axrp",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "EndBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "attributes": [
+     {
+      "key": "sender",
+      "value": "ethm10d07y265gmmuvt4z0w9aw880jnsr700jpva843",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "EndBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "active_proposal",
+    "attributes": [
+     {
+      "key": "proposal_id",
+      "value": "40",
+      "index": true
+     },
+     {
+      "key": "proposal_result",
+      "value": "proposal_passed",
+      "index": true
+     },
+     {
+      "key": "proposal_log",
+      "value": "passed",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "EndBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "block_bloom",
+    "attributes": [
+     {
+      "key": "bloom",
+      "value": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "EndBlock",
+      "index": true
+     }
+    ]
+   },
+   {
+    "type": "block_gas",
+    "attributes": [
+     {
+      "key": "height",
+      "value": "8796368",
+      "index": true
+     },
+     {
+      "key": "amount",
+      "value": "0",
+      "index": true
+     },
+     {
+      "key": "mode",
+      "value": "EndBlock",
+      "index": true
+     }
+    ]
+   }
+  ]
+ }
+}

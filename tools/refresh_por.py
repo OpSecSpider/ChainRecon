@@ -38,7 +38,10 @@ from chainrecon import addresses  # noqa: E402
 
 KNOWN = ROOT / "src" / "chainrecon" / "labels" / "known.json"
 EVM_NAMES = {"eth": "Ethereum", "bsc": "BNB Chain", "arbitrum": "Arbitrum", "base": "Base",
-             "optimism": "Optimism", "polygon": "Polygon"}
+             "optimism": "Optimism", "polygon": "Polygon", "linea": "Linea", "mantle": "Mantle",
+             "sonic": "Sonic", "unichain": "Unichain", "celo": "Celo", "abstract": "Abstract",
+             "berachain": "Berachain", "worldchain": "World Chain", "sei": "Sei", "hyperevm": "HyperEVM",
+             "monad": "Monad", "plasma": "Plasma", "stable": "Stable", "avalanche": "Avalanche"}
 RETIRED = "possibly retired"
 
 # how each exchange's labels are recognised in known.json, by their source
@@ -60,13 +63,24 @@ def entry(address: str, chain: str, name: str, source: str) -> dict:
     evm = chain in EVM_NAMES
     if chain == "ton":                # one spelling for TON: the canonical "UQ…" lookups use
         address = addresses.ton_friendly(address) or address
+    if chain == "bch":                # one spelling for Bitcoin Cash: the prefixed CashAddr
+        address = addresses.bch_cashaddr(address) or address
     return {"key": address.lower() if evm else address, "chain": None if evm else chain,
             "name": name, "source": source}
 
 
 # ------------------------------------------------------------------ Binance
-BINANCE_NET = {"BTC": "btc", "LTC": "ltc", "DOGE": "doge", "TRX": "tron", "SOL": "sol", "TON": "ton", "ETH": "eth", "BSC": "bsc",
-               "ARBITRUM": "arbitrum", "MATIC": "polygon", "BASE": "base", "OPTIMISM": "optimism"}
+BINANCE_NET = {"BTC": "btc", "LTC": "ltc", "DOGE": "doge", "TRX": "tron", "SOL": "sol", "TON": "ton", "XRP": "xrp",
+               "ETH": "eth", "BSC": "bsc",
+               "ARBITRUM": "arbitrum", "MATIC": "polygon", "BASE": "base", "OPTIMISM": "optimism",
+               "LINEA": "linea", "MANTLE": "mantle", "SONIC": "sonic", "UNICHAIN": "unichain", "CELO": "celo",
+               # checked 2026-11-30: every listed address has EVM history on that chain
+               "SEIEVM": "sei", "BERA": "berachain", "WLD": "worldchain", "PLASMA": "plasma",
+               "STABLE": "stable", "HYPE": "hyperevm",
+               # checked 2026-12-01: all 35 listed addresses have C-Chain history (Routescan)
+               "AVAXC": "avalanche",
+               # checked 2026-12-01: all 42 listed addresses have Bitcoin Cash history (Haskoin)
+               "BCH": "bch"}
 
 
 def binance(items: List[dict], today: str) -> List[dict]:
@@ -113,9 +127,11 @@ def htx_chain(coin: str) -> Optional[str]:
         return "tron"
     if c in ("SOL", "BTC-SOL"):
         return "sol"
+    if c == "XRP":
+        return "xrp"
     if c in ("ETH", "STETH") or c.endswith("ERC20") or c.startswith("ERC20"):
         return "eth"
-    return None                  # DOGE, XRP and other chains chainrecon does not read
+    return None                  # DOGE and other chains chainrecon does not read here
 
 
 def htx(text: str, snapshot: str, is_contract=lambda a: False) -> List[dict]:
@@ -223,7 +239,10 @@ def pdf_lines(data: bytes) -> List[str]:
 
 
 MEXC_NET = {"bitcoin": "btc", "litecoin": "ltc", "dogecoin": "doge", "ethereum": "eth", "bsc": "bsc", "arbitrum": "arbitrum", "base": "base",
-            "optimism": "optimism", "polygon": "polygon", "solana": "sol", "tron": "tron", "ton": "ton"}
+            "optimism": "optimism", "polygon": "polygon", "solana": "sol", "tron": "tron", "ton": "ton", "xrp": "xrp", "ripple": "xrp",
+            "linea": "linea", "mantle": "mantle", "sonic": "sonic", "unichain": "unichain", "celo": "celo",
+            "berachain": "berachain", "sei": "sei", "monad": "monad", "plasma": "plasma",
+            "avalanche": "avalanche"}
 LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl"}
 
 

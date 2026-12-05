@@ -24,7 +24,8 @@ LE_PORTALS = {"KuCoin": "https://www.kucoin.com/legal/requests",
 LE_PORTALS_BY_ENTITY = {"cr:kucoin": LE_PORTALS["KuCoin"], "kucoin": LE_PORTALS["KuCoin"],
                         "cr:mexc": LE_PORTALS["MEXC"], "mxc": LE_PORTALS["MEXC"]}
 SOURCES = {"ton": "toncenter.com (transactions), tonapi.io (account names)",
-           "tron": "TronGrid", "btc": "mempool.space", "sol": "Solana JSON-RPC"}
+           "tron": "TronGrid", "btc": "mempool.space", "sol": "Solana JSON-RPC",
+           "xrp": "XRP Ledger JSON-RPC (xrplcluster.com or CHAINRECON_XRPL_URL)"}
 
 
 def _utc(ts) -> str:

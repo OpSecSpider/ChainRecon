@@ -28,11 +28,15 @@ def _one(address: str, chain: str, threshold: float, asset: Optional[dict]) -> O
     to_exchange = {}  # exchange_addr -> value
     for r in rows:
         to = r.get("to") or ""
-        if r.get("from") != me or not to or r.get("kind") == "coinjoin":   # mixing, not a payment
+        if r.get("from") != me or not to or not heuristics.is_payment(r):   # mixing, not a payment
             continue
         # a deposit with a memo (TON) is a customer paying into their own exchange
         # account — the memo is the lead (chains.exchange_deposits), not this address
         if r.get("memo") and labels.type_of(to) == "exchange":
+            continue
+        # on the XRP Ledger a tagged payment is the same: the tag names the customer at
+        # the receiving service, so the sender is not a deposit address (add-xrp-chain)
+        if chain == "xrp" and r.get("dest_tag") is not None:
             continue
         val = r.get("value", 0) or 0
         out_total += val
