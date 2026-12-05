@@ -327,11 +327,10 @@ def indirect(address: str, chain: str, rows: Iterable[Dict], hops: int = DEFAULT
                                               "min_hops": len(path), "_cps": {}})
         g["value"] += value
         g["min_hops"] = min(g["min_hops"], len(path))
-        c = g["_cps"].setdefault(norm(cp) if cp else "", {"address": cp, **info, "value": 0.0,
-                                                          "hops": len(path), "path": list(path), "_best": 0.0})
+        c = g["_cps"].setdefault(norm(cp) if cp else "", {"address": cp, **info, "value": 0.0, "_paths": {}})
         c["value"] += value
-        if value > c["_best"]:
-            c["_best"], c["hops"], c["path"] = value, len(path), list(path)
+        k = tuple(path)
+        c["_paths"][k] = c["_paths"].get(k, 0.0) + value
 
     while heap:
         _neg, _n, d, x, amount, path, t = heapq.heappop(heap)
@@ -412,9 +411,11 @@ def indirect(address: str, chain: str, rows: Iterable[Dict], hops: int = DEFAULT
     for d in ("in", "out"):
         gs = []
         for g in res[d]["groups"].values():
-            cps = sorted(g.pop("_cps").values(), key=lambda c: (-c["value"], c["hops"], c["address"]))
+            cps = sorted(g.pop("_cps").values(), key=lambda c: (-c["value"], c["address"]))
             for c in cps:
-                c.pop("_best", None)
+                paths = c.pop("_paths")
+                best = max(paths, key=lambda k: (paths[k], -len(k)))   # the path that carried most
+                c["path"], c["hops"], c["paths"] = list(best), len(best), len(paths)
                 c["value"] = round(c["value"], 8)
                 c["usd"] = usd(c["value"])
             g["value"] = round(g["value"], 8)

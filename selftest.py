@@ -21134,6 +21134,14 @@ try:
           and r321["method"] == "pro-rata" and r321["reads"] == 2 and log321 == [X321, Y321], repr(mx321))
     check("the labelled direct counterparty is not part of the indirect base", r321["in"]["base"] == 0
           and r321["in"]["groups"] == [] and r321["in"]["unresolved"] == [])
+    # one exchange reached through X (many small rows, 6 ETH) and through Z (one 2 ETH row): the path shown carried most
+    hist321p = {X321: ([ev321(X321, EXC321, 1.0, 110 + i) for i in range(6)], None),
+                Z321: ([ev321(Z321, EXC321, 2.0, 110)], None)}
+    r321p = ex321.indirect(ME321, "eth", [ev321(ME321, X321, 6.0, 100), ev321(ME321, Z321, 2.0, 100)], 2, None,
+                           reader321(hist321p, []))
+    c321p = r321p["out"]["groups"][0]["top"][0]
+    check("a counterparty reached along several paths shows the one that carried the largest total, and how many",
+          c321p["value"] == 8.0 and c321p["path"] == [X321] and c321p["paths"] == 2 and c321p["hops"] == 1, repr(c321p))
     r321 = ex321.indirect(ME321, "eth", rows321, 1, None, reader321(hist321, []))
     g321, u321 = brief321(r321, "out")
     check("hops=1: what X passed on to unlabelled Y is unresolved (hop limit); Y is not read",
@@ -21298,6 +21306,64 @@ try:
 finally:
     (lb323.lookup, lb323.risk_categories, lb323.entity_of, store323.DB_PATH, ch323.USE_STORE, ch323.OFFLINE,
      pr323.native_price) = real323
+
+
+section("324. Indirect ring: inner arcs under Unlabelled, legend with hops and unresolved, paths escaped and linked, button (add-indirect-exposure 2.1)")
+html324 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html324
+defs324 = "\n".join(js_decl100(n) for n in (
+    "fmtUsd", "esc", "short", "kv", "card", "flowAmt", "EXP_COLOR", "EXP_SIDE", "expWeight", "expPct", "ringArc",
+    "EXP_UNRESOLVED", "expIndParts", "ringInner", "ringSvg", "expAmt", "exposureHtml", "expShort", "expIndirectHtml",
+    "expIndListHtml", "expListHtml"))
+g324 = lambda cat, text, v, top=(): {"category": cat, "text": text, "value": v, "usd": None, "txs": 1,
+                                     "counterparties": 1, "top": list(top)}
+x324 = {"priced": False, "rows": 10, "self": 0, "fake": 0, "coinjoin": 0,
+        "in": [g324("bridge", "Bridge / swap", 1.0), g324("unknown", "Unlabelled", 1.0)],
+        "out": [g324("unknown", "Unlabelled", 4.0)]}
+ind324 = {"hops": 2, "reads": 3, "reads_max": 25, "method": "pro-rata", "small": 0.01, "busy": 1000, "errors": ["0xz: <b>500</b>"],
+          "in": {"base": 1.0, "usd": None, "groups": [], "unresolved": [{"reason": "offline", "text": "not stored (offline)",
+                                                                         "value": 1.0, "usd": None}]},
+          "out": {"base": 4.0, "usd": None,
+                  "groups": [{"category": "exchange", "text": "Exchange", "value": 3.0, "usd": None, "min_hops": 2, "reached": 3,
+                              "top": [{"address": "0xe1", "label": "<img src=x onerror=alert(1)>", "value": 3.0, "usd": None,
+                                       "hops": 2, "path": ["0xb1", "0xb2<script>"], "paths": 3, "via": ""}]}],
+                  "unresolved": [{"reason": "busy", "text": "busy address (likely an unlabelled service)", "value": 1.0, "usd": None}]}}
+node324 = shutil100.which("node")
+if node324 and "function ringInner(" in defs324:
+    out324 = sp100.run([node324, "-"], input=defs324 + "\nconst X=" + json100.dumps(x324) + ", I=" + json100.dumps(ind324) + ";\n"
+                       "const Y={...X,indirect:I};\n"
+                       "process.stdout.write(JSON.stringify([ringSvg(X), ringSvg(Y), exposureHtml(X,'ETH',null),"
+                       " exposureHtml(Y,'ETH',null), exposureHtml(Y,'ETH',{ind:true,dir:'out',cat:'exchange'}),"
+                       " exposureHtml({...X,in:[g('bridge')],out:[]},'ETH',null)]));".replace(
+                           "g('bridge')", json100.dumps(g324("bridge", "Bridge / swap", 1.0))),
+                       capture_output=True, text=True, timeout=30)
+    r324 = json100.loads(out324.stdout) if out324.returncode == 0 else [""] * 6
+    check("no indirect answer: no inner ring; with one, inner arcs sit under each Unlabelled segment",
+          'data-ring="ind"' not in r324[0] and r324[1].count('data-ring="ind"') == 3
+          and r324[1].count('data-cat="unresolved"') == 2 and 'data-dir="out" data-cat="exchange"' in r324[1],
+          out324.stderr[:300] or r324[1][-600:])
+    check("unresolved drawn grey; the inner ring sits inside the outer one",
+          'fill="#2f3744"' in r324[1] and "A58 58" in r324[1] and "A38 38" in r324[1], r324[1][-400:])
+    check("a direct answer with unlabelled counterparties offers the button with a hop choice; none without",
+          'id="expMore"' in r324[2] and "<option selected>2</option>" in r324[2] and 'id="expMore"' not in r324[5]
+          and 'id="expMore"' not in r324[3], r324[2][-500:])
+    check("indirect legend: shares of the unlabelled value with hops, unresolved reasons, method, reads, a read error escaped",
+          "heuristic, pro-rata" in r324[3] and "75% · 2 hops" in r324[3] and "unresolved: busy address" in r324[3]
+          and "unresolved: not stored (offline)" in r324[3] and "3 of at most 25 histories read" in r324[3]
+          and "&lt;b&gt;500&lt;/b&gt;" in r324[3] and "<b>500" not in r324[3], r324[3][-1200:])
+    check("an open indirect group lists reached counterparties with their path; labels and path addresses escaped and linked",
+          "&lt;img src=x onerror=alert(1)&gt;" in r324[4] and "<img" not in r324[4] and "<script>" not in r324[4]
+          and 'class="expcp mono" data-a="0xb1"' in r324[4] and 'data-a="0xb2&lt;script&gt;"' in r324[4]
+          and "+2 more" in r324[4] and "3 ETH · 2 hops" in r324[4] and "mostly via" in r324[4] and "(3 paths)" in r324[4],
+          r324[4][-1200:])
+else:
+    check("the indirect ring helpers exist (node not found: source check only)", "function ringInner(" in defs324)
+load324 = js_fn99("loadExposure")
+check("the button asks /api/exposure with indirect=1 and the chosen hops; an old answer is not drawn after another inspect",
+      "&indirect=1&hops=${hops}" in load324 and "if(seq!==inspectSeq) return;" in load324
+      and "loadExposure(addr,c,seq,n);" in load324 and "Following unlabelled counterparties" in load324)
+check("unresolved segments do not open a list; indirect and direct segments open their own",
+      "if(s.dataset.cat==='unresolved') return;" in load324 and "pick(s.dataset.ring==='ind'" in load324)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

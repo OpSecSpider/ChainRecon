@@ -8,7 +8,7 @@
 
 ## 2. Page
 
-- [ ] 2.1 Button, inner ring, path list (decision 7). Verify: `ringSvg` with an inner ring on fixed data gives the expected arcs; a label with markup in a path shows as text; in the browser pane on rhnu1 the inner ring appears and a path opens an intermediary's Overview.
+- [x] 2.1 Button, inner ring, path list (decision 7). Verify: `ringSvg` with an inner ring on fixed data gives the expected arcs; a label with markup in a path shows as text; in the browser pane on rhnu1 the inner ring appears and a path opens an intermediary's Overview.
 
 ## 3. Checks and docs
 

@@ -102,11 +102,15 @@
   .ring .ringseg:hover,.ring .ringseg.on{opacity:.75}
   .ring text{fill:var(--dim);font-size:11px}
   .exphead{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:10px 0 2px}
-  a.expseg{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12.5px;color:var(--text);text-decoration:none}
+  a.expseg,.expun{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12.5px;color:var(--text);text-decoration:none}
   a.expseg.on{color:#fff;font-weight:650}
-  a.expseg .sw{flex:0 0 10px;height:10px;border-radius:3px}
-  a.expseg .t{flex:1 1 auto;min-width:0}
-  a.expseg .n{color:var(--dim);white-space:nowrap}
+  a.expseg .sw,.expun .sw{flex:0 0 10px;height:10px;border-radius:3px}
+  a.expseg .t,.expun .t{flex:1 1 auto;min-width:0}
+  a.expseg .n,.expun .n{color:var(--dim);white-space:nowrap}
+  .expind{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 2px}
+  .expind button{font-size:12px;padding:7px 10px}
+  .expind select{font-size:12px;padding:4px 6px}
+  .exppath{font-size:11.5px;color:var(--dim);margin:-2px 0 4px}
   a.expcp{color:var(--accent);text-decoration:none}
   a.expcp:hover{text-decoration:underline}
   .vfy-note{font-size:12px;color:var(--dim);line-height:1.55;margin-top:9px}
@@ -1268,11 +1272,31 @@ function ringSvg(x){
       const sw=span*w/tot, pct=expPct(w,tot);
       out+=`<path class="ringseg" data-dir="${dir}" data-cat="${esc(g.category)}" d="${ringArc(cx,cy,R,r,a,a+Math.max(sw,0.01))}"
         fill="${EXP_COLOR[g.category]||EXP_COLOR.unknown}"><title>${esc(EXP_SIDE[dir])} · ${esc(g.text)} · ${esc(pct)}</title></path>`;
+      if(g.category==='unknown'&&x.indirect) out+=ringInner(x.indirect[dir],dir,cx,cy,a,a+sw);
       a+=sw;
     }
   }
   return `<svg class="ring" viewBox="0 0 220 220" role="img" aria-label="Counterparties: received on the left, sent on the right">${out}
     <text x="${cx-12}" y="${cy+4}" text-anchor="end">← in</text><text x="${cx+12}" y="${cy+4}">out →</text></svg>`;
+}
+// Pure: the inner ring (add-indirect-exposure decision 7) — under the Unlabelled segment
+// from angle a0 to a1, split by where that value was traced to and the unresolved rest.
+const EXP_UNRESOLVED='#2f3744';
+const expIndParts=side=>side?(side.groups||[]).map(g=>({cat:g.category,text:g.text,value:g.value}))
+  .concat((side.unresolved||[]).length?[{cat:'unresolved',text:'Unresolved',
+    value:side.unresolved.reduce((a,u)=>a+(Number(u.value)||0),0)}]:[]):[];
+function ringInner(side,dir,cx,cy,a0,a1){
+  const parts=expIndParts(side), tot=parts.reduce((a,p)=>a+Math.max(0,Number(p.value)||0),0);
+  if(!(tot>0)||!(a1>a0)) return '';
+  let a=a0, out='';
+  for(const p of parts){
+    const w=Math.max(0,Number(p.value)||0); if(!(w>0)) continue;
+    const sw=(a1-a0)*w/tot;
+    out+=`<path class="ringseg" data-ring="ind" data-dir="${dir}" data-cat="${esc(p.cat)}" d="${ringArc(cx,cy,58,38,a,a+Math.max(sw,0.01))}"
+      fill="${p.cat==='unresolved'?EXP_UNRESOLVED:(EXP_COLOR[p.cat]||EXP_COLOR.unknown)}"><title>${esc(EXP_SIDE[dir])} · indirect · ${esc(p.text)} · ${esc(expPct(w,tot))}</title></path>`;
+    a+=sw;
+  }
+  return out;
 }
 // Pure: the amount of a group or counterparty, "1.5 XRP ≈ $1.2K".
 const expAmt=(v,sym)=>`${esc(flowAmt(v.value))} ${esc(sym||'')}${v.usd!=null?' ≈ '+esc(fmtUsd(v.usd)):''}`;
@@ -1286,7 +1310,7 @@ function exposureHtml(x,sym,open){
     h+=`<div class="exphead">${esc(EXP_SIDE[dir])}</div>`;
     if(!gs.length){ h+='<div class="muted">nothing</div>'; continue; }
     h+=gs.map(g=>{
-      const on=open&&open.dir===dir&&open.cat===g.category;
+      const on=open&&!open.ind&&open.dir===dir&&open.cat===g.category;
       const pct=expPct(expWeight(x,g),tot);
       return `<a href="#" class="expseg${on?' on':''}" data-dir="${dir}" data-cat="${esc(g.category)}">
         <span class="sw" style="background:${EXP_COLOR[g.category]||EXP_COLOR.unknown}"></span>
@@ -1296,10 +1320,54 @@ function exposureHtml(x,sym,open){
   }
   const left=[[x.self,'self-transfers'],[x.fake,'fake / lookalike rows'],[x.coinjoin,'CoinJoin rows']]
     .filter(([n])=>n>0).map(([n,t])=>`${esc(n)} ${t}`).join(', ');
-  h+=`<div class="vfy-note">Direct counterparties only — who this address paid or was paid by, not where the money went next.
+  h+=x.indirect?expIndirectHtml(x.indirect,sym,open)
+    :`<div class="vfy-note">Direct counterparties only — who this address paid or was paid by, not where the money went next.
     Sized by ${x.priced?'USD at today\'s price':'amount (no price)'}${left?'; left out: '+left:''}.</div>`;
+  if(x.indirect&&left) h+=`<div class="vfy-note">Left out: ${left}.</div>`;
+  const unl=['in','out'].some(d=>(x[d]||[]).some(g=>g.category==='unknown'));
+  if(!x.indirect&&unl) h+=`<div class="expind"><button class="ghost" id="expMore" type="button">Look further (indirect)</button>
+    <label class="muted">hops <select id="expHops">${[1,2,3].map(n=>`<option${n===2?' selected':''}>${n}</option>`).join('')}</select></label>
+    <span class="muted">follows unlabelled counterparties to the next labelled one — reads one history each</span></div>`;
   if(x.cut) h+=`<div class="vfy-note" style="color:#ffc857">Covers the latest ${esc(x.rows)} transfers read; the history goes further back.</div>`;
   return h;
+}
+// Pure: the indirect section — per side, where the unlabelled value was traced to (clickable)
+// and why the rest is unresolved; the method named (add-indirect-exposure decision 7).
+const expShort=a=>`<a href="#" class="expcp mono" data-a="${esc(a)}" title="${esc(a)}">${esc(short(a))}</a>`;
+function expIndirectHtml(ind,sym,open){
+  let h=`<div class="exphead" style="margin-top:14px">Indirect — heuristic, ${esc(ind.method)}</div>`;
+  for(const dir of ['in','out']){
+    const side=ind[dir]||{};
+    h+=`<div class="exphead">${esc(EXP_SIDE[dir])} unlabelled · ${expAmt({value:side.base||0,usd:side.usd},sym)}</div>`;
+    if(!(side.base>0)){ h+='<div class="muted">no unlabelled counterparties</div>'; continue; }
+    h+=(side.groups||[]).map(g=>{
+      const on=open&&open.ind&&open.dir===dir&&open.cat===g.category;
+      return `<a href="#" class="expseg${on?' on':''}" data-ring="ind" data-dir="${dir}" data-cat="${esc(g.category)}">
+        <span class="sw" style="background:${EXP_COLOR[g.category]||EXP_COLOR.unknown}"></span>
+        <span class="t">${esc(g.text)} <span class="muted">${esc(expPct(g.value,side.base))} · ${esc(g.min_hops)} hop${g.min_hops>1?'s':''}</span></span>
+        <span class="n">${expAmt(g,sym)}</span></a>`+(on?expIndListHtml(g,sym):'');
+    }).join('');
+    h+=(side.unresolved||[]).map(u=>`<div class="expun"><span class="sw" style="background:${EXP_UNRESOLVED}"></span>
+      <span class="t muted">unresolved: ${esc(u.text)} ${esc(expPct(u.value,side.base))}</span><span class="n">${expAmt(u,sym)}</span></div>`).join('');
+  }
+  h+=`<div class="vfy-note">Unlabelled counterparties followed up to ${esc(ind.hops)} hop${ind.hops>1?'s':''}: sent money forward after each receipt,
+    received money back before each payment, shared pro rata at each hop — a model, not a fact. ${esc(ind.reads)} of at most ${esc(ind.reads_max)} histories read;
+    paths under ${esc(Math.round((ind.small||0)*100))}% stop; addresses with ${esc(ind.busy)}+ transfers are not crossed.</div>`;
+  for(const e of ind.errors||[]) h+=`<div class="vfy-note" style="color:#ffc857">read failed: ${esc(e)}</div>`;
+  return h;
+}
+// Pure: the counterparties an indirect group reached, each with the intermediaries on its path.
+function expIndListHtml(g,sym){
+  const rows=(g.top||[]).map(c=>{
+    const name=c.label?esc(c.label):`<span class="mono">${esc(short(c.address||''))}</span>`;
+    const who=(c.address&&!c.foreign)?`<a href="#" class="expcp" data-a="${esc(c.address)}" title="${esc(c.address)}">${name}</a>`
+      :c.address?`<span title="${esc(c.address)}">${name}</span>`:name;
+    const via=c.via==='cluster'?` <span class="muted" title="${esc(c.member||'')}">via cluster (heuristic)</span>`:'';
+    return kv(who+via,`${expAmt(c,sym)} · ${esc(c.hops)} hop${c.hops>1?'s':''}`)+
+      `<div class="exppath">${c.paths>1?'mostly ':''}via ${(c.path||[]).map(expShort).join(' → ')}${c.paths>1?` <span title="the path that carried the largest share is shown">(${esc(c.paths)} paths)</span>`:''}</div>`;
+  }).join('');
+  const more=(g.reached||0)-(g.top||[]).length;
+  return `<div style="margin:2px 0 8px 17px">${rows}${more>0?`<div class="muted">+${esc(more)} more</div>`:''}</div>`;
 }
 // Pure: the counterparties of one group; an address on this chain links to its Overview.
 function expListHtml(g,sym){
@@ -1313,16 +1381,24 @@ function expListHtml(g,sym){
   const more=(g.counterparties||0)-(g.top||[]).length;
   return `<div style="margin:2px 0 8px 17px">${rows}${more>0?`<div class="muted">+${esc(more)} more</div>`:''}</div>`;
 }
-async function loadExposure(addr,c,seq){
+async function loadExposure(addr,c,seq,hops){
   let x;
-  try{ x=await api(`/api/exposure?address=${q(addr)}&chain=${c}`); }catch(e){ x={error:e.message}; }
+  const url=`/api/exposure?address=${q(addr)}&chain=${c}`+(hops?`&indirect=1&hops=${hops}`:'');
+  try{ x=await api(url); }catch(e){ x={error:e.message}; }
   if(seq!==inspectSeq) return;
   const draw=open=>{
     const el=$('#exposureCard'); if(!el) return;
-    el.innerHTML=card('Counterparties (direct)',exposureHtml(x,x.symbol,open));
-    const pick=(dir,cat)=>draw(open&&open.dir===dir&&open.cat===cat?null:{dir,cat});
-    el.querySelectorAll('.ringseg,a.expseg').forEach(s=>s.addEventListener('click',e=>{ e.preventDefault(); pick(s.dataset.dir,s.dataset.cat); }));
+    el.innerHTML=card(x.indirect?'Counterparties (direct + indirect)':'Counterparties (direct)',exposureHtml(x,x.symbol,open));
+    const pick=(ind,dir,cat)=>draw(open&&!!open.ind===ind&&open.dir===dir&&open.cat===cat?null:{ind,dir,cat});
+    el.querySelectorAll('.ringseg,a.expseg').forEach(s=>s.addEventListener('click',e=>{ e.preventDefault();
+      if(s.dataset.cat==='unresolved') return; pick(s.dataset.ring==='ind',s.dataset.dir,s.dataset.cat); }));
     el.querySelectorAll('a.expcp').forEach(a=>a.onclick=e=>{ e.preventDefault(); inspect(a.dataset.a); });
+    const more=el.querySelector('#expMore');
+    if(more) more.onclick=()=>{
+      const n=Number(el.querySelector('#expHops').value)||2;
+      more.parentNode.innerHTML=`<span class="muted"><span class="spin"></span>Following unlabelled counterparties (up to ${n} hop${n>1?'s':''})…</span>`;
+      loadExposure(addr,c,seq,n);
+    };
   };
   draw(null);
 }
