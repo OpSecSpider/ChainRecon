@@ -58,3 +58,28 @@ Owner's go 2026-12-05 (picked this change first of the four proposed).
 
 Live probe with the key: api.blockscout.com `chain_id=100` answers txlist, txlistinternal, tokentx (also with `contractaddress`) and balance in Etherscan's shape for the xDAI bridge 0x7301…0AA6. Code: `config.CHAINS["gnosis"] = 100`, in `PAID_PLAN_CHAINS`, `BLOCKSCOUT_CHAIN_ID["gnosis"] = 100`, not in `BLOCKSCOUT_API`. `etherscan.has_blockscout` (keyless instance, or the key and a chain id); `uses_blockscout` uses it; no Etherscan key and no Blockscout key → `_no_source` stop before any request; free Etherscan key's paid-plan answer without the Blockscout key → the same stop. Tables: SYMBOL XDAI, gnosisscan.io links, dust 3, `_NATIVE` XDAI/xDAI, DefiLlama/CoinGecko `xdai`, eth-labels 100 → gnosis (untraced example now Fantom 250), label-page regex, wallet-attribution `gnosis`/`xdai`, OpenSanctions XDAI, web UI option and links, `chainrecon chains` note, report `data_source` names Blockscout when it is used. Selftest: old Gnosis-as-untraced checks moved to Fantom; new section 328 (12 checks). Docs: README key table/chain table/limits/roadmap, architecture, security, ЛОКАЛЬНІ-ЗМІНИ. Selftest 2842/0; validate --strict.
 
+## 2.1 / 2.3 / 2.2 live (2026-12-05, owner's keys via zsh -ic; requests counted per host, keys checked in every URL and in the output)
+
+Optimism, Blockscout key only (no Etherscan key):
+- `profile 0x4200…0010`: 10 requests to api.blockscout.com + 1 CoinGecko, 22.7 s; 6,766 transfers, Okcoin and Binance reserve counterparties labelled.
+- `trace 0x4200…0010 --depth 2 --branching 3`: first run stopped on a read timeout (30 s) of `txlistinternal` for 0x3a6a…6b87; the same query answered in 6.5 s a minute later (status 2). Fixed: Blockscout read timeouts asked again twice (commit 5a20d5f). Re-run: 16 requests (rest cached), 102 s, tree with "history incomplete" notes (status 2) on four nodes, flow patterns.
+- `funder 0x2ce9…8299`: 2 requests, 7.5 s; funded by an OKX deposit address.
+- Both keys: `profile 0x4200…0016`: 1 Etherscan request (paid-plan answer), the switch line once ("reading it from api.blockscout.com (Blockscout), with BLOCKSCOUT_API_KEY"), 6 Blockscout requests.
+- No keys: `profile 0x4200…0015`: explorer.optimism.io did not answer 429 this time but timed out three times (9 requests, 94 s). The keyless timeout error now names the free key (selftest 328).
+- `get_tx` found live: api.blockscout.com has no `proxy` module ("Unknown module", HTTP 400), so a transaction by hash on Optimism/Gnosis-from-Blockscout uses `transaction gettxinfo` (5a20d5f).
+
+Gnosis, Blockscout key only:
+- `profile 0x7301…0AA6` (xDAI bridge): 8 requests to api.blockscout.com + 1 CoinGecko, 7.4 s; 5,027 transfers, XDAI balance and amounts.
+- `tokens`: 1 Blockscout + 1 DefiLlama request; DAI, USDC, USDT priced ($50.0K), 36 spam/counterfeit hidden, 15 without a DefiLlama price.
+- `trace --depth 2 --branching 3`: 10 requests, 8.6 s; history-cut notes, fan-in pattern.
+- `get_tx` by hash: 2 requests (txlist + gettxinfo), sender/receiver/input/value read.
+- Seen, not this change: the zero address carries the label `maker_FAUCET` (an imported dataset), so burns show as a 🔷 service.
+
+2.2 paging (`--fresh tokens 0x4200…0006 --chain optimism --limit 2500`): 5 pages of 1,000 `tokentx` rows, each narrowing `endblock` below the previous page; 4,636 rows of which 4,603 dust or fake tokens, so the counted limit was not reached and the read stopped at `--history-pages` 5 with the "history cut … raise --history-pages" note — Etherscan's paging rules unchanged on Blockscout.
+
+No request anywhere carried a key for another service; no key in any output.
+
+## 3.2 Full checks (2026-12-05)
+
+Selftest offline without keys 2846/0; `openspec validate add-blockscout-fallback --strict` valid; `openspec validate --specs --strict` 35/35. All tasks done. Next: archive and sync specs, merge into `main` on the owner's word.
+

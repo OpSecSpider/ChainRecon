@@ -21705,6 +21705,13 @@ try:
     got, _ = run325(lambda: es328.get_internal_txs("0x" + "aa" * 20, "gnosis"))
     check("a timeout that persists is an error after three tries, the key redacted",
           isinstance(got, es328.EtherscanError) and len(calls328) == 3 and "proapi_SECRET328" not in str(got), str(got))
+    config328.BLOCKSCOUT_API_KEY = ""
+    calls328.clear()
+    got, _ = run325(lambda: es328.get_internal_txs("0x" + "ab" * 20, "optimism"))
+    check("keyless explorer.optimism.io timing out names the free key as the way out",
+          isinstance(got, es328.EtherscanError) and len(calls328) == 3 and "explorer.optimism.io" in str(got)
+          and "BLOCKSCOUT_API_KEY" in str(got), str(got))
+    config328.BLOCKSCOUT_API_KEY = "proapi_SECRET328"
     es328.requests.get = get328
     # one transaction by hash: Blockscout has no proxy module, so gettxinfo
     config328.ETHERSCAN_API_KEY = ""

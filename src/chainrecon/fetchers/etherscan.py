@@ -271,7 +271,10 @@ def _blockscout(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
         # (api.blockscout.com, seen live 2026-12-05): ask again before giving up
         if _tries < TIMEOUT_RETRIES:
             return _blockscout(chain, params, cache_age, cache, _tries + 1)
-        raise EtherscanError(config.redact(f"{where} request failed: {e}")) from None
+        hint = "" if keyed else (" The public instance is slow and limited without a key; a free "
+                                 "BLOCKSCOUT_API_KEY (https://dev.blockscout.com) reads from "
+                                 "api.blockscout.com instead.")
+        raise EtherscanError(config.redact(f"{where} request failed: {e}.{hint}")) from None
     except (requests.RequestException, ValueError) as e:
         raise EtherscanError(config.redact(f"{where} request failed: {e}")) from None
     if str(data.get("status")) == "2":

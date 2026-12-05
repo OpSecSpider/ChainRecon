@@ -12,14 +12,14 @@
 
 ## 2. Live check
 
-- [ ] 2.1 Live with the owner's `BLOCKSCOUT_API_KEY` (via zsh -ic): `trace`, `profile` and `funder` on a public Optimism address (the L2 standard bridge); one run with the free Etherscan key too, to see the switch line once; one keyless run to see the limit message. Verify: results and request counts in HANDOFF.md; only api.blockscout.com with the Blockscout key, the key never in output.
-- [ ] 2.3 Gnosis live with the key: `profile` and `trace` on a public Gnosis address (the xDAI bridge on Gnosis), token rows priced, one transaction read by hash. Verify: HANDOFF.md, only api.blockscout.com contacted.
-- [ ] 2.2 Paging agrees with Etherscan's rules on a busy Optimism address: `--limit 2500` reads three pages, cut/complete as expected. Verify: HANDOFF.md.
+- [x] 2.1 Live with the owner's `BLOCKSCOUT_API_KEY` (via zsh -ic): `trace`, `profile` and `funder` on a public Optimism address (the L2 standard bridge); one run with the free Etherscan key too, to see the switch line once; one keyless run to see the limit message. Verify: results and request counts in HANDOFF.md; only api.blockscout.com with the Blockscout key, the key never in output.
+- [x] 2.3 Gnosis live with the key: `profile` and `trace` on a public Gnosis address (the xDAI bridge on Gnosis), token rows priced, one transaction read by hash. Verify: HANDOFF.md, only api.blockscout.com contacted.
+- [x] 2.2 Paging agrees with Etherscan's rules on a busy Optimism address: `--limit 2500` reads three pages, cut/complete as expected. Verify: HANDOFF.md.
 
 ## 3. Checks and docs
 
 - [x] 3.1 `chainrecon chains` output; docs: `openspec/docs/architecture.md` ("Chains and their sources", host list), `openspec/docs/security.md` if it lists hosts, `README.md` (chain table, Optimism without a paid plan), `ЛОКАЛЬНІ-ЗМІНИ.md` in Ukrainian. Verify: no doc says Optimism needs a paid plan without mentioning Blockscout.
-- [ ] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-blockscout-fallback --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
+- [x] 3.2 Full checks: `PYTHONPATH=src .venv/bin/python3 selftest.py` (offline, no API keys, 0 failed), `openspec validate add-blockscout-fallback --strict`, `openspec validate --specs --strict`; HANDOFF.md. Verify: all pass.
 
 ## Workflow follow-up
 
