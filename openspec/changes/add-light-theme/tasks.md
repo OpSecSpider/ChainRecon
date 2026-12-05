@@ -9,7 +9,7 @@
 ## 2. Checks and docs
 
 - [x] 2.1 Docs: README wording or screenshots that call the UI dark, `ЛОКАЛЬНІ-ЗМІНИ.md`.
-- [ ] 2.2 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-light-theme --strict`, `openspec validate --specs --strict`; HANDOFF.md with light and dark screenshots described.
+- [x] 2.2 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-light-theme --strict`, `openspec validate --specs --strict`; HANDOFF.md with light and dark screenshots described.
 
 ## Workflow follow-up
 
