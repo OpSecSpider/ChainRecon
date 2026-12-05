@@ -3,7 +3,7 @@
 ## 1. Server
 
 - [x] 1.1 `exposure.indirect`: walk, time windows, pro-rata shares, bounds and unresolved reasons (decisions 2–6). Verify: selftest on fixed histories — a 2-hop path to an exchange gets its share; values plus unresolved equal the unlabelled base; busy, loop, small, hops, reads and offline reasons each appear; a labelled counterparty ends the path.
-- [ ] 1.2 `indirect`/`hops` on `/api/exposure` (decisions 1, 5). Verify: selftest — `hops=4` and `hops=x` give 400 before any request; without `indirect` the answer is unchanged; offline uses the store only.
+- [x] 1.2 `indirect`/`hops` on `/api/exposure` (decisions 1, 5). Verify: selftest — `hops=4` and `hops=x` give 400 before any request; without `indirect` the answer is unchanged; offline uses the store only.
 - [ ] 1.3 `chainrecon exposure` command (decision 8). Verify: selftest on its table and `--json`; offline run on rhnu1 (xrp) gives the direct numbers of the archived change (in bridge 103.41 / unknown 100.00).
 
 ## 2. Page

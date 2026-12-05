@@ -21192,6 +21192,47 @@ try:
 finally:
     lb321.lookup, lb321.risk_categories, lb321.entity_of, ch321.OFFLINE = real321
 
+
+section("322. /api/exposure?indirect=1: hops checked before any read, direct answer unchanged without it, offline from the store (add-indirect-exposure 1.2)")
+import tempfile as tempfile322
+from pathlib import Path as P322
+from chainrecon import store as store322, chains as ch322, exposure as ex322, prices as pr322, webapp as wa322
+from chainrecon.labels import labels as lb322
+ME322, X322, Y322, EXC322 = ("0x" + c * 20 for c in ("a1", "b1", "b2", "e1"))
+real322 = (lb322.lookup, lb322.risk_categories, lb322.entity_of, store322.DB_PATH, ch322.USE_STORE, ch322.OFFLINE,
+           pr322.native_price, ch322.transfers)
+ev322 = lambda frm, to, v, t: {"from": frm, "to": to, "value": v, "hash": "0x%064x" % (t * 13 + int(v * 100)),
+                               "timestamp": 1795000000 + t, "symbol": "ETH"}
+try:
+    lb322.lookup = lambda a: {"name": "Some Exchange", "type": "exchange", "risk_categories": []} if a == EXC322 else None
+    lb322.risk_categories = lambda a, hit=None: []
+    lb322.entity_of = lambda a: None
+    pr322.native_price = lambda c: 2000.0
+    store322.DB_PATH = P322(tempfile322.mkdtemp()) / "transfers.sqlite"
+    ch322.USE_STORE, ch322.OFFLINE = True, True
+    store322.save("eth", ME322, [ev322(ME322, X322, 4.0, 10), ev322(ME322, Y322, 1.0, 10), ev322(EXC322, ME322, 9.0, 5)])
+    store322.save("eth", X322, [ev322(ME322, X322, 4.0, 10), ev322(X322, EXC322, 4.0, 20)])
+    c322 = wa322.create_app().test_client()
+    plain322 = c322.get(f"/api/exposure?address={ME322}&chain=eth").get_json()
+    j322 = c322.get(f"/api/exposure?address={ME322}&chain=eth&indirect=1").get_json()
+    ind322 = j322.get("indirect") or {}
+    check("without indirect the answer has no indirect part; with it the direct part is the same",
+          "indirect" not in plain322 and {k: v for k, v in j322.items() if k != "indirect"} == plain322, repr(j322)[:400])
+    check("offline: the stored intermediary is followed to the exchange, the other is unresolved (offline); 2 hops by default",
+          ind322.get("hops") == 2 and [(g["category"], g["value"], g["usd"]) for g in ind322["out"]["groups"]] == [("exchange", 4.0, 8000.0)]
+          and [(u["reason"], u["value"]) for u in ind322["out"]["unresolved"]] == [("offline", 1.0)]
+          and ind322["out"]["groups"][0]["top"][0]["path"] == [X322], repr(ind322)[:600])
+    calls322 = []
+    ch322.transfers = lambda *a, **k: calls322.append(a) or []
+    bad322 = [c322.get(f"/api/exposure?address={ME322}&chain=eth&indirect=1&hops={h}") for h in ("4", "0", "x")]
+    check("hops=4, 0 or x: 400 before any read",
+          [r.status_code for r in bad322] == [400, 400, 400] and calls322 == [] and "hops" in bad322[0].get_json()["error"])
+    one322 = c322.get(f"/api/exposure?address={ME322}&chain=eth&indirect=1&hops=1")
+    check("hops=1 is accepted", one322.status_code == 200 and one322.get_json()["indirect"]["hops"] == 1)
+finally:
+    (lb322.lookup, lb322.risk_categories, lb322.entity_of, store322.DB_PATH, ch322.USE_STORE, ch322.OFFLINE,
+     pr322.native_price, ch322.transfers) = real322
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
