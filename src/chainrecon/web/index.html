@@ -1145,6 +1145,7 @@ async function inspect(addr){
       kv('balance',`${esc(p.balance)} ${esc(p.symbol||'')} ≈ ${fmtUsd(p.balance_usd)}`)+
       (p.price_note?kv('USD',esc(p.price_note)):'')+
       kv('transfers',p.txs)+
+      flowsHtml(p.flows,p.symbol)+
       kv('first seen',fmtTs(p.first_seen))+
       kv('last seen',fmtTs(p.last_seen)));
     if(p.deposits && p.deposits.length){
@@ -1192,6 +1193,34 @@ async function inspect(addr){
 }
 
 // ---------- Tornado Cash candidates (add-tornado-linking decision 8) ----------
+// Profile rows for incoming and outgoing transfers (add-panel-overview-flows decisions 2, 3).
+// Pure: f the `flows` of /api/profile (absent on an older server: nothing shown), sym the native symbol.
+const flowAmt=v=>Number(v||0).toLocaleString('en-US',{maximumFractionDigits:6});
+function flowsHtml(f,sym){
+  if(!f||!f.in||!f.out) return '';
+  const side=(s,dust)=>`<b>${esc(s.count)}</b> · ${esc(flowAmt(s.value))} ${esc(sym||'')}${s.usd!=null?' ≈ '+esc(fmtUsd(s.usd)):''}`+
+    (dust?` <span class="muted">(${esc(dust)} dust)</span>`:'');
+  const left=[[f.self,'self-transfer'],[f.fake,'fake / lookalike'],[f.coinjoin,'CoinJoin']]
+    .filter(([n])=>n>0).map(([n,t])=>`${esc(n)} ${t}`).join(' · ');
+  let h=kv('incoming',side(f.in,f.dust_in))+kv('outgoing',side(f.out,f.dust_out));
+  if(left) h+=kv('left out',`<span class="muted">${left}</span>`);
+  if(!f.tokens_read){
+    h+=kv('tokens','<span class="muted">not read yet — trace a token (the asset menu) to read them</span>');
+  }else if(!(f.tokens||[]).length){
+    h+=kv('tokens','<span class="muted">none stored'+(f.token_fake?` (${esc(f.token_fake)} fake left out)`:'')+'</span>');
+  }else{
+    const u=v=>v!=null?' ≈ '+esc(fmtUsd(v)):'';
+    h+=f.tokens.map(t=>kv(esc(t.symbol||'token'),
+      `<span title="${esc(t.contract)}">in ${esc(flowAmt(t.in))}${u(t.in_usd)} · out ${esc(flowAmt(t.out))}${u(t.out_usd)}</span>`)).join('');
+    const more=(f.tokens_total||0)-f.tokens.length;
+    if(more>0||f.token_fake) h+=kv('','<span class="muted">'+[more>0?`+${esc(more)} more tokens`:'',
+      f.token_fake?`${esc(f.token_fake)} fake token rows left out`:''].filter(Boolean).join(' · ')+'</span>');
+  }
+  if(f.cut) h+=`<div class="vfy-note" style="color:#ffc857">Counts cover the latest ${esc(f.rows)} transfers read;
+    the history goes further back.</div>`;
+  return h;
+}
+
 // The Overview card. Pure: r the /api/tornado-links answer, canAdd whether a step graph
 // on Ethereum is open. Nothing when the address has no pool deposit or withdrawal.
 function tornadoHtml(r,canAdd){

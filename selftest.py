@@ -20860,7 +20860,7 @@ rows316 = [ev316(OTHER316, ME316, 1.5, "01", 1795700000), ev316(OTHER316, ME316,
 f316 = ex316.flows(ME316, "eth", rows316, None, 2000.0)
 check("in: 2 transfers 1.501 ETH (dust kept and counted), out: 2 transfers 1.0 ETH, USD at the given price",
       f316["in"] == {"count": 2, "value": 1.501, "usd": 3002.0} and f316["out"] == {"count": 2, "value": 1.0, "usd": 2000.0}
-      and f316["dust"] == 1, repr(f316))
+      and f316["dust"] == 1 and f316["dust_in"] == 1 and f316["dust_out"] == 0, repr(f316))
 check("a self-transfer is left out and counted apart; no tokens read", f316["self"] == 1 and f316["tokens_read"] is False
       and f316["tokens"] == [] and f316["cut"] is False, repr(f316))
 check("a read of `limit` rows is flagged as cut", ex316.flows(ME316, "eth", rows316, None, None, limit=5)["cut"] is True)
@@ -20999,6 +20999,39 @@ check("the graph is resized and redrawn, its zoom kept (no fit)",
       "network.setSize('100%','100%'); network.redraw();" in set318 and "fit(" not in set318)
 check("the width is applied on load and re-clamped when the window changes",
       "\nbindSideGrip();" in html318 and "addEventListener('resize'" in grip318)
+
+section("319. Profile rows: incoming and outgoing, dust named, left-out rows, tokens escaped, not read yet, cut (add-panel-overview-flows 2.2)")
+html319 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html319
+defs319 = "\n".join(js_decl100(n) for n in ("fmtUsd", "esc", "kv", "flowAmt", "flowsHtml"))
+side319 = {"count": 480, "value": 203.414106, "usd": 165.85}
+fl319 = [{"in": side319, "out": {"count": 421, "value": 159.580494, "usd": None}, "dust_in": 477, "dust_out": 0,
+          "self": 1, "fake": 0, "coinjoin": 0, "tokens_read": False, "tokens": [], "cut": False, "rows": 901},
+         {"in": side319, "out": side319, "dust_in": 0, "self": 0, "fake": 2, "coinjoin": 0, "tokens_read": True,
+          "tokens": [{"contract": "0xc", "symbol": "<img src=x onerror=alert(1)>", "in": 5, "out": 0, "in_usd": None,
+                      "out_usd": None}], "tokens_total": 12, "token_fake": 3, "cut": True, "rows": 1000},
+         {"in": side319, "out": side319, "tokens_read": True, "tokens": [], "token_fake": 0}, None]
+node319 = shutil100.which("node")
+if node319 and "function flowsHtml(" in defs319:
+    out319 = sp100.run([node319, "-"], input=defs319 + "\nconst F=" + json100.dumps(fl319)
+                       + ";\nprocess.stdout.write(JSON.stringify(F.map(f=>flowsHtml(f,'XRP'))));",
+                       capture_output=True, text=True, timeout=30)
+    h319 = json100.loads(out319.stdout) if out319.returncode == 0 else ["", "", "", "x"]
+    check("incoming and outgoing: count, total, USD when priced, dust named",
+          "<b>480</b> · 203.414106 XRP ≈ $165.85" in h319[0] and "(477 dust)" in h319[0]
+          and "<b>421</b> · 159.580494 XRP</span>" in h319[0], out319.stderr[:300] or h319[0])
+    check("left-out rows named; tokens not read yet said so",
+          "1 self-transfer" in h319[0] and "not read yet" in h319[0], h319[0])
+    check("a token symbol with markup shows as text; more tokens and fakes counted; a cut read named",
+          "&lt;img src=x onerror=alert(1)&gt;" in h319[1] and "<img" not in h319[1] and "+11 more tokens" in h319[1]
+          and "3 fake token rows left out" in h319[1] and "2 fake / lookalike" in h319[1]
+          and "latest 1000 transfers read" in h319[1], h319[1])
+    check("tokens read but none stored; an older server without flows shows nothing",
+          "none stored" in h319[2] and h319[3] == "", repr(h319[2:]))
+else:
+    check("flowsHtml escapes (node not found: source check only)", "esc(t.symbol" in defs319)
+check("the Profile card shows the flows under the transfer count",
+      "kv('transfers',p.txs)+\n      flowsHtml(p.flows,p.symbol)+" in html319)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

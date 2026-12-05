@@ -73,7 +73,7 @@ FAKE = ("fake_token", "lookalike")
 def _split(rows: List[Dict], me: str, chain: str):
     """(kept rows, counts by reason): CoinJoin rounds, self-transfers and fakes left out;
     dust kept and counted."""
-    kept, out = [], {"coinjoin": 0, "self": 0, "fake": 0, "dust": 0}
+    kept, out = [], {"coinjoin": 0, "self": 0, "fake": 0, "dust": 0, "dust_in": 0, "dust_out": 0}
     for r in rows:
         if r.get("kind") == "coinjoin":
             out["coinjoin"] += 1
@@ -82,7 +82,9 @@ def _split(rows: List[Dict], me: str, chain: str):
         elif r.get("noise") in FAKE:
             out["fake"] += 1
         else:
-            out["dust"] += r.get("noise") == "dust"
+            if r.get("noise") == "dust":
+                out["dust"] += 1
+                out["dust_" + (r.get("direction") or "in")] += 1
             kept.append(r)
     return kept, out
 
