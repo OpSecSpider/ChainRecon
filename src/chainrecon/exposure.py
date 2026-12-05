@@ -356,6 +356,7 @@ def indirect(address: str, chain: str, rows: Iterable[Dict], hops: int = DEFAULT
                 histories[nx] = (list(xr), xcut)
             except Offline:
                 histories[nx] = "offline"
+                reads -= 1          # nothing was read: the budget is not spent
             except Exception as e:          # noqa: BLE001 — one failed read must not lose the rest
                 histories[nx] = "error"
                 errors.append(f"{x}: {e}"[:300])
@@ -428,3 +429,16 @@ def indirect(address: str, chain: str, rows: Iterable[Dict], hops: int = DEFAULT
                   "groups": sorted(gs, key=lambda g: (-g["value"], CATEGORIES.index(g["category"]))),
                   "unresolved": un}
     return out
+
+
+def answer(address: str, chain: str, rows: Iterable[Dict], price: Optional[float] = None,
+           cut: Optional[dict] = None, hops: Optional[int] = None) -> Dict:
+    """What `/api/exposure` and `chainrecon exposure --json` give: direct exposure, and
+    indirect exposure within `hops` when it is not None."""
+    rows = list(rows)
+    res = group(address, chain, rows, price, cut=cut)
+    if hops is not None:
+        res["indirect"] = indirect(address, chain, rows, hops, price)
+    res.update({"address": address, "chain": chain, "symbol": chains.symbol(chain),
+                "categories": [{"category": c, "text": CATEGORY_TEXT[c]} for c in CATEGORIES]})
+    return res

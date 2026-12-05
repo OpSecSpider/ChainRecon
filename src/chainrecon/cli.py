@@ -237,6 +237,42 @@ def profile(
     _profile_tornado(address, chain, rows)
 
 
+@app.command()
+def exposure(
+    address: str = typer.Argument(..., help="Address to group by counterparty"),
+    chain: str = CHAIN_OPT,
+    indirect: bool = typer.Option(False, "--indirect",
+                                  help="Also follow unlabelled counterparties to the next labelled one "
+                                       "(one history read per intermediary, bounded)"),
+    hops: int = typer.Option(2, "--hops", help="Intermediaries to follow with --indirect (1–3)"),
+    as_json: bool = typer.Option(False, "--json", help="Print the answer as JSON (as /api/exposure)"),
+):
+    """Who an address deals with: native transfers grouped by counterparty category
+    (direct exposure) and, with --indirect, where unlabelled counterparties lead."""
+    from chainrecon import exposure as exposure_mod, webapp as webapp_mod
+    address = webapp_mod.canon(address, chain)
+    bad = webapp_mod.validate(address, chain)
+    if bad:
+        console.print(f"[red]Error:[/red] {bad}")
+        raise typer.Exit(1)
+    if indirect and not 1 <= hops <= exposure_mod.MAX_HOPS:
+        console.print(f"[red]Error:[/red] --hops must be 1–{exposure_mod.MAX_HOPS}")
+        raise typer.Exit(1)
+    try:
+        rows = chains_mod.transfers(address, chain, limit=1000)
+        cut = trace_mod.history_cut(address, chain)
+        res = exposure_mod.answer(address, chain, rows, prices.native_price(chain), cut,
+                                  hops if indirect else None)
+    except (chains_mod.ChainError, etherscan.EtherscanError, ValueError) as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return
+    for line in render.exposure_lines(res):
+        console.print(line)
+
+
 def _print_patterns(res: dict, short=None) -> None:
     """Flow patterns as leads (spec flow-patterns); chain text escaped."""
     if not res["patterns"] and not patterns_mod.notes(res):

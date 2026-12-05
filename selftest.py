@@ -21168,12 +21168,12 @@ try:
     _, u321 = brief321(r321, "out")
     check("busy (1000 rows or a cut read), offline, read error, loop and too-small each named; totals add up",
           u321 == {"busy": 4.5, "offline": 2.5, "error": 2.0, "loop": 2.0, "small": 0.05}
-          and r321["errors"] == [Z321 + ": HTTP 500"] and r321["reads"] == 5
+          and r321["errors"] == [Z321 + ": HTTP 500"] and r321["reads"] == 4
           and abs(sum(u321.values()) - r321["out"]["base"]) < 1e-9, repr(u321) + repr(r321["errors"]))
     r321 = ex321.indirect(ME321, "eth", rows321e, 2, None, reader321(hist321e, []), max_reads=2)
     _, u321 = brief321(r321, "out")
-    check("the read budget is spent on the largest shares first; the rest is unresolved (read budget)",
-          u321.get("busy") == 3.0 and u321.get("offline") == 2.5 and u321.get("reads") == 2.0 + 2.0 + 1.5
+    check("the read budget is spent on the largest shares first (an offline miss spends none); the rest is unresolved (read budget)",
+          u321 == {"busy": 3.0, "offline": 2.5, "error": 2.0, "reads": 2.0 + 1.5, "small": 0.05}
           and r321["reads"] == 2, repr(u321))
     try:
         ex321.indirect(ME321, "eth", rows321, 4)
@@ -21232,6 +21232,72 @@ try:
 finally:
     (lb322.lookup, lb322.risk_categories, lb322.entity_of, store322.DB_PATH, ch322.USE_STORE, ch322.OFFLINE,
      pr322.native_price, ch322.transfers) = real322
+
+
+section("323. chainrecon exposure: direct table, --indirect with unresolved reasons, --json as the route, bad input (add-indirect-exposure 1.3)")
+import tempfile as tempfile323
+from pathlib import Path as P323
+from typer.testing import CliRunner as Runner323
+from chainrecon import store as store323, chains as ch323, prices as pr323, cli as cli323
+from chainrecon.labels import labels as lb323
+ME323, X323, Y323, EXC323 = ("0x" + c * 20 for c in ("a1", "b1", "b2", "e1"))
+real323 = (lb323.lookup, lb323.risk_categories, lb323.entity_of, store323.DB_PATH, ch323.USE_STORE, ch323.OFFLINE,
+           pr323.native_price)
+ev323 = lambda frm, to, v, t: {"from": frm, "to": to, "value": v, "hash": "0x%064x" % (t * 17 + int(v * 100)),
+                               "timestamp": 1795000000 + t, "symbol": "ETH"}
+try:
+    lb323.lookup = lambda a: ({"name": "Exchange <b>[red]x[/red]</b>", "type": "exchange", "risk_categories": []}
+                              if a == EXC323 else None)
+    lb323.risk_categories = lambda a, hit=None: []
+    lb323.entity_of = lambda a: None
+    pr323.native_price = lambda c: None
+    store323.DB_PATH = P323(tempfile323.mkdtemp()) / "transfers.sqlite"
+    ch323.USE_STORE = True
+    store323.save("eth", ME323, [ev323(ME323, X323, 4.0, 10), ev323(ME323, Y323, 1.0, 10), ev323(EXC323, ME323, 9.0, 5)])
+    store323.save("eth", X323, [ev323(ME323, X323, 4.0, 10), ev323(X323, EXC323, 4.0, 20)])
+    import io as io323
+    from rich.console import Console as Console323
+    con323 = cli323.console
+
+    class Out323:
+        def __init__(self, r, text):
+            self.exit_code, self.output = r.exit_code, text + r.output
+
+    def run323_(args):
+        cli323.console = Console323(record=True, width=200, file=io323.StringIO())
+        try:
+            r = Runner323().invoke(cli323.app, args)
+            return Out323(r, cli323.console.export_text())
+        finally:
+            cli323.console = con323
+
+    class run323:
+        invoke = staticmethod(lambda app, args, **k: run323_(args))
+    a323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth"], terminal_width=200)
+    check("direct: received and sent tables with category, amount and share; a label's markup shows as text",
+          a323.exit_code == 0 and "Received from" in a323.output and "Sent to" in a323.output
+          and "9 ETH" in a323.output and "Exchange <b>[red]x[/red]</b>" in a323.output and "100%" in a323.output
+          and "Indirect" not in a323.output, a323.output[-1500:])
+    b323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth", "--indirect", "--hops", "1"],
+                         terminal_width=200)
+    check("--indirect: method line, the exchange reached through the stored intermediary, offline rest unresolved",
+          b323.exit_code == 0 and "heuristic, pro-rata" in b323.output and "1 hop(s); 1 of at most" in b323.output
+          and "unresolved: not stored (offline)" in b323.output and "0xb1b1b1b1…b1b1b1" in b323.output,
+          b323.output[-1800:])
+    c323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth", "--indirect", "--json"])
+    j323 = json100.loads(c323.output) if c323.exit_code == 0 else {}
+    check("--json prints the route's answer: direct groups, categories, indirect with 2 hops",
+          [g["category"] for g in j323.get("in", [])] == ["exchange"] and j323["indirect"]["hops"] == 2
+          and j323["symbol"] == "ETH" and len(j323["categories"]) == 9
+          and j323["indirect"]["out"]["groups"][0]["value"] == 4.0, c323.output[:500])
+    d323 = run323.invoke(cli323.app, ["--offline", "exposure", ME323, "--chain", "eth", "--indirect", "--hops", "4"])
+    e323 = run323.invoke(cli323.app, ["--offline", "exposure", "0x123", "--chain", "eth"])
+    check("--hops 4 and a bad address are refused before any read",
+          d323.exit_code == 1 and "--hops must be 1–3" in d323.output and e323.exit_code == 1
+          and "is not an eth address" in e323.output, d323.output + e323.output)
+finally:
+    (lb323.lookup, lb323.risk_categories, lb323.entity_of, store323.DB_PATH, ch323.USE_STORE, ch323.OFFLINE,
+     pr323.native_price) = real323
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

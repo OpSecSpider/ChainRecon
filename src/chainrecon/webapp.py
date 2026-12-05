@@ -363,13 +363,7 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             cut = trace_mod.history_cut(addr, chain)
         except _KNOWN_ERRORS as e:
             return jsonify({"error": str(e)}), 400
-        price = prices.native_price(chain)
-        res = exposure.group(addr, chain, rows, price, cut=cut)
-        if want:
-            res["indirect"] = exposure.indirect(addr, chain, rows, hops, price)
-        res.update({"address": addr, "chain": chain, "symbol": chains.symbol(chain),
-                    "categories": [{"category": c, "text": exposure.CATEGORY_TEXT[c]} for c in exposure.CATEGORIES]})
-        return jsonify(res)
+        return jsonify(exposure.answer(addr, chain, rows, prices.native_price(chain), cut, hops))
 
     @app.route("/api/trace")
     def api_trace():
