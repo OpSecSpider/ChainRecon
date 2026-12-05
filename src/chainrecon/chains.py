@@ -36,7 +36,7 @@ SYMBOL = {"eth": "ETH", "bsc": "BNB", "polygon": "MATIC", "arbitrum": "ETH",
           "linea": "ETH", "mantle": "MNT", "sonic": "S", "unichain": "ETH", "celo": "CELO",
           "abstract": "ETH", "berachain": "BERA", "worldchain": "ETH", "sei": "SEI", "hyperevm": "HYPE",
           "monad": "MON", "plasma": "XPL", "stable": "USDT0",
-          "avalanche": "AVAX", "xrplevm": "XRP"}
+          "avalanche": "AVAX", "xrplevm": "XRP", "gnosis": "XDAI"}
 
 EXPLORER = {
     "eth": "https://etherscan.io/address/{}", "bsc": "https://bscscan.com/address/{}",
@@ -60,6 +60,7 @@ EXPLORER = {
     "stable": "https://stablescan.xyz/address/{}",
     "avalanche": "https://snowtrace.io/address/{}",
     "xrplevm": "https://explorer.xrplevm.org/address/{}",
+    "gnosis": "https://gnosisscan.io/address/{}",
 }
 
 TX_EXPLORER = {
@@ -84,6 +85,7 @@ TX_EXPLORER = {
     "stable": "https://stablescan.xyz/tx/{}",
     "avalanche": "https://snowtrace.io/tx/{}",
     "xrplevm": "https://explorer.xrplevm.org/tx/{}",
+    "gnosis": "https://gnosisscan.io/tx/{}",
 }
 
 _UPSTREAM_ERRORS = (etherscan.EtherscanError, bitcoin.BitcoinError,

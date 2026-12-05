@@ -42,7 +42,9 @@ _LLAMA_CHAIN = {"eth": "ethereum", "bsc": "bsc", "polygon": "polygon", "arbitrum
                 # add-avalanche-chain, checked live 2026-12-01 (USDC 0xB97E…a6E)
                 "avalanche": "avax",
                 # add-xrpl-evm-axelar, checked live 2026-12-02 (XRP 0xEeee…EEeE)
-                "xrplevm": "xrplevm"}
+                "xrplevm": "xrplevm",
+                # add-blockscout-fallback (DefiLlama's id for Gnosis)
+                "gnosis": "xdai"}
 _COINGECKO_NATIVE = {"eth": "ethereum", "bsc": "binancecoin", "polygon": "matic-network",
                      "arbitrum": "ethereum", "optimism": "ethereum", "base": "ethereum",
                      "btc": "bitcoin", "ltc": "litecoin", "doge": "dogecoin", "bch": "bitcoin-cash",
@@ -52,7 +54,8 @@ _COINGECKO_NATIVE = {"eth": "ethereum", "bsc": "binancecoin", "polygon": "matic-
                      "abstract": "ethereum", "worldchain": "ethereum", "berachain": "berachain-bera",
                      "sei": "sei-network", "hyperevm": "hyperliquid", "monad": "monad",
                      "plasma": "plasma", "stable": "usdt0",
-                     "avalanche": "avalanche-2", "xrplevm": "ripple"}
+                     "avalanche": "avalanche-2", "xrplevm": "ripple",
+                     "gnosis": "xdai"}
 
 # reasons a price is unknown
 OFFLINE, NO_PRICE, FAILED, OVER_CAP = "offline", "no_price", "failed", "over_cap"

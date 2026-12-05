@@ -55,6 +55,9 @@ CHAINS = {
     "avalanche": 43114,
     # add-xrpl-evm-axelar: read through the chain's own Blockscout explorer (checked live 2026-12-02)
     "xrplevm": 1440000,
+    # add-blockscout-fallback decision 11: Etherscan serves Gnosis on paid plans only, and
+    # it has no keyless source left; read from api.blockscout.com with BLOCKSCOUT_API_KEY
+    "gnosis": 100,
 }
 # EVM chains read from a keyless Etherscan-compatible API instead of Etherscan
 # (add-xrpl-evm-axelar decision 2; Avalanche since add-avalanche-chain). Same
@@ -93,7 +96,7 @@ KEYLESS_EVM_APIS = {
                            "rpc": "https://cosmos-rpc.xrplevm.org"}},
 }
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
-PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}
+PAID_PLAN_CHAINS = {"bsc", "optimism", "base", "gnosis"}
 # on the free plan, but every free key shares one daily allowance per chain; once
 # it is spent Etherscan says so with a reset time (add-free-evm-chains decision 5).
 # Only labels `chainrecon chains`: the error itself follows Etherscan's answer.
@@ -111,7 +114,10 @@ BLOCKSCOUT_API = {
 # credits a day) the same calls go to Blockscout's multichain API instead.
 BLOCKSCOUT_API_KEY = env("BLOCKSCOUT_API_KEY")
 BLOCKSCOUT_PRO = "https://api.blockscout.com/v2/api"
-BLOCKSCOUT_CHAIN_ID = {"optimism": 10}
+# Chains Blockscout's multichain API serves on the free key (checked live 2026-12-05).
+# Gnosis has no keyless instance (gnosis.blockscout.com redirects to gnosisscan.io), so it
+# is read from Blockscout only with the key (decision 11).
+BLOCKSCOUT_CHAIN_ID = {"optimism": 10, "gnosis": 100}
 
 WEI = 10 ** 18
 

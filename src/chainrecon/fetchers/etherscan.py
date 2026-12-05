@@ -16,7 +16,9 @@ each host paced on its own clock.
 Optimism is read from Blockscout instead (config.BLOCKSCOUT_API, add-blockscout-fallback)
 when there is no Etherscan key or Etherscan answers that the chain needs a paid
 plan: api.blockscout.com with chain_id and BLOCKSCOUT_API_KEY when that key is set,
-else the chain's keyless public instance. Same parameters, same answers.
+else the chain's keyless public instance. Gnosis has no keyless instance: it is
+read from api.blockscout.com only with that key (decision 11). Same parameters,
+same answers.
 """
 import json
 import sqlite3
@@ -175,9 +177,24 @@ def _host(url: str) -> str:
     return url.split("//", 1)[-1].split("/", 1)[0]
 
 
+def has_blockscout(chain: str) -> bool:
+    """Whether Blockscout can serve `chain` in this run: a keyless instance, or
+    api.blockscout.com with BLOCKSCOUT_API_KEY (Gnosis: only the latter, decision 11)."""
+    return chain in config.BLOCKSCOUT_API or (
+        bool(config.BLOCKSCOUT_API_KEY) and chain in config.BLOCKSCOUT_CHAIN_ID)
+
+
 def uses_blockscout(chain: str) -> bool:
-    """Whether `chain` is read from its Blockscout instance in this run."""
-    return chain in config.BLOCKSCOUT_API and (not config.ETHERSCAN_API_KEY or chain in _switched)
+    """Whether `chain` is read from Blockscout in this run."""
+    return has_blockscout(chain) and (not config.ETHERSCAN_API_KEY or chain in _switched)
+
+
+def _no_source(chain: str) -> str:
+    """The stop for a chain Blockscout could serve only with its key (Gnosis)."""
+    return (f"{chain} needs BLOCKSCOUT_API_KEY (free, https://dev.blockscout.com; then run: "
+            "export BLOCKSCOUT_API_KEY=xxxx) or a paid Etherscan API plan "
+            f"(https://etherscan.io/apis). Without either, ChainRecon cannot read {chain} — "
+            "it is not that the wallet is empty.")
 
 
 def _blockscout_url(chain: str) -> str:
@@ -282,6 +299,8 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
         return _keyless(chain, params, cache_age, cache)
     if uses_blockscout(chain):
         return _blockscout(chain, params, cache_age, cache)
+    if not config.ETHERSCAN_API_KEY and chain in config.BLOCKSCOUT_CHAIN_ID:
+        raise EtherscanError(_no_source(chain))
     if not config.ETHERSCAN_API_KEY:
         raise EtherscanError(
             "No API key. Get a free one at https://etherscan.io/myapikey "
@@ -336,9 +355,11 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
                 "Etherscan API plan (https://etherscan.io/apis). ChainRecon cannot read "
                 f"{chain} until then — it is not that the wallet is empty.")
         if "not supported for this chain" in said:
-            if chain in config.BLOCKSCOUT_API:
+            if has_blockscout(chain):
                 _switch(chain)
                 return _blockscout(chain, params, cache_age, cache)
+            if chain in config.BLOCKSCOUT_CHAIN_ID:
+                raise EtherscanError(_no_source(chain))
             raise EtherscanError(
                 f"Etherscan's free plan does not cover {chain}: its history needs a paid "
                 "Etherscan API plan (https://etherscan.io/apis). Without one, ChainRecon "

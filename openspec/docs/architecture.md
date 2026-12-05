@@ -340,8 +340,8 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   token named AVAX a counterfeit. Binance PoR code AVAXC maps here (35 of 35
   listed addresses have C-Chain history, 2026-12-01); eth-labels 43114, OKX
   AVAXC, wallet-attribution `avalanche`. Gnosis (100) has no keyless source
-  (gnosis.blockscout.com now redirects to gnosisscan.io) and waits for
-  `add-blockscout-fallback`.
+  (gnosis.blockscout.com now redirects to gnosisscan.io); it is read from
+  api.blockscout.com with `BLOCKSCOUT_API_KEY` (`add-blockscout-fallback`).
 
 - **XRPL EVM** (`add-xrpl-evm-axelar`). Chainid 1440000 is on neither Etherscan V2
   nor Routescan; `config.KEYLESS_EVM_APIS["xrplevm"]` sends it to the chain's own
@@ -668,6 +668,7 @@ and filters still read the type).
 | xrplevm | `etherscan.py` (`config.KEYLESS_EVM_APIS`) | explorer.xrplevm.org (`/api`, Blockscout, Etherscan params without `chainid`); balance from rpc.xrplevm.org (`eth_getBalance`); Cosmos side from cosmos-api.xrplevm.org (`cosmos.py`: tx search, IBC channels, denom traces); end-block payouts from cosmos-rpc.xrplevm.org (`cosmos.py`: `block_search`, `block_results`) | none; explorer 0.25 s apart, ~300 calls/min per IP; Cosmos REST and RPC 0.5 s apart each; no key is sent |
 | eth, bsc, polygon, arbitrum, optimism, base, linea, mantle, sonic, unichain, celo, abstract, berachain, worldchain, sei, hyperevm, monad, plasma, stable | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan; linea/celo share a daily free quota |
 | optimism without Etherscan's paid plan | `etherscan.py` (`_blockscout`) | api.blockscout.com (`chain_id=10`) with `BLOCKSCOUT_API_KEY`; else explorer.optimism.io | `BLOCKSCOUT_API_KEY`, optional; keyless ≈10 requests per 30 min |
+| gnosis without Etherscan's paid plan | `etherscan.py` (`_blockscout`) | api.blockscout.com (`chain_id=100`) only | `BLOCKSCOUT_API_KEY`, required (no keyless instance); without it and a paid plan the command stops before any request |
 | btc, ltc | `bitcoin.py` (Esplora) | mempool.space, litecoinspace.org | none |
 | doge | `bitcoin.py` (BlockCypher) | api.blockcypher.com | none, ~100 calls/hour |
 | bch | `bitcoin.py` (Haskoin) | api.haskoin.com (`/bch`) or `CHAINRECON_HASKOIN_URL` | none; 0.25 s apart, no published rate (429 retried); 100 full transactions a call, offset ≤ 50,000 |
@@ -681,7 +682,10 @@ that the chain needs a paid plan (then for the rest of the run, one stderr line)
 any other Etherscan error does not switch. Blockscout answers are cached in
 `cache.sqlite` under `blockscout:optimism:…`; an answer saying internal transactions
 are not yet indexed (status 2) is not cached and its read is not stored
-(add-blockscout-fallback). Base's Blockscout is paid-only and BNB Chain has none.
+(add-blockscout-fallback). Gnosis follows the same rules, but only with
+`BLOCKSCOUT_API_KEY` (no keyless instance); without the key a free Etherscan key's
+paid-plan answer, or no key at all, stops with a message naming both ways.
+Base's Blockscout is paid-only and BNB Chain has none.
 
 Other hosts: api.coingecko.com (native coin prices, keyless, 2.5 s apart; only the
 coin id is sent) and coins.llama.fi (DefiLlama token prices, keyless, 1.0 s apart,

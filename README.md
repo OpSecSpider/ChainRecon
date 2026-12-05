@@ -91,6 +91,7 @@ chainrecon serve                               # web UI at http://127.0.0.1:8000
 | | Needed? | How to get it |
 |---|---|---|
 | **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base, Linea, Mantle, Sonic, Unichain, Celo, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma, Stable) | **Required** (Optimism: see next row) | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon, Arbitrum, Mantle, Sonic, Unichain, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma and Stable. Linea and Celo are free too, but every free key shares one daily allowance per chain there, and it is often spent within hours of Etherscan's 00:00 UTC reset. BSC and Base need a paid Etherscan plan; Optimism too, or Blockscout (next row). In both cases ChainRecon says so instead of showing an empty wallet. |
+| **Gnosis** | **`BLOCKSCOUT_API_KEY` or a paid Etherscan plan** | No keyless source: read from api.blockscout.com (`chain_id=100`) with the same free Blockscout key as Optimism. Without either, ChainRecon stops and says so before sending any request. |
 | **Optimism** without a paid Etherscan plan | Recommended | Read from Blockscout instead. With a free key from [dev.blockscout.com](https://dev.blockscout.com) (`BLOCKSCOUT_API_KEY`; 5 requests a second, 100,000 credits a day) it goes to api.blockscout.com. Without it, the public explorer.optimism.io allows only about 10 requests per half hour — enough for a balance, not for a trace; ChainRecon says when the limit is reached and when it resets. |
 | **Avalanche C-Chain** | **Not required** | Read from Routescan's keyless Etherscan-compatible API (Etherscan serves Avalanche on paid plans only). Routescan allows 2 requests a second and 10,000 a day per IP without a key; when the day's allowance is spent ChainRecon says so instead of showing an empty wallet. |
 | **XRPL EVM** | **Not required** | History from the chain's own Blockscout explorer (explorer.xrplevm.org), keyless, about 300 requests a minute per IP; ChainRecon sends 4 a second at most. The balance comes from the chain's JSON-RPC (rpc.xrplevm.org), and moves on the chain's Cosmos side (IBC transfers, bank sends, fees) from its Cosmos REST API (cosmos-api.xrplevm.org) and payouts without a transaction from its CometBFT RPC (cosmos-rpc.xrplevm.org), all keyless; ChainRecon sends 2 requests a second to each at most. |
@@ -98,7 +99,7 @@ chainrecon serve                               # web UI at http://127.0.0.1:8000
 
 ```bash
 export ETHERSCAN_API_KEY=xxxx           # required for EVM chains only
-export BLOCKSCOUT_API_KEY=proapi_xxxx   # optional: Optimism without a paid Etherscan plan
+export BLOCKSCOUT_API_KEY=proapi_xxxx   # optional: Optimism and Gnosis without a paid Etherscan plan
 ```
 
 On Windows (PowerShell):
@@ -142,6 +143,7 @@ the number either way.
 | Abstract (ETH), Berachain (BERA), World Chain (ETH), Sei (SEI), HyperEVM (HYPE), Monad (MON), Plasma (XPL), Stable (USDT0) | `abstract` `berachain` `worldchain` `sei` `hyperevm` `monad` `plasma` `stable` | Etherscan v2 (EVM side only: no Sei `sei1…` or HyperCore balances) | account |
 | Avalanche C-Chain (AVAX) | `avalanche` | Routescan, Etherscan-compatible API, no key (powered by [Routescan.io](https://routescan.io) APIs; C-Chain only, not the X- or P-Chain) | account |
 | XRPL EVM (XRP) | `xrplevm` | the chain's Blockscout explorer (explorer.xrplevm.org, Etherscan-compatible API, no key); balance from rpc.xrplevm.org; the Cosmos side (`ethm1…`: IBC transfers, bank sends, fees) from cosmos-api.xrplevm.org and end-block payouts from cosmos-rpc.xrplevm.org, no key | account |
+| Gnosis (XDAI) | `gnosis` | Blockscout's multichain API (api.blockscout.com, `chain_id=100`) with `BLOCKSCOUT_API_KEY`, or Etherscan v2 on a paid plan | account |
 | Bitcoin | `btc` | mempool.space | UTXO |
 | Litecoin | `ltc` | litecoinspace.org | UTXO |
 | Dogecoin | `doge` | BlockCypher | UTXO |
@@ -1818,8 +1820,8 @@ victim.
 - **Labels are only as good as the database.** Unlabelled ≠ innocent.
 - **Avalanche has a daily allowance.** Routescan serves 10,000 keyless requests a
   day per IP; a deep trace or a wide `crosschain` search can spend it, and
-  Avalanche cannot be read again until it refills. Gnosis is not supported yet:
-  it has no free history API.
+  Avalanche cannot be read again until it refills. Gnosis needs
+  `BLOCKSCOUT_API_KEY` (free) or a paid Etherscan plan: it has no keyless history API.
 - **XRPL EVM's Cosmos side is read, other Cosmos chains are not.** IBC transfers
   to Osmosis, the Cosmos Hub or Injective are shown with the receiver there, but
   the trail is not followed on that chain. Staking rewards and payouts without a
@@ -1922,9 +1924,6 @@ openspec/          # specs and change history
   named: every trace path already shows it.
 - CashShuffle rounds on Bitcoin Cash where each player spends one coin (the
   generic equal-output rule leaves them out); needs a live round to check against.
-- More chains: Gnosis (Etherscan wants a paid plan, and its
-  Blockscout instance now redirects there — waits for an optional Blockscout
-  key).
 - An optional Routescan key for Avalanche (100,000 calls a day instead of
   10,000).
 

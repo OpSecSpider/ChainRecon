@@ -1994,7 +1994,7 @@ CSV41 = f"""address,chainId,label,nameTag
 "{MULTI41}",56,"phish-hack","Fake_Phishing9"
 "{CB41}",8453,"exchange","null"
 "{CB41}",8453,"coinbase","Coinbase 1"
-"{AVAX41}",100,"exchange","Gnosis Exchange"
+"{AVAX41}",250,"exchange","Fantom Exchange"
 "0x1985EA6E...2Fdb25c87",1,"phish-hack","Truncated"
 "{TC41}",1,"ofac-sanctions-lists","Tornado.Cash: 100 ETH"
 "{TC41}",1,"tornado-cash","Tornado.Cash: 100 ETH"
@@ -2014,7 +2014,7 @@ try:
     res41 = {n: (c, e, note) for n, c, e, note in labels.update(etherscan_derived=True)}[EL41["name"]]
     labels._KNOWN.clear()
     check("eth-labels is stored as its own dataset; untraced chains and invalid rows are counted",
-          res41[1] is None and res41[0] == 6 and "(gnosis 1)" in res41[2]
+          res41[1] is None and res41[0] == 6 and "(fantom 1)" in res41[2]
           and "skipped 1 that are not valid addresses" in res41[2], str(res41))
     ph41 = labels.lookup(PH41) or {}
     check("a row keeps chainId → chain, strength 1, upstream naming the explorer's label cloud",
@@ -2044,7 +2044,7 @@ try:
           ev41["known"] and ev41["strength"] == 1 and "eth-labels" in ev41["source"], str(ev41))
     run41 = " ".join(CliRunner().invoke(cli39.app, ["update-labels", "--etherscan-derived"]).output.split())
     check("update-labels prints the eth-labels count and what was skipped",
-          "eth-labels" in run41 and "6 addresses" in run41 and "gnosis 1" in run41, run41)
+          "eth-labels" in run41 and "6 addresses" in run41 and "fantom 1" in run41, run41)
     # a broken file or a failed download keeps the previous copy
     answers41[EL41["url"]] = "addr,chain\n0x00,1\n"
     bad41 = {n: e for n, _, e, _ in labels.update(etherscan_derived=True)}[EL41["name"]]
@@ -2080,7 +2080,7 @@ CSV42 = f"""address,network,entity,label,category,source,source_url,confidence,l
 {CEX42},bitcoin,FixtureCEX,FixtureCEX (proof-of-reserves),exchange,defillama-cex,{DL42},high,2026-10-01
 {HACK42},ethereum,Fixture Exploiter,Fixture Exploiter 1,hack,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {FROZEN42},tron,,Blacklisted by Tether,frozen,tether-blacklist,https://tronscan.org/,high,2026-10-01
-{AVAX42},gnosis,Fixture,Fixture Gnosis,exchange,defillama-cex,{DL42},high,2026-10-01
+{AVAX42},fantom,Fixture,Fixture Fantom,exchange,defillama-cex,{DL42},high,2026-10-01
 0x1985EA6E...2Fdb25c87,ethereum,Fixture,Truncated,scam,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {SANC42},ethereum,OFAC SDN,OFAC Blocked: Fixture,sanctioned,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {MULTI42},ethereum,Fixture,Fixture Exchange 3,exchange,defillama-cex,{DL42},high,2026-10-01
@@ -2105,7 +2105,7 @@ try:
           in res42[2]
           and "kept 0 Tether and 0 Circle blacklist entries as facts (not labels)" in res42[2]
           and "skipped 1 blacklist entries: 1 not valid addresses" in res42[2]
-          and "(gnosis 1)" in res42[2]
+          and "(fantom 1)" in res42[2]
           and "skipped 1 that are not valid addresses" in res42[2], str(res42))
     check("a graphsense row and a row merged with graphsense are skipped (one piece of evidence)",
           not bulk31.imported_rows(GS42) and not bulk31.imported_rows(MERGED42))
@@ -16252,11 +16252,11 @@ A246 = "0x" + "46" * 20
 src246 = next(s for s in lab246.SOURCES if s["dataset"] == "eth-labels")
 csv246 = "address,chainId,label,nameTag\n" + "".join(
     f"{'0x' + f'{i:02x}' * 20},{cid},exchange,Ex {cid}\n"
-    for i, cid in enumerate((59144, 5000, 146, 130, 42220, 100), start=1))
+    for i, cid in enumerate((59144, 5000, 146, 130, 42220, 250), start=1))
 rows246, note246 = lab246._ethlabels_rows(csv246, src246, "2026-11-30")
-check("eth-labels rows on Linea, Mantle, Sonic, Unichain, Celo are kept with their chain and explorer; Gnosis is still skipped",
+check("eth-labels rows on Linea, Mantle, Sonic, Unichain, Celo are kept with their chain and explorer; Fantom is still skipped (Gnosis is read since add-blockscout-fallback)",
       sorted(r["chain"] for r in rows246) == ["celo", "linea", "mantle", "sonic", "unichain"]
-      and any("lineascan.build" in r["upstream"] for r in rows246) and "gnosis 1" in note246, note246)
+      and any("lineascan.build" in r["upstream"] for r in rows246) and "fantom 1" in note246, note246)
 check("a GraphSense tag citing a new chain's Etherscan label page counts as Etherscan-derived",
       lab246._etherscan_tag("x", "https://lineascan.build/accounts/label/binance")
       and lab246._etherscan_tag("x", "https://celoscan.io/labelcloud")
@@ -16870,9 +16870,9 @@ import json as json260, pathlib as pl260
 src260 = next(s for s in lab260.SOURCES if s["dataset"] == "eth-labels")
 rows260, note260 = lab260._ethlabels_rows(
     "address,chainId,label,nameTag\n" + f"{'0x' + '60' * 20},43114,exchange,Ex avax\n"
-    + f"{'0x' + '61' * 20},100,exchange,Ex gnosis\n", src260, "2026-12-01")
-check("eth-labels rows on chainId 43114 are kept as avalanche; Gnosis is still skipped by name",
-      [r["chain"] for r in rows260] == ["avalanche"] and "gnosis" in note260 and "avalanche" not in note260, note260)
+    + f"{'0x' + '61' * 20},250,exchange,Ex fantom\n", src260, "2026-12-01")
+check("eth-labels rows on chainId 43114 are kept as avalanche; Fantom is still skipped by name",
+      [r["chain"] for r in rows260] == ["avalanche"] and "fantom" in note260 and "avalanche" not in note260, note260)
 check("snowtrace.io label pages count as Etherscan-derived",
       lab260._etherscan_tag("x", "https://snowtrace.io/accounts/label/binance"))
 A260 = "0x" + "60" * 20
@@ -21629,6 +21629,87 @@ finally:
     (es327.requests.get, config327.ETHERSCAN_API_KEY, config327.BLOCKSCOUT_API_KEY, es327.time.sleep,
      http327.FRESH) = real327
     es327._switched.clear()
+
+# ---------------------------------------------------------------- Gnosis through Blockscout
+section("328. Gnosis only with a key: api.blockscout.com with chain_id=100 and BLOCKSCOUT_API_KEY; without it no request, a stop naming both ways (add-blockscout-fallback 1.5)")
+from chainrecon import config as config328, chains as chains328, prices as prices328, spam as spam328
+from chainrecon.fetchers import etherscan as es328, http as http328
+from chainrecon.labels import labels as lab328
+sent328, answers328 = [], []
+W328 = "0x" + "a8" * 20
+ROW328 = {"hash": "0x" + "c8" * 32, "blockNumber": "40000000", "timeStamp": "1764900000",
+          "from": "0x" + "b8" * 20, "to": W328, "value": str(5 * 10 ** 18), "isError": "0"}
+def get328(url, params=None, timeout=30):
+    sent328.append((url, dict(params or {})))
+    a = answers328.pop(0) if answers328 else {"status": "0", "message": "No transactions found", "result": []}
+    return a if isinstance(a, Resp325) else Resp325(a)
+real328 = (es328.requests.get, config328.ETHERSCAN_API_KEY, config328.BLOCKSCOUT_API_KEY, es328.time.sleep,
+           http328.FRESH, chains328.USE_STORE)
+es328.requests.get, es328.time.sleep, http328.FRESH, chains328.USE_STORE = get328, (lambda s: None), True, False
+try:
+    es328._switched.clear()
+    config328.ETHERSCAN_API_KEY, config328.BLOCKSCOUT_API_KEY = "", "proapi_SECRET328"
+    answers328[:] = [{"status": "1", "message": "OK", "result": [ROW328]}]
+    got, _ = run325(lambda: es328.get_txs(W328, "gnosis"))
+    u, q = sent328[0]
+    check("with only the Blockscout key Gnosis goes to api.blockscout.com with chain_id=100 and the key",
+          got == [ROW328] and len(sent328) == 1 and u == "https://api.blockscout.com/v2/api"
+          and q.get("chain_id") == "100" and q.get("apikey") == "proapi_SECRET328" and "chainid" not in q, str(sent328))
+    check("Gnosis notes name api.blockscout.com", es328.source_name("gnosis") == "Blockscout (api.blockscout.com)")
+    sent328.clear(); answers328[:] = [{"status": "1", "message": "OK", "result": [ROW328]}]
+    chains328._READS.clear()
+    rows328, _ = run325(lambda: chains328.transfers(W328, "gnosis"))
+    check("a Gnosis read gives the 5 XDAI row, every request to api.blockscout.com only",
+          isinstance(rows328, list) and any(abs(r.get("value", 0) - 5.0) < 1e-9 for r in rows328)
+          and sent328 and all(u.split("/")[2] == "api.blockscout.com" for u, _ in sent328), str(rows328)[:300] + str(sent328)[:300])
+    # no key at all: nothing is contacted
+    config328.BLOCKSCOUT_API_KEY = ""
+    sent328.clear()
+    got, _ = run325(lambda: es328.get_txs(W328, "gnosis"))
+    check("Gnosis without either key stops before any request, naming BLOCKSCOUT_API_KEY and a paid Etherscan plan",
+          isinstance(got, es328.EtherscanError) and sent328 == [] and "BLOCKSCOUT_API_KEY" in str(got)
+          and "paid Etherscan" in str(got) and "not that the wallet is empty" in str(got), str(got))
+    # a free Etherscan key and no Blockscout key: Etherscan's paid-plan answer stops it, no Blockscout request
+    config328.ETHERSCAN_API_KEY = "ETHSECRET328"
+    sent328.clear(); answers328[:] = [NOT_ON_PLAN325]
+    got, err328 = run325(lambda: es328.get_txs(W328, "gnosis"))
+    check("free Etherscan key without the Blockscout key: one Etherscan request, then the stop naming both; Blockscout not asked",
+          isinstance(got, es328.EtherscanError) and [u.split("/")[2] for u, _ in sent328] == ["api.etherscan.io"]
+          and "BLOCKSCOUT_API_KEY" in str(got) and "ETHSECRET328" not in str(got), str(got) + str(sent328))
+    # both keys: Etherscan first, then Blockscout with its own key
+    config328.BLOCKSCOUT_API_KEY = "proapi_SECRET328"
+    es328._switched.clear(); sent328.clear(); answers328[:] = [NOT_ON_PLAN325, {"status": "1", "message": "OK", "result": [ROW328]}]
+    got, err328 = run325(lambda: es328.get_txs(W328, "gnosis"))
+    hosts328 = [(u.split("/")[2], q.get("apikey"), q.get("chain_id")) for u, q in sent328]
+    check("both keys: Etherscan's paid-plan answer switches Gnosis to api.blockscout.com with chain_id=100, one line",
+          got == [ROW328] and hosts328 == [("api.etherscan.io", "ETHSECRET328", None),
+                                           ("api.blockscout.com", "proapi_SECRET328", "100")]
+          and err328.count("api.blockscout.com") == 1 and "ETHSECRET328" not in err328, str(hosts328) + err328)
+finally:
+    (es328.requests.get, config328.ETHERSCAN_API_KEY, config328.BLOCKSCOUT_API_KEY, es328.time.sleep,
+     http328.FRESH, chains328.USE_STORE) = real328
+    es328._switched.clear()
+check("Gnosis is an EVM chain with id 100, XDAI as its coin, gnosisscan.io links, ≈$3 dust and a counterfeit-XDAI rule",
+      config328.CHAINS.get("gnosis") == 100 and "gnosis" in chains328.EVM_CHAINS
+      and chains328.SYMBOL.get("gnosis") == "XDAI" and "gnosisscan.io" in chains328.EXPLORER["gnosis"]
+      and "gnosisscan.io" in chains328.TX_EXPLORER["gnosis"] and spam328.DUST.get("gnosis") == 3.0
+      and "XDAI" in spam328._NATIVE.get("gnosis", ()))
+check("Gnosis prices: DefiLlama 'xdai' for tokens, CoinGecko 'xdai' for the coin",
+      prices328._LLAMA_CHAIN.get("gnosis") == "xdai" and prices328._COINGECKO_NATIVE.get("gnosis") == "xdai")
+check("Gnosis is in the paid-plan set and Blockscout's key-only table, with no keyless instance",
+      "gnosis" in config328.PAID_PLAN_CHAINS and config328.BLOCKSCOUT_CHAIN_ID.get("gnosis") == 100
+      and "gnosis" not in config328.BLOCKSCOUT_API)
+src328 = next(s for s in lab328.SOURCES if s["dataset"] == "eth-labels")
+rows328l, note328 = lab328._ethlabels_rows("address,chainId,label,nameTag\n" + f"{'0x' + '62' * 20},100,exchange,Ex gnosis\n",
+                                           src328, "2026-12-05")
+check("eth-labels rows on chainId 100 are kept as gnosis with gnosisscan.io",
+      [r["chain"] for r in rows328l] == ["gnosis"] and "gnosis" not in note328, note328)
+html328 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+check("the web UI lists gnosis with its explorer links",
+      '<option value="gnosis">gnosis</option>' in html328 and "gnosis:'https://gnosisscan.io'" in html328
+      and "gnosis:'https://gnosisscan.io/tx/'" in html328)
+check("gnosisscan.io label pages count as Etherscan-derived",
+      lab328._etherscan_tag("pack", "https://gnosisscan.io/accounts/label/exchange"))
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
