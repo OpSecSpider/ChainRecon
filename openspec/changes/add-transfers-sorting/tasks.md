@@ -2,8 +2,8 @@
 
 ## 1. Listing
 
-- [ ] 1.1 `sort` in `steptrace.listing` for rows and groups, stable ties, symbol grouping for amount orders (decisions 1, 2); `webapp` checks `sort` (400 before any read). Verify: selftest — every order over a fixed listing, page 2 has no repeat, mixed symbols not compared, 400 on a bad value.
-- [ ] 1.2 `usd` per row and group at today's price, `null` sorted last, `price_note` (decision 3). Verify: selftest — stubbed prices, stablecoin $1, offline with and without a cached price sends nothing.
+- [x] 1.1 `sort` in `steptrace.listing` for rows and groups, stable ties, symbol grouping for amount orders (decisions 1, 2); `webapp` checks `sort` (400 before any read). Verify: selftest — every order over a fixed listing, page 2 has no repeat, mixed symbols not compared, 400 on a bad value.
+- [x] 1.2 `usd` per row and group at today's price, `null` sorted last, `price_note` (decision 3). Verify: selftest — stubbed prices, stablecoin $1, offline with and without a cached price sends nothing.
 
 ## 2. Panel
 

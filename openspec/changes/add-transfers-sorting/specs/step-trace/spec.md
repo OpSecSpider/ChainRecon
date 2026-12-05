@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Listing sort orders
-`/api/transfers` SHALL accept `sort`: for rows `newest` (default), `oldest`, `amount_desc`, `amount_asc`, `usd_desc`, `usd_asc`; for counterparty groups `count` (default), `total`, `usd`, `last`. The whole listing SHALL be sorted before it is paged, ties by newest time then key. Any other `sort` SHALL give HTTP 400 with an `error` before any upstream request.
+`/api/transfers` SHALL accept `sort`: for rows `newest` (default), `oldest`, `amount_desc`, `amount_asc`, `usd_desc`, `usd_asc`; for counterparty groups `count` (default), `total`, `usd`, `last`, each also with `_asc` for the reverse. The whole listing SHALL be sorted before it is paged, ties by newest time then key. Any other `sort` SHALL give HTTP 400 with an `error` before any upstream request.
 
 #### Scenario: Largest first across pages
 - **GIVEN** a listing of 120 rows
