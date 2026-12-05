@@ -14,7 +14,7 @@
 
 - [x] 3.1 Live check on rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk (xrp), 0x16A4E49030E2D07D1D58590533651b761841f316 (xrplevm) and one BTC address; then `--offline`. Numbers and reads used in HANDOFF.md.
 - [x] 3.2 Docs: `README.md`, `openspec/docs/architecture.md`, `ЛОКАЛЬНІ-ЗМІНИ.md`.
-- [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-indirect-exposure --strict`, `openspec validate --specs --strict`; HANDOFF.md.
+- [x] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-indirect-exposure --strict`, `openspec validate --specs --strict`; HANDOFF.md.
 
 ## Workflow follow-up
 

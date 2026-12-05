@@ -27,6 +27,9 @@ Branch `feat/indirect-exposure` off main ee97466. One commit per task.
 - **First runs are slow** where the source is paced: 18 Bitcoin reads took ≈3 min, 25 would take longer; repeat runs come from the store in 1–2 s. The page shows a spinner meanwhile; the request has no timeout.
 - **"Too small" can be large** on Bitcoin: the 1% stop is per intermediary, and victims' coins came in many inputs each under 1% of the 398 BTC base, so 250 BTC stops as *small*. A lower stop would hit the 25-read budget instead. Kept as designed; the reason is named in the answer.
 
+- 3.2 Docs: README (exposure command, indirect ring), architecture, ЛОКАЛЬНІ-ЗМІНИ.
+- 3.3 selftest (offline, no keys) 2797/0 — sections 321–324; `openspec validate add-indirect-exposure --strict`; `openspec validate --specs --strict` 35/35.
+
 ## Next
 
-- 3.2 docs, 3.3 full checks. At archive: update the Purpose of `counterparty-exposure` (it says indirect is not covered).
+- Archive, sync specs, merge into main when the owner asks. At archive: update the Purpose of `counterparty-exposure` (it says indirect is not covered).
