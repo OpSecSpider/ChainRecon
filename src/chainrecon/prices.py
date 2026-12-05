@@ -215,14 +215,16 @@ def token_price(contract: str, chain: str = "eth", symbol: str = "") -> Optional
     return token_prices([{"contract": contract, "symbol": symbol}], chain).get((contract or "").lower())
 
 
-def token_prices(items: Iterable[dict], chain: str = "eth") -> Dict[str, Optional[float]]:
+def token_prices(items: Iterable[dict], chain: str = "eth", asking: bool = True) -> Dict[str, Optional[float]]:
     """{contract.lower(): price or None} for items {"contract", "symbol"}.
 
     Stablecoins answer without a request. Of the rest, the first TOKEN_PRICE_CAP
     distinct contracts are priced: cached answers first, then (online only)
     TOKEN_PRICE_BATCH contracts per DefiLlama request; a refused batch is split
     in halves. After a failed request (rate limit, no connection) no further
-    token price request is sent in this command."""
+    token price request is sent in this command. With `asking=False` only stablecoins and
+    cached prices answer and nothing is sent (Overview's flows,
+    add-panel-overview-flows decision 3)."""
     out: Dict[str, Optional[float]] = {}
     todo: List[str] = []
     original: Dict[str, str] = {}       # base58 and TON addresses are sent as stored
@@ -255,6 +257,8 @@ def token_prices(items: Iterable[dict], chain: str = "eth") -> Dict[str, Optiona
             out[low] = price
         else:
             ask.append(low)
+    if not asking:
+        return out
     if _offline():
         for low in ask:
             _note(_token_key(chain, low), OFFLINE)

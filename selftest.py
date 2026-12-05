@@ -20845,6 +20845,63 @@ check("saved investigation files leave the Axelar lines out (they come from the 
       and "axelar" not in str(__import__("chainrecon.steptrace", fromlist=["ARROW_FIELDS"]).ARROW_FIELDS))
 check("a link fills in step mode too (mode read from the link)", "set('#mode',p.get('mode'));" in html315)
 
+section("316. Overview flows: in/out counts and totals, dust kept, fakes and self left out, tokens from the store only (add-panel-overview-flows 1.1)")
+import tempfile as tempfile316
+from pathlib import Path as P316
+from chainrecon import store as store316, chains as ch316, exposure as ex316, prices as pr316, webapp as wa316
+ME316 = "0x" + "a1" * 20
+OTHER316 = "0x" + "b2" * 20
+USDT316 = "0xdac17f958d2ee523a2206206994597c13d831ec7"
+ev316 = lambda frm, to, v, h, ts, **k: {"from": frm, "to": to, "value": v, "hash": "0x" + h * 32, "timestamp": ts,
+                                         "symbol": k.pop("symbol", "ETH"), **k}
+rows316 = [ev316(OTHER316, ME316, 1.5, "01", 1795700000), ev316(OTHER316, ME316, 0.001, "02", 1795600000),
+           ev316(ME316, OTHER316, 0.75, "03", 1795500000), ev316(ME316, ME316, 9.0, "04", 1795400000),
+           ev316(ME316, OTHER316, 0.25, "05", 1795300000)]
+f316 = ex316.flows(ME316, "eth", rows316, None, 2000.0)
+check("in: 2 transfers 1.501 ETH (dust kept and counted), out: 2 transfers 1.0 ETH, USD at the given price",
+      f316["in"] == {"count": 2, "value": 1.501, "usd": 3002.0} and f316["out"] == {"count": 2, "value": 1.0, "usd": 2000.0}
+      and f316["dust"] == 1, repr(f316))
+check("a self-transfer is left out and counted apart; no tokens read", f316["self"] == 1 and f316["tokens_read"] is False
+      and f316["tokens"] == [] and f316["cut"] is False, repr(f316))
+check("a read of `limit` rows is flagged as cut", ex316.flows(ME316, "eth", rows316, None, None, limit=5)["cut"] is True)
+check("no price: totals without USD", ex316.flows(ME316, "eth", rows316)["in"]["usd"] is None)
+tok316 = [ev316(OTHER316, ME316, 100.0, "11", 1795700000, symbol="USDT", contract=USDT316),
+          ev316(ME316, OTHER316, 40.0, "12", 1795600000, symbol="USDT", contract=USDT316),
+          ev316(OTHER316, ME316, 5000.0, "13", 1795500000, symbol="FAKE", contract="0x" + "cc" * 20, flagged=True)]
+NET316 = []
+real316 = (store316.DB_PATH, ch316.USE_STORE, ch316.OFFLINE, ch316.balance, pr316._ask_batch, pr316.native_price,
+           ch316.transfers)
+try:
+    pr316._ask_batch = lambda *a, **k: NET316.append(a)
+    tp316 = pr316.token_prices([{"contract": USDT316, "symbol": "USDT"}, {"contract": "0x" + "dd" * 20, "symbol": "X"}],
+                               "eth", asking=False)
+    check("token prices with asking=False: a stablecoin at 1, an uncached token unpriced, no request",
+          tp316 == {USDT316: 1.0, "0x" + "dd" * 20: None} and NET316 == [], repr((tp316, NET316)))
+    ft316 = ex316.flows(ME316, "eth", rows316, tok316, 2000.0, tp316)
+    check("tokens: USDT in 100 / out 40 with USD, the flagged fake left out and counted",
+          ft316["tokens"] == [{"contract": USDT316, "symbol": "USDT", "in": 100.0, "out": 40.0, "in_count": 1,
+                               "out_count": 1, "in_usd": 100.0, "out_usd": 40.0}]
+          and ft316["token_fake"] == 1 and ft316["tokens_total"] == 1, repr(ft316["tokens"]))
+
+    store316.DB_PATH = P316(tempfile316.mkdtemp()) / "transfers.sqlite"
+    ch316.USE_STORE, ch316.OFFLINE = True, True
+    ch316.balance = lambda a, c: 0.5
+    pr316.native_price = lambda c: None
+    store316.save("eth", ME316, rows316)
+    c316 = wa316.create_app().test_client()
+    j316 = c316.get(f"/api/profile?address={ME316}&chain=eth").get_json()
+    check("/api/profile carries flows; no token rows stored → tokens not read",
+          j316["flows"]["in"]["count"] == 2 and j316["flows"]["out"]["value"] == 1.0
+          and j316["flows"]["tokens_read"] is False, repr(j316.get("flows")))
+    store316.save("eth", ME316, tok316[:2], asset_key="*")
+    j316b = c316.get(f"/api/profile?address={ME316}&chain=eth").get_json()
+    check("stored USDT rows → token flows with USD, no price request",
+          [(t["symbol"], t["in"], t["out"], t["in_usd"]) for t in j316b["flows"]["tokens"]] == [("USDT", 100.0, 40.0, 100.0)]
+          and NET316 == [], repr(j316b["flows"]["tokens"]))
+finally:
+    (store316.DB_PATH, ch316.USE_STORE, ch316.OFFLINE, ch316.balance, pr316._ask_batch, pr316.native_price,
+     ch316.transfers) = real316
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
