@@ -13,7 +13,7 @@
 
 ## 3. Checks and docs
 
-- [ ] 3.1 README *Step by step*, `ЛОКАЛЬНІ-ЗМІНИ.md`.
+- [x] 3.1 README *Step by step*, `ЛОКАЛЬНІ-ЗМІНИ.md`.
 - [ ] 3.2 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-transfers-sorting --strict`, `openspec validate --specs --strict`; HANDOFF.md.
 
 ## Workflow follow-up

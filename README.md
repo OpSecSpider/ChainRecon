@@ -275,7 +275,12 @@ transfers or counterparties you want — or *Add all outgoing / incoming* — an
 those join the graph; **Undo** takes the last addition back. An auto-trace graph can
 be continued the same way. Parallel transfers between two addresses are one arrow
 labelled with the total and count; an arrow of one transaction opens it on the
-explorer, an arrow of several lists them in the panel. Exchanges, mixers, bridges and
+explorer, an arrow of several lists them in the panel. Click a column header in
+**Transfers** to sort by date (newest or oldest first), amount or USD — a second click
+reverses it; the counterparty view sorts by transfers, total, USD or the latest transfer.
+The whole list is sorted, not just the page shown. USD is at today's price, so within one
+asset it orders like the amount; when the history read was cut, oldest first says it is
+the oldest of the transfers read. Exchanges, mixers, bridges and
 addresses with a cut history load their transfers only when you ask. A graph holds at
 most 300 addresses and 3000 transfers (an addition that would pass that is refused
 whole). Add a note to any address, then **Save investigation** to download
