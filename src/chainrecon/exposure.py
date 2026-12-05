@@ -3,9 +3,9 @@
 Overview's Profile card counts what came in and went out; the counterparties ring
 groups the same rows by who the other side is. Both read the rows `/api/profile`
 already read (native, newest first) and token rows already in the store; nothing
-here fetches. Direct exposure only: the counterparties the address transacted
-with, as the outer ring of Chainalysis Reactor's exposure wheel. Following an
-unlabelled counterparty to the next labelled one (indirect exposure) is not done.
+here fetches for direct exposure: the counterparties the address transacted with.
+Indirect exposure (add-indirect-exposure) follows unlabelled counterparties hop by
+hop to the next labelled one, reading one history per intermediary, on request only.
 """
 from typing import Dict, Iterable, List, Optional
 
@@ -167,6 +167,37 @@ def _cluster_label(chain: str, address: str, cache: Dict) -> Optional[Dict]:
     return found
 
 
+def _judge(cp: str, chain: str, seen: Dict, cache: Dict):
+    """(category, info) of one counterparty: its label, else a stored cluster's (decision 5)."""
+    if cp not in seen:
+        hit = _labels.lookup(cp) if cp else None
+        cat = category_of(cp, hit)
+        info = {"label": hit["name"] if hit else None,
+                "entity": _labels.entity_of(cp) if hit else None, "via": ""}
+        if cat == "unknown":
+            cl = _cluster_label(chain, cp, cache)
+            if cl:
+                cat = cl["category"]
+                info = {"label": cl["label"], "entity": None, "via": "cluster", "member": cl["member"]}
+        seen[cp] = {"category": cat, **info}
+    info = dict(seen[cp])
+    return info.pop("category"), info
+
+
+def _row_judge(r: Dict, chain: str, seen: Dict, cache: Dict):
+    """(counterparty, category, info) of one annotated row: block rewards are mining,
+    IBC transfers a bridge, CoinJoin rounds a mixer, the rest judged by `_judge`."""
+    if r.get("kind") == "coinbase":
+        return "", "mining", {"label": r.get("pool") or "block reward", "entity": None, "via": ""}
+    if r.get("ibc_other"):
+        return r["ibc_other"], "bridge", {"label": "IBC transfer", "entity": None, "via": "", "foreign": True}
+    if r.get("kind") == "coinjoin":
+        return r.get("counterparty") or "", "mixer", {"label": "CoinJoin", "entity": None, "via": ""}
+    cp = r.get("counterparty") or ""
+    cat, info = _judge(cp, chain, seen, cache)
+    return cp, cat, info
+
+
 def group(address: str, chain: str, rows: Iterable[Dict], price: Optional[float] = None,
           limit: int = 1000, cut: Optional[dict] = None) -> Dict:
     """Native transfers per direction grouped by counterparty category (decisions 4–6):
@@ -180,26 +211,7 @@ def group(address: str, chain: str, rows: Iterable[Dict], price: Optional[float]
     cache: Dict = {}
     for r in kept:
         d = r["direction"]
-        if r.get("kind") == "coinbase":
-            cp, cat, info = "", "mining", {"label": r.get("pool") or "block reward", "entity": None, "via": ""}
-        elif r.get("ibc_other"):
-            cp, cat, info = r["ibc_other"], "bridge", {"label": "IBC transfer", "entity": None, "via": "", "foreign": True}
-        else:
-            cp = r.get("counterparty") or ""
-            if cp not in seen:
-                hit = _labels.lookup(cp) if cp else None
-                cat = category_of(cp, hit)
-                info = {"label": hit["name"] if hit else None,
-                        "entity": _labels.entity_of(cp) if hit else None, "via": ""}
-                if cat == "unknown":
-                    cl = _cluster_label(chain, cp, cache)
-                    if cl:
-                        cat = cl["category"]
-                        info = {"label": cl["label"], "entity": None, "via": "cluster",
-                                "member": cl["member"]}
-                seen[cp] = {"category": cat, **info}
-            info = dict(seen[cp])
-            cat = info.pop("category")
+        cp, cat, info = _row_judge(r, chain, seen, cache)
         g = agg[d].setdefault(cat, {"category": cat, "text": CATEGORY_TEXT[cat], "value": 0.0,
                                     "txs": 0, "_cps": {}})
         g["value"] += r.get("value") or 0
@@ -224,4 +236,195 @@ def group(address: str, chain: str, rows: Iterable[Dict], price: Optional[float]
             g["top"] = cps[:TOP]
             gs.append(g)
         out[d] = sorted(gs, key=lambda g: (-g["value"], CATEGORIES.index(g["category"])))
+    return out
+
+
+# ------------------------------------------------------------ indirect exposure
+# add-indirect-exposure: unlabelled counterparties followed hop by hop to the next
+# labelled one, the value shared pro rata at each hop (a haircut, not FIFO).
+MAX_HOPS = 3
+DEFAULT_HOPS = 2
+READS = 25                # intermediary histories read per request (CHAINRECON_EXPOSURE_READS)
+READS_RANGE = (1, 200)
+SMALL = 0.01              # a path under this share of the direction's unlabelled value stops
+BUSY = 1000               # an intermediary with this many rows is an unlabelled service
+METHOD = "pro-rata"
+REASONS = {
+    "hops": "hop limit reached", "reads": "read budget spent", "offline": "not stored (offline)",
+    "small": "share too small to follow", "busy": "busy address (likely an unlabelled service)",
+    "not_seen": "not seen moving on (older funds or a cut read)", "loop": "came back along its path",
+    "error": "read failed",
+}
+
+
+class Offline(Exception):
+    """The intermediary's history is not stored and nothing may be fetched."""
+
+
+def reads_max() -> int:
+    import os
+    try:
+        n = int(os.environ.get("CHAINRECON_EXPOSURE_READS", READS))
+    except ValueError:
+        n = READS
+    return max(READS_RANGE[0], min(READS_RANGE[1], n))
+
+
+def read_history(address: str, chain: str):
+    """(rows, cut) of an intermediary: store first; offline and not stored → Offline."""
+    from chainrecon import store, trace as trace_mod
+    if chains.OFFLINE:
+        key = chains.norm_addr(address, chain) if (chain in ("ton", "xrp", "bch") or chains.is_evm(chain)) else address
+        if not chains.USE_STORE or store.age(chain, key, "") is None:
+            raise Offline(address)
+    rows = chains.transfers(address, chain, limit=BUSY)
+    return rows, trace_mod.history_cut(address, chain)
+
+
+def indirect(address: str, chain: str, rows: Iterable[Dict], hops: int = DEFAULT_HOPS,
+             price: Optional[float] = None, reader=None, max_reads: Optional[int] = None) -> Dict:
+    """Indirect exposure of the address's native rows (decisions 2–6): per direction the
+    unlabelled value (`base`) split into the categories reached within `hops`
+    intermediaries and the unresolved rest with its reasons. `reader(addr)` gives
+    (rows, cut) of an intermediary; by default the store-first history read."""
+    import heapq
+    if not 1 <= hops <= MAX_HOPS:
+        raise ValueError(f"hops must be 1–{MAX_HOPS}")
+    reader = reader or (lambda a: read_history(a, chain))
+    max_reads = reads_max() if max_reads is None else max_reads
+    norm = lambda a: chains.norm_addr(a or "", chain)
+    me = norm(address)
+    seen: Dict[str, Dict] = {}
+    cache: Dict = {}
+    kept, _ = _split(_rows(list(rows), address, chain), me, chain)
+    res = {d: {"base": 0.0, "groups": {}, "unresolved": {}} for d in ("in", "out")}
+    starts: Dict = {}
+    for r in kept:
+        cp, cat, _info = _row_judge(r, chain, seen, cache)
+        if cat != "unknown" or not cp:
+            continue
+        d = r["direction"]
+        res[d]["base"] += r.get("value") or 0
+        k = (d, norm(cp))
+        t = r.get("timestamp") or 0
+        s = starts.setdefault(k, {"address": cp, "value": 0.0, "time": t})
+        s["value"] += r.get("value") or 0
+        s["time"] = min(s["time"], t) if d == "out" else max(s["time"], t)
+    heap, n = [], 0
+    for (d, _k), s in starts.items():
+        heapq.heappush(heap, (-s["value"], n, d, s["address"], s["value"], [s["address"]], s["time"]))
+        n += 1
+    histories: Dict[str, object] = {}
+    errors: List[str] = []
+    reads = 0
+
+    def unresolved(d, reason, value):
+        u = res[d]["unresolved"]
+        u[reason] = u.get(reason, 0.0) + value
+
+    def reach(d, cat, cp, info, value, path):
+        g = res[d]["groups"].setdefault(cat, {"category": cat, "text": CATEGORY_TEXT[cat], "value": 0.0,
+                                              "min_hops": len(path), "_cps": {}})
+        g["value"] += value
+        g["min_hops"] = min(g["min_hops"], len(path))
+        c = g["_cps"].setdefault(norm(cp) if cp else "", {"address": cp, **info, "value": 0.0,
+                                                          "hops": len(path), "path": list(path), "_best": 0.0})
+        c["value"] += value
+        if value > c["_best"]:
+            c["_best"], c["hops"], c["path"] = value, len(path), list(path)
+
+    while heap:
+        _neg, _n, d, x, amount, path, t = heapq.heappop(heap)
+        base = res[d]["base"]
+        nx = norm(x)
+        if len(path) > hops:
+            unresolved(d, "hops", amount)
+            continue
+        if base and amount < SMALL * base:
+            unresolved(d, "small", amount)
+            continue
+        if nx == me or nx in {norm(p) for p in path[:-1]}:
+            unresolved(d, "loop", amount)
+            continue
+        if nx not in histories:
+            if reads >= max_reads:
+                unresolved(d, "reads", amount)
+                continue
+            reads += 1
+            try:
+                xr, xcut = reader(x)
+                histories[nx] = (list(xr), xcut)
+            except Offline:
+                histories[nx] = "offline"
+            except Exception as e:          # noqa: BLE001 — one failed read must not lose the rest
+                histories[nx] = "error"
+                errors.append(f"{x}: {e}"[:300])
+        h = histories[nx]
+        if isinstance(h, str):
+            unresolved(d, h, amount)
+            continue
+        xr, xcut = h
+        if xcut or len(xr) >= BUSY:
+            unresolved(d, "busy", amount)
+            continue
+        window = []
+        for r in _rows(xr, x, chain):
+            if r.get("direction") != d or _is_self(r, nx, chain) or r.get("noise") in FAKE:
+                continue
+            rt = r.get("timestamp") or 0
+            if (d == "out" and rt < t) or (d == "in" and rt > t):
+                continue
+            window.append(r)
+        total = sum(r.get("value") or 0 for r in window)
+        if total <= 0:
+            unresolved(d, "not_seen", amount)
+            continue
+        scale = min(1.0, amount / total)
+        if amount > total:
+            unresolved(d, "not_seen", amount - total)
+        nxt: Dict[str, Dict] = {}
+        for r in window:
+            share = (r.get("value") or 0) * scale
+            if share <= 0:
+                continue
+            cp, cat, info = _row_judge(r, chain, seen, cache)
+            ncp = norm(cp)
+            if cp and (ncp == me or ncp in {norm(p) for p in path}):
+                unresolved(d, "loop", share)
+            elif cat == "unknown" and cp:
+                rt = r.get("timestamp") or 0
+                s = nxt.setdefault(ncp, {"address": cp, "value": 0.0, "time": rt})
+                s["value"] += share
+                s["time"] = min(s["time"], rt) if d == "out" else max(s["time"], rt)
+            else:
+                reach(d, cat, cp, info, share, path)
+        for s in nxt.values():
+            heapq.heappush(heap, (-s["value"], n, d, s["address"], s["value"], path + [s["address"]], s["time"]))
+            n += 1
+
+    def usd(v):
+        u = prices.usd(v, price)
+        return round(u, 2) if u is not None else None
+
+    out = {"hops": hops, "reads": reads, "reads_max": max_reads, "method": METHOD,
+           "small": SMALL, "busy": BUSY, "priced": price is not None, "errors": errors}
+    for d in ("in", "out"):
+        gs = []
+        for g in res[d]["groups"].values():
+            cps = sorted(g.pop("_cps").values(), key=lambda c: (-c["value"], c["hops"], c["address"]))
+            for c in cps:
+                c.pop("_best", None)
+                c["value"] = round(c["value"], 8)
+                c["usd"] = usd(c["value"])
+            g["value"] = round(g["value"], 8)
+            g["usd"] = usd(g["value"])
+            g["reached"] = len(cps)
+            g["top"] = cps[:TOP]
+            gs.append(g)
+        un = [{"reason": k, "text": REASONS[k], "value": round(v, 8), "usd": usd(round(v, 8))}
+              for k, v in sorted(res[d]["unresolved"].items(), key=lambda kv: -kv[1]) if v > 0]
+        b = round(res[d]["base"], 8)
+        out[d] = {"base": b, "usd": usd(b),
+                  "groups": sorted(gs, key=lambda g: (-g["value"], CATEGORIES.index(g["category"]))),
+                  "unresolved": un}
     return out

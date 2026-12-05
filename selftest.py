@@ -21085,6 +21085,113 @@ check("Overview holds a place for the ring and fills it after the profile, dropp
 check("a segment or legend row opens its list; a counterparty opens its Overview",
       "querySelectorAll('.ringseg,a.expseg')" in load320 and "inspect(a.dataset.a)" in load320)
 
+
+section("321. Indirect exposure: pro-rata hops to labelled services, time windows, bounds and unresolved reasons (add-indirect-exposure 1.1)")
+from chainrecon import exposure as ex321, chains as ch321
+from chainrecon.labels import labels as lb321
+ME321 = "0x" + "a1" * 20
+X321, Y321, Z321, W321, B321 = ("0x" + c * 20 for c in ("b1", "b2", "b3", "b4", "b5"))
+EXC321, MIX321, SAN321 = ("0x" + c * 20 for c in ("e1", "e3", "e2"))
+HITS321 = {EXC321: {"name": "Some Exchange", "type": "exchange"}, MIX321: {"name": "Mixer pool", "type": "mixer"},
+           SAN321: {"name": "<img src=x>", "type": "exchange", "sanctioned_by": [{"list": "OFAC SDN"}]}}
+real321 = (lb321.lookup, lb321.risk_categories, lb321.entity_of, ch321.OFFLINE)
+ev321 = lambda frm, to, v, t: {"from": frm, "to": to, "value": v, "hash": "0x%064x" % (t * 7 + int(v * 1000)),
+                               "timestamp": 1795000000 + t, "symbol": "ETH"}
+
+
+def reader321(hist, log):
+    def rd(a):
+        log.append(a)
+        h = hist[a]
+        if isinstance(h, Exception):
+            raise h
+        return h
+    return rd
+
+
+def brief321(res, d):
+    return ([(g["category"], g["value"], g["min_hops"]) for g in res[d]["groups"]],
+            {u["reason"]: u["value"] for u in res[d]["unresolved"]})
+
+
+try:
+    lb321.lookup = lambda a: {**HITS321[a], "risk_categories": []} if a in HITS321 else None
+    lb321.risk_categories = lambda a, hit=None: []
+    lb321.entity_of = lambda a: None
+    # the spec's scenario: 10 ETH to X; X sends 4 to Y and 6 to an exchange; Y sends 4 to a mixer
+    rows321 = [ev321(ME321, X321, 10.0, 100), ev321(ME321, EXC321, 1.0, 101)]
+    hist321 = {X321: ([ev321(ME321, X321, 10.0, 100), ev321(X321, Y321, 4.0, 110), ev321(X321, EXC321, 6.0, 111),
+                       ev321(X321, MIX321, 50.0, 50)], None),          # the 50 ETH left before 10 ETH arrived
+               Y321: ([ev321(X321, Y321, 4.0, 110), ev321(Y321, MIX321, 4.0, 120)], None)}
+    log321 = []
+    r321 = ex321.indirect(ME321, "eth", rows321, 2, 2000.0, reader321(hist321, log321))
+    g321, u321 = brief321(r321, "out")
+    check("two hops: exchange 6 ETH at 1 hop, mixer 4 ETH at 2 hops; a transfer before the receipt is not counted",
+          g321 == [("exchange", 6.0, 1), ("mixer", 4.0, 2)] and u321 == {} and r321["out"]["base"] == 10.0, repr(r321["out"]))
+    mx321 = r321["out"]["groups"][1]["top"][0]
+    check("a reached counterparty carries its path, hops and USD; the method is named; reads counted",
+          mx321["path"] == [X321, Y321] and mx321["hops"] == 2 and mx321["usd"] == 8000.0
+          and r321["method"] == "pro-rata" and r321["reads"] == 2 and log321 == [X321, Y321], repr(mx321))
+    check("the labelled direct counterparty is not part of the indirect base", r321["in"]["base"] == 0
+          and r321["in"]["groups"] == [] and r321["in"]["unresolved"] == [])
+    r321 = ex321.indirect(ME321, "eth", rows321, 1, None, reader321(hist321, []))
+    g321, u321 = brief321(r321, "out")
+    check("hops=1: what X passed on to unlabelled Y is unresolved (hop limit); Y is not read",
+          g321 == [("exchange", 6.0, 1)] and u321 == {"hops": 4.0} and r321["reads"] == 1
+          and r321["out"]["groups"][0]["usd"] is None, repr(r321["out"]))
+    # pro rata: 10 ETH in, X's window sends 15 (10 exchange, 5 mixer) → 2/3 and 1/3
+    hist321b = {X321: ([ev321(X321, EXC321, 10.0, 110), ev321(X321, MIX321, 5.0, 111)], None)}
+    r321 = ex321.indirect(ME321, "eth", [ev321(ME321, X321, 10.0, 100)], 2, None, reader321(hist321b, []))
+    g321, _ = brief321(r321, "out")
+    check("pro rata: 10 ETH over a 15 ETH window is shared 2/3 exchange, 1/3 mixer",
+          g321 == [("exchange", 6.66666667, 1), ("mixer", 3.33333333, 1)], repr(g321))
+    # window smaller than the amount: the rest is not seen
+    hist321c = {X321: ([ev321(X321, EXC321, 3.0, 110)], None)}
+    r321 = ex321.indirect(ME321, "eth", [ev321(ME321, X321, 10.0, 100)], 2, None, reader321(hist321c, []))
+    g321, u321 = brief321(r321, "out")
+    check("the window holds less than came in: the rest is unresolved (not seen); totals add up to the base",
+          g321 == [("exchange", 3.0, 1)] and u321 == {"not_seen": 7.0}, repr(r321["out"]))
+    # received: backward, only transfers before the payment
+    hist321d = {X321: ([ev321(SAN321, X321, 8.0, 90), ev321(EXC321, X321, 2.0, 95), ev321(MIX321, X321, 9.0, 200),
+                        ev321(X321, ME321, 5.0, 100)], None)}
+    r321 = ex321.indirect(ME321, "eth", [ev321(X321, ME321, 5.0, 100)], 2, None, reader321(hist321d, []))
+    g321, u321 = brief321(r321, "in")
+    check("received: followed back through what X got before it paid; sanctioned counts first",
+          g321 == [("sanctioned", 4.0, 1), ("exchange", 1.0, 1)] and u321 == {} and r321["in"]["base"] == 5.0, repr(r321["in"]))
+    # busy, offline, error, loop, small, reads
+    busy321 = [ev321(X321, EXC321, 0.01, 200 + i) for i in range(ex321.BUSY)]
+    hist321e = {X321: (busy321, None), Y321: ex321.Offline(Y321), Z321: RuntimeError("HTTP 500"),
+                W321: ([ev321(W321, ME321, 2.0, 300)], None), B321: ([ev321(B321, EXC321, 1.0, 300)], {"cut": True})}
+    rows321e = [ev321(ME321, X321, 3.0, 100), ev321(ME321, Y321, 2.5, 100), ev321(ME321, Z321, 2.0, 100),
+                ev321(ME321, W321, 2.0, 100), ev321(ME321, B321, 1.5, 100), ev321(ME321, "0x" + "c1" * 20, 0.05, 100)]
+    r321 = ex321.indirect(ME321, "eth", rows321e, 2, None, reader321(hist321e, []), max_reads=5)
+    _, u321 = brief321(r321, "out")
+    check("busy (1000 rows or a cut read), offline, read error, loop and too-small each named; totals add up",
+          u321 == {"busy": 4.5, "offline": 2.5, "error": 2.0, "loop": 2.0, "small": 0.05}
+          and r321["errors"] == [Z321 + ": HTTP 500"] and r321["reads"] == 5
+          and abs(sum(u321.values()) - r321["out"]["base"]) < 1e-9, repr(u321) + repr(r321["errors"]))
+    r321 = ex321.indirect(ME321, "eth", rows321e, 2, None, reader321(hist321e, []), max_reads=2)
+    _, u321 = brief321(r321, "out")
+    check("the read budget is spent on the largest shares first; the rest is unresolved (read budget)",
+          u321.get("busy") == 3.0 and u321.get("offline") == 2.5 and u321.get("reads") == 2.0 + 2.0 + 1.5
+          and r321["reads"] == 2, repr(u321))
+    try:
+        ex321.indirect(ME321, "eth", rows321, 4)
+        bad321 = False
+    except ValueError:
+        bad321 = True
+    check("hops outside 1–3 is refused", bad321)
+    # the default reader: offline and not stored → Offline
+    ch321.OFFLINE = True
+    try:
+        ex321.read_history("0x" + "d9" * 20, "eth")
+        off321 = False
+    except ex321.Offline:
+        off321 = True
+    check("offline: an intermediary with no stored history is not fetched", off321)
+finally:
+    lb321.lookup, lb321.risk_categories, lb321.entity_of, ch321.OFFLINE = real321
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
