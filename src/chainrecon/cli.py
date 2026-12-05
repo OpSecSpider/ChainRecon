@@ -2117,6 +2117,11 @@ def chains():
             continue
         paid = ("  (paid Etherscan plan only)" if name in config.PAID_PLAN_CHAINS
                 else "  (free, shared daily quota)" if name in config.SHARED_QUOTA_CHAINS else "")
+        if name in config.BLOCKSCOUT_API:
+            paid = ("  (paid Etherscan plan, or Blockscout: api.blockscout.com with BLOCKSCOUT_API_KEY, "
+                    "else " + config.BLOCKSCOUT_API[name].split("/")[2] + ")")
+        elif name in config.BLOCKSCOUT_CHAIN_ID:
+            paid = "  (paid Etherscan plan, or Blockscout: api.blockscout.com with BLOCKSCOUT_API_KEY only)"
         console.print(f"  {name:<10} chainid {cid}{paid}")
     if config.KEYLESS_EVM_APIS:
         console.print("\n[bold]EVM[/bold] (no API key needed):")

@@ -12,6 +12,13 @@ Avalanche (Routescan) and XRPL EVM (its Blockscout explorer) are read from keyle
 Etherscan-compatible APIs instead (config.KEYLESS_EVM_APIS, add-avalanche-chain,
 add-xrpl-evm-axelar): same parameters, same answers, no chainid and no key sent,
 each host paced on its own clock.
+
+Optimism is read from Blockscout instead (config.BLOCKSCOUT_API, add-blockscout-fallback)
+when there is no Etherscan key or Etherscan answers that the chain needs a paid
+plan: api.blockscout.com with chain_id and BLOCKSCOUT_API_KEY when that key is set,
+else the chain's keyless public instance. Gnosis has no keyless instance: it is
+read from api.blockscout.com only with that key (decision 11). Same parameters,
+same answers.
 """
 import json
 import sqlite3
@@ -76,12 +83,7 @@ _last_call = 0.0
 MIN_INTERVAL_ROUTESCAN = config.KEYLESS_EVM_APIS["avalanche"]["interval"]  # 2 calls a second
 _last_keyless: Dict[str, float] = {}      # host URL -> time of its last request
 RETRIES = 4
-
-
-def source_name(chain: str) -> str:
-    """The service a chain's EVM data comes from, for notes and errors."""
-    api = config.KEYLESS_EVM_APIS.get(chain)
-    return api["name"] if api else "Etherscan"
+TIMEOUT_RETRIES = 2        # Blockscout read timeouts asked again (2.1 live)
 
 
 def _daily_limit(text: str) -> bool:
@@ -165,6 +167,137 @@ def _keyless(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
         _cache_put(key, data)
     return data
 
+MIN_INTERVAL_BLOCKSCOUT = 0.25     # keyless public instance
+MIN_INTERVAL_BLOCKSCOUT_KEY = 0.22 # api.blockscout.com, free key: 5 a second
+_last_blockscout = 0.0
+_switched = set()          # chains moved to Blockscout in this run after Etherscan's paid-plan answer
+RETRIES = 4
+
+
+def _host(url: str) -> str:
+    return url.split("//", 1)[-1].split("/", 1)[0]
+
+
+def has_blockscout(chain: str) -> bool:
+    """Whether Blockscout can serve `chain` in this run: a keyless instance, or
+    api.blockscout.com with BLOCKSCOUT_API_KEY (Gnosis: only the latter, decision 11)."""
+    return chain in config.BLOCKSCOUT_API or (
+        bool(config.BLOCKSCOUT_API_KEY) and chain in config.BLOCKSCOUT_CHAIN_ID)
+
+
+def uses_blockscout(chain: str) -> bool:
+    """Whether `chain` is read from Blockscout in this run."""
+    return has_blockscout(chain) and (not config.ETHERSCAN_API_KEY or chain in _switched)
+
+
+def _no_source(chain: str) -> str:
+    """The stop for a chain Blockscout could serve only with its key (Gnosis)."""
+    return (f"{chain} needs BLOCKSCOUT_API_KEY (free, https://dev.blockscout.com; then run: "
+            "export BLOCKSCOUT_API_KEY=xxxx) or a paid Etherscan API plan "
+            f"(https://etherscan.io/apis). Without either, ChainRecon cannot read {chain} — "
+            "it is not that the wallet is empty.")
+
+
+def _blockscout_url(chain: str) -> str:
+    """api.blockscout.com with BLOCKSCOUT_API_KEY, else the chain's public instance."""
+    return config.BLOCKSCOUT_PRO if config.BLOCKSCOUT_API_KEY else config.BLOCKSCOUT_API[chain]
+
+
+def source_name(chain: str) -> str:
+    """The service a chain's EVM data comes from in this run, for notes and errors."""
+    api = config.KEYLESS_EVM_APIS.get(chain)
+    if api:
+        return api["name"]
+    if uses_blockscout(chain):
+        return f"Blockscout ({_host(_blockscout_url(chain))})"
+    return "Etherscan"
+
+
+def _reset_minutes(resp) -> Optional[int]:
+    """Minutes until a Blockscout limit resets (x-ratelimit-reset, milliseconds), or None."""
+    try:
+        ms = int(str((getattr(resp, "headers", None) or {}).get("x-ratelimit-reset", "")))
+    except ValueError:
+        return None
+    return max(1, -(-ms // 60_000)) if ms > 0 else None
+
+
+def _blockscout(chain: str, params: Dict[str, str], cache_age: int, cache: bool,
+                _tries: int = 0) -> dict:
+    """One Blockscout request: with BLOCKSCOUT_API_KEY to api.blockscout.com with
+    chain_id and the key, without it to the chain's public instance with neither
+    (decision 9). status "2" (rows, but some not yet indexed) is a valid answer,
+    never cached, marked `_incomplete` (decision 4). Keyless 429 is not retried."""
+    keyed = bool(config.BLOCKSCOUT_API_KEY)
+    url = _blockscout_url(chain)
+    key = f"blockscout:{chain}:" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
+    q = dict(params)
+    if keyed:
+        q["chain_id"] = str(config.BLOCKSCOUT_CHAIN_ID[chain])
+        q["apikey"] = config.BLOCKSCOUT_API_KEY
+    from chainrecon.fetchers import http
+    cached = None if (http.FRESH or not cache) else _cache_get(key, cache_age)
+    if cached is not None and not _failed(cached) and str(cached.get("status")) != "2":
+        return cached
+    where = f"Blockscout ({_host(url)})"
+
+    global _last_blockscout
+    interval = MIN_INTERVAL_BLOCKSCOUT_KEY if keyed else MIN_INTERVAL_BLOCKSCOUT
+    wait = interval - (time.time() - _last_blockscout)
+    if wait > 0:
+        time.sleep(wait)
+    _last_blockscout = time.time()
+    try:
+        resp = requests.get(url, params=q, timeout=30)
+        code = getattr(resp, "status_code", 200)
+        if code == 429 and not keyed:
+            mins = _reset_minutes(resp)
+            when = f" about {mins} min until it resets." if mins else ""
+            raise EtherscanError(
+                f"{where} limit reached: the public instance allows few requests without a key;"
+                f"{when} A free BLOCKSCOUT_API_KEY (https://dev.blockscout.com) lifts it, "
+                "then run: export BLOCKSCOUT_API_KEY=xxxx")
+        if code == 429 and _tries < RETRIES:
+            time.sleep(1 + _tries)
+            return _blockscout(chain, params, cache_age, cache, _tries + 1)
+        if code in (401, 402, 403) and keyed:
+            raise EtherscanError(
+                f"{where} refused the request (HTTP {code}): check BLOCKSCOUT_API_KEY, "
+                f"or {chain} needs a paid Blockscout plan.")
+        resp.raise_for_status()
+        data = resp.json()
+    except requests.Timeout as e:
+        # a heavy address's internal list can take over 30 s cold and seconds once warm
+        # (api.blockscout.com, seen live 2026-12-05): ask again before giving up
+        if _tries < TIMEOUT_RETRIES:
+            return _blockscout(chain, params, cache_age, cache, _tries + 1)
+        hint = "" if keyed else (" The public instance is slow and limited without a key; a free "
+                                 "BLOCKSCOUT_API_KEY (https://dev.blockscout.com) reads from "
+                                 "api.blockscout.com instead.")
+        raise EtherscanError(config.redact(f"{where} request failed: {e}.{hint}")) from None
+    except (requests.RequestException, ValueError) as e:
+        raise EtherscanError(config.redact(f"{where} request failed: {e}")) from None
+    if str(data.get("status")) == "2":
+        data["_incomplete"] = True
+        return data
+    if _failed(data):
+        said = str(data.get("result") or data.get("message") or "")
+        if "rate limit" in said.lower() and _tries < RETRIES:
+            time.sleep(1 + _tries)
+            return _blockscout(chain, params, cache_age, cache, _tries + 1)
+        raise EtherscanError(f"{where} answered: {said}")
+    if cache:
+        _cache_put(key, data)
+    return data
+
+
+def _switch(chain: str) -> None:
+    import sys
+    _switched.add(chain)
+    how = "with BLOCKSCOUT_API_KEY" if config.BLOCKSCOUT_API_KEY else "no key sent"
+    print(f"Etherscan's free plan does not cover {chain}; reading it from "
+          f"{_host(_blockscout_url(chain))} (Blockscout), {how}.", file=sys.stderr)
+
 
 def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int = 0,
           cache: bool = True) -> dict:
@@ -174,6 +307,10 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
         raise EtherscanError(f"unsupported chain '{chain}'. Options: {list(config.CHAINS)}")
     if chain in config.KEYLESS_EVM_APIS:
         return _keyless(chain, params, cache_age, cache)
+    if uses_blockscout(chain):
+        return _blockscout(chain, params, cache_age, cache)
+    if not config.ETHERSCAN_API_KEY and chain in config.BLOCKSCOUT_CHAIN_ID:
+        raise EtherscanError(_no_source(chain))
     if not config.ETHERSCAN_API_KEY:
         raise EtherscanError(
             "No API key. Get a free one at https://etherscan.io/myapikey "
@@ -204,7 +341,7 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
         raise EtherscanError(config.redact(f"Etherscan request failed: {e}")) from None
     if _failed(data):
         said = str(data.get("result") or data.get("message") or "")
-        if "rate limit" in said.lower() and _tries < 4:
+        if "rate limit" in said.lower() and _tries < RETRIES:
             time.sleep(1 + _tries)
             return _call(chain, params, cache_age, _tries + 1, cache)
         if "free api limit reached" in said.lower():
@@ -228,10 +365,16 @@ def _call(chain: str, params: Dict[str, str], cache_age: int = 3600, _tries: int
                 "Etherscan API plan (https://etherscan.io/apis). ChainRecon cannot read "
                 f"{chain} until then — it is not that the wallet is empty.")
         if "not supported for this chain" in said:
+            if has_blockscout(chain):
+                _switch(chain)
+                return _blockscout(chain, params, cache_age, cache)
+            if chain in config.BLOCKSCOUT_CHAIN_ID:
+                raise EtherscanError(_no_source(chain))
             raise EtherscanError(
                 f"Etherscan's free plan does not cover {chain}: its history needs a paid "
                 "Etherscan API plan (https://etherscan.io/apis). Without one, ChainRecon "
-                f"cannot read {chain} — it is not that the wallet is empty.")
+                f"cannot read {chain} — it is not that the wallet is empty. No keyless "
+                f"source is available for {chain}.")
         raise EtherscanError(f"Etherscan answered: {said}")
     if cache:
         _cache_put(key, data)
@@ -282,6 +425,12 @@ def maybe_full(n: int, asked: int) -> bool:
     return n >= asked or n * 10 >= asked * 9
 
 
+class Rows(list):
+    """A page of a list. `incomplete`: the explorer said some entries in the range are
+    not yet indexed (Blockscout status "2"), so the page may lack recent rows."""
+    incomplete = False
+
+
 OPEN_END = "9999999999"     # no block bound: above every chain's height (Sei is near 250M)
 
 
@@ -306,7 +455,9 @@ def _history(action: str, address: str, chain: str, limit: int, sort: str,
         params["contractaddress"] = str(contract)
     data = _call(chain, params, cache=cache)
     result = data.get("result")
-    return result if isinstance(result, list) else []
+    rows = Rows(result if isinstance(result, list) else [])
+    rows.incomplete = bool(data.get("_incomplete"))
+    return rows
 
 
 def get_txs(address: str, chain: str = "eth", limit: int = 1000,
@@ -370,10 +521,11 @@ TX_CACHE_AGE = 30 * 24 * 3600      # a mined transaction does not change
 def get_tx(tx_hash: str, chain: str = "eth") -> Optional[dict]:
     """One transaction's sender, receiver, input and value (add-xrpl-evm-axelar decisions
     4, 8): Etherscan's `proxy eth_getTransactionByHash`, or Blockscout's
-    `transaction gettxinfo` on a Blockscout host. Values are ints; None when the host
-    does not know the hash."""
+    `transaction gettxinfo` on a Blockscout host (also Optimism and Gnosis when read from
+    Blockscout: it has no `proxy` module, "Unknown module", seen live 2026-12-05). Values
+    are ints; None when the host does not know the hash."""
     api = config.KEYLESS_EVM_APIS.get(chain) or {}
-    if api.get("blockscout"):
+    if api.get("blockscout") or uses_blockscout(chain):
         data = _call(chain, {"module": "transaction", "action": "gettxinfo", "txhash": tx_hash},
                      cache_age=TX_CACHE_AGE)
         r = data.get("result")

@@ -1994,7 +1994,7 @@ CSV41 = f"""address,chainId,label,nameTag
 "{MULTI41}",56,"phish-hack","Fake_Phishing9"
 "{CB41}",8453,"exchange","null"
 "{CB41}",8453,"coinbase","Coinbase 1"
-"{AVAX41}",100,"exchange","Gnosis Exchange"
+"{AVAX41}",250,"exchange","Fantom Exchange"
 "0x1985EA6E...2Fdb25c87",1,"phish-hack","Truncated"
 "{TC41}",1,"ofac-sanctions-lists","Tornado.Cash: 100 ETH"
 "{TC41}",1,"tornado-cash","Tornado.Cash: 100 ETH"
@@ -2014,7 +2014,7 @@ try:
     res41 = {n: (c, e, note) for n, c, e, note in labels.update(etherscan_derived=True)}[EL41["name"]]
     labels._KNOWN.clear()
     check("eth-labels is stored as its own dataset; untraced chains and invalid rows are counted",
-          res41[1] is None and res41[0] == 6 and "(gnosis 1)" in res41[2]
+          res41[1] is None and res41[0] == 6 and "(fantom 1)" in res41[2]
           and "skipped 1 that are not valid addresses" in res41[2], str(res41))
     ph41 = labels.lookup(PH41) or {}
     check("a row keeps chainId → chain, strength 1, upstream naming the explorer's label cloud",
@@ -2044,7 +2044,7 @@ try:
           ev41["known"] and ev41["strength"] == 1 and "eth-labels" in ev41["source"], str(ev41))
     run41 = " ".join(CliRunner().invoke(cli39.app, ["update-labels", "--etherscan-derived"]).output.split())
     check("update-labels prints the eth-labels count and what was skipped",
-          "eth-labels" in run41 and "6 addresses" in run41 and "gnosis 1" in run41, run41)
+          "eth-labels" in run41 and "6 addresses" in run41 and "fantom 1" in run41, run41)
     # a broken file or a failed download keeps the previous copy
     answers41[EL41["url"]] = "addr,chain\n0x00,1\n"
     bad41 = {n: e for n, _, e, _ in labels.update(etherscan_derived=True)}[EL41["name"]]
@@ -2080,7 +2080,7 @@ CSV42 = f"""address,network,entity,label,category,source,source_url,confidence,l
 {CEX42},bitcoin,FixtureCEX,FixtureCEX (proof-of-reserves),exchange,defillama-cex,{DL42},high,2026-10-01
 {HACK42},ethereum,Fixture Exploiter,Fixture Exploiter 1,hack,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {FROZEN42},tron,,Blacklisted by Tether,frozen,tether-blacklist,https://tronscan.org/,high,2026-10-01
-{AVAX42},gnosis,Fixture,Fixture Gnosis,exchange,defillama-cex,{DL42},high,2026-10-01
+{AVAX42},fantom,Fixture,Fixture Fantom,exchange,defillama-cex,{DL42},high,2026-10-01
 0x1985EA6E...2Fdb25c87,ethereum,Fixture,Truncated,scam,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {SANC42},ethereum,OFAC SDN,OFAC Blocked: Fixture,sanctioned,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {MULTI42},ethereum,Fixture,Fixture Exchange 3,exchange,defillama-cex,{DL42},high,2026-10-01
@@ -2105,7 +2105,7 @@ try:
           in res42[2]
           and "kept 0 Tether and 0 Circle blacklist entries as facts (not labels)" in res42[2]
           and "skipped 1 blacklist entries: 1 not valid addresses" in res42[2]
-          and "(gnosis 1)" in res42[2]
+          and "(fantom 1)" in res42[2]
           and "skipped 1 that are not valid addresses" in res42[2], str(res42))
     check("a graphsense row and a row merged with graphsense are skipped (one piece of evidence)",
           not bulk31.imported_rows(GS42) and not bulk31.imported_rows(MERGED42))
@@ -16252,11 +16252,11 @@ A246 = "0x" + "46" * 20
 src246 = next(s for s in lab246.SOURCES if s["dataset"] == "eth-labels")
 csv246 = "address,chainId,label,nameTag\n" + "".join(
     f"{'0x' + f'{i:02x}' * 20},{cid},exchange,Ex {cid}\n"
-    for i, cid in enumerate((59144, 5000, 146, 130, 42220, 100), start=1))
+    for i, cid in enumerate((59144, 5000, 146, 130, 42220, 250), start=1))
 rows246, note246 = lab246._ethlabels_rows(csv246, src246, "2026-11-30")
-check("eth-labels rows on Linea, Mantle, Sonic, Unichain, Celo are kept with their chain and explorer; Gnosis is still skipped",
+check("eth-labels rows on Linea, Mantle, Sonic, Unichain, Celo are kept with their chain and explorer; Fantom is still skipped (Gnosis is read since add-blockscout-fallback)",
       sorted(r["chain"] for r in rows246) == ["celo", "linea", "mantle", "sonic", "unichain"]
-      and any("lineascan.build" in r["upstream"] for r in rows246) and "gnosis 1" in note246, note246)
+      and any("lineascan.build" in r["upstream"] for r in rows246) and "fantom 1" in note246, note246)
 check("a GraphSense tag citing a new chain's Etherscan label page counts as Etherscan-derived",
       lab246._etherscan_tag("x", "https://lineascan.build/accounts/label/binance")
       and lab246._etherscan_tag("x", "https://celoscan.io/labelcloud")
@@ -16870,9 +16870,9 @@ import json as json260, pathlib as pl260
 src260 = next(s for s in lab260.SOURCES if s["dataset"] == "eth-labels")
 rows260, note260 = lab260._ethlabels_rows(
     "address,chainId,label,nameTag\n" + f"{'0x' + '60' * 20},43114,exchange,Ex avax\n"
-    + f"{'0x' + '61' * 20},100,exchange,Ex gnosis\n", src260, "2026-12-01")
-check("eth-labels rows on chainId 43114 are kept as avalanche; Gnosis is still skipped by name",
-      [r["chain"] for r in rows260] == ["avalanche"] and "gnosis" in note260 and "avalanche" not in note260, note260)
+    + f"{'0x' + '61' * 20},250,exchange,Ex fantom\n", src260, "2026-12-01")
+check("eth-labels rows on chainId 43114 are kept as avalanche; Fantom is still skipped by name",
+      [r["chain"] for r in rows260] == ["avalanche"] and "fantom" in note260 and "avalanche" not in note260, note260)
 check("snowtrace.io label pages count as Etherscan-derived",
       lab260._etherscan_tag("x", "https://snowtrace.io/accounts/label/binance"))
 A260 = "0x" + "60" * 20
@@ -21364,6 +21364,389 @@ check("the button asks /api/exposure with indirect=1 and the chosen hops; an old
       and "loadExposure(addr,c,seq,n);" in load324 and "Following unlabelled counterparties" in load324)
 check("unresolved segments do not open a list; indirect and direct segments open their own",
       "if(s.dataset.cat==='unresolved') return;" in load324 and "pick(s.dataset.ring==='ind'" in load324)
+
+# ---------------------------------------------------------------- Blockscout
+section("325. Optimism from Blockscout without a key or after Etherscan's paid-plan answer; no key sent there; other errors do not switch (add-blockscout-fallback 1.1)")
+import io as io325
+import contextlib as ctx325
+from chainrecon import config as config325
+from chainrecon.fetchers import etherscan as es325, http as http325
+class Resp325:
+    def __init__(self, payload, code=200, headers=None):
+        self.payload, self.status_code, self.headers = payload, code, headers or {}
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise es325.requests.HTTPError(f"{self.status_code} Server Error")
+    def json(self): return self.payload
+sent325 = []          # (url, params)
+answers325 = []
+def get325(url, params=None, timeout=30):
+    sent325.append((url, dict(params or {})))
+    a = answers325.pop(0)
+    return a if isinstance(a, Resp325) else Resp325(a)
+real325 = (es325.requests.get, config325.ETHERSCAN_API_KEY, es325.time.sleep, http325.FRESH,
+           config325.BLOCKSCOUT_API_KEY)
+es325.requests.get, es325.time.sleep, http325.FRESH = get325, (lambda s: None), True
+config325.BLOCKSCOUT_API_KEY = ""
+OK325 = {"status": "1", "message": "OK", "result": [{"hash": "0xop", "blockNumber": "5"}]}
+NOT_ON_PLAN325 = {"status": "0", "message": "NOTOK",
+                  "result": "Free API access is not supported for this chain. Please upgrade your api plan"}
+W325 = "0x" + "87" * 20
+def run325(fn):
+    err = io325.StringIO()
+    with ctx325.redirect_stderr(err):
+        try:
+            return fn(), err.getvalue()
+        except es325.EtherscanError as e:
+            return e, err.getvalue()
+try:
+    # no key: Blockscout only, no apikey, no chainid
+    config325.ETHERSCAN_API_KEY = ""
+    es325._switched.clear(); sent325.clear(); answers325[:] = [OK325]
+    got, err = run325(lambda: es325.get_txs(W325, "optimism"))
+    check("without a key Optimism is read from explorer.optimism.io",
+          got == OK325["result"] and [u for u, _ in sent325] == ["https://explorer.optimism.io/api"], str(sent325))
+    check("no apikey and no chainid go to Blockscout",
+          all("apikey" not in q and "chainid" not in q for _, q in sent325), str(sent325))
+    check("without a key, other chains still stop before any request",
+          isinstance(run325(lambda: es325.get_txs(W325, "eth"))[0], es325.EtherscanError) and len(sent325) == 1)
+    # free key: Etherscan, paid-plan answer, switch once, repeat there
+    config325.ETHERSCAN_API_KEY = "SECRET325KEY"
+    es325._switched.clear(); sent325.clear(); answers325[:] = [NOT_ON_PLAN325, OK325, OK325]
+    got, err = run325(lambda: es325.get_txs(W325, "optimism"))
+    got2, err2 = run325(lambda: es325.get_internal_txs(W325, "optimism"))
+    hosts = [u.split("/")[2] for u, _ in sent325]
+    check("a free key: Etherscan's paid-plan answer moves Optimism to Blockscout, the request is repeated there",
+          got == OK325["result"] and got2 == OK325["result"]
+          and hosts == ["api.etherscan.io", "explorer.optimism.io", "explorer.optimism.io"], str(hosts))
+    check("the switch is said once on stderr", "explorer.optimism.io" in err and err2 == "", repr((err, err2)))
+    check("the Etherscan key is never sent to Blockscout",
+          all("SECRET325KEY" not in str(q) for u, q in sent325 if "optimism.io" in u), str(sent325))
+    check("source_name says Blockscout after the switch",
+          es325.source_name("optimism") == "Blockscout (explorer.optimism.io)" and es325.source_name("eth") == "Etherscan")
+    # paid plan: Etherscan serves it, Blockscout untouched
+    es325._switched.clear(); sent325.clear(); answers325[:] = [OK325]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
+    check("a paid plan keeps Etherscan", got == OK325["result"]
+          and [u.split("/")[2] for u, _ in sent325] == ["api.etherscan.io"], str(sent325))
+    # Etherscan outage does not switch
+    es325._switched.clear(); sent325.clear(); answers325[:] = [Resp325({}, 502)]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
+    check("an Etherscan 502 on Optimism is reported, Blockscout is not asked",
+          isinstance(got, es325.EtherscanError) and "502" in str(got) and "SECRET325KEY" not in str(got)
+          and len(sent325) == 1 and "optimism" not in es325._switched, str(got))
+    # Base: no keyless source
+    sent325.clear(); answers325[:] = [NOT_ON_PLAN325]
+    got, _ = run325(lambda: es325.get_txs(W325, "base"))
+    check("Base's paid-plan error says no keyless source is available, no other host asked",
+          isinstance(got, es325.EtherscanError) and "No keyless source" in str(got) and len(sent325) == 1, str(got))
+    # keyless 429: one request, reported with the reset time and the key hint
+    config325.ETHERSCAN_API_KEY = ""
+    sent325.clear(); answers325[:] = [Resp325({}, 429, {"x-ratelimit-reset": "1077434"})]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
+    check("keyless 429: one request, error names the host, ~18 min to reset and BLOCKSCOUT_API_KEY",
+          isinstance(got, es325.EtherscanError) and "explorer.optimism.io" in str(got)
+          and "18 min" in str(got) and "BLOCKSCOUT_API_KEY" in str(got) and len(sent325) == 1, str(got))
+    sent325.clear(); answers325[:] = [Resp325({}, 429)]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
+    check("keyless 429 without a reset header still says what to do, no time given",
+          isinstance(got, es325.EtherscanError) and "BLOCKSCOUT_API_KEY" in str(got)
+          and "min until" not in str(got), str(got))
+    # cache keys
+    http325.FRESH = False
+    sent325.clear(); answers325[:] = [OK325]
+    W325b = "0x" + "88" * 20
+    a1, _ = run325(lambda: es325.get_txs(W325b, "optimism"))
+    a2, _ = run325(lambda: es325.get_txs(W325b, "optimism"))
+    conn325 = es325._db()
+    keys325 = [k for (k,) in conn325.execute("SELECT key FROM cache WHERE key LIKE ?", (f"%{W325b}%",))]
+    conn325.close()
+    check("Blockscout answers are cached under blockscout:optimism:, without a key",
+          a1 == a2 == OK325["result"] and len(sent325) == 1
+          and keys325 and all(k.startswith("blockscout:optimism:") and "apikey" not in k for k in keys325), str(keys325))
+finally:
+    (es325.requests.get, config325.ETHERSCAN_API_KEY, es325.time.sleep, http325.FRESH,
+     config325.BLOCKSCOUT_API_KEY) = real325
+    es325._switched.clear()
+
+section("326. Blockscout status 2 (internal transactions not yet indexed): rows kept, list cut with the indexing note, not cached, not stored; pages stay at 1,000 (add-blockscout-fallback 1.2)")
+from chainrecon import chains as chains326, store as store326, config as config326
+from chainrecon.fetchers import etherscan as es326, http as http326
+sent326 = []
+W326 = "0x" + "18" * 20
+def internal326(n, start=100):
+    return [{"hash": f"0xi{i:04x}", "blockNumber": str(start + i), "timeStamp": str(1_700_000_000 + i),
+             "from": "0x" + "aa" * 20, "to": W326, "value": str(10 ** 18), "isError": "0",
+             "traceId": "0"} for i in range(n)]
+def normal326(n):
+    return [{"hash": f"0xn{i:05x}", "blockNumber": str(10_000 + i), "timeStamp": str(1_700_100_000 + i),
+             "from": "0x" + "bb" * 20, "to": W326, "value": str(10 ** 18), "isError": "0"} for i in range(n)]
+mode326 = {"internal_status": "2", "normal_rows": 300}
+class Resp326:
+    status_code = 200
+    def __init__(self, p): self.p = p
+    def raise_for_status(self): pass
+    def json(self): return self.p
+def get326(url, params=None, timeout=30):
+    params = dict(params or {})
+    sent326.append((url, params))
+    if params.get("action") == "txlistinternal":
+        rows = internal326(40)
+        st = mode326["internal_status"]
+        msg = ("Some internal transactions within this block range have not yet been processed"
+               if st == "2" else "OK")
+        return Resp326({"status": st, "message": msg, "result": rows})
+    n = mode326["normal_rows"]
+    end = int(params.get("endblock", "99999999"))
+    rows = [r for r in normal326(n) if int(r["blockNumber"]) <= end][::-1]
+    return Resp326({"status": "1", "message": "OK", "result": rows[:int(params.get("offset", "1000"))]})
+real326 = (es326.requests.get, config326.ETHERSCAN_API_KEY, es326.time.sleep, http326.FRESH, chains326.USE_STORE,
+           config326.BLOCKSCOUT_API_KEY)
+es326.requests.get, es326.time.sleep = get326, (lambda s: None)
+config326.ETHERSCAN_API_KEY = config326.BLOCKSCOUT_API_KEY = ""
+es326._switched.clear()
+try:
+    http326.FRESH = False
+    chains326._READS.clear()
+    rows326 = chains326.transfers(W326, "optimism")
+    internal_rows = [r for r in rows326 if r.get("internal")]
+    check("the 40 rows of an unfinished internal list are used", len(internal_rows) == 40, str(len(internal_rows)))
+    cut326 = chains326.history_cut(W326, "optimism")
+    summ326 = chains326.cut_summary(cut326) if cut326 else {}
+    check("the history is cut with the indexing reason",
+          bool(cut326) and cut326.get("indexing") and "not finished indexing" in summ326.get("note", ""), str(summ326))
+    check("the read is not stored (no fetch record)", store326.history("optimism", W326.lower(), "") is None)
+    sent326.clear()
+    mode326["internal_status"] = "1"
+    chains326.transfers(W326, "optimism")
+    check("a later read asks the explorer again for the internal list",
+          any(q.get("action") == "txlistinternal" for _, q in sent326), str([q.get("action") for _, q in sent326]))
+    rec326 = store326.history("optimism", W326.lower(), "")
+    check("once indexed, the history is stored complete and no longer cut",
+          bool(rec326) and rec326.get("complete") and not chains326.history_cut(W326, "optimism"), str(rec326))
+    conn326 = es326._db()
+    st2 = [k for (k, p) in conn326.execute("SELECT key, payload FROM cache WHERE key LIKE 'blockscout:%'")
+           if '"status": "2"' in p]
+    conn326.close()
+    check("a status-2 answer is never in cache.sqlite", st2 == [], str(st2))
+    # the indexing flag also reaches an oldest-first read
+    mode326["internal_status"] = "2"
+    http326.FRESH = True
+    _, h326 = chains326._evm_native(W326, "optimism", 200, oldest=True)
+    check("an oldest-first read of an unfinished list is cut with the indexing flag", h326.cut and h326.indexing)
+    # page size on Blockscout
+    sent326.clear()
+    W326b = "0x" + "19" * 20
+    mode326["normal_rows"], mode326["internal_status"] = 6000, "1"
+    chains326.transfers(W326b, "optimism", limit=5000)
+    offs = [int(q["offset"]) for u, q in sent326 if q.get("action") == "txlist"]
+    check("with --limit 5000 every txlist request to Blockscout asks for at most 1,000 rows",
+          offs and max(offs) <= 1000 and all("explorer.optimism.io" in u for u, _ in sent326), str(offs))
+finally:
+    (es326.requests.get, config326.ETHERSCAN_API_KEY, es326.time.sleep, http326.FRESH,
+     chains326.USE_STORE, config326.BLOCKSCOUT_API_KEY) = real326
+    es326._switched.clear()
+    chains326._READS.clear()
+
+section("327. BLOCKSCOUT_API_KEY: api.blockscout.com with chain_id and the key; keys stay with their service; keyed 429 retried; 401/402 named (add-blockscout-fallback 1.3)")
+from chainrecon import config as config327
+from chainrecon.fetchers import etherscan as es327, http as http327
+sent327, answers327 = [], []
+def get327(url, params=None, timeout=30):
+    sent327.append((url, dict(params or {})))
+    a = answers327.pop(0)
+    return a if isinstance(a, Resp325) else Resp325(a)
+real327 = (es327.requests.get, config327.ETHERSCAN_API_KEY, config327.BLOCKSCOUT_API_KEY, es327.time.sleep, http327.FRESH)
+es327.requests.get, es327.time.sleep, http327.FRESH = get327, (lambda s: None), True
+W327 = "0x" + "89" * 20
+try:
+    es327._switched.clear()
+    config327.ETHERSCAN_API_KEY, config327.BLOCKSCOUT_API_KEY = "", "proapi_SECRET327"
+    answers327[:] = [OK325]
+    got, _ = run325(lambda: es327.get_txs(W327, "optimism"))
+    u, q = sent327[0]
+    check("with a Blockscout key Optimism goes to api.blockscout.com with chain_id=10 and the key",
+          got == OK325["result"] and len(sent327) == 1 and u == "https://api.blockscout.com/v2/api"
+          and q.get("chain_id") == "10" and q.get("apikey") == "proapi_SECRET327" and "chainid" not in q, str(sent327))
+    check("source_name names api.blockscout.com", es327.source_name("optimism") == "Blockscout (api.blockscout.com)")
+    # both keys: Etherscan first, then Blockscout; neither key at the other service
+    config327.ETHERSCAN_API_KEY = "ETHSECRET327"
+    es327._switched.clear(); sent327.clear(); answers327[:] = [NOT_ON_PLAN325, OK325]
+    run325(lambda: es327.get_txs(W327, "optimism"))
+    hosts327 = [(u.split("/")[2], q.get("apikey")) for u, q in sent327]
+    check("each key goes only to its own service",
+          hosts327 == [("api.etherscan.io", "ETHSECRET327"), ("api.blockscout.com", "proapi_SECRET327")], str(hosts327))
+    # keyed 429: retried, then an error without the key
+    sent327.clear(); answers327[:] = [Resp325({}, 429) for _ in range(5)]
+    got, _ = run325(lambda: es327.get_txs("0x" + "90" * 20, "optimism"))
+    check("keyed 429 is retried four times, then an error naming api.blockscout.com without the key",
+          isinstance(got, es327.EtherscanError) and len(sent327) == 5 and "api.blockscout.com" in str(got)
+          and "proapi_SECRET327" not in str(got), str(got))
+    sent327.clear(); answers327[:] = [Resp325({"error": "Proceed with API key"}, 402)]
+    got, _ = run325(lambda: es327.get_txs("0x" + "91" * 20, "optimism"))
+    check("402 from api.blockscout.com names the key or a paid plan, not the key's value",
+          isinstance(got, es327.EtherscanError) and "BLOCKSCOUT_API_KEY" in str(got) and "402" in str(got)
+          and "proapi_SECRET327" not in str(got), str(got))
+    sent327.clear(); answers327[:] = [Resp325({}, 500)]
+    got, _ = run325(lambda: es327.get_txs("0x" + "92" * 20, "optimism"))
+    check("a server error's text has the key redacted", isinstance(got, es327.EtherscanError)
+          and "proapi_SECRET327" not in str(got), str(got))
+    check("the Blockscout key is redacted by config.redact", "proapi_SECRET327" not in config327.redact(
+          "https://api.blockscout.com/v2/api?apikey=proapi_SECRET327 and proapi_SECRET327"))
+    # cache key holds neither key nor chain_id
+    http327.FRESH = False
+    sent327.clear(); answers327[:] = [OK325]
+    W327b = "0x" + "93" * 20
+    run325(lambda: es327.get_txs(W327b, "optimism"))
+    conn327 = es327._db()
+    keys327 = [k for (k,) in conn327.execute("SELECT key FROM cache WHERE key LIKE ?", (f"%{W327b}%",))]
+    conn327.close()
+    check("the cache key holds no key and no chain_id",
+          keys327 and all(k.startswith("blockscout:optimism:") and "SECRET" not in k and "chain_id" not in k
+                          for k in keys327), str(keys327))
+    # a chain without a Blockscout source still needs Etherscan's key
+    config327.ETHERSCAN_API_KEY = ""
+    sent327.clear()
+    got, _ = run325(lambda: es327.get_txs(W327, "base"))
+    check("Base without an Etherscan key stops before any request, Blockscout key or not",
+          isinstance(got, es327.EtherscanError) and sent327 == [], str(got))
+    # keyless explorers from main (merge, 1.4): no Blockscout key, no chain_id
+    http327.FRESH = True
+    for c327, h327 in (("xrplevm", "explorer.xrplevm.org"), ("avalanche", "api.routescan.io")):
+        sent327.clear(); answers327[:] = [OK325]
+        run325(lambda: es327.get_txs("0x" + "94" * 20, c327))
+        check(f"{c327} with BLOCKSCOUT_API_KEY set goes to {h327} with no apikey and no chain_id",
+              len(sent327) == 1 and sent327[0][0].split("/")[2] == h327
+              and "apikey" not in sent327[0][1] and "chain_id" not in sent327[0][1], str(sent327))
+    # the switch line names the host actually used
+    config327.ETHERSCAN_API_KEY = "ETHSECRET327"
+    es327._switched.clear(); sent327.clear(); answers327[:] = [NOT_ON_PLAN325, OK325]
+    _, err327 = run325(lambda: es327.get_txs("0x" + "95" * 20, "optimism"))
+    check("with the Blockscout key the switch line names api.blockscout.com and the key, not 'no key sent'",
+          "api.blockscout.com" in err327 and "with BLOCKSCOUT_API_KEY" in err327
+          and "no key sent" not in err327 and "proapi_SECRET327" not in err327, err327)
+finally:
+    (es327.requests.get, config327.ETHERSCAN_API_KEY, config327.BLOCKSCOUT_API_KEY, es327.time.sleep,
+     http327.FRESH) = real327
+    es327._switched.clear()
+
+# ---------------------------------------------------------------- Gnosis through Blockscout
+section("328. Gnosis only with a key: api.blockscout.com with chain_id=100 and BLOCKSCOUT_API_KEY; without it no request, a stop naming both ways (add-blockscout-fallback 1.5)")
+from chainrecon import config as config328, chains as chains328, prices as prices328, spam as spam328
+from chainrecon.fetchers import etherscan as es328, http as http328
+from chainrecon.labels import labels as lab328
+sent328, answers328 = [], []
+W328 = "0x" + "a8" * 20
+ROW328 = {"hash": "0x" + "c8" * 32, "blockNumber": "40000000", "timeStamp": "1764900000",
+          "from": "0x" + "b8" * 20, "to": W328, "value": str(5 * 10 ** 18), "isError": "0"}
+def get328(url, params=None, timeout=30):
+    sent328.append((url, dict(params or {})))
+    a = answers328.pop(0) if answers328 else {"status": "0", "message": "No transactions found", "result": []}
+    return a if isinstance(a, Resp325) else Resp325(a)
+real328 = (es328.requests.get, config328.ETHERSCAN_API_KEY, config328.BLOCKSCOUT_API_KEY, es328.time.sleep,
+           http328.FRESH, chains328.USE_STORE)
+es328.requests.get, es328.time.sleep, http328.FRESH, chains328.USE_STORE = get328, (lambda s: None), True, False
+try:
+    es328._switched.clear()
+    config328.ETHERSCAN_API_KEY, config328.BLOCKSCOUT_API_KEY = "", "proapi_SECRET328"
+    answers328[:] = [{"status": "1", "message": "OK", "result": [ROW328]}]
+    got, _ = run325(lambda: es328.get_txs(W328, "gnosis"))
+    u, q = sent328[0]
+    check("with only the Blockscout key Gnosis goes to api.blockscout.com with chain_id=100 and the key",
+          got == [ROW328] and len(sent328) == 1 and u == "https://api.blockscout.com/v2/api"
+          and q.get("chain_id") == "100" and q.get("apikey") == "proapi_SECRET328" and "chainid" not in q, str(sent328))
+    check("Gnosis notes name api.blockscout.com", es328.source_name("gnosis") == "Blockscout (api.blockscout.com)")
+    sent328.clear(); answers328[:] = [{"status": "1", "message": "OK", "result": [ROW328]}]
+    chains328._READS.clear()
+    rows328, _ = run325(lambda: chains328.transfers(W328, "gnosis"))
+    check("a Gnosis read gives the 5 XDAI row, every request to api.blockscout.com only",
+          isinstance(rows328, list) and any(abs(r.get("value", 0) - 5.0) < 1e-9 for r in rows328)
+          and sent328 and all(u.split("/")[2] == "api.blockscout.com" for u, _ in sent328), str(rows328)[:300] + str(sent328)[:300])
+    # no key at all: nothing is contacted
+    config328.BLOCKSCOUT_API_KEY = ""
+    sent328.clear()
+    got, _ = run325(lambda: es328.get_txs(W328, "gnosis"))
+    check("Gnosis without either key stops before any request, naming BLOCKSCOUT_API_KEY and a paid Etherscan plan",
+          isinstance(got, es328.EtherscanError) and sent328 == [] and "BLOCKSCOUT_API_KEY" in str(got)
+          and "paid Etherscan" in str(got) and "not that the wallet is empty" in str(got), str(got))
+    # a free Etherscan key and no Blockscout key: Etherscan's paid-plan answer stops it, no Blockscout request
+    config328.ETHERSCAN_API_KEY = "ETHSECRET328"
+    sent328.clear(); answers328[:] = [NOT_ON_PLAN325]
+    got, err328 = run325(lambda: es328.get_txs(W328, "gnosis"))
+    check("free Etherscan key without the Blockscout key: one Etherscan request, then the stop naming both; Blockscout not asked",
+          isinstance(got, es328.EtherscanError) and [u.split("/")[2] for u, _ in sent328] == ["api.etherscan.io"]
+          and "BLOCKSCOUT_API_KEY" in str(got) and "ETHSECRET328" not in str(got), str(got) + str(sent328))
+    # both keys: Etherscan first, then Blockscout with its own key
+    config328.BLOCKSCOUT_API_KEY = "proapi_SECRET328"
+    es328._switched.clear(); sent328.clear(); answers328[:] = [NOT_ON_PLAN325, {"status": "1", "message": "OK", "result": [ROW328]}]
+    got, err328 = run325(lambda: es328.get_txs(W328, "gnosis"))
+    hosts328 = [(u.split("/")[2], q.get("apikey"), q.get("chain_id")) for u, q in sent328]
+    check("both keys: Etherscan's paid-plan answer switches Gnosis to api.blockscout.com with chain_id=100, one line",
+          got == [ROW328] and hosts328 == [("api.etherscan.io", "ETHSECRET328", None),
+                                           ("api.blockscout.com", "proapi_SECRET328", "100")]
+          and err328.count("api.blockscout.com") == 1 and "ETHSECRET328" not in err328, str(hosts328) + err328)
+    # a read timeout is asked again twice, then reported (2.1 live)
+    config328.ETHERSCAN_API_KEY = ""
+    calls328 = []
+    def slow328(url, params=None, timeout=30):
+        calls328.append(url)
+        if len(calls328) < 3:
+            raise es328.requests.Timeout("Read timed out. (read timeout=30) apikey=proapi_SECRET328")
+        return Resp325({"status": "1", "message": "OK", "result": [ROW328]})
+    es328.requests.get = slow328
+    got, _ = run325(lambda: es328.get_internal_txs("0x" + "a9" * 20, "gnosis"))
+    check("two Blockscout read timeouts are asked again; the third try's rows come back",
+          got == [ROW328] and len(calls328) == 3, str(got) + str(calls328))
+    calls328.clear()
+    def dead328(url, params=None, timeout=30):
+        calls328.append(url)
+        raise es328.requests.Timeout("Read timed out. apikey=proapi_SECRET328")
+    es328.requests.get = dead328
+    got, _ = run325(lambda: es328.get_internal_txs("0x" + "aa" * 20, "gnosis"))
+    check("a timeout that persists is an error after three tries, the key redacted",
+          isinstance(got, es328.EtherscanError) and len(calls328) == 3 and "proapi_SECRET328" not in str(got), str(got))
+    config328.BLOCKSCOUT_API_KEY = ""
+    calls328.clear()
+    got, _ = run325(lambda: es328.get_internal_txs("0x" + "ab" * 20, "optimism"))
+    check("keyless explorer.optimism.io timing out names the free key as the way out",
+          isinstance(got, es328.EtherscanError) and len(calls328) == 3 and "explorer.optimism.io" in str(got)
+          and "BLOCKSCOUT_API_KEY" in str(got), str(got))
+    config328.BLOCKSCOUT_API_KEY = "proapi_SECRET328"
+    es328.requests.get = get328
+    # one transaction by hash: Blockscout has no proxy module, so gettxinfo
+    config328.ETHERSCAN_API_KEY = ""
+    sent328.clear(); answers328[:] = [{"status": "1", "message": "OK", "result": {
+        "hash": "0x" + "c8" * 32, "from": "0x" + "B8" * 20, "to": W328, "input": "0x", "value": "7"}}]
+    tx328, _ = run325(lambda: es328.get_tx("0x" + "c8" * 32, "gnosis"))
+    check("a Gnosis transaction by hash is read with Blockscout's gettxinfo, not the proxy module",
+          isinstance(tx328, dict) and tx328["value"] == 7 and tx328["from"] == "0x" + "b8" * 20
+          and sent328 and sent328[0][1].get("module") == "transaction" and sent328[0][1].get("action") == "gettxinfo"
+          and sent328[0][1].get("chain_id") == "100", str(tx328) + str(sent328))
+finally:
+    (es328.requests.get, config328.ETHERSCAN_API_KEY, config328.BLOCKSCOUT_API_KEY, es328.time.sleep,
+     http328.FRESH, chains328.USE_STORE) = real328
+    es328._switched.clear()
+check("Gnosis is an EVM chain with id 100, XDAI as its coin, gnosisscan.io links, ≈$3 dust and a counterfeit-XDAI rule",
+      config328.CHAINS.get("gnosis") == 100 and "gnosis" in chains328.EVM_CHAINS
+      and chains328.SYMBOL.get("gnosis") == "XDAI" and "gnosisscan.io" in chains328.EXPLORER["gnosis"]
+      and "gnosisscan.io" in chains328.TX_EXPLORER["gnosis"] and spam328.DUST.get("gnosis") == 3.0
+      and "XDAI" in spam328._NATIVE.get("gnosis", ()))
+check("Gnosis prices: DefiLlama 'xdai' for tokens, CoinGecko 'xdai' for the coin",
+      prices328._LLAMA_CHAIN.get("gnosis") == "xdai" and prices328._COINGECKO_NATIVE.get("gnosis") == "xdai")
+check("Gnosis is in the paid-plan set and Blockscout's key-only table, with no keyless instance",
+      "gnosis" in config328.PAID_PLAN_CHAINS and config328.BLOCKSCOUT_CHAIN_ID.get("gnosis") == 100
+      and "gnosis" not in config328.BLOCKSCOUT_API)
+src328 = next(s for s in lab328.SOURCES if s["dataset"] == "eth-labels")
+rows328l, note328 = lab328._ethlabels_rows("address,chainId,label,nameTag\n" + f"{'0x' + '62' * 20},100,exchange,Ex gnosis\n",
+                                           src328, "2026-12-05")
+check("eth-labels rows on chainId 100 are kept as gnosis with gnosisscan.io",
+      [r["chain"] for r in rows328l] == ["gnosis"] and "gnosis" not in note328, note328)
+html328 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+check("the web UI lists gnosis with its explorer links",
+      '<option value="gnosis">gnosis</option>' in html328 and "gnosis:'https://gnosisscan.io'" in html328
+      and "gnosis:'https://gnosisscan.io/tx/'" in html328)
+check("gnosisscan.io label pages count as Etherscan-derived",
+      lab328._etherscan_tag("pack", "https://gnosisscan.io/accounts/label/exchange"))
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
