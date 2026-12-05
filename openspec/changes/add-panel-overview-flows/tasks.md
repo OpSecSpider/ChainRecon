@@ -1,0 +1,22 @@
+# Tasks
+
+## 1. Server
+
+- [ ] 1.1 `exposure.flows` and `flows` in `/api/profile` (decisions 2, 3). Verify: selftest — rhnu1 (xrp, offline) 480 in / 421 out, 203.41 / 159.58 XRP; self, CoinJoin and noise rows counted apart; no token read when tokens are not stored; cut history flagged.
+- [ ] 1.2 `exposure.group`, categories and cluster attribution; `GET /api/exposure` with its checks (decisions 4–6). Verify: selftest — rhnu1 in: bridge 103.41, unknown 100.00; a sanctioned counterparty lands in `sanctioned` before its type; a BTC counterparty in a stored labelled cluster gets `via: "cluster"`; a bad address gives 400 before any request; offline answers from the store.
+
+## 2. Page
+
+- [ ] 2.1 Resizable panel (decision 1). Verify: selftest on the clamp and stored-width parsing; in the browser pane drag, keyboard, double-click reset, width kept after reload.
+- [ ] 2.2 Profile rows for in/out and tokens (decisions 2, 3). Verify: render functions escape a token symbol with markup; "not read yet" shown with no stored tokens.
+- [ ] 2.3 Counterparties ring card (decision 7). Verify: `ringSvg` on fixed data gives the expected arcs; a label with markup shows as text; a click lists the group and a counterparty opens its Overview.
+
+## 3. Checks and docs
+
+- [ ] 3.1 Live check in the browser pane on rhnu1DRT9AmPmz9C78WoAiEyXFdaGvxgfk (xrp), 0x16A4E49030E2D07D1D58590533651b761841f316 (xrplevm) and one labelled ETH address; then `--offline`. Verify: screenshots and numbers in HANDOFF.md.
+- [ ] 3.2 Docs: `README.md` (web UI), `openspec/docs/architecture.md` (route), `ЛОКАЛЬНІ-ЗМІНИ.md`.
+- [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-panel-overview-flows --strict`, `openspec validate --specs --strict`; HANDOFF.md.
+
+## Workflow follow-up
+
+- Archive, sync specs, merge into `main` when the owner asks.
