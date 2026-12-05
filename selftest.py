@@ -21033,6 +21033,58 @@ else:
 check("the Profile card shows the flows under the transfer count",
       "kv('transfers',p.txs)+\n      flowsHtml(p.flows,p.symbol)+" in html319)
 
+section("320. The counterparties ring: halves by direction, segments by weight, legend, list, escaping (add-panel-overview-flows 2.3)")
+html320 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html320
+defs320 = "\n".join(js_decl100(n) for n in ("fmtUsd", "esc", "short", "kv", "card", "flowAmt", "EXP_COLOR", "EXP_SIDE",
+                                              "expWeight", "ringArc", "ringSvg", "expAmt", "exposureHtml", "expListHtml"))
+grp320 = lambda cat, text, v, usd, top=(), n=1: {"category": cat, "text": text, "value": v, "usd": usd, "txs": 2,
+                                                 "counterparties": n, "top": list(top)}
+x320 = {"priced": True, "cut": True, "rows": 1000, "self": 1, "fake": 0, "coinjoin": 0,
+        "in": [grp320("exchange", "Exchange", 3.0, 300.0,
+                      [{"address": "0xe1", "label": "<img src=x onerror=alert(1)>", "value": 3.0, "usd": 300.0, "txs": 2,
+                        "via": ""}], n=4),
+               grp320("unknown", "Unlabelled", 1.0, 100.0,
+                      [{"address": "0xu1", "label": None, "value": 1.0, "usd": 100.0, "txs": 1, "via": "cluster",
+                        "member": "0xm"},
+                       {"address": "osmo1abc", "label": "IBC transfer", "value": 1, "usd": None, "txs": 1, "foreign": True}])],
+        "out": []}
+node320 = shutil100.which("node")
+if node320 and "function ringSvg(" in defs320:
+    out320 = sp100.run([node320, "-"], input=defs320 + "\nconst X=" + json100.dumps(x320) + ";\n"
+                       "process.stdout.write(JSON.stringify([ringSvg(X), exposureHtml(X,'ETH',null),"
+                       " exposureHtml(X,'ETH',{dir:'in',cat:'exchange'}), exposureHtml(X,'ETH',{dir:'in',cat:'unknown'}),"
+                       " exposureHtml({in:[],out:[]},'ETH',null), exposureHtml({error:'<b>x</b>'},'ETH',null),"
+                       " ringArc(110,110,100,62,-88,88), expWeight({priced:false},{value:2,usd:9})]));",
+                       capture_output=True, text=True, timeout=30)
+    r320 = json100.loads(out320.stdout) if out320.returncode == 0 else [""] * 8
+    check("received on the left: two segments, exchange 75% and unlabelled 25%; sent empty drawn as a faint half",
+          r320[0].count('class="ringseg" data-dir="in"') == 2 and "Received from · Exchange · 75%" in r320[0]
+          and "Received from · Unlabelled · 25%" in r320[0] and "Sent to: nothing" in r320[0]
+          and 'data-dir="out"' not in r320[0], out320.stderr[:300] or r320[0][:600])
+    check("the legend lists both sides with shares, amounts and transfer counts; cut and left-out rows named",
+          "Received from" in r320[1] and "Exchange <span class=\"muted\">75%</span>" in r320[1]
+          and "3 ETH ≈ $300.00 · 2 tx" in r320[1] and "latest 1000 transfers read" in r320[1]
+          and "left out: 1 self-transfers" in r320[1] and "USD at today" in r320[1], r320[1][-900:])
+    check("an open group lists its counterparties: a label with markup as text, linked to its Overview, +N more",
+          "&lt;img src=x onerror=alert(1)&gt;" in r320[2] and "<img" not in r320[2]
+          and 'class="expcp" data-a="0xe1"' in r320[2] and "+3 more" in r320[2], r320[2][-900:])
+    check("a counterparty attributed via a cluster says so; one on another chain (IBC) is not linked",
+          "via cluster (heuristic)" in r320[3] and 'data-a="osmo1abc"' not in r320[3] and "IBC transfer" in r320[3],
+          r320[3][-900:])
+    check("no rows: 'No transfers to group'; an error shown escaped",
+          "No transfers to group" in r320[4] and "&lt;b&gt;x&lt;/b&gt;" in r320[5], repr(r320[4:6]))
+    check("an arc path is a closed annular sector; unpriced answers are sized by amount",
+          r320[6].startswith("M") and r320[6].endswith("Z") and r320[6].count("A") == 2 and r320[7] == 2, repr(r320[6:]))
+else:
+    check("the ring helpers exist (node not found: source check only)", "function ringSvg(" in defs320)
+ins320, load320 = js_fn99("inspect"), js_fn99("loadExposure")
+check("Overview holds a place for the ring and fills it after the profile, dropping an answer for a node no longer open",
+      'id="exposureCard"' in ins320 and "loadExposure(addr,c,seq);" in ins320
+      and "/api/exposure?address=${q(addr)}&chain=${c}" in load320 and "if(seq!==inspectSeq) return;" in load320)
+check("a segment or legend row opens its list; a counterparty opens its Overview",
+      "querySelectorAll('.ringseg,a.expseg')" in load320 and "inspect(a.dataset.a)" in load320)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

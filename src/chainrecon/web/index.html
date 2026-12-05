@@ -96,6 +96,19 @@
   .vfy-partial{color:#ffc857;background:rgba(255,200,87,.10)}
   .vfy-mismatch{color:var(--red);background:rgba(255,107,96,.12)}
   .vfy-unchecked,.vfy-unavailable{color:var(--dim);background:rgba(147,161,181,.10)}
+  /* counterparties ring (add-panel-overview-flows decision 7) */
+  .ring{display:block;margin:4px auto 6px;max-width:240px}
+  .ring .ringseg{cursor:pointer;transition:opacity .15s}
+  .ring .ringseg:hover,.ring .ringseg.on{opacity:.75}
+  .ring text{fill:var(--dim);font-size:11px}
+  .exphead{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:10px 0 2px}
+  a.expseg{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12.5px;color:var(--text);text-decoration:none}
+  a.expseg.on{color:#fff;font-weight:650}
+  a.expseg .sw{flex:0 0 10px;height:10px;border-radius:3px}
+  a.expseg .t{flex:1 1 auto;min-width:0}
+  a.expseg .n{color:var(--dim);white-space:nowrap}
+  a.expcp{color:var(--accent);text-decoration:none}
+  a.expcp:hover{text-decoration:underline}
   .vfy-note{font-size:12px;color:var(--dim);line-height:1.55;margin-top:9px}
 
   /* assessment: a stated conclusion and what it rests on */
@@ -1148,6 +1161,7 @@ async function inspect(addr){
       flowsHtml(p.flows,p.symbol)+
       kv('first seen',fmtTs(p.first_seen))+
       kv('last seen',fmtTs(p.last_seen)));
+    h+=`<div id="exposureCard">${card('Counterparties (direct)','<div class="muted"><span class="spin"></span>Grouping counterparties…</div>')}</div>`;
     if(p.deposits && p.deposits.length){
       h+=card('🏦 Exchange deposits with a memo',
         `<div class="muted">The memo names one account at the exchange, which holds its KYC — quote it
@@ -1187,6 +1201,7 @@ async function inspect(addr){
     if(tl) h+=tornadoHtml(tl,!!journal&&journal.chain==='eth');
     if(seq!==inspectSeq) return;
     $('#sideOverview').innerHTML=h;
+    loadExposure(addr,c,seq);
     if(cl) bindCluster(addr,c,seq);
     if(tl) bindTornado(addr,tl);
   }catch(e){ if(seq===inspectSeq) $('#sideOverview').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
@@ -1219,6 +1234,95 @@ function flowsHtml(f,sym){
   if(f.cut) h+=`<div class="vfy-note" style="color:#ffc857">Counts cover the latest ${esc(f.rows)} transfers read;
     the history goes further back.</div>`;
   return h;
+}
+
+// ---------- counterparties ring: direct exposure (add-panel-overview-flows decision 7) ----------
+const EXP_COLOR={sanctioned:'#ff4d4d',scam:'#ff8a3d',mixer:'#b36bff',exchange:'#3ddc97',bridge:'#4d9dff',
+  mining:'#ffc857',service:'#5ad1e6',unknown:'#8b949e',none:'#4b5563'};
+const EXP_SIDE={in:'Received from',out:'Sent to'};
+// Pure: the weight a group is drawn by — USD when priced, else the native value.
+const expWeight=(x,g)=>Math.max(0,Number(x.priced&&g.usd!=null?g.usd:g.value)||0);
+// Pure: the SVG path of an annular sector from angle a0 to a1 (degrees, 0 = right, 90 = down).
+function ringArc(cx,cy,R,r,a0,a1){
+  const p=(rad,a)=>[(cx+rad*Math.cos(a*Math.PI/180)).toFixed(2),(cy+rad*Math.sin(a*Math.PI/180)).toFixed(2)];
+  const big=(a1-a0)>180?1:0, [x0,y0]=p(R,a0), [x1,y1]=p(R,a1), [x2,y2]=p(r,a1), [x3,y3]=p(r,a0);
+  return `M${x0} ${y0}A${R} ${R} 0 ${big} 1 ${x1} ${y1}L${x2} ${y2}A${r} ${r} 0 ${big} 0 ${x3} ${y3}Z`;
+}
+// Pure: the ring as SVG — left half received (bottom → top), right half sent (top → bottom),
+// each split by its groups' weight. x the /api/exposure answer. Every text through esc.
+function ringSvg(x){
+  const cx=110, cy=110, R=100, r=62, gap=2;
+  let out='';
+  for(const [dir,start] of [['in',90],['out',-90]]){
+    const gs=x[dir]||[], tot=gs.reduce((a,g)=>a+expWeight(x,g),0);
+    const a0=start+gap, span=180-2*gap;
+    if(!(tot>0)){
+      out+=`<path d="${ringArc(cx,cy,R,r,a0,a0+span)}" fill="rgba(255,255,255,.06)"><title>${esc(EXP_SIDE[dir])}: nothing</title></path>`;
+      continue;
+    }
+    let a=a0;
+    for(const g of gs){
+      const w=expWeight(x,g); if(!(w>0)) continue;
+      const sw=span*w/tot, pct=Math.round(100*w/tot);
+      out+=`<path class="ringseg" data-dir="${dir}" data-cat="${esc(g.category)}" d="${ringArc(cx,cy,R,r,a,a+Math.max(sw,0.01))}"
+        fill="${EXP_COLOR[g.category]||EXP_COLOR.unknown}"><title>${esc(EXP_SIDE[dir])} · ${esc(g.text)} · ${pct}%</title></path>`;
+      a+=sw;
+    }
+  }
+  return `<svg class="ring" viewBox="0 0 220 220" role="img" aria-label="Counterparties: received on the left, sent on the right">${out}
+    <text x="${cx-12}" y="${cy+4}" text-anchor="end">← in</text><text x="${cx+12}" y="${cy+4}">out →</text></svg>`;
+}
+// Pure: the amount of a group or counterparty, "1.5 XRP ≈ $1.2K".
+const expAmt=(v,sym)=>`${esc(flowAmt(v.value))} ${esc(sym||'')}${v.usd!=null?' ≈ '+esc(fmtUsd(v.usd)):''}`;
+// Pure: the card's body — ring, legend per side (clickable), notes, and the open group's list.
+function exposureHtml(x,sym,open){
+  if(!x||x.error) return `<div class="err">${esc(x?x.error:'no answer')}</div>`;
+  if(!(x.in||[]).length&&!(x.out||[]).length) return '<div class="muted">No transfers to group.</div>';
+  let h=ringSvg(x);
+  for(const dir of ['in','out']){
+    const gs=x[dir]||[], tot=gs.reduce((a,g)=>a+expWeight(x,g),0);
+    h+=`<div class="exphead">${esc(EXP_SIDE[dir])}</div>`;
+    if(!gs.length){ h+='<div class="muted">nothing</div>'; continue; }
+    h+=gs.map(g=>{
+      const on=open&&open.dir===dir&&open.cat===g.category;
+      const pct=tot>0?Math.round(100*expWeight(x,g)/tot):0;
+      return `<a href="#" class="expseg${on?' on':''}" data-dir="${dir}" data-cat="${esc(g.category)}">
+        <span class="sw" style="background:${EXP_COLOR[g.category]||EXP_COLOR.unknown}"></span>
+        <span class="t">${esc(g.text)} <span class="muted">${pct}%</span></span>
+        <span class="n">${expAmt(g,sym)} · ${esc(g.txs)} tx</span></a>`+(on?expListHtml(g,sym):'');
+    }).join('');
+  }
+  const left=[[x.self,'self-transfers'],[x.fake,'fake / lookalike rows'],[x.coinjoin,'CoinJoin rows']]
+    .filter(([n])=>n>0).map(([n,t])=>`${esc(n)} ${t}`).join(', ');
+  h+=`<div class="vfy-note">Direct counterparties only — who this address paid or was paid by, not where the money went next.
+    Sized by ${x.priced?'USD at today\'s price':'amount (no price)'}${left?'; left out: '+left:''}.</div>`;
+  if(x.cut) h+=`<div class="vfy-note" style="color:#ffc857">Covers the latest ${esc(x.rows)} transfers read; the history goes further back.</div>`;
+  return h;
+}
+// Pure: the counterparties of one group; an address on this chain links to its Overview.
+function expListHtml(g,sym){
+  const rows=(g.top||[]).map(c=>{
+    const name=c.label?esc(c.label):`<span class="mono">${esc(short(c.address||''))}</span>`;
+    const who=(c.address&&!c.foreign)?`<a href="#" class="expcp" data-a="${esc(c.address)}" title="${esc(c.address)}">${name}</a>`
+      :c.address?`<span title="${esc(c.address)}">${name}</span>`:name;
+    const via=c.via==='cluster'?` <span class="muted" title="${esc(c.member||'')}">via cluster (heuristic)</span>`:'';
+    return kv(who+via,`${expAmt(c,sym)} · ${esc(c.txs)} tx`);
+  }).join('');
+  const more=(g.counterparties||0)-(g.top||[]).length;
+  return `<div style="margin:2px 0 8px 17px">${rows}${more>0?`<div class="muted">+${esc(more)} more</div>`:''}</div>`;
+}
+async function loadExposure(addr,c,seq){
+  let x;
+  try{ x=await api(`/api/exposure?address=${q(addr)}&chain=${c}`); }catch(e){ x={error:e.message}; }
+  if(seq!==inspectSeq) return;
+  const draw=open=>{
+    const el=$('#exposureCard'); if(!el) return;
+    el.innerHTML=card('Counterparties (direct)',exposureHtml(x,x.symbol,open));
+    const pick=(dir,cat)=>draw(open&&open.dir===dir&&open.cat===cat?null:{dir,cat});
+    el.querySelectorAll('.ringseg,a.expseg').forEach(s=>s.addEventListener('click',e=>{ e.preventDefault(); pick(s.dataset.dir,s.dataset.cat); }));
+    el.querySelectorAll('a.expcp').forEach(a=>a.onclick=e=>{ e.preventDefault(); inspect(a.dataset.a); });
+  };
+  draw(null);
 }
 
 // The Overview card. Pure: r the /api/tornado-links answer, canAdd whether a step graph

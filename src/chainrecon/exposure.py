@@ -183,7 +183,7 @@ def group(address: str, chain: str, rows: Iterable[Dict], price: Optional[float]
         if r.get("kind") == "coinbase":
             cp, cat, info = "", "mining", {"label": r.get("pool") or "block reward", "entity": None, "via": ""}
         elif r.get("ibc_other"):
-            cp, cat, info = r["ibc_other"], "bridge", {"label": "IBC transfer", "entity": None, "via": ""}
+            cp, cat, info = r["ibc_other"], "bridge", {"label": "IBC transfer", "entity": None, "via": "", "foreign": True}
         else:
             cp = r.get("counterparty") or ""
             if cp not in seen:
