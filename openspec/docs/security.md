@@ -76,7 +76,9 @@ Any web page in the user's browser can send requests to 127.0.0.1. So:
 
 ## Privacy
 
-Every address the user investigates is sent to the chain's API and, for labels,
+Every address the user investigates is sent to the chain's API (for Optimism without
+a paid Etherscan plan: api.blockscout.com with `BLOCKSCOUT_API_KEY`, else
+explorer.optimism.io; for Gnosis: api.blockscout.com only, with that key) and, for labels,
 to tonapi and Tronscan. CoinGecko receives native coin ids only; DefiLlama
 (coins.llama.fi) receives the contracts of tokens the address holds, which
 together can point to the wallet, but not the address itself. `update-labels` sends no address:

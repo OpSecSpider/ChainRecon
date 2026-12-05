@@ -76,6 +76,7 @@ CURRENCY_CHAINS: Dict[str, Tuple[str, ...]] = {
     "UNICHAIN": ("unichain",), "CELO": ("celo",),
     "BERA": ("berachain",), "BERACHAIN": ("berachain",), "SEI": ("sei",), "HYPE": ("hyperevm",),
     "MON": ("monad",), "MONAD": ("monad",), "XPL": ("plasma",), "PLASMA": ("plasma",),
+    "XDAI": ("gnosis",), "GNOSIS": ("gnosis",),
     "AVAX": ("avalanche",), "AVAXC": ("avalanche",), "AVALANCHE": ("avalanche",),
     "USDT": ("tron", "eth"), "USDC": ("eth", "tron"),
 }

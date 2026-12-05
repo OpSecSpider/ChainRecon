@@ -271,8 +271,10 @@ ETHLABELS_CHAINS: Dict[int, tuple] = {
     9745: ("plasma", "plasmascan.to"), 988: ("stable", "stablescan.xyz"),
     43114: ("avalanche", "snowtrace.io"),
     1440000: ("xrplevm", "explorer.xrplevm.org"),
+    100: ("gnosis", "gnosisscan.io"),
 }
-ETHLABELS_UNTRACED = {100: "gnosis"}
+# eth-labels chain ids ChainRecon does not read: counted by name in the note
+ETHLABELS_UNTRACED = {250: "fantom"}
 # Etherscan label slug → ChainRecon type. Only slugs that name a category map;
 # the hundreds of service names (bitget, deribit, 0x-protocol…) stay `unknown`
 # with their name: most of their rows are deposit addresses without the
@@ -308,7 +310,7 @@ _ETHERSCAN_LABEL_PAGE = re.compile(
     r"(?:etherscan\.io|bscscan\.com|polygonscan\.com|arbiscan\.io|basescan\.org|"
     r"lineascan\.build|mantlescan\.xyz|sonicscan\.org|uniscan\.xyz|celoscan\.io|"
     r"abscan\.org|berascan\.com|worldscan\.org|seiscan\.io|hyperevmscan\.io|monadscan\.com|"
-    r"plasmascan\.to|stablescan\.xyz|"
+    r"plasmascan\.to|stablescan\.xyz|gnosisscan\.io|"
     r"ftmscan\.com|snowtrace\.io)/(?:accounts/label|labelcloud|tokens/label)", re.I)
 
 
@@ -326,7 +328,7 @@ WA_NETWORKS = {"ethereum": "eth", "bsc": "bsc", "polygon": "polygon", "arbitrum"
                "unichain": "unichain", "celo": "celo", "abstract": "abstract",
                "berachain": "berachain", "worldchain": "worldchain", "world chain": "worldchain",
                "sei": "sei", "hyperevm": "hyperevm", "monad": "monad", "plasma": "plasma", "stable": "stable",
-               "avalanche": "avalanche", "bitcoin-cash": "bch"}
+               "avalanche": "avalanche", "bitcoin-cash": "bch", "gnosis": "gnosis", "xdai": "gnosis"}
 # wallet-attribution category → ChainRecon type. `sanctioned` never makes an
 # address sanctioned (decision 12); darknet, terrorism, extremism, mev and
 # entity keep their name with type unknown until the risk engine adds types.

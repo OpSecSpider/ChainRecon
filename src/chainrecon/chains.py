@@ -36,7 +36,7 @@ SYMBOL = {"eth": "ETH", "bsc": "BNB", "polygon": "MATIC", "arbitrum": "ETH",
           "linea": "ETH", "mantle": "MNT", "sonic": "S", "unichain": "ETH", "celo": "CELO",
           "abstract": "ETH", "berachain": "BERA", "worldchain": "ETH", "sei": "SEI", "hyperevm": "HYPE",
           "monad": "MON", "plasma": "XPL", "stable": "USDT0",
-          "avalanche": "AVAX", "xrplevm": "XRP"}
+          "avalanche": "AVAX", "xrplevm": "XRP", "gnosis": "XDAI"}
 
 EXPLORER = {
     "eth": "https://etherscan.io/address/{}", "bsc": "https://bscscan.com/address/{}",
@@ -60,6 +60,7 @@ EXPLORER = {
     "stable": "https://stablescan.xyz/address/{}",
     "avalanche": "https://snowtrace.io/address/{}",
     "xrplevm": "https://explorer.xrplevm.org/address/{}",
+    "gnosis": "https://gnosisscan.io/address/{}",
 }
 
 TX_EXPLORER = {
@@ -84,6 +85,7 @@ TX_EXPLORER = {
     "stable": "https://stablescan.xyz/tx/{}",
     "avalanche": "https://snowtrace.io/tx/{}",
     "xrplevm": "https://explorer.xrplevm.org/tx/{}",
+    "gnosis": "https://gnosisscan.io/tx/{}",
 }
 
 _UPSTREAM_ERRORS = (etherscan.EtherscanError, bitcoin.BitcoinError,
@@ -206,6 +208,7 @@ class History:
     complete: bool = False
     calls: int = 0          # native Tron: transactions read that moved no TRX (in rows and dust)
     newest_ts: Optional[int] = None   # Tron: the newest item read (seconds), where an increment starts
+    indexing: bool = False  # the explorer had not finished indexing a list (Blockscout status 2): cut, not stored
 
     def as_dict(self) -> Dict:
         return asdict(self)
@@ -347,7 +350,7 @@ def _evm_list(fetch, address: str, chain: str, limit: int, max_pages: int,
     seen = set()
     rows: List[Dict] = []
     info = {"pages": 0, "dust": 0, "cut": False, "complete": False,
-            "oldest_block": None, "newest_block": None}
+            "oldest_block": None, "newest_block": None, "indexing": False}
     counting = 0
     endblock = None
     while True:
@@ -359,6 +362,7 @@ def _evm_list(fetch, address: str, chain: str, limit: int, max_pages: int,
             kw["contract"] = contract
         raw = fetch(address, chain, limit=page_size, **kw)     # what one request asks
         info["pages"] += 1
+        info["indexing"] = info["indexing"] or bool(getattr(raw, "incomplete", False))
         full = etherscan.maybe_full(len(raw), page_size)     # a few rows short may go on
         new = 0
         lowest = None
@@ -399,6 +403,8 @@ def _evm_list(fetch, address: str, chain: str, limit: int, max_pages: int,
             info["cut"] = True
             break
         endblock = lowest
+    if info["indexing"]:                # rows may be missing: never a complete list
+        info["cut"], info["complete"] = True, False
     return rows, info
 
 
@@ -416,12 +422,13 @@ def _evm_forward(fetch, address: str, chain: str, limit: int, max_pages: int, *,
     page_size = max(1, min(int(limit), etherscan.MAX_OFFSET))
     seen = set()
     entries: List[dict] = []
-    info = {"pages": 0, "cut": False}
+    info = {"pages": 0, "cut": False, "indexing": False}
     startblock = None
     while True:
         kw = {} if startblock is None else {"startblock": startblock}
         raw = fetch(address, chain, limit=page_size, sort="asc", **kw)
         info["pages"] += 1
+        info["indexing"] = info["indexing"] or bool(getattr(raw, "incomplete", False))
         full = etherscan.maybe_full(len(raw), page_size)
         fresh = [tx for tx in raw if key(tx) not in seen]
         blocks = [_block(tx) for tx in fresh]
@@ -438,6 +445,7 @@ def _evm_forward(fetch, address: str, chain: str, limit: int, max_pages: int, *,
             info["cut"] = full and len(entries) < limit
             break
         startblock = top
+    info["cut"] = info["cut"] or info["indexing"]
     rows = [r for r in (build(tx) for tx in entries[:limit]) if r]
     return rows, info
 
@@ -463,6 +471,7 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
             rows += got
             hist.pages = max(hist.pages, info["pages"])
             hist.cut = hist.cut or info["cut"]
+            hist.indexing = hist.indexing or info["indexing"]
         if chain in NATIVE_TOKEN:
             con = NATIVE_TOKEN[chain]
             got, info = _evm_forward(lambda a, c, limit, **kw: etherscan.get_token_txs(
@@ -472,6 +481,7 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
             rows = _axelar.mark_coin_rows(_add_native_token(rows, got, chain), chain)
             hist.pages = max(hist.pages, info["pages"])
             hist.cut = hist.cut or info["cut"]
+            hist.indexing = hist.indexing or info["indexing"]
         hist.complete = False           # a start-of-history slice, never the whole of it
     else:
         pages = history_pages()
@@ -497,6 +507,7 @@ def _evm_native(address: str, chain: str, limit: int, oldest: bool = False,
         hist.dust = sum(i["dust"] for i in infos)
         hist.cut = any(i["cut"] for i in infos)
         hist.complete = all(i["complete"] for i in infos)
+        hist.indexing = any(i["indexing"] for i in infos)
         blocks = [i["oldest_block"] for i in infos if i["oldest_block"] is not None]
         hist.oldest_block = min(blocks) if blocks else None
         blocks = [i["newest_block"] for i in infos if i["newest_block"] is not None]
@@ -584,7 +595,7 @@ def _evm_token(address: str, chain: str, contract: Optional[str], limit: int,
     hist = History(pages=info["pages"], rows=len(rows), dust=info["dust"],
                    oldest_ts=min(stamps) if stamps else None,
                    oldest_block=info["oldest_block"], newest_block=info["newest_block"],
-                   cut=info["cut"], complete=info["complete"])
+                   cut=info["cut"], complete=info["complete"], indexing=info["indexing"])
     return rows, hist
 
 
@@ -903,7 +914,8 @@ def cut_summary(rec: Dict, token: bool = False) -> Dict:
     date = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d") if ts else None
     out = {"pages": int(rec.get("pages") or 0), "rows": int(rec.get("rows") or 0),
            "dust": int(rec.get("dust") or 0), "oldest_block": rec.get("oldest_block"),
-           "oldest_date": date, "token": bool(token), "calls": int(rec.get("calls") or 0)}
+           "oldest_date": date, "token": bool(token), "calls": int(rec.get("calls") or 0),
+           "indexing": bool(rec.get("indexing"))}
     out["note"] = cut_note(out)
     return out
 
@@ -921,6 +933,9 @@ def cut_note(c: Dict) -> str:
     """'history cut: read 5 pages (5000 transactions, 4982 of them dust) back to
     2025-02-22 — older transfers not read; raise --history-pages'; for a token
     history '(5000 token transfers, 4990 of them dust or fake tokens)'."""
+    if c.get("indexing"):
+        return ("history incomplete: the explorer has not finished indexing internal "
+                "transactions for recent blocks — recent transfers may be missing; read again later")
     back = f" back to {c['oldest_date']}" if c.get("oldest_date") else ""
     rows, dust = cut_words(c)
     return (f"history cut: read {c['pages']} pages ({c['rows']} {rows}, "
@@ -1060,7 +1075,8 @@ def transfers(address: str, chain: str = "eth", limit: int = 1000,
     rows = _without_coin(rows, chain, asset_key)      # stored rows joined by _extend
     if hist is not None:
         _remember_read(chain, address, hist, asset_key)
-    if USE_STORE:
+    if USE_STORE and not (hist is not None and hist.indexing):
+        # a list the explorer had not finished indexing is not stored: the next read asks again
         try:
             store.save(chain, address, rows, asset_key, complete=len(rows) < limit, history=hist)
         except Exception:
