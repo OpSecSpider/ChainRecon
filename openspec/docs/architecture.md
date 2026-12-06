@@ -703,7 +703,7 @@ coins.llama.fi `/batchHistorical` too (add-historical-usd, only for `usd=histori
 coin keys and UTC midnights, at most 100 coin-day pairs a request and 10 requests a
 listing (`CHAINRECON_HIST_PRICE_REQUESTS`, 1–50), newest days first, `searchWidth` 600 s
 then once more 6 h wide for the days missed (marked approximate), none after a 429; tonapi.io and apilist.tronscanapi.com
-(explorer tags; Tronscan only with `TRONSCAN_API_KEY`), ethereum-rpc.publicnode.com
+(explorer tags; Tronscan only with `TRONSCAN_API_KEY`), api.chainabuse.com (`labels/chainabuse.py`, add-chainabuse-reports: `GET /v0/reports?address=|domain=` with `CHAINABUSE_KEY` as Basic user, 50 reports a call, only from `chainrecon chainabuse` and `POST /api/chainabuse`; answers and a per-month call count in `~/.chainrecon/chainabuse.sqlite`, the budget checked before every request, no retry; every other reader uses `stored()`; a trusted report gives a strength-1 `community` scam label in `labels.lookup` only when nothing else labels the address, suppressed in `export.prepare`), ethereum-rpc.publicnode.com
 or `CHAINRECON_ETH_RPC` (stablecoin freeze checks), api.telegram.org
 (`watch run --telegram` only).
 
@@ -822,6 +822,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 | `hidden_labels.json` | `labels/bulk.py` (`labels hide`) | imported labels the user hid on this machine, by address and dataset (`*` = all) |
 | `imported_labels.json.migrated` | `labels.migrate()` | the old imported-labels file, renamed after its one-time move into `bulk_labels.sqlite` |
 | `tonapi_names.json`, `tronscan_tags.json` | `labels/tonapi.py`, `labels/tronscan.py` | explorer tags, cached for 7 days |
+| `chainabuse.sqlite` | `labels/chainabuse.py` (`chainabuse`, `POST /api/chainabuse`) | Chainabuse answers as returned (`answers`: query, kind, asked_at, count, reports JSON) and every call made (`calls`: time, HTTP status) for the monthly budget; never the key; kept until `--refresh` or `--forget` |
 | `watchlist.json` | `watch.py` | watched addresses and their last seen transfer |
 | `cases/*.json` | `case.py` | investigation cases (`chainrecon_case` format marker; optional `graphs`: step graphs added by `case add-graph`, at most 20, each at most 10 MB) |
 

@@ -79,7 +79,7 @@ Any web page in the user's browser can send requests to 127.0.0.1. So:
 Every address the user investigates is sent to the chain's API (for Optimism without
 a paid Etherscan plan: api.blockscout.com with `BLOCKSCOUT_API_KEY`, else
 explorer.optimism.io; for Gnosis: api.blockscout.com only, with that key) and, for labels,
-to tonapi and Tronscan. CoinGecko receives native coin ids only; DefiLlama
+to tonapi and Tronscan. api.chainabuse.com receives the address or domain the user asks about, and `CHAINABUSE_KEY` in the Basic authorization header, only from `chainrecon chainabuse` and the web UI's POST-only check button, at most once a second and within a local monthly budget (default 10); its answers stay in `~/.chainrecon/chainabuse.sqlite` (personal, non-commercial terms: never in `known.json`, label updates or graph exports; case files carry links, not report texts; report texts are inserted into the page as text). CoinGecko receives native coin ids only; DefiLlama
 (coins.llama.fi) receives the contracts of tokens the address holds, which
 together can point to the wallet, but not the address itself. With *USD: on the date*
 DefiLlama's `batchHistorical` receives coin keys and UTC day timestamps (up to 1,000
