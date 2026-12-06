@@ -10,7 +10,7 @@ All tasks done, one commit per step (find them by message: "propose add-step-tra
 - Page (`index.html`): `#mode` select; journal (`journal`, `journalGraph`, `addStep`, `undoStep`, `startSteps`), an auto-trace graph as step 0; free drag after first layout; panel tabs Overview / Transfers (filters, paging, hidden noise counts, cut note, `heavyNode()` gates Load transfers, `transfersHtml()` pure); ticks, groups, Add all outgoing/incoming, caps 300 addresses / 3000 transfers refused whole (`capRefusal`); arrows per `(from, to, symbol)` labelled "<total> <symbol> ×N" — one transaction opens the explorer, several list in the panel (auto-trace arrows read from the lighter end); notes per address; Save investigation / Open (`readInvestigation` whitelists fields, caps checked first, no request on open); unload warning while dirty.
 - Selftest: new sections 96–103.
 - Docs: `openspec/docs/architecture.md` (layers, "Step graphs" resource limits), `README.md` web UI "Step by step", `ЛОКАЛЬНІ-ЗМІНИ.md`.
-- Checked by hand offline (`.venv/bin/chainrecon --offline serve`, config in `../.claude/launch.json`, port 8765) on stored Tron `TEySEZLJf6rs2mCujGpDEsgoMVWKLAk9mT`.
+- Checked by hand offline (`.venv/bin/chainrecon --offline serve`, port 8765) on stored Tron `TEySEZLJf6rs2mCujGpDEsgoMVWKLAk9mT`.
 
 ## Merging into `main`
 
