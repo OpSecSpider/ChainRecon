@@ -718,9 +718,9 @@ exchange with its memo:
 │   └── ↳ deposit memo 2093842166 — names one account at KuCoin, which holds its KYC
 ```
 
-In the fragment-api case this found the attacker's KuCoin account directly, and
-the account of the exchange service he cashed out through (its relay deposits
-under one memo every time).
+On a real TON drain this found the attacker's KuCoin account directly, and the
+account of the exchange service he cashed out through (its relay deposits under
+one memo every time).
 
 #### Bitcoin Cash
 
@@ -847,11 +847,6 @@ months. The tool says so in plain language rather than leaving you to eyeball it
 chainrecon victims  bc1qADDRESS --chain btc --depth 2 -o victims.csv
 chainrecon timeline bc1qADDRESS --chain btc --buckets 24
 ```
-
-A worked example — 1,169 swept addresses, 1,082.58 BTC, with the commands to
-reproduce it — is in [`cases/coldcard-2026`](../cases/coldcard-2026). A TON one — 200
-wallets emptied after a seed leak, followed to a KuCoin deposit memo — is in
-[`cases/fragment-api-ton-2026`](../cases/fragment-api-ton-2026).
 
 **Dust is filtered by default.** Addresses that become publicly known get spammed
 with tiny transfers, which otherwise bury the transactions that matter and can
@@ -2033,7 +2028,6 @@ src/chainrecon/
   web/index.html   # single-page frontend (interactive graph)
 selftest.py        # offline end-to-end checks, run by CI
 tools/             # maintainer scripts (exchange reserve lists, reference cases, fixtures)
-cases/             # worked investigations with their data
 openspec/          # specs and change history
 ```
 
