@@ -6622,7 +6622,7 @@ check("the listing asks /api/transfers with view, direction, noise, page and cou
 
 defs100 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
-    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead", "fmtUsd", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead", "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
 EVIL100 = "<img src=x onerror=alert(1)>"
 listing100 = {"chain": "eth", "symbol": EVIL100, "total": 2, "page": 1, "pages_total": 3,
               "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0}, "note": None,
@@ -20785,7 +20785,7 @@ html100 = html315
 defs315 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "kv", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
     "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "continueUrl", "axelarHtml", "axUnread", "addLabel", "groupId",
-    "TX_SORT_COLS", "sortHead", "fmtUsd", "fmtAmt", "fmtDay", "tsYear", "transfersHtml", "arrowCount", "arrowHtml"))
+    "TX_SORT_COLS", "sortHead", "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml", "arrowCount", "arrowHtml"))
 EVIL315 = "<img src=x onerror=alert(1)>"
 ax315 = {"tx": "99FA", "state": "found", "leg": "Axelar: 12 XRP sent " + EVIL315, "scan": "Axelarscan: arrived " + EVIL315,
          "scan_state": "found", "reason": "",
@@ -21959,9 +21959,9 @@ if node332 and "function sortHead(" in defs332:
 else:
     check("the sort helpers exist (node not found: source check only)", "function sortHead(" in defs332)
 th332, b332 = js_fn99("transfersHtml"), js_fn99("bindTransfers")
-check("both tables have sortable headers and a USD column; the note says today's price and any price note",
+check("both tables have sortable headers and a USD column; the note says today's price and any price note (cells through usdCell since add-historical-usd)",
       "sortHead('rows','usd','USD',rs,true)" in th332 and "sortHead('groups','last','last',gs,false)" in th332
-      and th332.count("esc(fmtUsd(") == 2 and "USD at today's price" in th332 and "esc(r.price_note)" in th332)
+      and th332.count("usdCell(") == 2 and "USD at today's price" in th332 and "esc(r.price_note)" in th332)
 check("the request carries the view's order; a header click keeps it for the next addresses and reads page 1",
       "sort:s.view==='counterparty'?(s.gsort||'count'):(s.sort||'newest')" in js_fn99("transfersUrl")
       and "txSortPref={...txSortPref,[kind]:v}" in b332 and "set({[field]:v,page:1})" in b332
@@ -22003,7 +22003,7 @@ html100 = html334
 defs334 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
     "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead",
-    "fmtUsd", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
+    "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
 if shutil100.which("node") and "function transfersHtml(" in defs334:
     cut334 = {"rows": 980, "token": False, "oldest_date": "2026-11-23", "note": "history cut: <b>x</b>"}
     row334 = {"key": "k1", "hash": "0x1", "from": "0xa", "to": "0xb", "direction": "out", "counterparty": "0xb",
@@ -22185,6 +22185,45 @@ try:
           and all("usd_at" not in r for r in j336["rows"]) and j336["hist_note"] is None)
 finally:
     chains.transfers, trace336.history_cut, pr336.day_prices, pr336.native_price = saved336
+
+section("337. Transfers tab: USD today / on the date switch, ≈ marks with the tooltip, cap note (add-historical-usd 2.2)")
+html337 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+ctl337, bind337, url337 = js_fn99("txControls"), js_fn99("bindTransfers"), js_fn99("transfersUrl")
+check("the switch: 'USD: today' / 'USD: on the date', kept in txUsdPref for the next addresses",
+      "sel('txUsd',s.usd||'today',[['today','USD: today'],['historical','USD: on the date']])" in ctl337
+      and "txUsdPref=e.target.value; set({usd:txUsdPref,page:1})" in bind337
+      and "usd:txUsdPref}" in html337 and "let txUsdPref='today';" in html337)
+check("usd=historical goes in the request only when chosen (today's URLs unchanged, cached listings kept)",
+      "if(s.usd==='historical') p.set('usd','historical');" in url337)
+defs337 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead",
+    "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
+if shutil100.which("node") and "function usdCell(" in defs337:
+    rw337 = lambda k, usd, at, ap: {"key": k, "hash": "0x" + k, "from": "0xa", "to": "0xb", "direction": "out",
+                                     "counterparty": "0xb", "value": 1, "symbol": "ETH", "timestamp": 1740182400,
+                                     "noise": None, "usd": usd, "usd_at": at, "usd_at_approx": ap}
+    base337 = {"total": 3, "page": 1, "pages_total": 1, "symbol": "ETH", "chain": "eth", "hidden": {}, "groups": [],
+               "rows": [rw337("1", 3000.0, 2658.0, True), rw337("2", 3000.0, 776.0, False), rw337("3", 3000.0, None, False)]}
+    st337 = {"view": "chronology", "direction": "both", "noise": "hide", "counterparty": "", "usd": "historical"}
+    js337 = ("const R=" + json100.dumps(base337) + ", S=" + json100.dumps(st337) + ";\n"
+             "process.stdout.write(JSON.stringify([transfersHtml({...R,usd:'historical',hist_note:'USD on the date: 40 days not priced (request cap) — ask again to price the next ones'},S,{}),"
+             " transfersHtml({...R,usd:'today'},{...S,usd:'today'},{}),"
+             " transfersHtml({...R,usd:'historical',rows:[],groups:[{counterparty:'0xb',direction:'out',count:2,total:2,symbol:'ETH',first:1,last:2,keys:['1','2'],usd:6000,usd_at:3434,usd_at_approx:true}]},{...S,view:'counterparty'},{})]));")
+    out337 = sp100.run([shutil100.which("node"), "-"], input=defs337 + "\n" + js337, capture_output=True, text=True, timeout=30)
+    r337 = json100.loads(out337.stdout) if out337.returncode == 0 else [""] * 3
+    check("on the date: the cells show the day's value, ≈ with the tooltip when approximate, — when unknown",
+          "≈$2.7K</span>" in r337[0] and "approximate: DefiLlama" in r337[0] and ">$776.00<" in r337[0]
+          and ">—<" in r337[0] and "$3.0K" not in r337[0], out337.stderr[:300] or r337[0][:900])
+    check("the note says USD on each transfer's date, ≈ approximate, and the cap line",
+          "USD on each transfer&#39;s date" in r337[0] or "USD on each transfer's date" in r337[0])
+    check("…with ≈ explained and the request-cap line",
+          "≈ approximate" in r337[0] and "40 days not priced (request cap)" in r337[0])
+    check("today: today's values and the old note, no ≈", "$3.0K" in r337[1] and "USD at today" in r337[1]
+          and "≈$" not in r337[1])
+    check("groups on the date: the sum with ≈", "≈$3.4K" in r337[2], r337[2][:900])
+else:
+    check("usdCell exists (node not found: source check only)", "function usdCell(" in defs337)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

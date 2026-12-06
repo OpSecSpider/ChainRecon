@@ -12,7 +12,7 @@
 ## 2. Listing and panel
 
 - [x] 2.1 `usd=historical` → `usd_at` per row and group, sort by it, 400 on a bad value (decision 5). Verify: selftest — the 2018/2025 ETH order, unknown last.
-- [ ] 2.2 Panel switch *USD: today / on the date*, ≈ marks with the tooltip, cap note. Verify: browser pane on 0xfa3f…6c49 — online once, then offline from the cache.
+- [x] 2.2 Panel switch *USD: today / on the date*, ≈ marks with the tooltip, cap note. Verify: browser pane on 0xfa3f…6c49 — online once, then offline from the cache.
 - [ ] 2.3 Live check (one listing, ≤ 10 requests): prices of a few days against DefiLlama's own page; record in HANDOFF.
 
 ## 3. Checks and docs
