@@ -36,6 +36,9 @@ PER_PAGE = 50                   # the API's largest page
 DEFAULT_MONTHLY = 10            # a standard (free) key's calls a month
 http.MIN_INTERVAL[HOST] = 1.0   # at most one request a second (network-access spec)
 _EVM = re.compile(r"^0x[0-9a-fA-F]{40}$")
+_keys_cache: Optional[set] = None     # stored queries, so label lookups skip SQLite for the rest
+SEEN: set = set()                     # addresses looked up since the last clear (trace text output)
+_SUPPRESS = [0]                       # >0 while graph exports are written (decision 6)
 
 
 class ChainabuseError(RuntimeError):
@@ -120,6 +123,39 @@ def _count_call(status: int) -> None:
 
 # ---------------------------------------------------------------- stored answers
 
+def stored_keys() -> set:
+    """Every stored query key (cached; reset when an answer is stored or forgotten)."""
+    global _keys_cache
+    if _keys_cache is None:
+        try:
+            with _db() as conn:
+                _keys_cache = {r[0] for r in conn.execute("SELECT query FROM answers")}
+        except sqlite3.Error:
+            _keys_cache = set()
+    return _keys_cache
+
+
+def has(address: str) -> bool:
+    return bool(address) and query_key(address) in stored_keys()
+
+
+def seen_with_answers() -> List[str]:
+    """Addresses looked up since SEEN was cleared that have a stored answer, in order."""
+    keys = stored_keys()
+    return [a for a in dict.fromkeys(query_key(x) for x in SEEN) if a in keys]
+
+
+class suppressed:
+    """While active, stored reports give no label: graph exports carry nothing from
+    Chainabuse (design decision 6)."""
+
+    def __enter__(self):
+        _SUPPRESS[0] += 1
+
+    def __exit__(self, *exc):
+        _SUPPRESS[0] -= 1
+
+
 def stored(address: Optional[str] = None, domain: Optional[str] = None) -> Optional[dict]:
     """The stored answer for an address or domain, or None. Never uses the network."""
     q = query_key(address, domain)
@@ -142,12 +178,16 @@ def stored(address: Optional[str] = None, domain: Optional[str] = None) -> Optio
 
 
 def forget(address: Optional[str] = None, domain: Optional[str] = None) -> bool:
+    global _keys_cache
+    _keys_cache = None
     with _db() as conn:
         return conn.execute("DELETE FROM answers WHERE query = ?",
                             (query_key(address, domain),)).rowcount > 0
 
 
 def _store(q: str, kind: str, count: int, reports: List[dict]) -> dict:
+    global _keys_cache
+    _keys_cache = None
     now = int(time.time())
     with _db() as conn:
         conn.execute("INSERT OR REPLACE INTO answers (query, kind, asked_at, count, json) VALUES (?,?,?,?,?)",
@@ -309,6 +349,8 @@ def _asked(s: dict) -> str:
 def fact(address: str) -> Optional[dict]:
     """The stored answer's summary plus its fact line, for text output, profile and case
     files. None when nothing is stored. No network."""
+    if not has(address):
+        return None
     s = summary(stored(address))
     if s is None:
         return None
@@ -319,6 +361,8 @@ def label(address: str) -> Optional[dict]:
     """A `community` scam label when a stored report comes from a trusted contributor
     (design decision 5), unless the user hid the dataset for this address. The caller
     asks only when no stronger source labels the address."""
+    if _SUPPRESS[0] or not has(address):
+        return None
     s = summary(stored(address))
     if not s or not s["trusted"]:
         return None

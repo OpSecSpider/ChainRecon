@@ -222,6 +222,7 @@ def profile(
         note = bitcoin_mod.prefork_note(rows)
         if note:
             console.print(f"[dim]{note}[/dim]")
+    _chainabuse_facts([address])
     from chainrecon import mixers as mixers_mod
     lead = mixers_mod.lead(address, chain)
     if lead:
@@ -404,12 +405,15 @@ def trace(
     if export and fmt not in ("gexf", "graphml", "csv"):
         console.print("[red]Error:[/red] --export takes a .gexf, .graphml or .csv file name")
         raise typer.Exit(1)
+    from chainrecon.labels import chainabuse as _ca
+    _ca.SEEN.clear()
     try:
         tree = trace_mod.build_tree(address, chain, depth, branching, asset_desc, direction)
     except (chains_mod.ChainError, etherscan.EtherscanError) as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
     console.print(tree)
+    _chainabuse_facts(_ca.seen_with_answers())
     if prices.price_note(chain, asset_desc):
         console.print(f"[dim]{prices.price_note(chain, asset_desc)}[/dim]")
     console.print(
@@ -575,6 +579,17 @@ def crosschain(
                       f"({next(iter(unread.values()))})")
     console.print(f"\n[dim]{heuristics.describe('bridge-timing')} "
                   "Verify each candidate before relying on it.[/dim]")
+
+
+def _chainabuse_facts(addrs) -> None:
+    """add-chainabuse-reports decision 5: stored Chainabuse answers as fact lines (no network)."""
+    from chainrecon.labels import chainabuse as ca
+    for a in dict.fromkeys(addrs):
+        f = ca.fact(a)
+        if f:
+            colour = "red" if f["trusted"] else "yellow"
+            console.print(f"  [{colour}]{_t(f['line'])}[/{colour}] [dim]({_t(render.shorten(a))}, asked {f['asked']}; "
+                          f"`chainrecon chainabuse` lists the reports)[/dim]")
 
 
 @app.command(name="thorchain")
@@ -878,6 +893,7 @@ def label(
                       f"{_t(risk_mod.risk_text(risk_mod.score(0, cats), cats))}; {_t(screening)}")
     else:
         console.print(f"⚪ [dim]Unknown address[/dim] — no label, risk 0/100; {_t(screening)}")
+    _chainabuse_facts([address])
     from chainrecon import mixers as mixers_mod
     lead = mixers_mod.lead(address)
     if lead:
@@ -1109,7 +1125,7 @@ def labels_hide(
         console.print("[yellow]Curated labels are not hidden locally: report the wrong label "
                       "(README → \"Usage policy and wrong labels\") and it is marked disputed.[/yellow]")
         raise typer.Exit(1)
-    known_ds = set(bulk.datasets()) | set(bulk.sets())
+    known_ds = set(bulk.datasets()) | set(bulk.sets()) | {"chainabuse"}   # stored reports (add-chainabuse-reports)
     if dataset != bulk.ALL_DATASETS and dataset not in known_ds:
         console.print(f"[yellow]No imported dataset named {_t(dataset)}.[/yellow] "
                       f"Imported: {_t(', '.join(sorted(known_ds)) or 'none')}")

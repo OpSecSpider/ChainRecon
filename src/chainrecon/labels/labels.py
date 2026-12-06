@@ -37,7 +37,7 @@ import requests
 
 from chainrecon import addresses, config, untrusted
 from chainrecon import risk
-from chainrecon.labels import bulk, tonapi, tronscan
+from chainrecon.labels import bulk, chainabuse, tonapi, tronscan
 
 _HERE = Path(__file__).parent
 _IMPORTED = config.DATA_DIR / "imported_labels.json"
@@ -1601,6 +1601,8 @@ def lookup(address: str) -> Optional[dict]:
     (truncated) match from partial.json, else a cached explorer tag."""
     _load()
     address = addresses.label_key(address)          # TON spellings, XRP X-addresses
+    if len(chainabuse.SEEN) < 100_000:               # trace text lists stored reports of shown addresses
+        chainabuse.SEEN.add(address)
     found = attribution(address)
     if found:
         return with_sanctions(address, found)
@@ -1609,6 +1611,10 @@ def lookup(address: str) -> Optional[dict]:
         found = tonapi.lookup(address)              # cached explorer tag, no network here
     elif not found and len(address) == 34 and address.startswith("T"):
         found = tronscan.lookup(address)
+    if not found:
+        # stored Chainabuse reports from a trusted contributor, only when no other
+        # source labels the address (add-chainabuse-reports decision 5); no network
+        found = chainabuse.label(address)
     # partial matches and explorer tags name no entity (add-entity-model decision 3)
     return with_sanctions(address, dict(found, entity=None)) if found else found
 

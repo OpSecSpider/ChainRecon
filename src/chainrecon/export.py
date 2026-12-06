@@ -93,6 +93,15 @@ def _summary_node(n: dict, direction: str) -> tuple:
     return node, edge
 
 
+def _unsuppressed_label(address: str):
+    from chainrecon.labels import chainabuse
+    saved, chainabuse._SUPPRESS[0] = chainabuse._SUPPRESS[0], 0
+    try:
+        return chainabuse.label(address)
+    finally:
+        chainabuse._SUPPRESS[0] = saved
+
+
 def prepare(graph: dict, chain: str, facts: Optional[Dict[str, dict]] = None) -> dict:
     """The graph with each address node's facts and the trace's left-out counterparties
     as summary nodes. Facts come from this machine's databases (graphfacts), never the
@@ -103,7 +112,19 @@ def prepare(graph: dict, chain: str, facts: Optional[Dict[str, dict]] = None) ->
     nodes, edges = [dict(n) for n in graph.get("nodes", [])], list(graph.get("edges", []))
     addrs = [n["id"] for n in nodes if n.get("type") not in ("summary", "coinjoin") and not n.get("summary")
              and not n.get("group") and not str(n["id"]).startswith(("coinjoin:", "others:", "summary:", "group:"))]
-    got = facts if facts is not None else graphfacts.facts(chain, addrs)
+    from chainrecon.labels import chainabuse
+    with chainabuse.suppressed():
+        # add-chainabuse-reports decision 6: exports carry nothing from Chainabuse — a node
+        # labelled only by stored reports goes out unlabelled, its facts read without them
+        got = dict(facts) if facts is not None else graphfacts.facts(chain, addrs)
+        for n in nodes:
+            if n["id"] not in addrs or not chainabuse.has(n["id"]):
+                continue
+            with_reports = _unsuppressed_label(n["id"])
+            if with_reports and n.get("label") == with_reports["name"]:
+                n.update(label="", type="unknown", risk_categories=[])
+            if n["id"] in got:
+                got[n["id"]] = graphfacts.facts(chain, [n["id"]])[n["id"]]
     extra_n, extra_e = [], []
     for n in nodes:
         if n["id"] in got:

@@ -153,6 +153,37 @@ def incidents(case: dict, numbers: Optional[List[int]] = None) -> dict:
     return dict(hacks.touched(places(case, numbers)), note=hacks.CASE_NOTE)
 
 
+CHAINABUSE_NOTE = ("Victim reports stored on this machine from Chainabuse (chainabuse.com), asked with the "
+                   "investigator's own key: count, categories, dates, reported losses and links to each report. "
+                   "Report texts are not copied here; open the links. A report is a claim by the person who "
+                   "made it; \"trusted\" means Chainabuse registered the reporter as a trusted contributor.")
+CHAINABUSE_MAX_LINKS = 50
+
+
+def chainabuse_reports(case: dict, numbers: Optional[List[int]] = None) -> dict:
+    """add-chainabuse-reports decision 6: the stored answers for the case's addresses —
+    never descriptions, never a request."""
+    from chainrecon.labels import chainabuse
+    rows = []
+    for p in places(case, numbers):
+        a = p["address"]
+        if not a or any(r["query"] == chainabuse.query_key(a) for r in rows):
+            continue
+        f = chainabuse.fact(a)
+        if not f:
+            continue
+        rows.append({"address": a, "chain": p["chain"], "where": p["where"], "query": f["query"],
+                     "line": f["line"], "asked": f["asked"], "count": f["count"], "shown": f["shown"],
+                     "categories": [list(c) for c in f["categories"]], "trusted": f["trusted"],
+                     "checked": f["checked"], "losses": [list(x) for x in f["losses"]],
+                     "first": f["first"], "last": f["last"], "links": f["links"][:CHAINABUSE_MAX_LINKS]})
+    return {"addresses": rows, "note": CHAINABUSE_NOTE}
+
+
+def _losses_text(losses) -> str:
+    return ", ".join(f"{amt:,.6g} {asset}" for asset, amt in losses)
+
+
 def collect(name: str, numbers: Optional[List[int]] = None, group: str = "none") -> dict:
     """Everything the case file shows; CaseError (nothing written) on any fault."""
     if group not in steptrace.GROUP_MODES:
@@ -179,7 +210,9 @@ def collect(name: str, numbers: Optional[List[int]] = None, group: str = "none")
             # add-phishing-domains decision 8: sites named in the notes, from the local list
             "domains": domains_mod.case_domains(case),
             # add-hacks-catalogue decision 4: incidents the case's addresses touch (context only)
-            "incidents": incidents(case, numbers)}
+            "incidents": incidents(case, numbers),
+            # add-chainabuse-reports decision 6: stored reports, links only
+            "chainabuse": chainabuse_reports(case, numbers)}
 
 
 # ------------------------------------------------------------------ HTML
@@ -430,6 +463,25 @@ def _incidents_html(inc: dict) -> List[str]:
     return P
 
 
+def _chainabuse_html(cb: dict) -> List[str]:
+    rows = cb.get("addresses") or []
+    if not rows:
+        return []
+    P = ["<h2>Chainabuse reports</h2>", f"<p class='muted'>{_e(cb.get('note') or '')}</p>",
+         "<table><tr><th>address</th><th>where</th><th>reports</th><th>dates</th><th>reported losses</th>"
+         "<th>reports on chainabuse.com</th></tr>"]
+    for r in rows:
+        links = " ".join(f"<a href=\"{_e(_safe_url(u))}\" target=\"_blank\" rel=\"noopener\">{i + 1}</a>"
+                         for i, u in enumerate(r["links"]))
+        more = f" <span class='muted'>(first {len(r['links'])} of {r['count']})</span>" if len(r["links"]) < r["count"] else ""
+        dates = r["first"] + (f" … {r['last']}" if r["last"] and r["last"] != r["first"] else "")
+        P.append(f"<tr><td>{_addr_link(r['address'], r['chain'] or 'eth')}</td><td>{_e(r['where'])}</td>"
+                 f"<td>{_e(r['line'])} <span class='muted'>(asked {_e(r['asked'])})</span></td><td>{_e(dates)}</td>"
+                 f"<td>{_e(_losses_text(r['losses']))}</td><td>{links}{more}</td></tr>")
+    P.append("</table>")
+    return P
+
+
 def render_html(d: dict, raw: str, digest: str, json_name: str, pdf_note: str = "") -> str:
     c = d["case"]
     P = ["<!doctype html><html lang='en'><head><meta charset='utf-8'>",
@@ -462,6 +514,7 @@ def render_html(d: dict, raw: str, digest: str, json_name: str, pdf_note: str = 
         P.append("</table>")
     P += _domains_html(d.get("domains") or {})
     P += _incidents_html(d.get("incidents") or {})
+    P += _chainabuse_html(d.get("chainabuse") or {})
     if not d["graphs"]:
         P.append("<p class='muted'>This case has no step graphs (add one with chainrecon case add-graph).</p>")
     for g in d["graphs"]:
@@ -665,6 +718,17 @@ def render_pdf(d: dict) -> bytes:
                 text("   " + hacks.tie_text(t), 8, h=3.8)
         if inc.get("more"):
             text(f"{inc['more']} more incidents are touched and not listed.", 8)
+    cb = d.get("chainabuse") or {}
+    if cb.get("addresses"):
+        h2("Chainabuse reports")
+        text(cb.get("note") or "", 8)
+        for r in cb["addresses"]:
+            mono(r["address"], 7.5)
+            dates = r["first"] + (f" … {r['last']}" if r["last"] and r["last"] != r["first"] else "")
+            text(f"   {r['line']} (asked {r['asked']}; {r['where']})" + (f"; reported {dates}" if dates else "")
+                 + (f"; losses {_losses_text(r['losses'])}" if r["losses"] else ""), 8, h=3.8)
+            for u in r["links"]:
+                mono("   " + u, 7)
     for g in d["graphs"]:
         h2(f"Graph {g['n']}" + (f" — {g['title']}" if g["title"] else ""))
         text(f"chain {g['chain']} · asset {g['asset']} · saved {g['saved'] or '—'} · {g['addresses']} addresses · "

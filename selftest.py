@@ -22507,6 +22507,91 @@ finally:
     ca339.requests.get = real_get339
     os.environ.pop("CHAINABUSE_KEY", None)
 
+section("341. Stored Chainabuse reports: label only with a trusted report and no stronger label; fact lines; case file links without descriptions; nothing in graph exports; labels hide (add-chainabuse-reports 2.1)")
+from chainrecon import case as case341, casefile as casefile341, export as export341, graphfacts as gf341
+from chainrecon.labels import labels as labels341
+U341, T341 = "0x" + "a1" * 20, "0x" + "b2" * 20
+STRONG341 = "0x28c6c06298d514db089934071355e5743bf21d60"     # curated exchange in known.json
+untrusted341 = [dict(ANSWER339["reports"][1], id="u-1"), dict(ANSWER339["reports"][2], id="u-2")]
+trusted341 = [dict(ANSWER339["reports"][0], id="t-1", description="SECRET-DESCRIPTION-341 they took it"),
+              dict(ANSWER339["reports"][1], id="t-2")]
+ca339._store(ca339.query_key(U341), "address", 2, untrusted341)
+ca339._store(ca339.query_key(T341), "address", 2, trusted341)
+ca339._store(ca339.query_key(STRONG341), "address", 2, trusted341)
+SENT339.clear()
+ca339.requests.get = get339
+os.environ["CHAINABUSE_KEY"] = KEY339
+try:
+    check("untrusted reports only: no label, risk unchanged, shown as a fact",
+          labels341.lookup(U341) is None and labels341.type_of(U341) == "unknown" and labels341.risk_score(U341) == 0
+          and ca339.fact(U341)["line"] == "Reported to Chainabuse: 2 reports — phishing, rug pull; none by a trusted contributor",
+          ca339.fact(U341))
+    hit341 = labels341.lookup(T341.upper().replace("0X", "0x"))
+    cats341 = [c["category"] for c in labels341.risk_categories(T341)]
+    check("trusted report on an unlabelled address: community scam label naming Chainabuse, risk category scam",
+          hit341 and hit341["type"] == "scam" and hit341["source_kind"] == "community"
+          and hit341["name"] == "Reported to Chainabuse (trusted): phishing" and "Chainabuse" in hit341["source"]
+          and "scam" in cats341 and labels341.risk_score(T341) > 0, (hit341, cats341))
+    strong341 = labels341.lookup(STRONG341)
+    check("a stronger label stays: the curated exchange is not replaced", strong341["type"] == "exchange"
+          and "Chainabuse" not in strong341["name"], strong341.get("name"))
+    check("no request was sent by any of these lookups", not SENT339)
+
+    ca339.SEEN.clear()
+    for a341 in (U341, "0x" + "c3" * 20, STRONG341):
+        labels341.lookup(a341)
+    check("addresses shown since the last clear with a stored answer (trace text output)",
+          sorted(ca339.seen_with_answers()) == sorted([U341, STRONG341]), ca339.seen_with_answers())
+    r341, o341 = out340(["label", U341])
+    check("chainrecon label prints the fact line for an unlabelled reported address",
+          "Reported to Chainabuse: 2 reports" in " ".join(o341.split()), o341[-400:])
+
+    # graph exports carry nothing from Chainabuse
+    g341 = {"nodes": [{"id": T341, "short": "t", "type": "scam", "label": "Reported to Chainabuse (trusted): phishing",
+                       "risk_categories": [{"category": "scam"}], "level": 0},
+                      {"id": STRONG341, "short": "s", "type": "exchange", "label": strong341["name"], "level": 1}],
+            "edges": [{"from": T341, "to": STRONG341, "value": 1.0}], "direction": "out"}
+    csv341 = export341.to_csv(export341.prepare(dict(g341), "eth"), "eth")
+    gml341 = export341.to_graphml(export341.prepare(dict(g341), "eth"), "eth")
+    check("graph exports: the reported node goes out unlabelled, no Chainabuse text, the curated label kept",
+          "Chainabuse" not in csv341 and "Chainabuse" not in gml341 and "scam" not in csv341
+          and strong341["name"] in csv341, csv341[:600])
+    check("facts after an export still show the label in the UI (suppression ends)",
+          gf341.facts("eth", [T341])[T341]["label"] == "Reported to Chainabuse (trusted): phishing")
+
+    # case file
+    case341.new("abuse341")
+    case341.add("abuse341", T341, "eth", "suspect")
+    case341.add("abuse341", U341, "eth", "other")
+    d341 = casefile341.collect("abuse341")
+    raw341 = json100.dumps(d341)
+    rows341 = d341["chainabuse"]["addresses"]
+    check("case file: count, categories, dates, losses and report links for each reported case address",
+          [r["query"] for r in rows341] == [T341, U341] and rows341[0]["links"] == [
+              "https://www.chainabuse.com/report/t-1", "https://www.chainabuse.com/report/t-2"]
+          and rows341[0]["trusted"] == 1 and rows341[0]["losses"] == [["USD", 1200.0], ["ETH", 0.5]]
+          and rows341[0]["first"] == "2026-10-02" and rows341[0]["last"] == "2026-11-20", rows341[:1])
+    html341 = casefile341.render_html(d341, raw341, "0" * 64, "abuse341-case.json")
+    check("case file: no report description in the JSON, HTML or PDF",
+          "SECRET-DESCRIPTION-341" not in raw341 and "SECRET-DESCRIPTION-341" not in html341
+          and b"SECRET-DESCRIPTION-341" not in casefile341.render_pdf(d341))
+    check("case file HTML: the section with links to chainabuse.com",
+          "<h2>Chainabuse reports</h2>" in html341 and 'href="https://www.chainabuse.com/report/t-1"' in html341)
+    check("no request while writing the case file", not SENT339)
+
+    # labels hide
+    rh341, oh341 = out340(["labels", "hide", T341, "--dataset", "chainabuse", "--reason", "wrong reporter"])
+    check("labels hide --dataset chainabuse hides the label", rh341.exit_code == 0 and labels341.lookup(T341) is None,
+          oh341[-300:])
+    from chainrecon.labels import bulk as bulk341
+    bulk341.unhide(T341)
+    check("unhide brings it back", (labels341.lookup(T341) or {}).get("type") == "scam")
+finally:
+    ca339.requests.get = real_get339
+    os.environ.pop("CHAINABUSE_KEY", None)
+    for a341 in (U341, T341, STRONG341):
+        ca339.forget(a341)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
