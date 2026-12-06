@@ -3,7 +3,7 @@
 ## 1. Client and storage
 
 - [x] 1.1 `labels/chainabuse.py`: `lookup`/`stored`, Basic auth with `CHAINABUSE_KEY`, storage and budget (decisions 1–4); `config` key, budget var, `SECRET_VARS`. Verify: selftest with a stubbed `requests.get` — the chainabuse-reports and network-access scenarios: no key → no request; stored answer → no request; 11th call in a month → stop before the request; 403 counted, not stored; the key never in output, errors or the database.
-- [ ] 1.2 `chainrecon chainabuse ADDRESS | --domain D [--refresh] [--all] [--forget] [--json]`. Verify: selftest on the text and JSON of a fixed answer (50 of N, losses, trusted counts, report links).
+- [x] 1.2 `chainrecon chainabuse ADDRESS | --domain D [--refresh] [--all] [--forget] [--json]`. Verify: selftest on the text and JSON of a fixed answer (50 of N, losses, trusted counts, report links).
 
 ## 2. Labels, analyses, web
 

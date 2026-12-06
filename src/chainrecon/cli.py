@@ -1255,6 +1255,85 @@ def labels_check(
         raise typer.Exit(1)
 
 
+@app.command(name="chainabuse")
+def chainabuse_cmd(
+    address: Optional[str] = typer.Argument(None, help="Address to look up (any chain; no chain filter is sent)"),
+    domain: Optional[str] = typer.Option(None, "--domain", help="Look up a domain instead of an address"),
+    refresh: bool = typer.Option(False, "--refresh", help="Ask again even if an answer is stored (one call)"),
+    all_pages: bool = typer.Option(False, "--all", help="Read every page past the first 50 reports (one call each)"),
+    forget: bool = typer.Option(False, "--forget", help="Delete the stored answer; no call"),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON"),
+):
+    """Victim reports from Chainabuse for one address or domain, with your CHAINABUSE_KEY.
+
+    The free key allows 10 calls a month: an answer is kept in ~/.chainrecon/chainabuse.sqlite
+    and shown again without a call; traces and the web UI never ask by themselves. Reports
+    are for your personal, non-commercial use (Chainabuse's terms)."""
+    from chainrecon.labels import chainabuse as ca
+    if bool(address) == bool(domain):
+        console.print("[yellow]Give an address or --domain, not both.[/yellow]")
+        raise typer.Exit(2)
+    if forget:
+        gone = ca.forget(address, domain)
+        console.print(f"{'Deleted' if gone else 'No'} stored Chainabuse answer for {_t(address or domain)}.")
+        return
+    try:
+        if chains_mod.OFFLINE:
+            have = ca.stored(address, domain)
+            if not have:
+                raise ca.ChainabuseError("--offline: no stored Chainabuse answer for this query; nothing was sent.")
+            answer = dict(have, from_store=True, left=ca.left() if ca.key() else None)
+        else:
+            answer = ca.lookup(address, domain, refresh=refresh, all_pages=all_pages)
+    except ca.ChainabuseError as e:
+        if as_json:
+            print(json.dumps({"error": str(e)}, ensure_ascii=False))
+        else:
+            console.print(f"[yellow]{_t(str(e))}[/yellow]")
+        raise typer.Exit(1)
+    summ = ca.summary(answer)
+    if as_json:
+        print(json.dumps({"answer": answer, "summary": summ, "budget": ca.budget()}, ensure_ascii=False, indent=1))
+        return
+    for line in chainabuse_lines(answer, summ):
+        console.print(line)
+
+
+def chainabuse_lines(answer: dict, summ: dict) -> list:
+    """Rich-markup lines of `chainrecon chainabuse` (report texts are untrusted: escaped)."""
+    from chainrecon.labels import chainabuse as ca
+    asked = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(answer.get("asked_at") or 0))
+    how = f"stored answer, asked {asked}" if answer.get("from_store") else f"asked now ({asked})"
+    out = [f"[bold]{_t(ca.fact_line(summ))}[/bold]", f"[dim]{_t(answer.get('query') or '')} — {how}[/dim]"]
+    if summ["count"]:
+        out.append(f"Trusted contributors: {summ['trusted']}   checked by Chainabuse: {summ['checked']}")
+        if summ["first"]:
+            out.append(f"Reported {summ['first']}" + (f" … {summ['last']}" if summ["last"] != summ["first"] else ""))
+        if summ["losses"]:
+            out.append("Reported losses: " + _t(", ".join(f"{amt:,.6g} {asset}" for asset, amt in summ["losses"])))
+        if summ["chains"]:
+            out.append("Chains named in the reports: " + _t(", ".join(summ["chains"])))
+        if summ["shown"] < summ["count"]:
+            out.append(f"[yellow]First {summ['shown']} of {summ['count']} reports read; --all reads the rest "
+                       f"(one call per 50).[/yellow]")
+        for r in answer.get("reports") or []:
+            if not isinstance(r, dict):
+                continue
+            mark = " [green]trusted[/green]" if r.get("trusted") else ""
+            desc = " ".join(str(r.get("description") or "").split())
+            desc = (desc[:300] + "…") if len(desc) > 300 else desc
+            out.append(f"• {_t(str(r.get('createdAt') or '')[:10])}  {_t(ca.category_name(r.get('scamCategory')))}"
+                       f"{mark}  {_t(ca.REPORT_URL.format(r.get('id') or ''))}")
+            if desc:
+                out.append(f"  [dim]{_t(desc)}[/dim]")
+    if answer.get("stopped"):
+        out.append(f"[yellow]Stopped reading pages: {_t(answer['stopped'])}[/yellow]")
+    if answer.get("left") is not None:
+        out.append(f"[dim]Chainabuse calls left this month: {answer['left']} (resets {ca.reset_date()}). "
+                   "Reports are for personal, non-commercial use.[/dim]")
+    return out
+
+
 @app.command(name="update-labels")
 def update_labels(
     okx: bool = typer.Option(False, "--okx",

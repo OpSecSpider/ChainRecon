@@ -22441,6 +22441,72 @@ finally:
     os.environ.pop("CHAINABUSE_KEY", None)
     os.environ.pop("CHAINRECON_CHAINABUSE_MONTHLY", None)
 
+section("340. chainrecon chainabuse: text and JSON of a fixed answer — 50 of N, losses, trusted counts, report links; --forget; --offline (add-chainabuse-reports 1.2)")
+import chainrecon.cli as cli340
+import io as io340
+from rich.console import Console as Console340
+run340 = CliRunner()
+con340 = cli340.console
+
+
+def out340(args):
+    """Run the command with a recording console (an earlier section's console may hold another stream)."""
+    cli340.console = Console340(record=True, width=200, file=io340.StringIO())
+    try:
+        res = run340.invoke(cli340.app, args)
+        return res, res.output + cli340.console.export_text()
+    finally:
+        cli340.console = con340
+
+
+SENT339.clear()
+ca339.requests.get = get339
+os.environ["CHAINABUSE_KEY"] = KEY339
+with sql339.connect(ca339.db_path()) as c340:
+    c340.execute("DELETE FROM calls")
+BIG340 = {"count": 120, "reports": [dict(ANSWER339["reports"][i % 3], id=f"b-{i}") for i in range(50)]}
+BIG340["reports"][0] = dict(BIG340["reports"][0], description="[red]markup[/red] <script>x</script>")
+REPLY339.update(status=200, body=BIG340)
+A340 = "0x" + "4" * 40
+try:
+    r340, o340 = out340(["chainabuse", A340])
+    t340 = " ".join(o340.split())
+    check("text: fact line with count and categories, trusted count",
+          r340.exit_code == 0 and "Reported to Chainabuse: 120 reports — phishing ×34, rug pull ×16" in t340
+          and "17 by a trusted contributor" in t340, t340[:400])
+    check("text: '50 of 120' with the --all hint", "First 50 of 120 reports read; --all reads the rest" in t340)
+    check("text: losses per asset, dates, chains", "Reported losses: 20,400 USD, 8.5 ETH" in t340
+          and "Reported 2026-09-01 … 2026-11-20" in t340 and "Chains named in the reports: BASE, ETH" in t340, t340[:600])
+    check("text: each report linked on chainabuse.com, markup in a description shown as text",
+          "https://www.chainabuse.com/report/b-0" in t340 and "https://www.chainabuse.com/report/b-49" in t340
+          and "[red]markup[/red]" in t340, t340[:900])
+    check("text: calls left and the terms note", "Chainabuse calls left this month: 9" in t340
+          and "personal, non-commercial use" in t340)
+    j340 = json100.loads(run340.invoke(cli340.app, ["chainabuse", A340, "--json"]).output)
+    check("--json: the stored answer (no call), summary and budget",
+          len(SENT339) == 1 and j340["answer"]["from_store"] is True and j340["summary"]["count"] == 120
+          and j340["summary"]["shown"] == 50 and len(j340["summary"]["links"]) == 50 and j340["budget"]["left"] == 9,
+          {k: j340.get(k) for k in ("budget",)})
+    REPLY339.update(status=200, body={"count": 120, "reports": [dict(ANSWER339["reports"][1], id=f"c-{i}") for i in range(50)]})
+    j340b = json100.loads(run340.invoke(cli340.app, ["chainabuse", A340, "--all", "--json"]).output)
+    check("--all: asks the next pages only (page 2, then page 3), each counted",
+          [x["params"]["page"] for x in SENT339] == [1, 2, 3] and j340b["summary"]["shown"] == 150
+          and j340b["budget"]["left"] == 7, [x["params"] for x in SENT339])
+    r340o, o340o = out340(["--offline", "chainabuse", "0x" + "5" * 40])
+    cli340.chains_mod.OFFLINE = False
+    check("--offline: nothing stored → said, nothing sent", r340o.exit_code == 1 and len(SENT339) == 3
+          and "no stored Chainabuse answer" in o340o)
+    r340f, o340f = out340(["chainabuse", A340, "--forget"])
+    check("--forget deletes the stored answer without a call", "Deleted stored Chainabuse answer" in o340f
+          and ca339.stored(A340) is None and len(SENT339) == 3)
+    os.environ.pop("CHAINABUSE_KEY", None)
+    r340k = run340.invoke(cli340.app, ["chainabuse", A340, "--json"])
+    check("no key: JSON error, exit 1, no request", r340k.exit_code == 1 and len(SENT339) == 3
+          and "CHAINABUSE_KEY is not set" in json100.loads(r340k.output)["error"])
+finally:
+    ca339.requests.get = real_get339
+    os.environ.pop("CHAINABUSE_KEY", None)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
