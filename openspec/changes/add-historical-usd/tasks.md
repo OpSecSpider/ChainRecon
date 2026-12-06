@@ -18,7 +18,7 @@
 ## 3. Checks and docs
 
 - [x] 3.1 README, `openspec/docs/architecture.md` (table, cap), `openspec/docs/security.md` (what reaches coins.llama.fi), `ЛОКАЛЬНІ-ЗМІНИ.md`.
-- [ ] 3.2 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-historical-usd --strict`, `openspec validate --specs --strict`; HANDOFF.md.
+- [x] 3.2 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-historical-usd --strict`, `openspec validate --specs --strict`; HANDOFF.md.
 
 ## Workflow follow-up
 
