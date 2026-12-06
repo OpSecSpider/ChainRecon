@@ -22225,6 +22225,93 @@ if shutil100.which("node") and "function usdCell(" in defs337:
 else:
     check("usdCell exists (node not found: source check only)", "function usdCell(" in defs337)
 
+section("338. Web toolbar in one row: File / Export / Checks menus, trace-settings summary, graph corner (simplify-web-toolbar 1.1–1.5)")
+html338 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+body338 = html338.split("<body>", 1)[1].split("<script>", 1)[0]
+
+def block338(open_tag):
+    """The markup of the element opened by open_tag, up to its matching </div>."""
+    i = body338.find(open_tag)
+    if i < 0:
+        return ""
+    depth, j = 0, i
+    for m in re99.finditer(r"<(/?)div\b", body338[i:]):
+        depth += -1 if m.group(1) else 1
+        if depth == 0:
+            return body338[i:i + m.end()]
+    return ""
+
+file338, export338 = block338('<div class="pop right" id="fileMenu"'), block338('<div class="pop right" id="exportMenu"')
+trace338, checks338 = block338('<div class="pop" id="tracePop"'), block338('<div class="pop" id="checksMenu"')
+bar338, tabs338 = block338('<div class="bar">'), block338('<div class="tabs">')
+zoom338, corner338 = block338('<div class="zoomctl" id="zoomctl">'), block338('<div class="gleft" id="gleft">')
+ids338 = ["save", "open", "fromCase", "casefile", "exp-gexf", "exp-graphml", "exp-csv", "undo", "fit",
+          "direction", "depth", "groupBy", "go", "openFile", "status", "patBanner"]
+check("every action keeps its id, once on the page",
+      all(body338.count(f'id="{i}"') == 1 for i in ids338), [i for i in ids338 if body338.count(f'id="{i}"') != 1])
+check("File ▾ holds Save investigation, Open and From a case… as menu items",
+      all(f'id="{i}" class="ghost" role="menuitem"' in file338 for i in ("save", "open", "fromCase"))
+      and 'aria-haspopup="menu"' in bar338 and ">File ▾</button>" in bar338)
+check("Export ▾ holds Case file, Gephi, GraphML and CSV",
+      all(f'id="{i}" class="ghost" role="menuitem"' in export338 for i in ("casefile", "exp-gexf", "exp-graphml", "exp-csv"))
+      and ">Export ▾</button>" in bar338)
+check("Save investigation still starts disabled inside its menu",
+      re99.search(r'<button id="save"[^>]*\bdisabled>', file338) is not None)
+check("direction, depth and grouping sit in the ⚙ trace-settings popover, not in the row",
+      all(f'<select id="{i}"' in trace338 for i in ("direction", "depth", "groupBy"))
+      and 'id="traceBtn"' in bar338 and 'aria-haspopup="dialog"' in bar338)
+check("one search row: address, chain, asset, mode, Investigate, ⚙, File, Export — no Undo / Fit / legend above the graph",
+      [m for m in re99.findall(r'id="(addr|chain|asset|mode|go|traceBtn|fileBtn|exportBtn)"', bar338)]
+      == ["addr", "chain", "asset", "mode", "go", "traceBtn", "fileBtn", "exportBtn"]
+      and 'id="undo"' not in bar338 and 'id="fit"' not in bar338 and 'class="legend"' not in html338)
+check("view tabs are Flow graph, Assessment, Timeline, Who sent funds here; the checks are in Checks ▾",
+      re99.findall(r'<button class="tab[^"]*" data-view="(\w+)"', tabs338) == ["graph", "assess", "timeline", "victims"]
+      and re99.findall(r'data-view="(\w+)"', checks338) == ["poison", "check"] and 'id="checksBtn"' in tabs338)
+check("the status line moved into the tab row", 'id="status"' in tabs338)
+check("Fit and Undo with the zoom controls; Legend, scale and the flow-patterns chip in the bottom-left corner",
+      re99.findall(r'<button id="(\w+)"', zoom338)[:3] == ["fit", "undo", "zin"]
+      and all(f'id="{i}"' in corner338 for i in ("legendPanel", "legendBtn", "patChip", "patBanner", "scaleview"))
+      and corner338.count('class="chip"') == 8)
+check("Legend and the patterns list start folded", re99.search(r'id="legendPanel"[^>]*hidden', corner338) is not None
+      and re99.search(r'id="patBanner"[^>]*hidden', corner338) is not None)
+check("[hidden] wins over the panels' own display rules",
+      ".pop[hidden],.gpanel[hidden],.gchip[hidden]{display:none!important}" in html338)
+show338 = js_fn99("showView")
+check("showView marks only the investigation tabs, Checks for poison / check, and hides the corner off the graph",
+      "querySelectorAll('.tabs > .tab[data-view]')" in show338
+      and "$('#checksBtn').classList.toggle('on',v==='poison'||v==='check')" in show338
+      and "$('#gleft').style.display" in show338)
+check("menu items and tabs open views through showView; tab=check / tab=poison links still reach it",
+      "document.querySelectorAll('.tabs [data-view]').forEach(t=>t.onclick=()=>showView(t.dataset.view));" in html338
+      and "[...document.querySelectorAll('.tabs [data-view]')].some(t=>t.dataset.view===v)) showView(v);" in html338)
+pop338 = js_fn99("setupPop")
+check("menus: click / Enter / Space open (a button), arrows move, Escape and outside click close, a chosen item closes",
+      "ArrowDown:i+1,ArrowUp:i-1" in pop338 and "if(isMenu) pop.addEventListener('click'" in pop338
+      and "e.key==='Escape'&&openPop" in html338 and "!openPop.pop.contains(e.target)" in html338
+      and all(f"setupPop($('#{b}'),$('#{p}'));" in html338
+              for b, p in (("traceBtn", "tracePop"), ("fileBtn", "fileMenu"), ("exportBtn", "exportMenu"), ("checksBtn", "checksMenu"))))
+check("Escape gives focus back to the menu's button", "if(focusBtn) m.btn.focus();" in js_fn99("closePop"))
+check("disabled items are skipped by the arrows", "!e.disabled" in html338.split("const popItems=", 1)[-1][:120])
+check("the summary follows the selects, the mode, a link and an opened investigation",
+      "syncTraceSum();" in js_fn99("syncMode")
+      and "['#direction','#depth','#groupBy'].forEach(id=>$(id).addEventListener('change',syncTraceSum));" in html338
+      and "graph.direction;\n  syncTraceSum();" in html338)
+pat338 = js_fn99("renderPatterns")
+check("flow patterns: a one-line chip with the count; no patterns hides chip and list",
+      "c.hidden=!PATTERNS.length;" in pat338 and "◇ ${PATTERNS.length} flow pattern" in pat338
+      and "if(!PATTERNS.length){ b.hidden=true;" in pat338)
+sum338 = js_decl100("traceSummary") if "html100" in globals() else ""
+if shutil100.which("node") and "function traceSummary(" in sum338:
+    js338 = sum338 + """
+process.stdout.write(JSON.stringify([traceSummary('out','3','none',false), traceSummary('in','4','none',false),
+  traceSummary('out','2','entity',false), traceSummary('in','5','cluster',true), traceSummary('out','3','none',true)]));"""
+    out338 = sp100.run([shutil100.which("node"), "-"], input=js338, capture_output=True, text=True, timeout=30)
+    r338 = json100.loads(out338.stdout) if out338.returncode == 0 else None
+    check("summary: empty for the defaults, '← in · depth 4' for a link's in/4, grouping named, step mode names only grouping",
+          r338 == ["", "← in · depth 4", "depth 2 · by entity", "by cluster", ""], out338.stderr[:300] or r338)
+else:
+    check("traceSummary exists (node not found: source check only)", "function traceSummary(" in html338)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -16,11 +16,11 @@ The ⚙ button's label is empty for the defaults (→ out, depth 3, no groups) a
 
 ### 4. Victim checks
 
-*Checks ▾* sits at the right end of the tab row and lists *Poisoning* and *Was I drained?*. Choosing one shows its view exactly as the tab did (same `showView(v)`); while one is open the menu button is highlighted like an active tab. `tab=check` / `tab=poison` in a link call the same `showView`.
+*Checks ▾* follows the four view tabs, before the status line (which fills the rest of the row, so on a narrow window the row wraps after the status rather than leaving *Checks* alone on a line), and lists *Poisoning* and *Was I drained?*. Choosing one shows its view exactly as the tab did (same `showView(v)`); while one is open the menu button is highlighted like an active tab. `tab=check` / `tab=poison` in a link call the same `showView`.
 
 ### 5. Graph corner
 
-Bottom-right column: + − ⌖ ⟷ →← (today) plus Fit and Undo above them. Bottom-left: the scale, the Legend button and the flow-patterns chip; their panels open upwards and never cover the corner buttons.
+Bottom-right column: + − ⌖ ⟷ →← (today) plus Fit and Undo (↶, `aria-label` Undo) above them. Bottom-left: the scale, the Legend button and the flow-patterns chip; their panels open upwards and never cover the corner buttons.
 
 ### 6. Space check
 

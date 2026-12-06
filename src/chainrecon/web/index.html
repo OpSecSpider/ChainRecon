@@ -60,7 +60,7 @@
     color:var(--text);background:var(--bg);overflow:hidden;
     height:100vh;display:flex;flex-direction:column;
   }
-  header,.bar,.tabs,.legend{flex:0 0 auto}
+  header,.bar,.tabs{flex:0 0 auto}
   /* animated aurora backdrop — the light that the glass refracts */
   .aurora{position:fixed;inset:0;z-index:0;overflow:hidden}
   .aurora i{position:absolute;border-radius:50%;filter:blur(90px);opacity:var(--aurora-op);animation:drift 22s ease-in-out infinite}
@@ -113,7 +113,10 @@
   /* Tabs live inside the graph column, never in the header stack — that way they
      cannot collide with the search row regardless of window size. */
   .main{flex:1 1 auto;display:flex;flex-direction:column;min-width:0;min-height:0}
-  .tabs{flex:0 0 auto;display:flex;gap:6px;margin-bottom:10px}
+  .tabs{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;align-items:center;position:relative;z-index:5}
+  .tabs > .tab,.tabs > .menu{flex:0 0 auto;white-space:nowrap}
+  /* the status line fills what the tabs leave; on a narrow window the row wraps instead of squeezing a tab */
+  .tabs .status{flex:1 1 140px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px;text-align:right}
   .tab{font-size:13px;font-weight:600;padding:8px 15px;border-radius:12px;cursor:pointer;
     background:var(--glass-2);border:1px solid var(--stroke);color:var(--dim);
     backdrop-filter:blur(12px);transition:.25s cubic-bezier(.22,1,.36,1)}
@@ -194,7 +197,21 @@
   .tlbar{height:16px;border-radius:5px;background:linear-gradient(90deg,var(--accent),var(--purple));
     box-shadow:0 0 12px color-mix(in srgb,var(--accent) 35%,transparent);min-width:3px;transition:width .5s cubic-bezier(.22,1,.36,1)}
 
-  .legend{position:relative;z-index:2;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 22px 12px}
+  /* toolbar menus and popovers (simplify-web-toolbar decision 2): a button, and a panel under it */
+  .menu{position:relative;display:inline-flex}
+  .menubtn{white-space:nowrap}
+  #traceSum:not(:empty){margin-left:6px;font-size:12.5px;color:var(--accent);font-weight:600}
+  .pop{position:absolute;top:calc(100% + 6px);left:0;z-index:30;display:flex;flex-direction:column;gap:4px;
+    min-width:180px;padding:6px;border-radius:14px;background:var(--option-bg);border:1px solid var(--stroke-2);
+    box-shadow:0 14px 40px var(--shadow)}
+  .pop.right{left:auto;right:0}
+  .pop[hidden],.gpanel[hidden],.gchip[hidden]{display:none!important}
+  .pop button{text-align:left;white-space:nowrap;font-size:13.5px;padding:8px 12px}
+  .pop button:hover,.pop button:focus-visible{transform:none;border-color:var(--accent)}
+  .pop[role=dialog]{gap:10px;padding:12px;min-width:240px}
+  .pop label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)}
+  .pop label select{font-size:13.5px}
+  .pop .popnote{font-size:11.5px}
   .chip{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);
     padding:5px 11px;border-radius:999px;background:var(--glass-2);border:1px solid var(--stroke);
     backdrop-filter:blur(12px);transition:.25s}
@@ -214,8 +231,18 @@
   .hint.hide{opacity:0}
   .cutbanner{position:absolute;top:10px;left:14px;right:14px;z-index:2;padding:8px 12px;border-radius:12px;
     background:var(--cut-bg);border:1px solid color-mix(in srgb,var(--amber) 35%,transparent);line-height:1.45}
-  .patbanner{position:absolute;bottom:40px;left:14px;max-width:60%;max-height:30%;overflow:auto;z-index:2;
-    padding:8px 12px;border-radius:12px;background:var(--pat-bg);border:1px solid color-mix(in srgb,var(--purple) 35%,transparent);
+  /* graph corner, bottom-left: scale, Legend, flow-patterns chip; panels above them */
+  .gleft{position:absolute;left:14px;bottom:14px;z-index:3;display:flex;flex-direction:column;align-items:flex-start;gap:6px;
+    max-width:calc(100% - 90px)}
+  .gleft .grow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .gpanel{max-height:40vh;overflow:auto;padding:8px 10px;border-radius:12px;background:var(--glass);border:1px solid var(--stroke);
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 8px 24px var(--shadow-soft)}
+  #legendPanel{display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+  .gchip{font-size:11.5px;font-weight:550;color:var(--dim);padding:6px 11px;border-radius:999px;background:var(--glass);
+    border:1px solid var(--stroke);box-shadow:none;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  .gchip:hover,.gchip[aria-expanded=true]{color:var(--text);border-color:var(--stroke-2);box-shadow:none}
+  .gchip.pat{color:var(--purple)}
+  .patbanner{max-width:min(620px,100%);background:var(--pat-bg);border:1px solid color-mix(in srgb,var(--purple) 35%,transparent);
     line-height:1.45;font-size:12px}
   .loader{position:absolute;top:0;left:0;height:2px;width:0;background:linear-gradient(90deg,var(--accent),var(--purple));
     box-shadow:0 0 12px var(--accent);transition:width .4s ease;border-radius:2px}
@@ -226,8 +253,9 @@
     background:var(--glass);border:1px solid var(--stroke);box-shadow:0 4px 16px var(--shadow-soft);
     backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);display:flex;align-items:center;justify-content:center}
   .zoomctl button{color:var(--text)}
+  .zoomctl button.txt{font-size:12px}
   .zoomctl button:hover{background:var(--glass-2);border-color:var(--stroke-2);transform:translateY(-2px)}
-  .scaleview{position:absolute;left:14px;bottom:14px;z-index:3;font-size:11.5px;color:var(--dim);
+  .scaleview{font-size:11.5px;color:var(--dim);
     padding:6px 11px;border-radius:999px;background:var(--glass);border:1px solid var(--stroke);
     backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 
@@ -343,39 +371,46 @@
     <option value="auto">Auto trace</option>
     <option value="step">Step by step</option>
   </select>
-  <select id="direction" title="Which way to follow the money">
-    <option value="out">→ where funds went</option>
-    <option value="in">← where funds came from</option>
-  </select>
-  <select id="depth" title="Depth"><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
-  <select id="groupBy" title="Draw addresses of one entity, or of one stored common-input cluster (heuristic), as one node; facts come from this machine's databases, nothing is fetched">
-    <option value="none">No groups</option>
-    <option value="entity">Group by entity</option>
-    <option value="cluster">Group by cluster</option>
-  </select>
   <button id="go">Investigate</button>
-  <button id="undo" class="ghost" title="Remove the last step added to the graph" disabled>Undo</button>
-  <button id="fit" class="ghost" title="Fit graph to view">Fit</button>
-  <button id="save" class="ghost" title="Download this graph's steps and notes as a file; Open draws it again without fetching" disabled>Save investigation</button>
-  <button id="open" class="ghost" title="Open a saved investigation file (it is read in the browser, nothing is fetched)">Open</button>
+  <!-- simplify-web-toolbar: direction, depth and grouping in a popover; the button names what differs from the defaults -->
+  <div class="menu">
+    <button id="traceBtn" class="ghost menubtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="tracePop"
+            title="Trace settings: direction, depth and grouping">⚙<span id="traceSum"></span></button>
+    <div class="pop" id="tracePop" role="dialog" aria-label="Trace settings" hidden>
+      <label>Direction
+      <select id="direction" title="Which way to follow the money">
+        <option value="out">→ where funds went</option>
+        <option value="in">← where funds came from</option>
+      </select></label>
+      <label>Depth
+      <select id="depth" title="Depth"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+      <label>Grouping
+      <select id="groupBy" title="Draw addresses of one entity, or of one stored common-input cluster (heuristic), as one node; facts come from this machine's databases, nothing is fetched">
+        <option value="none">No groups</option>
+        <option value="entity">Group by entity</option>
+        <option value="cluster">Group by cluster</option>
+      </select></label>
+      <div class="muted popnote">Direction and depth steer the auto trace only.</div>
+    </div>
+  </div>
+  <div class="menu">
+    <button id="fileBtn" class="ghost menubtn" aria-haspopup="menu" aria-expanded="false" aria-controls="fileMenu">File ▾</button>
+    <div class="pop right" id="fileMenu" role="menu" aria-label="File" hidden>
+      <button id="save" class="ghost" role="menuitem" title="Download this graph's steps and notes as a file; Open draws it again without fetching" disabled>Save investigation</button>
+      <button id="open" class="ghost" role="menuitem" title="Open a saved investigation file (it is read in the browser, nothing is fetched)">Open</button>
+      <button id="fromCase" class="ghost" role="menuitem" title="Open a step graph kept in a case file (chainrecon case add-graph); nothing is fetched from the chain">From a case…</button>
+    </div>
+  </div>
   <input id="openFile" type="file" accept=".json,application/json" hidden>
-  <button id="fromCase" class="ghost" title="Open a step graph kept in a case file (chainrecon case add-graph); nothing is fetched from the chain">From a case…</button>
-  <button id="casefile" class="ghost" title="Download a one-page case file for an exchange or the police">Case file</button>
-  <button id="exp-gexf" class="ghost" title="Download the graph for Gephi, with its layout and colours">Gephi</button>
-  <button id="exp-graphml" class="ghost" title="Download the graph for yEd or Cytoscape">GraphML</button>
-  <button id="exp-csv" class="ghost" title="Download the graph as an edge list for Maltego, Neo4j or a spreadsheet">CSV</button>
-</div>
-
-<div class="legend">
-  <span class="chip"><span class="dot" style="color:var(--green);background:var(--green)"></span>exchange</span>
-  <span class="chip"><span class="dot" style="color:var(--purple);background:var(--purple)"></span>mixer</span>
-  <span class="chip"><span class="dot" style="color:var(--pink);background:var(--pink)"></span>CoinJoin (heuristic)</span>
-  <span class="chip"><span class="dot" style="color:var(--red);background:var(--red)"></span>sanctioned / scam</span>
-  <span class="chip"><span class="dot" style="color:var(--cyan);background:var(--cyan)"></span>bridge</span>
-  <span class="chip"><span class="dot" style="color:var(--dim);background:var(--dim)"></span>unknown</span>
-  <span class="chip"><span class="dot" style="color:var(--amber);background:transparent;border:1px dashed var(--amber)"></span>summary (+N, click to expand)</span>
-  <span class="chip"><span class="dot" style="color:var(--accent);background:transparent;border:1px dashed var(--accent)"></span>group (entity, or cluster: heuristic)</span>
-  <span class="status" id="status"></span>
+  <div class="menu">
+    <button id="exportBtn" class="ghost menubtn" aria-haspopup="menu" aria-expanded="false" aria-controls="exportMenu">Export ▾</button>
+    <div class="pop right" id="exportMenu" role="menu" aria-label="Export" hidden>
+      <button id="casefile" class="ghost" role="menuitem" title="Download a one-page case file for an exchange or the police">Case file</button>
+      <button id="exp-gexf" class="ghost" role="menuitem" title="Download the graph for Gephi, with its layout and colours">Gephi</button>
+      <button id="exp-graphml" class="ghost" role="menuitem" title="Download the graph for yEd or Cytoscape">GraphML</button>
+      <button id="exp-csv" class="ghost" role="menuitem" title="Download the graph as an edge list for Maltego, Neo4j or a spreadsheet">CSV</button>
+    </div>
+  </div>
 </div>
 
 <div class="wrap">
@@ -385,14 +420,21 @@
     <button class="tab" data-view="assess">Assessment</button>
     <button class="tab" data-view="timeline">Timeline</button>
     <button class="tab" data-view="victims">Who sent funds here</button>
-    <button class="tab" data-view="poison">Poisoning</button>
-    <button class="tab" data-view="check">Was I drained?</button>
+    <!-- checks for a victim, apart from the investigation's views (simplify-web-toolbar decision 4) -->
+    <div class="menu">
+      <button id="checksBtn" class="tab menubtn" aria-haspopup="menu" aria-expanded="false" aria-controls="checksMenu"
+              title="Checks for a victim's address">Checks ▾</button>
+      <div class="pop" id="checksMenu" role="menu" aria-label="Checks" hidden>
+        <button class="ghost" role="menuitem" data-view="poison">Poisoning</button>
+        <button class="ghost" role="menuitem" data-view="check">Was I drained?</button>
+      </div>
+    </div>
+    <span class="status" id="status"></span>
   </div>
   <div class="stage">
     <div class="loader" id="loader"></div>
     <div id="graph"></div>
     <div class="cutbanner warn" id="cutBanner" hidden></div>
-    <div class="patbanner" id="patBanner" hidden></div>
     <div class="hint" id="hint">Paste an address above and hit <b style="color:var(--text);margin:0 4px">Investigate</b><br>
       — flow runs left → right. Click a node to inspect it, click a transfer line to open it on the explorer (a line of several lists them).</div>
     <div class="view" id="v-assess"></div>
@@ -400,8 +442,28 @@
     <div class="view" id="v-victims"></div>
     <div class="view" id="v-poison"></div>
     <div class="view" id="v-check"></div>
-    <div class="scaleview" id="scaleview" style="display:none">100%</div>
+    <!-- bottom-left: scale, legend and flow patterns; their panels open upwards (simplify-web-toolbar decision 5) -->
+    <div class="gleft" id="gleft">
+      <div class="gpanel" id="legendPanel" aria-label="Legend" hidden>
+        <span class="chip"><span class="dot" style="color:var(--green);background:var(--green)"></span>exchange</span>
+        <span class="chip"><span class="dot" style="color:var(--purple);background:var(--purple)"></span>mixer</span>
+        <span class="chip"><span class="dot" style="color:var(--pink);background:var(--pink)"></span>CoinJoin (heuristic)</span>
+        <span class="chip"><span class="dot" style="color:var(--red);background:var(--red)"></span>sanctioned / scam</span>
+        <span class="chip"><span class="dot" style="color:var(--cyan);background:var(--cyan)"></span>bridge</span>
+        <span class="chip"><span class="dot" style="color:var(--dim);background:var(--dim)"></span>unknown</span>
+        <span class="chip"><span class="dot" style="color:var(--amber);background:transparent;border:1px dashed var(--amber)"></span>summary (+N, click to expand)</span>
+        <span class="chip"><span class="dot" style="color:var(--accent);background:transparent;border:1px dashed var(--accent)"></span>group (entity, or cluster: heuristic)</span>
+      </div>
+      <div class="patbanner gpanel" id="patBanner" hidden></div>
+      <div class="grow">
+        <div class="scaleview" id="scaleview" style="display:none">100%</div>
+        <button id="legendBtn" class="gchip" aria-expanded="false" aria-controls="legendPanel" title="What the node colours mean">Legend</button>
+        <button id="patChip" class="gchip pat" aria-expanded="false" aria-controls="patBanner" hidden></button>
+      </div>
+    </div>
     <div class="zoomctl" id="zoomctl">
+      <button id="fit" class="txt" title="Fit graph to view">Fit</button>
+      <button id="undo" title="Remove the last step added to the graph" aria-label="Undo" disabled>↶</button>
       <button id="zin"  title="Zoom in">+</button>
       <button id="zout" title="Zoom out">−</button>
       <button id="zroot" title="Centre on the investigated address">⌖</button>
@@ -527,6 +589,7 @@ const txUrl=(h,c)=>{const b=TX_EXPLORER[c]||TX_EXPLORER.eth,t=String(h??'');
 function setStatus(t,err,busy){
   const s=$('#status');
   s.innerHTML=(busy?'<span class="spin"></span>':'')+esc(t);
+  s.title=t;                              // the tab row may cut a long line
   s.style.color=err?'var(--red)':'var(--dim)';
 }
 function loader(p){ $('#loader').style.width=p+'%'; if(p>=100) setTimeout(()=>$('#loader').style.width='0',500); }
@@ -573,9 +636,12 @@ let PATTERNS=[];
 function patternsOf(id){
   return PATTERNS.filter(p=>p.centre===id||(p.members||[]).includes(id));
 }
+// The list stays folded behind a one-line chip in the graph's corner (simplify-web-toolbar decision 5).
 function renderPatterns(){
-  const b=$('#patBanner');
-  b.hidden=!PATTERNS.length;
+  const b=$('#patBanner'), c=$('#patChip');
+  c.hidden=!PATTERNS.length;
+  c.textContent=`◇ ${PATTERNS.length} flow pattern${PATTERNS.length===1?'':'s'}`;
+  if(!PATTERNS.length){ b.hidden=true; c.setAttribute('aria-expanded','false'); }
   b.innerHTML=PATTERNS.length?`<b>Flow patterns</b> <span class="muted">(heuristic — leads, not labels; no risk points)</span>`
     +PATTERNS.slice(0,8).map(p=>`<div title="${esc(p.description)}">• ${esc(p.line)}</div>`).join('')
     +(PATTERNS.length>8?`<div>… and ${esc(PATTERNS.length-8)} more in the case file</div>`:''):'';
@@ -1185,7 +1251,25 @@ function syncMode(){
   // direction and depth steer only the auto trace
   const step=mode()==='step';
   $('#direction').disabled=step; $('#depth').disabled=step;
+  syncTraceSum();
 }
+// Pure: the ⚙ button's summary — empty for the defaults (→ out, depth 3, no groups), otherwise
+// what differs, so a changed setting is seen without opening the popover (simplify-web-toolbar decision 3).
+// Direction and depth steer only the auto trace, so a step-by-step trace names only grouping.
+function traceSummary(direction,depth,groupBy,step){
+  const p=[];
+  if(!step&&direction==='in') p.push('← in');
+  if(!step&&String(depth)!=='3') p.push('depth '+depth);
+  if(groupBy==='entity') p.push('by entity');
+  if(groupBy==='cluster') p.push('by cluster');
+  return p.join(' · ');
+}
+function syncTraceSum(){
+  const t=traceSummary($('#direction').value,$('#depth').value,$('#groupBy').value,mode()==='step');
+  $('#traceSum').textContent=t;
+  $('#traceBtn').title='Trace settings: direction, depth and grouping'+(t?' — now '+t:' (defaults)');
+}
+['#direction','#depth','#groupBy'].forEach(id=>$(id).addEventListener('change',syncTraceSum));
 $('#mode').addEventListener('change',syncMode); syncMode();   // a reload may restore the select
 
 const card=(t,r,cls='')=>`<div class="card ${cls}"><h3>${t}</h3>${r}</div>`;
@@ -2218,9 +2302,12 @@ let currentView='graph', loaded={};
 
 function showView(v){
   currentView=v;
-  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.view===v));
+  document.querySelectorAll('.tabs > .tab[data-view]').forEach(t=>t.classList.toggle('on',t.dataset.view===v));
+  // a victim check open from the Checks menu marks the menu like an active tab
+  $('#checksBtn').classList.toggle('on',v==='poison'||v==='check');
   $('#graph').style.display   = v==='graph'?'block':'none';
   $('#zoomctl').style.display = v==='graph'?'flex':'none';
+  $('#gleft').style.display   = v==='graph'?'flex':'none';
   $('#scaleview').style.display = (v==='graph'&&network)?'block':'none';
   $('#v-assess').classList.toggle('on',v==='assess');
   $('#v-timeline').classList.toggle('on',v==='timeline');
@@ -2237,7 +2324,7 @@ function showView(v){
     if(v==='check') loadCheck(a);
   }
 }
-document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>showView(t.dataset.view));
+document.querySelectorAll('.tabs [data-view]').forEach(t=>t.onclick=()=>showView(t.dataset.view));
 
 const dstamp=t=>t?new Date(t*1000).toISOString().slice(0,16).replace('T',' '):'—';
 async function loadTimeline(a){
@@ -2694,6 +2781,7 @@ function openInvestigation(text,name){
   as.replaceChildren(o); as.value=J.asset; as.dataset.stale='1'; as.disabled=false; as.style.opacity=1;
   $('#mode').value=J.steps[0]&&J.steps[0].auto?'auto':'step'; syncMode();
   if(J.steps[0]&&J.steps[0].auto) $('#direction').value=J.steps[0].graph.direction;
+  syncTraceSum();
   $('#addr').value=J.seed;
   history.replaceState(null,'',`?${new URLSearchParams({address:J.seed,chain:J.chain,asset:J.asset,mode:mode()})}`);
   $('#hint').classList.add('hide');
@@ -2722,6 +2810,47 @@ $('#openFile').onchange=async()=>{
 window.addEventListener('beforeunload',e=>{
   if(journal&&journal.dirty){ e.preventDefault(); e.returnValue=''; }
 });
+
+// ---------- toolbar menus (simplify-web-toolbar decision 2) ----------
+// A menu is a button and a popover of the existing buttons: click, Enter or Space opens it,
+// arrows move between items, Escape / a click outside / a chosen item close it. No library.
+let openPop=null;
+const popItems=pop=>[...pop.querySelectorAll('button,select')].filter(e=>!e.disabled&&!e.hidden);
+function closePop(focusBtn){
+  if(!openPop) return;
+  const m=openPop; openPop=null;
+  m.pop.hidden=true; m.btn.setAttribute('aria-expanded','false');
+  if(focusBtn) m.btn.focus();
+}
+function setupPop(btn,pop){
+  const m={btn,pop}, isMenu=pop.getAttribute('role')==='menu';
+  const open=()=>{ closePop(false); openPop=m; pop.hidden=false; btn.setAttribute('aria-expanded','true');
+                   (popItems(pop)[0]||btn).focus(); };
+  btn.addEventListener('click',e=>{ e.stopPropagation(); openPop===m?closePop(false):open(); });
+  btn.addEventListener('keydown',e=>{ if(e.key==='ArrowDown'&&openPop!==m){ e.preventDefault(); open(); } });
+  pop.addEventListener('keydown',e=>{
+    if(!isMenu) return;                    // the settings popover's selects use the arrows themselves
+    const it=popItems(pop), i=it.indexOf(document.activeElement);
+    const to={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:it.length-1}[e.key];
+    if(to===undefined||!it.length) return;
+    e.preventDefault(); it[(to+it.length)%it.length].focus();
+  });
+  // a chosen item closes the menu after its own handler ran
+  if(isMenu) pop.addEventListener('click',e=>{ if(e.target.closest('button')) closePop(false); });
+}
+document.addEventListener('click',e=>{ if(openPop&&!openPop.pop.contains(e.target)) closePop(false); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&openPop){ e.preventDefault(); closePop(true); } });
+setupPop($('#traceBtn'),$('#tracePop'));
+setupPop($('#fileBtn'),$('#fileMenu'));
+setupPop($('#exportBtn'),$('#exportMenu'));
+setupPop($('#checksBtn'),$('#checksMenu'));
+syncTraceSum();
+// Legend and flow patterns: panels in the graph's corner, a second click hides them
+function toggleCorner(btn,panel){
+  btn.onclick=()=>{ panel.hidden=!panel.hidden; btn.setAttribute('aria-expanded',String(!panel.hidden)); };
+}
+toggleCorner($('#legendBtn'),$('#legendPanel'));
+toggleCorner($('#patChip'),$('#patBanner'));
 
 $('#go').onclick=run;
 $('#undo').onclick=undoStep;
@@ -2759,7 +2888,7 @@ $('#addr').addEventListener('keydown',e=>{ if(e.key==='Enter') run(); });
   const v=p.get('tab');
   const go=()=>{
     $('#go').removeEventListener('click',go);
-    if(v && [...document.querySelectorAll('.tab')].some(t=>t.dataset.view===v)) showView(v);
+    if(v && [...document.querySelectorAll('.tabs [data-view]')].some(t=>t.dataset.view===v)) showView(v);
   };
   $('#go').addEventListener('click',go);    // after run(): open the linked tab too
   setStatus('address filled in from the link — press Investigate to start');
