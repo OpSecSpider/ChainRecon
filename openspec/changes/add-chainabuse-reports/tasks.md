@@ -8,7 +8,7 @@
 ## 2. Labels, analyses, web
 
 - [x] 2.1 Stored trusted reports as a `community` scam label, untrusted ones as a fact; text output, profile, case file (decisions 5, 6). Verify: selftest — label only with a trusted report and no stronger label; risk category scam only then; case file has links, no descriptions; graph exports have nothing from Chainabuse; `labels hide --dataset chainabuse` hides it.
-- [ ] 2.2 `/api/chainabuse` (POST) and the Overview section with the button and the stored answer (decision 7). Verify: selftest — GET on the route is refused, profile carries the stored answer without a request; in the browser pane the button shows the budget and a description with markup shows as text.
+- [x] 2.2 `/api/chainabuse` (POST) and the Overview section with the button and the stored answer (decision 7). Verify: selftest — GET on the route is refused, profile carries the stored answer without a request; in the browser pane the button shows the budget and a description with markup shows as text.
 
 ## 3. Live check and docs
 

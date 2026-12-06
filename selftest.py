@@ -22592,6 +22592,86 @@ finally:
     for a341 in (U341, T341, STRONG341):
         ca339.forget(a341)
 
+section("342. Web: POST /api/chainabuse (GET refused), /api/profile carries the stored answer without a request, Overview card with the budget, descriptions as text (add-chainabuse-reports 2.2)")
+from chainrecon import webapp as web342, chains as chains342, prices as prices342
+P342 = "0x" + "d4" * 20
+saved342 = (chains342.balance, chains342.transfers, prices342.native_price, chains342.exchange_deposits)
+SENT339.clear()
+ca339.requests.get = get339
+os.environ["CHAINABUSE_KEY"] = KEY339
+with sql339.connect(ca339.db_path()) as c342:
+    c342.execute("DELETE FROM calls")
+try:
+    chains342.balance = lambda a, c: 0.0
+    chains342.transfers = lambda a, c, **k: []
+    prices342.native_price = lambda c="eth": None
+    chains342.exchange_deposits = lambda *a, **k: []
+    wc342 = web342.create_app().test_client()
+    g342 = wc342.get(f"/api/chainabuse?address={P342}")
+    check("GET on /api/chainabuse is refused (a reload or link never spends a call)", g342.status_code == 405 and not SENT339,
+          g342.status_code)
+    p342 = wc342.get(f"/api/profile?address={P342}&chain=eth").get_json()
+    check("/api/profile: no stored answer → chainabuse null, the budget with the key, no request",
+          p342["chainabuse"] is None and p342["chainabuse_left"]["left"] == 10 and not SENT339,
+          {k: p342.get(k) for k in ("chainabuse", "chainabuse_left")})
+    x342 = wc342.post("/api/chainabuse", json={"address": P342}, headers={"Sec-Fetch-Site": "cross-site"})
+    check("a POST from another site is refused", x342.status_code == 403 and not SENT339)
+    REPLY339.update(status=200, body={"count": 1, "reports": [dict(ANSWER339["reports"][0], id="w-1",
+                                                                     description="<img src=x onerror=alert(342)>")]})
+    j342 = wc342.post("/api/chainabuse", json={"address": P342}).get_json()
+    check("POST: one call, the answer for the card and the calls left",
+          len(SENT339) == 1 and j342["chainabuse"]["count"] == 1 and j342["chainabuse"]["reports"][0]["url"]
+          == "https://www.chainabuse.com/report/w-1" and j342["chainabuse_left"]["left"] == 9 and not j342["from_store"],
+          str(j342)[:400])
+    p342 = wc342.get(f"/api/profile?address={P342}&chain=eth").get_json()
+    check("/api/profile now carries the stored answer without a request",
+          len(SENT339) == 1 and p342["chainabuse"]["line"].startswith("Reported to Chainabuse: 1 report")
+          and p342["label"] == "Reported to Chainabuse (trusted): phishing", str(p342.get("chainabuse"))[:300])
+    j342b = wc342.post("/api/chainabuse", json={}).get_json()
+    check("POST without an address or domain: 400, no request", "address or a domain" in j342b["error"] and len(SENT339) == 1)
+    os.environ.pop("CHAINABUSE_KEY", None)
+    p342 = wc342.get(f"/api/profile?address={P342}&chain=eth").get_json()
+    check("no key: no budget (the page shows no button), the stored answer still shown",
+          p342["chainabuse_left"] is None and p342["chainabuse"]["count"] == 1)
+    e342 = wc342.post("/api/chainabuse", json={"address": "0x" + "e5" * 20})
+    check("no key: POST says so, 400, no request", e342.status_code == 400 and "CHAINABUSE_KEY" in e342.get_json()["error"]
+          and len(SENT339) == 1)
+finally:
+    chains342.balance, chains342.transfers, prices342.native_price, chains342.exchange_deposits = saved342
+    ca339.requests.get = real_get339
+    os.environ.pop("CHAINABUSE_KEY", None)
+    ca339.forget(P342)
+
+html342 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100_saved342 = html100
+html100 = html342
+cbh342, fill342, bind342 = js_decl100("chainabuseHtml"), js_decl100("fillChainabuse"), js_decl100("bindChainabuse")
+html100 = html100_saved342
+check("Overview: the card sits after the Address card and is bound after the panel fills",
+      "chainabuseHtml(p.chainabuse,p.chainabuse_left)" in html342 and "bindChainabuse(addr,seq);" in html342)
+check("the button POSTs to /api/chainabuse; descriptions go in with textContent",
+      "fetch('/api/chainabuse',{method:'POST'" in bind342 and "d.textContent=withText[i].description" in fill342)
+if shutil100.which("node") and "function chainabuseHtml(" in cbh342:
+    js342 = ("const esc=s=>String(s??'').replace(/[<>&\"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','\"':'&quot;',\"'\":'&#39;'}[c]));"
+             "const safeUrl=u=>/^https?:/i.test(String(u))?String(u):'#';"
+             "const kv=(k,v)=>`<div>${k}: ${v}</div>`;const card=(t,b,c)=>`<div class='card ${c||''}'><h3>${t}</h3>${b}</div>`;\n"
+             + cbh342 + """
+const cb={line:'Reported to Chainabuse: 1 report — phishing; 1 by a trusted contributor',asked:'2026-12-05',count:1,shown:1,
+  trusted:1,checked:1,first:'2026-10-02',last:'2026-10-02',losses:[['USD',1200]],categories:[['phishing',1]],
+  reports:[{url:'https://www.chainabuse.com/report/w-1',date:'2026-10-02',category:'phishing',trusted:true,description:'<img src=x onerror=alert(1)>'}]};
+process.stdout.write(JSON.stringify([chainabuseHtml(null,null), chainabuseHtml(null,{left:3,limit:10,resets:'2027-01-01'}),
+  chainabuseHtml(cb,{left:0,limit:10,resets:'2027-01-01'}), chainabuseHtml(cb,null)]));""")
+    o342 = sp100.run([shutil100.which("node"), "-"], input=js342, capture_output=True, text=True, timeout=30)
+    r342 = json100.loads(o342.stdout) if o342.returncode == 0 else None
+    check("card: nothing without a key or an answer; the button names the budget; a used budget names the reset date",
+          r342 and r342[0] == "" and "Check Chainabuse (3 of 10 left this month)" in r342[1]
+          and "cbCheck" not in r342[2] and "reset on 2027-01-01" in r342[2], o342.stderr[:300] or (r342 or [""])[:3])
+    check("card: a description is never put in as HTML; the report links to chainabuse.com",
+          r342 and "onerror" not in r342[3] and 'href="https://www.chainabuse.com/report/w-1"' in r342[3]
+          and "1,200 USD" in r342[3], (r342 or ["", "", "", ""])[3][:500])
+else:
+    check("chainabuseHtml exists (node not found: source check only)", "function chainabuseHtml(" in cbh342)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
