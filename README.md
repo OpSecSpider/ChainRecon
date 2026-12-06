@@ -15,6 +15,8 @@ here is the wallet — where did the money go, and where can it still be stopped
 It runs on your machine as a terminal tool and as a local web app with an
 interactive fund-flow graph. Nothing you investigate is uploaded anywhere.
 
+![ChainRecon web UI: the fund-flow graph of the Bybit exploiter's address, with its Overview panel](docs/screenshots/graph-overview.png)
+
 ## Highlights
 
 - **One-command investigation** — `investigate` follows the money, finds where
@@ -40,12 +42,15 @@ interactive fund-flow graph. Nothing you investigate is uploaded anywhere.
 - **Reports and exports** — self-contained HTML case files, Markdown, JSON,
   GEXF (Gephi), GraphML (yEd, Cytoscape), CSV (Maltego); a whole case with its
   step graphs as HTML, JSON and PDF (`case export`).
+- **Victim reports on request** — `chainabuse` asks Chainabuse (TRM Labs) about
+  one address with your own key and keeps the answer on your machine.
 - **Self-verification** — `verify` re-derives totals and checks them against
   the chain.
 
 ## Contents
 
 - [Quick start](#quick-start)
+- [API keys and your privacy](#api-keys-and-your-privacy)
 - [Supported chains](#supported-chains)
 - [If your crypto was stolen — start here](#if-your-crypto-was-stolen--start-here)
 - [Was my wallet drained?](#was-my-wallet-drained)
@@ -134,6 +139,49 @@ a second. So on it ChainRecon reads the latest **50** transactions of each
 address (about a minute); with your own endpoint (a free Helius or QuickNode
 key) it reads up to **1,000**, in parallel. `CHAINRECON_SOLANA_MAX_TXS` sets
 the number either way.
+
+## API keys and your privacy
+
+ChainRecon ships with **no API keys**. Cloning or installing it gives you the
+code and the curated label files, nothing that belongs to anyone else's
+account. Every key is **your own**, read only from an environment variable
+when a command needs it:
+
+| Variable | Service it goes to | Needed for |
+|---|---|---|
+| `ETHERSCAN_API_KEY` | api.etherscan.io | EVM chains (free key) |
+| `BLOCKSCOUT_API_KEY` | api.blockscout.com | Optimism and Gnosis without a paid Etherscan plan (optional) |
+| `TRONGRID_API_KEY` | api.trongrid.io | a higher Tron quota (optional) |
+| `TRONSCAN_API_KEY` | apilist.tronscanapi.com | Tron exchange and scam tags (optional) |
+| `TONCENTER_API_KEY`, `TONAPI_KEY` | toncenter.com, tonapi.io | faster TON reads and names (optional) |
+| `CHAINABUSE_KEY` | api.chainabuse.com | `chainrecon chainabuse` (optional, 10 calls a month free) |
+| `CHAINRECON_TG_TOKEN` | api.telegram.org | `watch run --telegram` (optional) |
+
+How your keys stay yours:
+
+- **Set them in your shell profile** (`~/.zshrc`, `~/.bashrc`) or your OS's
+  user environment, never in a file inside the repository. `.gitignore`
+  already excludes `.env`, `.env.*`, key files and every local database, so
+  a stray file is not committed by accident.
+- **Each key goes only to the service that issued it** (the table above), in
+  a header or the parameter that service asks for. Keys are never written to
+  the cache, `transfers.sqlite`, `chainabuse.sqlite`, case files, reports or
+  exports, and an error message shows `***` in place of a key or of the
+  secret part of a custom RPC URL.
+- **Your data stays in `~/.chainrecon`** (or `CHAINRECON_HOME`), outside the
+  repository: the cache, stored histories, imported labels, cases, notes and
+  Chainabuse answers. Reports go to `~/chainrecon-reports`. None of it is in
+  git, so publishing or sharing a clone shares none of it.
+- **The web UI listens on 127.0.0.1 only** and refuses API requests from other
+  sites, so a web page you visit cannot spend your quota. Do not run
+  `chainrecon serve --host 0.0.0.0`: the API has no login.
+- **What leaves your machine** is the address you investigate, sent to the
+  chain's API and, for labels, to tonapi and Tronscan; price lookups send coin
+  ids and token contracts, never the address. `openspec/docs/security.md`
+  lists every host and what it receives.
+
+If a key ever ends up in a commit, revoke it at the service and create a new
+one: removing it from git does not undo the exposure.
 
 ## Supported chains
 
@@ -247,6 +295,10 @@ DejaVu, Liberation or Noto Sans on Linux — or the `.ttf` named by
 ```bash
 chainrecon serve            # then open http://127.0.0.1:8000
 ```
+
+| Transfers, sortable, with USD | Assessment: the verdict and what it rests on | Dark theme |
+|---|---|---|
+| ![Transfers tab](docs/screenshots/transfers.png) | ![Assessment view](docs/screenshots/assessment.png) | ![Dark theme](docs/screenshots/graph-dark.png) |
 
 Paste an address, pick a chain, and get an interactive fund-flow
 graph: nodes coloured by what they are, arrows showing where value went, click a
@@ -1988,8 +2040,7 @@ openspec/          # specs and change history
 - More exchanges on Bitcoin, Tron, Solana (now: Binance, OKX, HTX, Bybit, MEXC),
   TON and the EVM chains (now: Binance, HTX, Bybit, MEXC)
 - Off-chain pivots: OCCRP Aleph (needs an account and API key; terms first)
-- More label sources: Chainabuse (needs an API key), more exchange
-  deposit-address sets (OKX's is in), XBlock (terms not readable yet).
+- More label sources: more exchange deposit-address sets (OKX's is in), XBlock (terms not readable yet).
   RolodETH is not imported: it stopped in 2023 and its sources are Etherscan
   labels, lists already imported, and NFT minters and DAO voters (not who controls
   an address).
@@ -1999,8 +2050,8 @@ openspec/          # specs and change history
   named: every trace path already shows it.
 - CashShuffle rounds on Bitcoin Cash where each player spends one coin (the
   generic equal-output rule leaves them out); needs a live round to check against.
-- An optional Routescan key for Avalanche (100,000 calls a day instead of
-  10,000).
+- An optional Routescan key for Avalanche, if Routescan starts enforcing its
+  keyless limit (in December 2026 keyless calls got the same 100,000 a day).
 
 ## Usage policy and wrong labels
 

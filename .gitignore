@@ -9,10 +9,23 @@ dist/
 venv/
 env/
 
-# Local data / secrets
+# Local data / secrets — API keys live only in environment variables, never in files here
 .env
+.env.*
+*.env
 *.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
 .chainrecon/
+chainrecon-reports/
+*.pem
+*.key
+secrets*.json
+credentials*.json
+# Claude Code's machine-local settings (may hold paths or tokens)
+.claude/settings.local.json
+.claude/launch.json
 
 # Editors / OS
 .vscode/
