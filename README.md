@@ -217,7 +217,7 @@ sanctions list (ScamSniffer's phishing blacklist and OFAC's, downloaded with
 in one transfer, so there is no burst to find, but the destination gives it
 away.
 
-The web UI has the same check in its **Was I drained?** tab.
+The web UI has the same check as **Was I drained?** in its **Checks** menu.
 
 ### An evidence pack for the exchange and the police
 
@@ -234,7 +234,7 @@ withdrawal records) and to the police (request them through the exchange's
 law-enforcement channel), and how it was established — so anyone can check it.
 Name, contact and signature are left blank to fill in. Saved as a printable
 **PDF** (A4, every transaction a clickable link), plus HTML, Markdown and JSON;
-the **Was I drained?** tab has PDF and HTML downloads in both languages.
+the **Was I drained?** view has PDF and HTML downloads in both languages.
 
 The PDF needs the `pdf` extra (part of `web`): `pip install -e ".[pdf]"`.
 It uses a system font with Cyrillic — Arial or Segoe UI on Windows and macOS,
@@ -247,20 +247,31 @@ DejaVu, Liberation or Noto Sans on Linux — or the `.ttf` named by
 chainrecon serve            # then open http://127.0.0.1:8000
 ```
 
-Paste an address, pick a chain and direction, and get an interactive fund-flow
+Paste an address, pick a chain, and get an interactive fund-flow
 graph: nodes coloured by what they are, arrows showing where value went, click a
 node for its full profile, click a transfer line to open it on the block
 explorer. A side panel shows the profile, the label's entity, first-funder
 chain, off-ramp check, the address's cluster and whether USDT/USDC at the
-address is frozen. Tabs add the assessment, the timeline, the list of who sent
-funds here, and address poisoning (look-alikes planted in the wallet's history,
-and payments lured by this address). **Case file** downloads the same one-page
+address is frozen. Tabs add the assessment, the timeline and the list of who sent
+funds here; the **Checks ▾** menu next to them opens the victim's checks — address
+poisoning (look-alikes planted in the wallet's history, and payments lured by this
+address) and **Was I drained?**. In the **Export ▾** menu, **Case file** downloads the same one-page
 HTML report `chainrecon report` writes; **Gephi**, **GraphML** and **CSV**
 download the graph for Gephi (with its layout and colours), yEd or Cytoscape,
 and Maltego — each address with its entity, stored cluster and risk, and the
 counterparties the trace left out as one "+N recipients" node. The page's address is a link to the investigation
 (`/?address=…&chain=…&direction=…&depth=…&tab=check`), ready to bookmark or
 send. Everything runs on your machine — nothing is uploaded anywhere.
+
+The toolbar is one row: address, chain, asset, mode, **Investigate**, then **⚙** —
+the trace settings (direction, depth, grouping). The ⚙ button names whatever differs
+from the defaults (→ out, depth 3, no groups), e.g. "⚙ ← in · depth 4", so a setting
+from a link is never hidden. **File ▾** holds *Save investigation*, *Open* and *From a
+case…*; **Export ▾** holds *Case file*, *Gephi*, *GraphML* and *CSV*. Menus work from
+the keyboard (Enter or Space opens, arrows move, Escape closes). On the graph, **Fit**
+and **Undo** (↶) sit above the zoom buttons; **Legend** in the bottom-left corner lists
+the node colours, and a "◇ N flow patterns" chip there unfolds the patterns found. The
+line "4 addresses · 3 transfers · …" is at the end of the tab row.
 
 The page is light by default; the ☾ button in the header switches to a dark theme
 (☀ switches back). The browser remembers the choice, and switching keeps the graph,
@@ -272,7 +283,7 @@ starts with the address alone. Click a node and open its **Transfers** tab: newe
 first or grouped by counterparty, filtered by direction, with dust, look-alike
 addresses and fake tokens hidden (and counted; one switch shows them). Tick the
 transfers or counterparties you want — or *Add all outgoing / incoming* — and only
-those join the graph; **Undo** takes the last addition back. An auto-trace graph can
+those join the graph; **Undo** (↶ on the graph) takes the last addition back. An auto-trace graph can
 be continued the same way. Parallel transfers between two addresses are one arrow
 labelled with the total and count; an arrow of one transaction opens it on the
 explorer, an arrow of several lists them in the panel. Click a column header in
@@ -288,7 +299,7 @@ ask again to price the next ones. When the history read was cut, oldest first sa
 the oldest of the transfers read. Exchanges, mixers, bridges and
 addresses with a cut history load their transfers only when you ask. A graph holds at
 most 300 addresses and 3000 transfers (an addition that would pass that is refused
-whole). Add a note to any address, then **Save investigation** to download
+whole). Add a note to any address, then **File ▸ Save investigation** to download
 `chainrecon-steps_<chain>_<address>.json`; **Open** draws it again later without
 fetching anything (a file that is malformed or over the limits is refused). The page
 warns before you close it with unsaved steps or notes.
@@ -354,7 +365,7 @@ chainrecon serve --graph-nodes 600 --graph-transfers 8000 --graph-fanout 30
 
 **Entities and clusters on the graph.** Hover a node to see the entity its label names
 and, on Bitcoin, Litecoin, Dogecoin and Bitcoin Cash, the common-input cluster stored for it (`cluster`).
-**Group by entity** draws seven Binance deposit addresses as one node, "Binance · 7
+**Group by entity** (under ⚙) draws seven Binance deposit addresses as one node, "Binance · 7
 addresses", with their arrows joined; **Group by cluster** does the same for addresses of
 one stored cluster, drawn dashed and marked *heuristic*. Click a group for its addresses
 and **Ungroup**. These facts come from this machine's label database and clusters —
@@ -525,7 +536,7 @@ chainrecon case drop-graph ronin 1   # graph numbers stay with their graphs
 ```
 
 `case add-graph` keeps a step graph saved from the web UI with the case (checked
-first, at most 20 per case); in the web UI, **From a case…** opens it again. The web
+first, at most 20 per case); in the web UI, **File ▸ From a case…** opens it again. The web
 server only reads cases, it never writes them.
 
 ```bash

@@ -10,7 +10,7 @@
 
 ## 2. Checks and docs
 
-- [ ] 2.1 README *Web UI* (button and menu names), `ЛОКАЛЬНІ-ЗМІНИ.md`.
+- [x] 2.1 README *Web UI* (button and menu names), `ЛОКАЛЬНІ-ЗМІНИ.md`.
 - [ ] 2.2 Full checks: selftest (offline, no keys, 0 failed), `openspec validate simplify-web-toolbar --strict`, `openspec validate --specs --strict`; HANDOFF.md.
 
 ## Workflow follow-up
