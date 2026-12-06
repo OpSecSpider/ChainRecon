@@ -6622,7 +6622,7 @@ check("the listing asks /api/transfers with view, direction, noise, page and cou
 
 defs100 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
-    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "transfersHtml"))
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead", "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
 EVIL100 = "<img src=x onerror=alert(1)>"
 listing100 = {"chain": "eth", "symbol": EVIL100, "total": 2, "page": 1, "pages_total": 3,
               "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0}, "note": None,
@@ -20785,7 +20785,7 @@ html100 = html315
 defs315 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "kv", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
     "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "continueUrl", "axelarHtml", "axUnread", "addLabel", "groupId",
-    "transfersHtml", "arrowCount", "arrowHtml"))
+    "TX_SORT_COLS", "sortHead", "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml", "arrowCount", "arrowHtml"))
 EVIL315 = "<img src=x onerror=alert(1)>"
 ax315 = {"tx": "99FA", "state": "found", "leg": "Axelar: 12 XRP sent " + EVIL315, "scan": "Axelarscan: arrived " + EVIL315,
          "scan_state": "found", "reason": "",
@@ -21843,6 +21843,387 @@ check("the header has the theme switch",
 
 check("the header reads 🕸️ ChainRecon (spider web U+1F578 U+FE0F), with no magnifier left",
       "<h1><span class=\"mark\">\U0001F578\uFE0F</span> ChainRecon</h1>" in html330 and "\U0001F50E" not in html330)
+
+section("331. Transfers listing: sort orders before paging, amounts of different symbols apart, USD at today's price (add-transfers-sorting 1.1, 1.2)")
+from chainrecon import steptrace as st331, webapp as web331, trace as trace331, prices as pr331
+from chainrecon.fetchers import http as http331
+ME331, B331, C331 = "0x" + "a1" * 20, "0x" + "b1" * 20, "0x" + "c1" * 20
+TOK331 = "0x" + "d1" * 20
+rows331 = [{"hash": f"0x{i:064x}", "from": ME331 if i % 3 else B331, "to": C331 if i % 3 else ME331,
+            "value": float((i * 37) % 101) + 1, "timestamp": 1_700_000_000 + i * 60, "symbol": "ETH"} for i in range(120)]
+L331 = lambda **kw: st331.listing(rows331, ME331, "eth", **{"per_page": 50, **kw})
+d331 = L331()
+check("no sort: newest first as before, and the answer names its order",
+      d331["sort"] == "newest" and [r["timestamp"] for r in d331["rows"]]
+      == sorted((r["timestamp"] for r in d331["rows"]), reverse=True))
+o331 = L331(sort="oldest")
+check("oldest: the earliest transfer read first", o331["rows"][0]["timestamp"] == 1_700_000_000
+      and [r["timestamp"] for r in o331["rows"]] == sorted(r["timestamp"] for r in o331["rows"]))
+p1, p2, p3 = (L331(sort="amount_desc", page=p)["rows"] for p in (1, 2, 3))
+all331 = [r["value"] for r in p1 + p2 + p3]
+check("amount_desc sorts the whole listing before paging: pages continue each other, no row repeats",
+      all331 == sorted(all331, reverse=True) and len({r["key"] for r in p1 + p2 + p3}) == 120 and len(all331) == 120)
+check("amount_asc is the reverse; equal amounts keep newest first",
+      [r["value"] for r in L331(sort="amount_asc", per_page=200)["rows"]] == sorted(all331)
+      and all(a["timestamp"] > b["timestamp"] for a, b in zip(p1, p1[1:]) if a["value"] == b["value"]))
+mix331 = [{"hash": "0x1", "from": ME331, "to": B331, "value": 5.0, "timestamp": 1, "symbol": "XRP"},
+          {"hash": "0x2", "from": ME331, "to": B331, "value": 1000.0, "timestamp": 2, "symbol": "TOK", "contract": TOK331},
+          {"hash": "0x3", "from": ME331, "to": C331, "value": 7.0, "timestamp": 3, "symbol": "XRP"},
+          {"hash": "0x4", "from": ME331, "to": C331, "value": 3.0, "timestamp": 4, "symbol": "TOK", "contract": TOK331}]
+m331 = st331.listing(mix331, ME331, "eth", sort="amount_desc", per_page=50)["rows"]
+check("several symbols: amount orders keep each symbol together, largest first within it",
+      [(r["symbol"], r["value"]) for r in m331] == [("TOK", 1000.0), ("TOK", 3.0), ("XRP", 7.0), ("XRP", 5.0)],
+      [(r["symbol"], r["value"]) for r in m331])
+asked331 = []
+pr331_fn = lambda cs: (asked331.append(list(cs)), {TOK331: None})[1]
+u331 = st331.listing(mix331, ME331, "eth", sort="usd_desc", native_price=2.0, pricer=pr331_fn)
+check("USD at today's price: native rows × the native price, a token without a price None and last; the pricer asked once",
+      [(r["symbol"], r["usd"]) for r in u331["rows"]] == [("XRP", 14.0), ("XRP", 10.0), ("TOK", None), ("TOK", None)]
+      and asked331 == [[TOK331]], (u331["rows"], asked331))
+check("usd_asc keeps unknown USD last too",
+      [r["usd"] for r in st331.listing(mix331, ME331, "eth", sort="usd_asc", native_price=2.0, pricer=pr331_fn)["rows"]]
+      == [10.0, 14.0, None, None])
+g331 = st331.listing(mix331, ME331, "eth", view="counterparty", native_price=2.0, pricer=pr331_fn)
+check("groups: default order kept and named count; a group's USD adds its rows, None when its price is unknown",
+      g331["sort"] == "count" and {(g["counterparty"], g["symbol"]): g.get("usd") for g in g331["groups"]}
+      == {(B331, "XRP"): 10.0, (B331, "TOK"): None, (C331, "XRP"): 14.0, (C331, "TOK"): None})
+gl331 = st331.listing(mix331, ME331, "eth", view="counterparty", sort="last")["groups"]
+gu331 = st331.listing(mix331, ME331, "eth", view="counterparty", sort="usd", native_price=2.0, pricer=pr331_fn)["groups"]
+check("group orders: last (latest first), last_asc, usd (unknown last), total by symbol",
+      [g["last"] for g in gl331] == [4, 3, 2, 1]
+      and [g["last"] for g in st331.listing(mix331, ME331, "eth", view="counterparty", sort="last_asc")["groups"]] == [1, 2, 3, 4]
+      and [g["usd"] for g in gu331] == [14.0, 10.0, None, None]
+      and [(g["symbol"], g["total"]) for g in st331.listing(mix331, ME331, "eth", view="counterparty", sort="total")["groups"]]
+      == [("TOK", 1000.0), ("TOK", 3.0), ("XRP", 7.0), ("XRP", 5.0)])
+check("every order named in the route is one the listing knows",
+      st331.ROW_SORTS[0] == "newest" and st331.GROUP_SORTS[0] == "count"
+      and all(s.endswith("_asc") or s + "_asc" in st331.GROUP_SORTS for s in st331.GROUP_SORTS))
+
+saved331 = (chains.transfers, trace331.history_cut, chains.OFFLINE, pr331.native_price, pr331.token_prices,
+            http331.request_json, pr331._cached)
+seen331, net331 = [], []
+try:
+    chains.transfers = lambda a, c="eth", limit=1000, asset=None, **kw: (seen331.append(a), [dict(r) for r in rows331])[1]
+    trace331.history_cut = lambda a, c, asset=None: None
+    cl331 = web331.create_app().test_client()
+    b331 = f"/api/transfers?address={ME331}&chain=eth"
+    for q331 in ("&sort=random", "&sort=count", "&view=counterparty&sort=oldest"):
+        r331 = cl331.get(b331 + q331)
+        check(f"/api/transfers{q331} -> 400 naming the accepted orders, before any read",
+              r331.status_code == 400 and "sort must be one of" in (r331.get_json() or {}).get("error", "")
+              and seen331 == [], r331.data[:200])
+    pr331.native_price = lambda c="eth": 3.0
+    pr331.token_prices = lambda items, c="eth", asking=True: {}
+    j331 = cl331.get(b331 + "&sort=usd_desc&per_page=200").get_json()
+    check("sort=usd_desc through the route: rows carry usd = value × today's price, largest first, sort named",
+          j331["sort"] == "usd_desc" and all(r["usd"] == round(r["value"] * 3.0, 2) for r in j331["rows"])
+          and [r["usd"] for r in j331["rows"]] == sorted((r["usd"] for r in j331["rows"]), reverse=True))
+    j331 = cl331.get(b331 + "&view=counterparty&sort=total_asc").get_json()
+    check("view=counterparty&sort=total_asc accepted, groups smallest total first",
+          j331["sort"] == "total_asc" and [g["total"] for g in j331["groups"]] == sorted(g["total"] for g in j331["groups"]))
+    # offline, no cached price: nothing sent, every usd None, the order falls back to newest first
+    (pr331.native_price, pr331.token_prices) = saved331[3:5]
+    http331.request_json = lambda *a, **k: (net331.append(a), {})[1]
+    pr331._cached = lambda key: (False, None)
+    chains.OFFLINE = True
+    pr331.reset_status()
+    j331 = cl331.get(b331 + "&sort=usd_desc&per_page=200").get_json()
+    check("offline with no cached price: no request, usd null everywhere, newest first, price_note says offline",
+          net331 == [] and all(r["usd"] is None for r in j331["rows"])
+          and [r["timestamp"] for r in j331["rows"]] == sorted((r["timestamp"] for r in j331["rows"]), reverse=True)
+          and "offline" in (j331.get("price_note") or ""), (net331, j331.get("price_note")))
+finally:
+    (chains.transfers, trace331.history_cut, chains.OFFLINE, pr331.native_price, pr331.token_prices,
+     http331.request_json, pr331._cached) = saved331
+
+section("332. Transfers tab: sortable headers, USD column, kept choice (add-transfers-sorting 2.1)")
+html332 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html332
+defs332 = "\n".join(js_decl100(n) for n in ("TX_SORT_COLS", "nextSort", "sortHead"))
+node332 = shutil100.which("node")
+if node332 and "function sortHead(" in defs332:
+    out332 = sp100.run([node332, "-"], input=defs332 + "\nprocess.stdout.write(JSON.stringify(["
+                       "nextSort('rows','date','newest'), nextSort('rows','date','oldest'), nextSort('rows','usd','newest'),"
+                       " nextSort('rows','usd','usd_desc'), nextSort('groups','last','count'), nextSort('groups','tx','count'),"
+                       " sortHead('rows','usd','USD','usd_desc',true), sortHead('rows','usd','USD','usd_asc',true),"
+                       " sortHead('rows','date','date','usd_desc',false)]));", capture_output=True, text=True, timeout=30)
+    r332 = json100.loads(out332.stdout) if out332.returncode == 0 else [""] * 9
+    check("a click on another column starts with its first order; a second click on the same one reverses it",
+          r332[:6] == ["oldest", "newest", "usd_desc", "usd_asc", "last", "count_asc"], out332.stderr[:300] or r332[:6])
+    check("the header shows the order with an arrow and aria-sort; other columns plain",
+          'aria-sort="descending"' in r332[6] and "USD ▾" in r332[6] and 'aria-sort="ascending"' in r332[7]
+          and "USD ▴" in r332[7] and 'aria-sort="none"' in r332[8] and "▾" not in r332[8] and "▴" not in r332[8], r332[6:])
+    check("every order a header gives is one the server accepts",
+          set(st331.ROW_SORTS) == {"newest", "oldest", "amount_desc", "amount_asc", "usd_desc", "usd_asc"}
+          and all(v in js_decl100("TX_SORT_COLS") for v in st331.ROW_SORTS + st331.GROUP_SORTS))
+else:
+    check("the sort helpers exist (node not found: source check only)", "function sortHead(" in defs332)
+th332, b332 = js_fn99("transfersHtml"), js_fn99("bindTransfers")
+check("both tables have sortable headers and a USD column; the note says today's price and any price note (cells through usdCell since add-historical-usd)",
+      "sortHead('rows','usd','USD',rs,true)" in th332 and "sortHead('groups','last','last',gs,false)" in th332
+      and th332.count("usdCell(") == 2 and "USD at today's price" in th332 and "esc(r.price_note)" in th332)
+check("the request carries the view's order; a header click keeps it for the next addresses and reads page 1",
+      "sort:s.view==='counterparty'?(s.gsort||'count'):(s.sort||'newest')" in js_fn99("transfersUrl")
+      and "txSortPref={...txSortPref,[kind]:v}" in b332 and "set({[field]:v,page:1})" in b332
+      and "sort:txSortPref.rows,gsort:txSortPref.groups" in js_fn99("bindSideTabs"))
+check("the pager says Newer / Older only in time orders",
+      "byTime?(older?'Newer':'Older'):'Previous'" in th332)
+
+section("333. Transfers table readable: one-line dates with year dividers, amounts not cut, compact filters (add-transfers-sorting 2.2)")
+html333 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html333
+defs333 = "\n".join(js_decl100(n) for n in ("fmtVal", "fmtAmt", "fmtDay", "tsYear"))
+if shutil100.which("node") and "function fmtDay(" in defs333:
+    out333 = sp100.run([shutil100.which("node"), "-"], input=defs333 + "\nprocess.stdout.write(JSON.stringify(["
+                       "fmtDay(1740326820,true), fmtDay(1740326820,false), fmtDay(0,true), tsYear(1740326820),"
+                       " fmtAmt(10000), fmtAmt(1234.5678), fmtAmt(26.46912345), fmtAmt(0.000123456789), fmtAmt(0)]));",
+                       capture_output=True, text=True, timeout=30)
+    r333 = json100.loads(out333.stdout) if out333.returncode == 0 else [""] * 9
+    check("dates in UTC: 'DD.MM HH:MM' in time orders, 'DD.MM.YY' otherwise, '—' without a time; the year apart",
+          r333[:4] == ["23.02 16:07", "23.02.25", "—", "2025"], out333.stderr[:300] or r333[:4])
+    check("amounts shortened for the cell: 2 decimals from 1,000, 4 from 1, 6 significant digits below",
+          r333[4:] == ["10,000", "1,234.57", "26.4691", "0.000123457", "0"], r333[4:])
+else:
+    check("the date and amount helpers exist (node not found: source check only)", "function fmtDay(" in defs333)
+th333 = js_fn99("transfersHtml")
+check("time orders get a year divider row when the year changes; every date and amount keeps the full value in its tooltip",
+      "byTime&&tsYear(x.timestamp)!==(i?tsYear(items[i-1].timestamp):'')" in th333 and 'class="yr"' in th333
+      and "fmtDay(x.timestamp,byTime)" in th333 and 'title="${esc(fmtVal(x.value))} ${esc(x.symbol)}"' in th333
+      and 'title="${esc(fmtTs(x.timestamp))} UTC"' in th333 and "fmtDay(g.last,false)" in th333)
+check("cells never wrap: date, USD, amount and the counterparty with its arrow stay on one line",
+      "table.txgrid td.usd,table.txgrid td.when{white-space:nowrap}" in html333
+      and "table.txgrid td.num b{white-space:nowrap}" in html333 and "table.txgrid a.txcp{white-space:nowrap" in html333
+      and "${dir(x.direction)}&nbsp;${cpCell(x)}" in th333)
+check("filter selects size to their text instead of a third of the row",
+      ".txctl select{font-size:11.5px;padding:5px 4px;border-radius:9px;flex:1 1 auto;min-width:0;width:auto}" in html333)
+
+section("334. Oldest of a cut history said (add-transfers-sorting 2.3)")
+html334 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html334
+defs334 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead",
+    "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
+if shutil100.which("node") and "function transfersHtml(" in defs334:
+    cut334 = {"rows": 980, "token": False, "oldest_date": "2026-11-23", "note": "history cut: <b>x</b>"}
+    row334 = {"key": "k1", "hash": "0x1", "from": "0xa", "to": "0xb", "direction": "out", "counterparty": "0xb",
+              "value": 1, "symbol": "MNT", "timestamp": 1795000000, "noise": None, "usd": None}
+    base334 = {"total": 1, "page": 1, "pages_total": 1, "rows": [row334], "groups": [], "symbol": "MNT",
+               "chain": "mantle", "hidden": {}}
+    st334 = {"view": "chronology", "direction": "both", "noise": "hide", "counterparty": ""}
+    js334 = ("const R=" + json100.dumps(base334) + ", C=" + json100.dumps(cut334) + ", S=" + json100.dumps(st334) + ";\n"
+             "process.stdout.write(JSON.stringify([transfersHtml({...R,history_cut:C,sort:'oldest'},S,{}),"
+             " transfersHtml({...R,history_cut:C,sort:'newest'},S,{}), transfersHtml({...R,sort:'oldest'},S,{}),"
+             " transfersHtml({...R,history_cut:C,sort:'last_asc',rows:undefined,groups:[]},{...S,view:'counterparty'},{})]));")
+    out334 = sp100.run([shutil100.which("node"), "-"], input=defs334 + "\n" + js334, capture_output=True, text=True, timeout=30)
+    r334 = json100.loads(out334.stdout) if out334.returncode == 0 else [""] * 4
+    check("a cut read sorted oldest first says these are the oldest of the N read, back to its date, and that more exists",
+          "Oldest of the 980 latest transactions read (back to 2026-11-23) — the history goes further back." in r334[0]
+          and "&lt;b&gt;x&lt;/b&gt;" in r334[0], out334.stderr[:300] or r334[0][:600])
+    check("no such line newest first, nor for a whole history; the counterparty view's oldest-last order says it too",
+          "Oldest of the" not in r334[1] and "Oldest of the" not in r334[2] and "Oldest of the 980" in r334[3])
+else:
+    check("transfersHtml exists (node not found: source check only)", "function transfersHtml(" in defs334)
+
+section("335. Day prices: kept in cache.sqlite day_prices, batchHistorical with keys and days only, cap, 429 stops, wider ask ≈ (add-historical-usd 1.1, 1.2)")
+import tempfile as tf335, json as json335, sqlite3 as sql335
+from chainrecon import prices as pr335, config as cfg335
+from chainrecon.fetchers import http as http335
+TOK335 = "0x" + "e5" * 20
+USDT335 = assets.resolve_asset("usdt", "eth")["contract"]
+D18, D25 = 1514764800, 1740182400
+saved335 = (cfg335.CACHE_DB, http335.request_json, chains.OFFLINE, http335.FRESH, os.environ.get("CHAINRECON_HIST_PRICE_REQUESTS"))
+sent335 = []
+def llama335(answer):
+    def fake(url, params=None, **kw):
+        sent335.append((url, dict(params or {})))
+        if callable(answer):
+            return answer(url, params)
+        coins = json335.loads(params["coins"])
+        w = int(params["searchWidth"])
+        out = {}
+        for c, days in coins.items():
+            pts = [{"timestamp": d + 2, "price": answer.get((c, d, w)), "confidence": 0.99 if w == 600 else 0.8}
+                   for d in days if answer.get((c, d, w)) is not None]
+            out[c] = {"symbol": "X", "prices": pts}
+        return {"coins": out}
+    return fake
+try:
+    tmp335 = tf335.mkdtemp()
+    cfg335.CACHE_DB = os.path.join(tmp335, "cache.sqlite")
+    chains.OFFLINE, http335.FRESH = False, False
+    os.environ.pop("CHAINRECON_HIST_PRICE_REQUESTS", None)
+    ans335 = {("coingecko:ethereum", D18, 600): 776.0, ("coingecko:ethereum", D25, 600): 2658.0,
+              ("ethereum:" + TOK335, D25, 21600): 3.0}
+    http335.request_json = llama335(ans335)
+    pr335.reset_status()
+    got335 = pr335.day_prices("eth", [("", D18), ("", D25), (TOK335, D25), (TOK335, D18), (USDT335, D18)],
+                              {USDT335.lower(): "USDT"})
+    check("native on each day; a token the first search missed asked 6 h wide and marked ≈; one with no price None; real USDT $1 unasked",
+          got335[("", D18)] == (776.0, False) and got335[("", D25)] == (2658.0, False)
+          and got335[(TOK335, D25)] == (3.0, True) and got335[(TOK335, D18)] == (None, False)
+          and got335[(USDT335.lower(), D18)] == (1.0, False), got335)
+    q335 = [json335.loads(p["coins"]) for _, p in sent335]
+    check("two requests (600 s, then 6 h for the missed days); only coin keys and day timestamps in the query",
+          [p["searchWidth"] for _, p in sent335] == ["600", "21600"]
+          and all(set(p) == {"coins", "searchWidth"} for _, p in sent335)
+          and all(u == pr335.HIST_URL for u, _ in sent335)
+          and q335[0] == {"coingecko:ethereum": [D25, D18], "ethereum:" + TOK335: [D25, D18]}
+          and q335[1] == {"ethereum:" + TOK335: [D25, D18]}
+          and "usdt" not in json335.dumps(q335).lower() and USDT335.lower() not in json335.dumps(q335).lower(), q335)
+    db335 = sql335.connect(cfg335.CACHE_DB)
+    rows335 = db335.execute("SELECT coin, day, price, approx FROM day_prices ORDER BY coin, day").fetchall()
+    wr335 = db335.execute("SELECT sql FROM sqlite_master WHERE name='day_prices'").fetchone()[0]
+    db335.close()
+    check("answers kept in day_prices (WITHOUT ROWID), the missing day as NULL",
+          "WITHOUT ROWID" in wr335 and rows335 == [("coingecko:ethereum", D18, 776.0, 0), ("coingecko:ethereum", D25, 2658.0, 0),
+                                                   ("ethereum:" + TOK335, D18, None, 0), ("ethereum:" + TOK335, D25, 3.0, 1)], rows335)
+    sent335.clear(); http335.FRESH = True; pr335.reset_status()
+    again335 = pr335.day_prices("eth", [("", D18), ("", D25), (TOK335, D25), (TOK335, D18)])
+    check("asked again (also with --fresh): kept days answer, the NULL day is not asked within 24 h — no request",
+          sent335 == [] and again335[("", D25)] == (2658.0, False) and again335[(TOK335, D18)] == (None, False))
+    http335.FRESH = False
+    db335 = sql335.connect(cfg335.CACHE_DB)
+    db335.execute("UPDATE day_prices SET asked_at=asked_at-90000 WHERE price IS NULL"); db335.commit(); db335.close()
+    pr335.reset_status()
+    pr335.day_prices("eth", [("", D18), (TOK335, D18)])
+    check("a day without a price is asked again after 24 h, alone",
+          [json335.loads(p["coins"]) for _, p in sent335][:1] == [{"ethereum:" + TOK335: [D18]}], sent335)
+    sent335.clear(); chains.OFFLINE = True; pr335.reset_status()
+    off335 = pr335.day_prices("eth", [("", D25), ("", D25 + 86400)])
+    check("offline: kept day read, a day not kept None, nothing sent, the note says offline",
+          sent335 == [] and off335[("", D25)] == (2658.0, False) and off335[("", D25 + 86400)] == (None, False)
+          and "offline" in (pr335.hist_note() or ""), (off335, pr335.hist_note()))
+    chains.OFFLINE = False
+    # cap: 1,500 days not kept, default cap 10 requests of 100 pairs
+    sent335.clear(); pr335.reset_status()
+    http335.request_json = llama335(lambda u, p: {"coins": {c: {"prices": [{"timestamp": d, "price": 1.5, "confidence": 1}
+                                                                          for d in ds]}
+                                                        for c, ds in json335.loads(p["coins"]).items()}})
+    many335 = [("", D18 + i * 86400) for i in range(1, 1501)]
+    cap335 = pr335.day_prices("eth", many335)
+    pairs335 = [sum(len(v) for v in json335.loads(p["coins"]).values()) for _, p in sent335]
+    check("a listing of 1,500 new days: 10 requests of ≤ 100 pairs, newest first; 500 days null and said (request cap)",
+          len(sent335) == 10 and max(pairs335) == 100 and sum(v[0] is not None for v in cap335.values()) == 1000
+          and max(json335.loads(sent335[0][1]["coins"])["coingecko:ethereum"]) == D18 + 1500 * 86400
+          and "500 days not priced (request cap)" in (pr335.hist_note() or ""), (pairs335, pr335.hist_note()))
+    sent335.clear(); pr335.reset_status()
+    pr335.day_prices("eth", many335)
+    check("the next ask prices the next 500 from where the cache stopped: 5 requests, no note",
+          len(sent335) == 5 and pr335.hist_note() is None, (len(sent335), pr335.hist_note()))
+    os.environ["CHAINRECON_HIST_PRICE_REQUESTS"] = "2"
+    check("CHAINRECON_HIST_PRICE_REQUESTS sets the cap within 1–50; nonsense keeps 10",
+          pr335.hist_cap() == 2 and (os.environ.update(CHAINRECON_HIST_PRICE_REQUESTS="900") or pr335.hist_cap() == 50)
+          and (os.environ.update(CHAINRECON_HIST_PRICE_REQUESTS="0") or pr335.hist_cap() == 1)
+          and (os.environ.update(CHAINRECON_HIST_PRICE_REQUESTS="x") or pr335.hist_cap() == 10))
+    os.environ.pop("CHAINRECON_HIST_PRICE_REQUESTS", None)
+    # 429: the first request is refused, nothing more is sent this command
+    sent335.clear(); pr335.reset_status()
+    def limited335(u, p):
+        raise http335.RateLimited("coins.llama.fi rate limit reached")
+    http335.request_json = llama335(limited335)
+    r335 = pr335.day_prices("eth", [("", D18 + i * 86400) for i in range(3000, 3300)])
+    check("a 429 stops asking: one request, every day null, the note names the rate limit",
+          len(sent335) == 1 and all(v == (None, False) for v in r335.values())
+          and "300 days not priced (DefiLlama rate limit)" in (pr335.hist_note() or ""), (len(sent335), pr335.hist_note()))
+finally:
+    (cfg335.CACHE_DB, http335.request_json, chains.OFFLINE, http335.FRESH) = saved335[:4]
+    if saved335[4] is None:
+        os.environ.pop("CHAINRECON_HIST_PRICE_REQUESTS", None)
+    else:
+        os.environ["CHAINRECON_HIST_PRICE_REQUESTS"] = saved335[4]
+    pr335.reset_status()
+
+section("336. usd=historical: usd_at per row and group, USD orders by it, unknown last, bad value 400 (add-historical-usd 2.1)")
+from chainrecon import steptrace as st336, webapp as web336, trace as trace336, prices as pr336
+ME336, B336, C336 = "0x" + "a6" * 20, "0x" + "b6" * 20, "0x" + "c6" * 20
+D18_336, D25_336 = 1514764800, 1740182400
+rows336 = [{"hash": "0x01", "from": ME336, "to": B336, "value": 1.0, "timestamp": D18_336 + 3600, "symbol": "ETH"},
+           {"hash": "0x02", "from": ME336, "to": B336, "value": 1.0, "timestamp": D25_336 + 7200, "symbol": "ETH"},
+           {"hash": "0x03", "from": ME336, "to": C336, "value": 2.0, "timestamp": D25_336 + 86400 + 5, "symbol": "ETH"}]
+asked336 = []
+def dp336(items):
+    asked336.append(list(items))
+    return {("", D18_336): (776.0, False), ("", D25_336): (2658.0, True)}
+h336 = st336.listing(rows336, ME336, "eth", sort="usd_desc", day_pricer=dp336, native_price=3000.0,
+                     pricer=lambda cs: {})
+check("same 1 ETH on 2018-01-01 and 2025-02-22: usd_desc on the date puts 2025 first (2658 ≈, 776); unknown day last",
+      [(r["hash"], r["usd_at"], r["usd_at_approx"]) for r in h336["rows"]]
+      == [("0x02", 2658.0, True), ("0x01", 776.0, False), ("0x03", None, False)]
+      and all(r["usd"] == round(r["value"] * 3000.0, 2) for r in h336["rows"]), h336["rows"])
+check("the day pricer is asked once with (contract, UTC midnight) pairs only",
+      asked336 == [[("", D18_336), ("", D25_336), ("", D25_336 + 86400)]], asked336)
+check("usd_asc on the date: unknown still last",
+      [r["usd_at"] for r in st336.listing(rows336, ME336, "eth", sort="usd_asc", day_pricer=dp336)["rows"]]
+      == [776.0, 2658.0, None])
+check("without the day pricer: no usd_at, today's order as before",
+      all("usd_at" not in r for r in st336.listing(rows336, ME336, "eth", sort="usd_desc")["rows"]))
+g336 = {g["counterparty"]: g for g in st336.listing(rows336, ME336, "eth", view="counterparty", sort="usd",
+                                                    day_pricer=dp336)["groups"]}
+check("groups: usd_at the sum of known rows (≈ when one is approximate), None when none known; usd sort by it",
+      g336[B336]["usd_at"] == 3434.0 and g336[B336]["usd_at_approx"] is True
+      and g336[C336]["usd_at"] is None and g336[C336]["usd_at_approx"] is False, g336)
+saved336 = (chains.transfers, trace336.history_cut, pr336.day_prices, pr336.native_price)
+seen336, dp_calls336 = [], []
+try:
+    chains.transfers = lambda a, c="eth", limit=1000, asset=None, **kw: (seen336.append(a), [dict(r) for r in rows336])[1]
+    trace336.history_cut = lambda a, c, asset=None: None
+    pr336.native_price = lambda c="eth": None
+    pr336.day_prices = lambda chain, items, syms=None: (dp_calls336.append(chain), dp336(items))[1]
+    cl336 = web336.create_app().test_client()
+    b336 = f"/api/transfers?address={ME336}&chain=eth"
+    r336 = cl336.get(b336 + "&usd=yesterday")
+    check("usd=yesterday -> 400 naming today, historical, before any read",
+          r336.status_code == 400 and "usd must be one of today, historical" in r336.get_json()["error"] and seen336 == [])
+    j336 = cl336.get(b336 + "&usd=historical&sort=usd_desc").get_json()
+    check("usd=historical through the route: rows carry usd_at, sorted by it, the answer names the mode",
+          j336["usd"] == "historical" and [r["usd_at"] for r in j336["rows"]] == [2658.0, 776.0, None]
+          and dp_calls336 == ["eth"], j336.get("rows"))
+    dp_calls336.clear()
+    j336 = cl336.get(b336 + "&sort=usd_desc").get_json()
+    check("default usd=today: no day prices asked, no usd_at", j336["usd"] == "today" and dp_calls336 == []
+          and all("usd_at" not in r for r in j336["rows"]) and j336["hist_note"] is None)
+finally:
+    chains.transfers, trace336.history_cut, pr336.day_prices, pr336.native_price = saved336
+
+section("337. Transfers tab: USD today / on the date switch, ≈ marks with the tooltip, cap note (add-historical-usd 2.2)")
+html337 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+ctl337, bind337, url337 = js_fn99("txControls"), js_fn99("bindTransfers"), js_fn99("transfersUrl")
+check("the switch: 'USD: today' / 'USD: on the date', kept in txUsdPref for the next addresses",
+      "sel('txUsd',s.usd||'today',[['today','USD: today'],['historical','USD: on the date']])" in ctl337
+      and "txUsdPref=e.target.value; set({usd:txUsdPref,page:1})" in bind337
+      and "usd:txUsdPref}" in html337 and "let txUsdPref='today';" in html337)
+check("usd=historical goes in the request only when chosen (today's URLs unchanged, cached listings kept)",
+      "if(s.usd==='historical') p.set('usd','historical');" in url337)
+defs337 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead",
+    "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
+if shutil100.which("node") and "function usdCell(" in defs337:
+    rw337 = lambda k, usd, at, ap: {"key": k, "hash": "0x" + k, "from": "0xa", "to": "0xb", "direction": "out",
+                                     "counterparty": "0xb", "value": 1, "symbol": "ETH", "timestamp": 1740182400,
+                                     "noise": None, "usd": usd, "usd_at": at, "usd_at_approx": ap}
+    base337 = {"total": 3, "page": 1, "pages_total": 1, "symbol": "ETH", "chain": "eth", "hidden": {}, "groups": [],
+               "rows": [rw337("1", 3000.0, 2658.0, True), rw337("2", 3000.0, 776.0, False), rw337("3", 3000.0, None, False)]}
+    st337 = {"view": "chronology", "direction": "both", "noise": "hide", "counterparty": "", "usd": "historical"}
+    js337 = ("const R=" + json100.dumps(base337) + ", S=" + json100.dumps(st337) + ";\n"
+             "process.stdout.write(JSON.stringify([transfersHtml({...R,usd:'historical',hist_note:'USD on the date: 40 days not priced (request cap) — ask again to price the next ones'},S,{}),"
+             " transfersHtml({...R,usd:'today'},{...S,usd:'today'},{}),"
+             " transfersHtml({...R,usd:'historical',rows:[],groups:[{counterparty:'0xb',direction:'out',count:2,total:2,symbol:'ETH',first:1,last:2,keys:['1','2'],usd:6000,usd_at:3434,usd_at_approx:true}]},{...S,view:'counterparty'},{})]));")
+    out337 = sp100.run([shutil100.which("node"), "-"], input=defs337 + "\n" + js337, capture_output=True, text=True, timeout=30)
+    r337 = json100.loads(out337.stdout) if out337.returncode == 0 else [""] * 3
+    check("on the date: the cells show the day's value, ≈ with the tooltip when approximate, — when unknown",
+          "≈$2.7K</span>" in r337[0] and "approximate: DefiLlama" in r337[0] and ">$776.00<" in r337[0]
+          and ">—<" in r337[0] and "$3.0K" not in r337[0], out337.stderr[:300] or r337[0][:900])
+    check("the note says USD on each transfer's date, ≈ approximate, and the cap line",
+          "USD on each transfer&#39;s date" in r337[0] or "USD on each transfer's date" in r337[0])
+    check("…with ≈ explained and the request-cap line",
+          "≈ approximate" in r337[0] and "40 days not priced (request cap)" in r337[0])
+    check("today: today's values and the old note, no ≈", "$3.0K" in r337[1] and "USD at today" in r337[1]
+          and "≈$" not in r337[1])
+    check("groups on the date: the sum with ≈", "≈$3.4K" in r337[2], r337[2][:900])
+else:
+    check("usdCell exists (node not found: source check only)", "function usdCell(" in defs337)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

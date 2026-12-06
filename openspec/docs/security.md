@@ -81,7 +81,10 @@ a paid Etherscan plan: api.blockscout.com with `BLOCKSCOUT_API_KEY`, else
 explorer.optimism.io; for Gnosis: api.blockscout.com only, with that key) and, for labels,
 to tonapi and Tronscan. CoinGecko receives native coin ids only; DefiLlama
 (coins.llama.fi) receives the contracts of tokens the address holds, which
-together can point to the wallet, but not the address itself. `update-labels` sends no address:
+together can point to the wallet, but not the address itself. With *USD: on the date*
+DefiLlama's `batchHistorical` receives coin keys and UTC day timestamps (up to 1,000
+days a listing, rounded to the day and mixed with the listing's other coins): the
+pattern of days can hint at a wallet's activity, but no address, hash or key is sent. `update-labels` sends no address:
 it only downloads from raw.githubusercontent.com, github.com / codeload.github.com,
 zenodo.org, with `--okx`, www.okx.com / static.okx.com and, with `--opensanctions`,
 data.opensanctions.org (public dataset files over https; no address, key or user data

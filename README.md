@@ -275,7 +275,17 @@ transfers or counterparties you want — or *Add all outgoing / incoming* — an
 those join the graph; **Undo** takes the last addition back. An auto-trace graph can
 be continued the same way. Parallel transfers between two addresses are one arrow
 labelled with the total and count; an arrow of one transaction opens it on the
-explorer, an arrow of several lists them in the panel. Exchanges, mixers, bridges and
+explorer, an arrow of several lists them in the panel. Click a column header in
+**Transfers** to sort by date (newest or oldest first), amount or USD — a second click
+reverses it; the counterparty view sorts by transfers, total, USD or the latest transfer.
+The whole list is sorted, not just the page shown. USD is at today's price, so within one
+asset it orders like the amount; switch **USD: on the date** to value each transfer at
+its asset's price on that UTC day (DefiLlama; ≈ marks a price found further from
+midnight or of low confidence) and sort by that. Day prices are kept in `cache.sqlite`,
+so a listing is priced once and then offline; one listing sends at most 10 requests
+(`CHAINRECON_HIST_PRICE_REQUESTS`, 1–50) and says how many days were left unpriced —
+ask again to price the next ones. When the history read was cut, oldest first says it is
+the oldest of the transfers read. Exchanges, mixers, bridges and
 addresses with a cut history load their transfers only when you ask. A graph holds at
 most 300 addresses and 3000 transfers (an addition that would pass that is refused
 whole). Add a note to any address, then **Save investigation** to download
@@ -1318,6 +1328,9 @@ most 2,000 tokens per command. A token price is the quoted market price, not
 what the amount could be sold for: a large airdrop of a thinly traded token can
 show a large value. With `--offline` no price is requested: a cached price is used,
 whatever its age (`tokens` gives the oldest date), otherwise USD shows as `—`.
+USD on a transfer's date (Transfers tab, on request) comes from DefiLlama's
+`batchHistorical`, which receives coin keys (`coingecko:ethereum`, `ethereum:<contract>`)
+and UTC day timestamps only — never an address or hash.
 If a price is missing the output says why (not fetched offline, the source has
 no price, the lookup failed, over the cap), and the `tokens` total becomes
 "Total (priced tokens)". A missing price is never counted as 0.

@@ -283,20 +283,34 @@
   /* side panel: Overview / Transfers of the clicked address */
   .sidetabs{margin-bottom:12px}
   .sidetabs .tab{flex:1;text-align:center;padding:7px 10px}
+  /* filters: one row of selects sized to their text, the counterparty box under them */
   .txctl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-  .txctl select,.txctl input{font-size:12px;padding:6px 8px;border-radius:9px;flex:1 1 30%;min-width:0}
-  .txctl input{flex-basis:100%}
-  table.txgrid{font-size:12px;margin-top:8px}
-  table.txgrid td,table.txgrid th{padding:6px 5px}
+  .txctl select{font-size:11.5px;padding:5px 4px;border-radius:9px;flex:1 1 auto;min-width:0;width:auto}
+  .txctl input{font-size:12px;padding:6px 8px;border-radius:9px;flex:1 1 100%;min-width:0}
+  table.txgrid td.num b{white-space:nowrap}
+  table.txgrid tr.yr td{padding:6px 5px 3px;font-size:11px;font-weight:700;color:var(--dim);letter-spacing:.06em;
+    border-bottom:1px solid var(--stroke)}
+  table.txgrid{font-size:11.5px;margin-top:8px}
+  table.txgrid td,table.txgrid th{padding:6px 3px}
+  table.txgrid td.pick{padding-left:0}
   table.txgrid tr.noise td{opacity:.55}
   table.txgrid td.pick{width:16px;padding-right:0}
   table.txgrid td.pick input{margin:0;accent-color:var(--accent)}
   .txadd{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
   .txadd button{font-size:12px;padding:7px 10px}
   table.txgrid td:first-child{white-space:nowrap}
+  /* sortable headers (add-transfers-sorting): plain text, not the page's gradient buttons */
+  table.txgrid th button.thsort{all:unset;cursor:pointer;color:var(--dim);font-weight:600;white-space:nowrap}
+  table.txgrid th button.thsort:hover{color:var(--text)}
+  table.txgrid th button.thsort:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+  table.txgrid th[aria-sort="ascending"] button.thsort,table.txgrid th[aria-sort="descending"] button.thsort{color:var(--text)}
+  table.txgrid td.usd,table.txgrid td.when{white-space:nowrap}
+  table.txgrid td.when{font-variant-numeric:tabular-nums}
+  table.txgrid a.txcp{white-space:nowrap;font-size:11px}
+  .txnote{font-size:11.5px;margin-top:6px}
   table.txgrid td.num b{font-weight:600;white-space:nowrap}
   table.txgrid td.num .muted{font-size:11px}
-  table.txgrid .pill{font-size:10px;padding:1px 6px;margin-top:2px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+  table.txgrid .pill{font-size:10px;padding:1px 6px;margin-top:2px;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
   table.txgrid a{color:var(--accent);text-decoration:none}
   .txpager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;font-size:12px;color:var(--dim)}
   .txpager button{padding:6px 12px;font-size:12px}
@@ -1755,12 +1769,41 @@ const TX_PER_PAGE=50, TX_CACHE_MAX=200;
 const txCache=new Map();            // request URL -> response, for this page's lifetime
 let txs=null;                       // listing state of the open address; replaced, never mutated
 const NOISE_NAME={dust:'dust',lookalike:'lookalike',fake_token:'fake token'};
+// Sort orders by column (add-transfers-sorting decisions 1, 5): the first of a pair is
+// what a click on another column starts with, a second click takes the other. The
+// chosen orders stay while other addresses are opened (not saved in files).
+const TX_SORT_COLS={rows:{date:['newest','oldest'],value:['amount_desc','amount_asc'],usd:['usd_desc','usd_asc']},
+  groups:{tx:['count','count_asc'],total:['total','total_asc'],usd:['usd','usd_asc'],last:['last','last_asc']}};
+let txSortPref={rows:'newest',groups:'count'};
+// USD at today's price or on each transfer's date (add-historical-usd decision 5), kept
+// like the sort while other addresses are opened.
+let txUsdPref='today';
+const USD_APPROX_TIP="approximate: DefiLlama's price is from further than 10 minutes off midnight UTC or of low confidence";
+// Pure: a USD cell — today's value, or the value on the transfer's date with ≈ when approximate.
+function usdCell(x,hist){
+  if(!hist) return esc(fmtUsd(x.usd));
+  const v=x.usd_at;
+  return x.usd_at_approx&&v!=null?`<span title="${esc(USD_APPROX_TIP)}">≈${esc(fmtUsd(v))}</span>`:esc(fmtUsd(v));
+}
+// Pure: the order a click on column `col` gives when `cur` is the current one.
+function nextSort(kind,col,cur){
+  const pair=TX_SORT_COLS[kind][col];
+  return pair[0]===cur?pair[1]:pair[0];
+}
+// Pure: a sortable header cell; the arrow and aria-sort say the order when it is this column's.
+function sortHead(kind,col,label,cur,num){
+  const pair=TX_SORT_COLS[kind][col], at=pair.indexOf(cur);
+  const aria=at<0?'none':(at===0?'descending':'ascending');
+  return `<th${num?' class="num"':''} aria-sort="${aria}"><button type="button" class="thsort" data-kind="${kind}" data-col="${col}"`+
+    ` title="sort by ${label}">${label}${at<0?'':at===0?' ▾':' ▴'}</button></th>`;
+}
 
 function sideTabs(){
   return `<div class="tabs sidetabs"><div class="tab on" data-st="overview">Overview</div><div class="tab" data-st="transfers">Transfers</div></div>`;
 }
 function bindSideTabs(addr){
-  txs={addr,view:'chronology',direction:'both',counterparty:'',noise:'hide',page:1,asked:false};
+  txs={addr,view:'chronology',direction:'both',counterparty:'',noise:'hide',page:1,asked:false,
+       sort:txSortPref.rows,gsort:txSortPref.groups,usd:txUsdPref};
   picks={rows:new Map(),groups:new Map()}; txShown=null;
   document.querySelectorAll('#side .sidetabs .tab').forEach(t=>t.onclick=()=>showSideTab(t.dataset.st));
 }
@@ -1776,8 +1819,10 @@ function heavyNode(id){ const n=graphNode(id); return !!n&&(HEAVY_TYPES.includes
 const listAsset=()=>journal?journal.asset:$('#asset').value;
 function transfersUrl(s,per=TX_PER_PAGE){
   const p=new URLSearchParams({address:s.addr,chain:chain(),asset:listAsset(),view:s.view,direction:s.direction,
-                               noise:s.noise,page:s.page,per_page:per});
+                               noise:s.noise,page:s.page,per_page:per,
+                               sort:s.view==='counterparty'?(s.gsort||'count'):(s.sort||'newest')});
   if(s.counterparty) p.set('counterparty',s.counterparty);
+  if(s.usd==='historical') p.set('usd','historical');
   return '/api/transfers?'+p;
 }
 function openTransfers(){
@@ -1846,9 +1891,16 @@ function bindTransfers(){
   on('txView','change',e=>set({view:e.target.value,page:1}));
   on('txDir','change',e=>set({direction:e.target.value,page:1}));
   on('txNoise','change',e=>set({noise:e.target.value,page:1}));
+  on('txUsd','change',e=>{ txUsdPref=e.target.value; set({usd:txUsdPref,page:1}); });
   on('txCp','change',e=>set({counterparty:e.target.value.trim(),page:1}));
   on('txPrev','click',()=>set({page:s.page-1}));
   on('txNext','click',()=>set({page:s.page+1}));
+  document.querySelectorAll('#sideTransfers button.thsort').forEach(b=>b.onclick=()=>{
+    const kind=b.dataset.kind, field=kind==='groups'?'gsort':'sort';
+    const v=nextSort(kind,b.dataset.col,s[field]||txSortPref[kind]);
+    txSortPref={...txSortPref,[kind]:v};
+    set({[field]:v,page:1});
+  });
   document.querySelectorAll('#sideTransfers a.txcp').forEach(a=>a.onclick=e=>{
     e.preventDefault(); set({counterparty:a.dataset.cp,view:'chronology',page:1}); });
   // ticks change only the picks, not the listing state, so nothing is re-read
@@ -1877,10 +1929,28 @@ function txControls(s){
     sel('txView',s.view,[['chronology','By time'],['counterparty','By counterparty']])+
     sel('txDir',s.direction,[['both','In and out'],['out','Outgoing'],['in','Incoming']])+
     sel('txNoise',s.noise,[['hide','Hide noise'],['show','Show noise']])+
+    sel('txUsd',s.usd||'today',[['today','USD: today'],['historical','USD: on the date']])+
     `<input id="txCp" class="mono" placeholder="only this counterparty (address)" value="${esc(s.counterparty)}">`+
     `</div>`;
 }
 const fmtVal=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:8});
+// Pure (add-transfers-sorting decision 4): an amount short enough for the table — two
+// decimals from 1,000 up, four from 1, six significant digits below — the full value
+// goes in the cell's tooltip.
+function fmtAmt(v){
+  const n=Number(v)||0, a=Math.abs(n);
+  if(a>=1000) return n.toLocaleString('en-US',{maximumFractionDigits:2});
+  if(a>=1) return n.toLocaleString('en-US',{maximumFractionDigits:4});
+  return n===0?'0':n.toLocaleString('en-US',{maximumSignificantDigits:6});
+}
+// Pure: a transfer's date for the table, UTC: 'DD.MM HH:MM' when year dividers are
+// shown (time orders), else 'DD.MM.YY'; '—' without a time.
+function fmtDay(t,withTime){
+  if(!t) return '—';
+  const iso=new Date(t*1000).toISOString();
+  return `${iso.slice(8,10)}.${iso.slice(5,7)}`+(withTime?` ${iso.slice(11,16)}`:`.${iso.slice(2,4)}`);
+}
+const tsYear=t=>t?new Date(t*1000).toISOString().slice(0,4):'';
 const shortCp=a=>{ a=String(a??''); if(a.startsWith('bitcoincash:')) a=a.slice(12); return a.length>14?a.slice(0,7)+'…'+a.slice(-5):a; };
 // noise rows by reason: hidden by default, listed and marked when noise is shown
 // scripts without an address (spec script-outputs), as render.SCRIPT_NAMES
@@ -1939,9 +2009,16 @@ function transfersHtml(r,s,pk){
   const box=(cls,attr,id,isOn,ticked)=>`<input type="checkbox" class="${cls}" ${attr}="${esc(id)}"`+
     (isOn?' checked disabled title="on the graph"':ticked?' checked':'')+'>';
   const hid=hiddenText(r.hidden,s.noise==='show'), groups=s.view==='counterparty', total=Number(r.total)||0;
+  const rs=r.sort||s.sort||'newest', gs=r.sort||s.gsort||'count';
+  const byTime=!groups&&(rs==='newest'||rs==='oldest');
+  // the oldest rows of a cut read are not the start of the history (add-transfers-sorting decision 6)
+  const oldestCut=r.history_cut&&((!groups&&rs==='oldest')||(groups&&gs==='last_asc'));
   const items=(groups?r.groups:r.rows)||[];
+  const hist=r.usd==='historical';
   let h=(r.note?`<div class="warn">${esc(r.note)}</div>`:'')+
     (r.history_cut?`<div class="vfy-note" style="color:var(--amber)"><b>History cut</b> — ${esc(r.history_cut.note)}</div>`:'')+
+    (oldestCut?`<div class="warn txoldest">Oldest of the ${esc(Number(r.history_cut.rows)||'')} latest ${r.history_cut.token?'token transfers':'transactions'} read`+
+      `${r.history_cut.oldest_date?' (back to '+esc(r.history_cut.oldest_date)+')':''} — the history goes further back.</div>`:'')+
     `<div class="muted">${total} ${groups?(total===1?'counterparty':'counterparties'):(total===1?'transfer':'transfers')} · ${esc(r.symbol)}`+
     (hid?` · ${esc(hid)}`:'')+`</div>`;
   if(!items.length){
@@ -1950,22 +2027,32 @@ function transfersHtml(r,s,pk){
   }
   const dir=d=>d==='out'?'<span title="outgoing">→</span>':'<span title="incoming">←</span>';
   h+=groups
-    ? `<table class="grid txgrid"><tr><th></th><th class="num">tx</th><th>counterparty</th><th class="num">total</th></tr>`+
+    ? `<table class="grid txgrid"><tr><th></th>${sortHead('groups','tx','tx',gs,true)}<th>counterparty</th>`+
+      `${sortHead('groups','total','total',gs,true)}${sortHead('groups','usd','USD',gs,true)}${sortHead('groups','last','last',gs,false)}</tr>`+
       items.map(g=>`<tr title="${esc(fmtTs(g.first))} – ${esc(fmtTs(g.last))}"><td class="pick">${g.counterparty?
         box('txgpick','data-g',groupId(g),(g.keys||[]).length>0&&g.keys.every(k=>on.has(k)),tickedGroups.has(groupId(g))):''}</td>
         <td class="num">${Number(g.count)||0}</td>
-        <td>${dir(g.direction)} ${cpCell(g)}</td>
-        <td class="num"><b>${esc(fmtVal(g.total))}</b><br><span class="muted">${esc(g.symbol)}</span></td></tr>`).join('')+'</table>'
-    : `<table class="grid txgrid"><tr><th></th><th>date</th><th>counterparty</th><th class="num">value</th></tr>`+
-      items.map(x=>`<tr${x.noise?' class="noise"':''} title="${esc(fmtTs(x.timestamp))}"><td class="pick">${x.counterparty?
-        box('txpick','data-k',x.key,on.has(x.key),tickedRows.has(x.key)):''}</td><td>${esc(fmtTs(x.timestamp).slice(2,10))}</td>
-        <td>${dir(x.direction)} ${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
-        <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b>${esc(fmtVal(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td></tr>`).join('')+'</table>';
+        <td>${dir(g.direction)}&nbsp;${cpCell(g)}</td>
+        <td class="num"><b title="${esc(fmtVal(g.total))} ${esc(g.symbol)}">${esc(fmtAmt(g.total))}</b><br><span class="muted">${esc(g.symbol)}</span></td>
+        <td class="num usd">${usdCell(g,hist)}</td><td class="when" title="${esc(fmtTs(g.last))} UTC">${esc(fmtDay(g.last,false))}</td></tr>`).join('')+'</table>'
+    : `<table class="grid txgrid"><tr><th></th>${sortHead('rows','date','date',rs,false)}<th>counterparty</th>`+
+      `${sortHead('rows','value','value',rs,true)}${sortHead('rows','usd','USD',rs,true)}</tr>`+
+      items.map((x,i)=>(byTime&&tsYear(x.timestamp)!==(i?tsYear(items[i-1].timestamp):'')?
+        `<tr class="yr"><td colspan="5">${esc(tsYear(x.timestamp)||'no date')}</td></tr>`:'')+
+        `<tr${x.noise?' class="noise"':''} title="${esc(fmtTs(x.timestamp))} UTC"><td class="pick">${x.counterparty?
+        box('txpick','data-k',x.key,on.has(x.key),tickedRows.has(x.key)):''}</td><td class="when">${esc(fmtDay(x.timestamp,byTime))}</td>
+        <td>${dir(x.direction)}&nbsp;${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
+        <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b title="${esc(fmtVal(x.value))} ${esc(x.symbol)}">${esc(fmtAmt(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td>
+        <td class="num usd">${usdCell(x,hist)}</td></tr>`).join('')+'</table>';
+  h+=hist?`<div class="muted txnote">USD on each transfer's date (DefiLlama, UTC day)`+
+      `${items.some(x=>x.usd_at_approx)?' · ≈ approximate':''}${r.hist_note?' — '+esc(r.hist_note):''}</div>`
+    :`<div class="muted txnote">USD at today's price${r.price_note?' — '+esc(r.price_note):''}</div>`;
   const unread=axUnread(items);
   if(unread.length) h+=`<div class="txadd"><button class="ghost" id="axLookPage" title="one request to this server per transaction; it reads the transaction and asks Axelarscan">Look up this page's Axelar legs (${unread.length>AX_LOOK_MAX?AX_LOOK_MAX+' of ':''}${unread.length}, about ${Math.ceil(Math.min(unread.length,AX_LOOK_MAX)*2)} s)</button></div>`;
   const n=Number(r.pages_total)||1, p=Number(r.page)||1;
-  if(n>1) h+=`<div class="txpager"><button class="ghost" id="txPrev"${p<=1?' disabled':''}>← ${groups?'Previous':'Newer'}</button>
-    <span>page ${p} of ${n}</span><button class="ghost" id="txNext"${p>=n?' disabled':''}>${groups?'Next':'Older'} →</button></div>`;
+  const older=rs==='newest';
+  if(n>1) h+=`<div class="txpager"><button class="ghost" id="txPrev"${p<=1?' disabled':''}>← ${byTime?(older?'Newer':'Older'):'Previous'}</button>
+    <span>page ${p} of ${n}</span><button class="ghost" id="txNext"${p>=n?' disabled':''}>${byTime?(older?'Older':'Newer'):'Next'} →</button></div>`;
   const nt=tickedRows.size+tickedGroups.size, sym=esc(r.symbol), left=s.noise==='show'?'':', noise left out';
   h+=`<div class="txadd"><button id="txAdd"${nt?'':' disabled'}>${addLabel(nt)}</button>
     <button class="ghost" id="txAllOut" title="every outgoing ${sym} transfer of this address${left}">Add all outgoing</button>
