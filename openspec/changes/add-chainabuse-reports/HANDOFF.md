@@ -25,3 +25,9 @@ Calls spent this month: **2 of 10**, both recorded in `~/.chainrecon/chainabuse.
 What the live answer looks like compared with the docs: a report here had no `description` and no `losses` keys, and `checked` was `null`. The code treats all three as optional. `addresses[]` lists every address the report names (here the first entry is another address), so a report is matched by the query, not by `addresses[0]`.
 
 Calls left this month after the check: 8 (resets 2027-01-01).
+
+## Full checks (task 3.3)
+
+- `python selftest.py` without keys (every *_KEY unset): 2989 passed, 0 failed (new sections 339–342).
+- `openspec validate add-chainabuse-reports --strict`: valid. `openspec validate --specs --strict`: 36/36.
+- Not pushed. Next: archive, sync specs and merge into `main` when the owner says so.

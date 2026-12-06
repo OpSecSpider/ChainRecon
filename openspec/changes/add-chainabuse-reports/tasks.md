@@ -14,7 +14,7 @@
 
 - [x] 3.1 Live with the owner's key (via zsh -ic), spending at most 2 of the month's 10 calls: one known scam address with reports, then the same address again (stored, no call). Verify: HANDOFF.md — answer fields as documented, calls left.
 - [x] 3.2 Docs: README (key, section, terms note), `openspec/docs/architecture.md`, `openspec/docs/security.md`, `ЛОКАЛЬНІ-ЗМІНИ.md`.
-- [ ] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-chainabuse-reports --strict`, `openspec validate --specs --strict`; HANDOFF.md.
+- [x] 3.3 Full checks: selftest (offline, no keys, 0 failed), `openspec validate add-chainabuse-reports --strict`, `openspec validate --specs --strict`; HANDOFF.md.
 
 ## Workflow follow-up
 
