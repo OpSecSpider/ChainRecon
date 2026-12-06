@@ -22312,6 +22312,135 @@ process.stdout.write(JSON.stringify([traceSummary('out','3','none',false), trace
 else:
     check("traceSummary exists (node not found: source check only)", "function traceSummary(" in html338)
 
+# ---------------------------------------------------------------- Chainabuse reports
+section("339. Chainabuse: no key → no request; stored answer reused; monthly budget stops before the request; 403 counted, not stored; key only in Basic auth (add-chainabuse-reports 1.1)")
+from chainrecon.labels import chainabuse as ca339
+from chainrecon.fetchers import http as http339
+import sqlite3 as sql339
+http339.MIN_INTERVAL[ca339.HOST] = 0
+KEY339 = "selftest-chainabuse-key-339"
+SENT339 = []
+
+
+class Resp339:
+    def __init__(self, status, body):
+        self.status_code, self._body = status, body
+
+    def json(self):
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+
+REPLY339 = {"status": 200, "body": None}
+ANSWER339 = {"count": 3, "reports": [
+    {"id": "r-1", "createdAt": "2026-10-02T10:00:00Z", "scamCategory": "PHISHING", "trusted": True,
+     "checked": True, "addresses": [{"address": "0xAbC0000000000000000000000000000000000339", "chain": "ETH"}],
+     "losses": [{"amount": 1200, "asset": "USD"}], "description": "<b>they took my USDT</b>"},
+    {"id": "r-2", "createdAt": "2026-11-20T08:00:00Z", "scamCategory": "PHISHING", "trusted": False,
+     "checked": False, "addresses": [{"address": "0xabc0000000000000000000000000000000000339", "chain": "BASE"}],
+     "losses": [{"amount": "0.5", "asset": "eth"}], "description": "second victim"},
+    {"id": "r-3", "createdAt": "2026-09-01T00:00:00Z", "scamCategory": "RUG_PULL", "trusted": False,
+     "checked": False, "addresses": [], "losses": [], "description": "third"}]}
+
+
+def get339(url, params=None, auth=None, timeout=None, headers=None):
+    SENT339.append({"url": url, "params": dict(params or {}), "auth": auth, "headers": headers})
+    return Resp339(REPLY339["status"], REPLY339["body"])
+
+
+real_get339 = ca339.requests.get
+ca339.requests.get = get339
+os.environ.pop("CHAINABUSE_KEY", None)
+os.environ.pop("CHAINRECON_CHAINABUSE_MONTHLY", None)
+A339 = "0xAbC0000000000000000000000000000000000339"
+try:
+    try:
+        ca339.lookup(A339)
+        err339 = ""
+    except ca339.ChainabuseError as e:
+        err339 = str(e)
+    check("no key: the command says the key is missing and no request is sent",
+          "CHAINABUSE_KEY is not set" in err339 and not SENT339, err339)
+    check("no key: no budget shown", ca339.budget() is None)
+
+    os.environ["CHAINABUSE_KEY"] = KEY339
+    REPLY339.update(status=200, body=ANSWER339)
+    a339 = ca339.lookup(A339)
+    check("one call: address only (no chain filter), 50 a page, key as Basic user with an empty password",
+          len(SENT339) == 1 and SENT339[0]["url"] == "https://api.chainabuse.com/v0/reports"
+          and SENT339[0]["params"] == {"address": A339, "perPage": 50, "page": 1}
+          and SENT339[0]["auth"] == (KEY339, "") and KEY339 not in json100.dumps(SENT339[0]["params"]), SENT339)
+    check("answer stored with count and reports; calls left said", a339["count"] == 3 and len(a339["reports"]) == 3
+          and a339["from_store"] is False and a339["left"] == 9, {k: a339[k] for k in ("count", "from_store", "left")})
+    b339 = ca339.lookup(A339.lower())
+    check("stored answer reused (EVM case ignored): no request, time asked kept",
+          len(SENT339) == 1 and b339["from_store"] is True and b339["asked_at"] == a339["asked_at"])
+    check("stored() reads without the network", ca339.stored(A339)["count"] == 3 and len(SENT339) == 1)
+    ca339.lookup(A339, refresh=True)
+    check("--refresh asks again (counted)", len(SENT339) == 2 and ca339.used() == 2)
+
+    raw339 = ca339.db_path().read_bytes()
+    check("the key is not written to chainabuse.sqlite", KEY339.encode() not in raw339)
+
+    # budget: fill this month up to the limit
+    with sql339.connect(ca339.db_path()) as c339:
+        c339.executemany("INSERT INTO calls (at, status) VALUES (?, 200)", [(int(time.time()),)] * 8)
+        # a call from last month does not count
+        c339.execute("INSERT INTO calls (at, status) VALUES (?, 200)", (ca339._month_bounds()[0] - 5,))
+    check("10 calls this month counted (last month's left out)", ca339.used() == 10 and ca339.left() == 0)
+    try:
+        ca339.lookup("TXyz339NewAddressNotStored00000000")
+        err339 = ""
+    except ca339.ChainabuseError as e:
+        err339 = str(e)
+    check("11th call in a month: stop before the request, naming the reset date",
+          len(SENT339) == 2 and "budget for this month is used (10 of 10)" in err339
+          and ca339.reset_date() in err339, err339)
+    check("a stored answer is still shown with the budget used", ca339.lookup(A339)["from_store"] is True)
+    os.environ["CHAINRECON_CHAINABUSE_MONTHLY"] = "20"
+    check("CHAINRECON_CHAINABUSE_MONTHLY raises the limit", ca339.left() == 10 and ca339.budget()["limit"] == 20)
+
+    REPLY339.update(status=403, body={"reason": f"Invalid API key {KEY339}"})
+    n339 = ca339.used()
+    try:
+        ca339.lookup("0x" + "1" * 40)
+        err339 = ""
+    except ca339.ChainabuseError as e:
+        err339 = str(e)
+    check("403: counted, reason shown (key redacted), nothing stored",
+          ca339.used() == n339 + 1 and "Invalid API key" in err339 and KEY339 not in err339
+          and ca339.stored("0x" + "1" * 40) is None, err339)
+
+    REPLY339.update(status=429, body={"reason": "Monthly quota exceeded"})
+    try:
+        ca339.lookup("0x" + "2" * 40)
+        err339 = ""
+    except ca339.ChainabuseError as e:
+        err339 = str(e)
+    check("429: Chainabuse's words shown and the month counted as used",
+          "Monthly quota exceeded" in err339 and ca339.left() == 0, err339)
+
+    def boom339(*a, **k):
+        raise ca339.requests.ConnectionError(f"https://api.chainabuse.com/?k={KEY339} unreachable")
+    ca339.requests.get = boom339
+    with sql339.connect(ca339.db_path()) as c339:
+        c339.execute("DELETE FROM calls")
+    try:
+        ca339.lookup("0x" + "3" * 40)
+        err339 = ""
+    except ca339.ChainabuseError as e:
+        err339 = str(e)
+    check("network failure: no retry, key not in the error", "could not be reached" in err339
+          and KEY339 not in err339 and ca339.used() == 0, err339)
+    from chainrecon import config as config339
+    check("CHAINABUSE_KEY is a secret for redact()", "CHAINABUSE_KEY" in config339.SECRET_VARS)
+    check("forget removes the stored answer", ca339.forget(A339) and ca339.stored(A339) is None)
+finally:
+    ca339.requests.get = real_get339
+    os.environ.pop("CHAINABUSE_KEY", None)
+    os.environ.pop("CHAINRECON_CHAINABUSE_MONTHLY", None)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
