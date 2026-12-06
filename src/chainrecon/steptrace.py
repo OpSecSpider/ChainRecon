@@ -14,7 +14,7 @@ import math
 from typing import Dict, Iterable, List, Optional
 
 from chainrecon import axelar, ibc
-from chainrecon import chains, heuristics, poisoning, render, spam
+from chainrecon import chains, heuristics, poisoning, prices, render, spam
 from chainrecon.labels import labels as _labels
 
 # Step-graph caps (add-graph-summaries decision 4): drawn addresses (a summary node
@@ -213,9 +213,10 @@ def _by_symbol(items: List[Dict]) -> bool:
     return len({i.get("symbol") or "" for i in items}) > 1
 
 
-def sort_rows(rows: List[Dict], sort: str = "newest") -> List[Dict]:
+def sort_rows(rows: List[Dict], sort: str = "newest", usd: str = "usd") -> List[Dict]:
     """`rows` in the order `sort` names; ties by newest time, then key. An unknown
-    USD (None) is last in both directions."""
+    USD (None) is last in both directions; `usd` names the field USD orders use
+    (`usd_at` for USD on the date, add-historical-usd decision 5)."""
     if sort == "newest":
         return sorted(rows, key=lambda r: _ts(r), reverse=True)     # stable: today's order
     tie = lambda r: (-_ts(r), r.get("key") or "")
@@ -226,10 +227,10 @@ def sort_rows(rows: List[Dict], sort: str = "newest") -> List[Dict]:
         grp = _by_symbol(rows)
         return sorted(rows, key=lambda r: ((r.get("symbol") or "") if grp else "",
                                            sign * (r.get("value") or 0), *tie(r)))
-    return sorted(rows, key=lambda r: (r.get("usd") is None, sign * (r.get("usd") or 0), *tie(r)))
+    return sorted(rows, key=lambda r: (r.get(usd) is None, sign * (r.get(usd) or 0), *tie(r)))
 
 
-def sort_groups(items: List[Dict], sort: str = "count") -> List[Dict]:
+def sort_groups(items: List[Dict], sort: str = "count", usd: str = "usd") -> List[Dict]:
     """Counterparty groups in the order `sort` names; `count` is today's order
     (most transfers first, then the earliest); ties by the latest transfer, then
     counterparty and direction."""
@@ -247,12 +248,13 @@ def sort_groups(items: List[Dict], sort: str = "count") -> List[Dict]:
         grp = _by_symbol(items)
         return sorted(items, key=lambda g: ((g.get("symbol") or "") if grp else "", sign * (g.get("total") or 0),
                                             *tie(g)))
-    return sorted(items, key=lambda g: (g.get("usd") is None, sign * (g.get("usd") or 0), *tie(g)))
+    return sorted(items, key=lambda g: (g.get(usd) is None, sign * (g.get(usd) or 0), *tie(g)))
 
 
-def chronology(rows: List[Dict], page: int = 1, per_page: int = 50, sort: str = "newest") -> Dict:
+def chronology(rows: List[Dict], page: int = 1, per_page: int = 50, sort: str = "newest",
+               usd: str = "usd") -> Dict:
     """One page of `rows`, newest first unless `sort` says otherwise."""
-    return _page(sort_rows(rows, sort), page, per_page, "rows")
+    return _page(sort_rows(rows, sort, usd), page, per_page, "rows")
 
 
 def groups(rows: List[Dict]) -> List[Dict]:
@@ -280,7 +282,8 @@ def groups(rows: List[Dict]) -> List[Dict]:
     return sorted(agg.values(), key=lambda g: (-g["count"], g["first"], g["counterparty"], g["direction"]))
 
 
-def counterparty(rows: List[Dict], page: int = 1, per_page: int = 50, sort: str = "count") -> Dict:
+def counterparty(rows: List[Dict], page: int = 1, per_page: int = 50, sort: str = "count",
+                 usd_field: str = "usd") -> Dict:
     """One page of the counterparty groups of `rows`, in the order `sort` names."""
     gs = groups(rows)
     usd = {r["key"]: r["usd"] for r in rows if "usd" in r}
@@ -289,7 +292,15 @@ def counterparty(rows: List[Dict], page: int = 1, per_page: int = 50, sort: str 
             # every row of a group has one symbol and so one price: known for all or none
             us = [usd.get(k) for k in g["keys"]]
             g["usd"] = None if any(u is None for u in us) else round(sum(us), 2)
-    return _page(sort_groups(gs, sort), page, per_page, "groups")
+    at = {r["key"]: (r["usd_at"], r.get("usd_at_approx")) for r in rows if "usd_at" in r}
+    if at:
+        for g in gs:
+            # the sum of the rows' known USD on their dates; ≈ when one is approximate or unknown
+            us = [at.get(k, (None, False)) for k in g["keys"]]
+            known = [u for u, _ in us if u is not None]
+            g["usd_at"] = round(sum(known), 2) if known else None
+            g["usd_at_approx"] = bool(known) and (len(known) < len(us) or any(a for _, a in us))
+    return _page(sort_groups(gs, sort, usd_field), page, per_page, "groups")
 
 
 def _page(items: List, page: int, per_page: int, name: str) -> Dict:
@@ -303,7 +314,7 @@ def listing(rows: Iterable[Dict], address: str, chain: str, view: str = "chronol
             page: int = 1, per_page: int = 50, direction: str = "both",
             only: Optional[str] = None, noise: str = "hide",
             asset: Optional[Dict] = None, sort: Optional[str] = None,
-            native_price: Optional[float] = None, pricer=None) -> Dict:
+            native_price: Optional[float] = None, pricer=None, day_pricer=None) -> Dict:
     """Annotated and classified rows filtered by direction and counterparty, noise
     hidden (counted in `hidden` by reason) unless `noise="show"`, then sorted (`sort`,
     the view's default when None) and cut into a page.
@@ -311,7 +322,10 @@ def listing(rows: Iterable[Dict], address: str, chain: str, view: str = "chronol
     With `pricer` (a callable {contracts} -> {contract: price or None}, asked once for
     the contracts listed) each row gets `usd` at today's price: native rows at
     `native_price`, token rows at their contract's price, None when unknown
-    (add-transfers-sorting decision 3). Nothing here fetches; the caller's pricer may."""
+    (add-transfers-sorting decision 3). With `day_pricer` (a callable [(contract, day)]
+    -> {(contract.lower(), day): (price or None, approximate)}) each row also gets
+    `usd_at`, its value on the transfer's UTC day, and `usd_at_approx`; USD orders then
+    use it (add-historical-usd decision 5). Nothing here fetches; the caller's pricers may."""
     out = classify(annotate(rows, address, chain), chain, asset)
     if direction in ("in", "out"):
         out = [r for r in out if r["direction"] == direction]
@@ -327,12 +341,23 @@ def listing(rows: Iterable[Dict], address: str, chain: str, view: str = "chronol
             c = _contract(r)
             p = tp.get(c) if c else native_price
             r["usd"] = None if p is None else round((r.get("value") or 0) * p, 2)
+    field = "usd"
+    if day_pricer is not None:
+        field = "usd_at"
+        want = sorted({(r.get("contract") or "", prices.day_of(r.get("timestamp"))) for r in out
+                       if r.get("timestamp")}, key=lambda x: (x[0].lower(), x[1]))
+        dp = (day_pricer(want) or {}) if want else {}
+        for r in out:
+            p, approx = (dp.get((_contract(r), prices.day_of(r.get("timestamp"))), (None, False))
+                         if r.get("timestamp") else (None, False))
+            r["usd_at"] = None if p is None else round((r.get("value") or 0) * p, 2)
+            r["usd_at_approx"] = bool(approx) and p is not None
     if view == "counterparty":
         sort = sort or GROUP_SORTS[0]
-        res = counterparty(out, page, per_page, sort)
+        res = counterparty(out, page, per_page, sort, field)
     else:
         sort = sort or ROW_SORTS[0]
-        res = chronology(out, page, per_page, sort)
+        res = chronology(out, page, per_page, sort, field)
     res["hidden"] = hidden
     res["sort"] = sort
     return res

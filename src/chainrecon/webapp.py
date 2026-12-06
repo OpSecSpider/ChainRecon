@@ -420,6 +420,10 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         sort = args.get("sort") or sorts[0]
         if not bad_choice and sort not in sorts:
             bad_choice = f"sort must be one of {', '.join(sorts)} for view {picked['view']}"
+        # USD at today's price or on each transfer's date (add-historical-usd decision 5)
+        usd_mode = args.get("usd") or "today"
+        if not bad_choice and usd_mode not in ("today", "historical"):
+            bad_choice = "usd must be one of today, historical"
         only = canon((args.get("counterparty") or "").strip(), chain) or None
         bad_cp = validate(only, chain) if only else None
         err = bad or bad_pages or bad_page or bad_per or bad_choice or bad_cp
@@ -436,10 +440,13 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         # both cached; offline only from the cache
         native = prices.native_price(chain) if not asset or not asset.get("contract") else None
         pricer = lambda cs: prices.token_prices(({"contract": c, "symbol": ""} for c in cs), chain) if cs else {}
+        syms = {(r.get("contract") or "").lower(): r.get("symbol") or "" for r in rows if r.get("contract")}
+        day_pricer = ((lambda items: prices.day_prices(chain, items, syms))
+                      if usd_mode == "historical" else None)
         res = steptrace.listing(rows, addr, chain, view=picked["view"], page=page,
                                 per_page=per_page, direction=picked["direction"], only=only,
                                 noise=picked["noise"], asset=asset, sort=sort,
-                                native_price=native, pricer=pricer)
+                                native_price=native, pricer=pricer, day_pricer=day_pricer)
         items = res.get("rows", res.get("groups", []))
         if items and not chains.OFFLINE:
             # explorer tags (Tron, TON) for the counterparties on this page only
@@ -452,7 +459,8 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
         res.update({"address": addr, "chain": chain,
                     "symbol": asset["symbol"] if asset else chains.symbol(chain),
                     "view": picked["view"], "history_cut": cut, "note": None,
-                    "price_note": prices.price_note(chain, asset if asset and asset.get("contract") else None)})
+                    "price_note": prices.price_note(chain, asset if asset and asset.get("contract") else None),
+                    "usd": usd_mode, "hist_note": prices.hist_note() if usd_mode == "historical" else None})
         if chains.OFFLINE and not rows:
             res["note"] = "offline: nothing stored for this address"
         return jsonify(res)

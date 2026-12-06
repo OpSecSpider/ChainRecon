@@ -6,7 +6,7 @@
 #### Scenario: Same amount, different days
 - **GIVEN** two outgoing 1 ETH transfers, on 2018-01-01 and 2025-02-22
 - **WHEN** the listing is sorted by `usd_desc` with `usd=historical`
-- **THEN** the 2025 transfer is first, with `usd_at` 2724 and the other 776
+- **THEN** the 2025 transfer is first, with `usd_at` 2658 (DefiLlama at 2025-02-22 00:00 UTC) and the other 776
 
 #### Scenario: Switch in the panel
 - **WHEN** the user switches *USD* to *on the date*

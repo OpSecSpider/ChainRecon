@@ -22134,6 +22134,58 @@ finally:
         os.environ["CHAINRECON_HIST_PRICE_REQUESTS"] = saved335[4]
     pr335.reset_status()
 
+section("336. usd=historical: usd_at per row and group, USD orders by it, unknown last, bad value 400 (add-historical-usd 2.1)")
+from chainrecon import steptrace as st336, webapp as web336, trace as trace336, prices as pr336
+ME336, B336, C336 = "0x" + "a6" * 20, "0x" + "b6" * 20, "0x" + "c6" * 20
+D18_336, D25_336 = 1514764800, 1740182400
+rows336 = [{"hash": "0x01", "from": ME336, "to": B336, "value": 1.0, "timestamp": D18_336 + 3600, "symbol": "ETH"},
+           {"hash": "0x02", "from": ME336, "to": B336, "value": 1.0, "timestamp": D25_336 + 7200, "symbol": "ETH"},
+           {"hash": "0x03", "from": ME336, "to": C336, "value": 2.0, "timestamp": D25_336 + 86400 + 5, "symbol": "ETH"}]
+asked336 = []
+def dp336(items):
+    asked336.append(list(items))
+    return {("", D18_336): (776.0, False), ("", D25_336): (2658.0, True)}
+h336 = st336.listing(rows336, ME336, "eth", sort="usd_desc", day_pricer=dp336, native_price=3000.0,
+                     pricer=lambda cs: {})
+check("same 1 ETH on 2018-01-01 and 2025-02-22: usd_desc on the date puts 2025 first (2658 ≈, 776); unknown day last",
+      [(r["hash"], r["usd_at"], r["usd_at_approx"]) for r in h336["rows"]]
+      == [("0x02", 2658.0, True), ("0x01", 776.0, False), ("0x03", None, False)]
+      and all(r["usd"] == round(r["value"] * 3000.0, 2) for r in h336["rows"]), h336["rows"])
+check("the day pricer is asked once with (contract, UTC midnight) pairs only",
+      asked336 == [[("", D18_336), ("", D25_336), ("", D25_336 + 86400)]], asked336)
+check("usd_asc on the date: unknown still last",
+      [r["usd_at"] for r in st336.listing(rows336, ME336, "eth", sort="usd_asc", day_pricer=dp336)["rows"]]
+      == [776.0, 2658.0, None])
+check("without the day pricer: no usd_at, today's order as before",
+      all("usd_at" not in r for r in st336.listing(rows336, ME336, "eth", sort="usd_desc")["rows"]))
+g336 = {g["counterparty"]: g for g in st336.listing(rows336, ME336, "eth", view="counterparty", sort="usd",
+                                                    day_pricer=dp336)["groups"]}
+check("groups: usd_at the sum of known rows (≈ when one is approximate), None when none known; usd sort by it",
+      g336[B336]["usd_at"] == 3434.0 and g336[B336]["usd_at_approx"] is True
+      and g336[C336]["usd_at"] is None and g336[C336]["usd_at_approx"] is False, g336)
+saved336 = (chains.transfers, trace336.history_cut, pr336.day_prices, pr336.native_price)
+seen336, dp_calls336 = [], []
+try:
+    chains.transfers = lambda a, c="eth", limit=1000, asset=None, **kw: (seen336.append(a), [dict(r) for r in rows336])[1]
+    trace336.history_cut = lambda a, c, asset=None: None
+    pr336.native_price = lambda c="eth": None
+    pr336.day_prices = lambda chain, items, syms=None: (dp_calls336.append(chain), dp336(items))[1]
+    cl336 = web336.create_app().test_client()
+    b336 = f"/api/transfers?address={ME336}&chain=eth"
+    r336 = cl336.get(b336 + "&usd=yesterday")
+    check("usd=yesterday -> 400 naming today, historical, before any read",
+          r336.status_code == 400 and "usd must be one of today, historical" in r336.get_json()["error"] and seen336 == [])
+    j336 = cl336.get(b336 + "&usd=historical&sort=usd_desc").get_json()
+    check("usd=historical through the route: rows carry usd_at, sorted by it, the answer names the mode",
+          j336["usd"] == "historical" and [r["usd_at"] for r in j336["rows"]] == [2658.0, 776.0, None]
+          and dp_calls336 == ["eth"], j336.get("rows"))
+    dp_calls336.clear()
+    j336 = cl336.get(b336 + "&sort=usd_desc").get_json()
+    check("default usd=today: no day prices asked, no usd_at", j336["usd"] == "today" and dp_calls336 == []
+          and all("usd_at" not in r for r in j336["rows"]) and j336["hist_note"] is None)
+finally:
+    chains.transfers, trace336.history_cut, pr336.day_prices, pr336.native_price = saved336
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)
