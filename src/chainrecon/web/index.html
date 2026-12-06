@@ -1775,6 +1775,16 @@ const NOISE_NAME={dust:'dust',lookalike:'lookalike',fake_token:'fake token'};
 const TX_SORT_COLS={rows:{date:['newest','oldest'],value:['amount_desc','amount_asc'],usd:['usd_desc','usd_asc']},
   groups:{tx:['count','count_asc'],total:['total','total_asc'],usd:['usd','usd_asc'],last:['last','last_asc']}};
 let txSortPref={rows:'newest',groups:'count'};
+// USD at today's price or on each transfer's date (add-historical-usd decision 5), kept
+// like the sort while other addresses are opened.
+let txUsdPref='today';
+const USD_APPROX_TIP="approximate: DefiLlama's price is from further than 10 minutes off midnight UTC or of low confidence";
+// Pure: a USD cell — today's value, or the value on the transfer's date with ≈ when approximate.
+function usdCell(x,hist){
+  if(!hist) return esc(fmtUsd(x.usd));
+  const v=x.usd_at;
+  return x.usd_at_approx&&v!=null?`<span title="${esc(USD_APPROX_TIP)}">≈${esc(fmtUsd(v))}</span>`:esc(fmtUsd(v));
+}
 // Pure: the order a click on column `col` gives when `cur` is the current one.
 function nextSort(kind,col,cur){
   const pair=TX_SORT_COLS[kind][col];
@@ -1793,7 +1803,7 @@ function sideTabs(){
 }
 function bindSideTabs(addr){
   txs={addr,view:'chronology',direction:'both',counterparty:'',noise:'hide',page:1,asked:false,
-       sort:txSortPref.rows,gsort:txSortPref.groups};
+       sort:txSortPref.rows,gsort:txSortPref.groups,usd:txUsdPref};
   picks={rows:new Map(),groups:new Map()}; txShown=null;
   document.querySelectorAll('#side .sidetabs .tab').forEach(t=>t.onclick=()=>showSideTab(t.dataset.st));
 }
@@ -1812,6 +1822,7 @@ function transfersUrl(s,per=TX_PER_PAGE){
                                noise:s.noise,page:s.page,per_page:per,
                                sort:s.view==='counterparty'?(s.gsort||'count'):(s.sort||'newest')});
   if(s.counterparty) p.set('counterparty',s.counterparty);
+  if(s.usd==='historical') p.set('usd','historical');
   return '/api/transfers?'+p;
 }
 function openTransfers(){
@@ -1880,6 +1891,7 @@ function bindTransfers(){
   on('txView','change',e=>set({view:e.target.value,page:1}));
   on('txDir','change',e=>set({direction:e.target.value,page:1}));
   on('txNoise','change',e=>set({noise:e.target.value,page:1}));
+  on('txUsd','change',e=>{ txUsdPref=e.target.value; set({usd:txUsdPref,page:1}); });
   on('txCp','change',e=>set({counterparty:e.target.value.trim(),page:1}));
   on('txPrev','click',()=>set({page:s.page-1}));
   on('txNext','click',()=>set({page:s.page+1}));
@@ -1917,6 +1929,7 @@ function txControls(s){
     sel('txView',s.view,[['chronology','By time'],['counterparty','By counterparty']])+
     sel('txDir',s.direction,[['both','In and out'],['out','Outgoing'],['in','Incoming']])+
     sel('txNoise',s.noise,[['hide','Hide noise'],['show','Show noise']])+
+    sel('txUsd',s.usd||'today',[['today','USD: today'],['historical','USD: on the date']])+
     `<input id="txCp" class="mono" placeholder="only this counterparty (address)" value="${esc(s.counterparty)}">`+
     `</div>`;
 }
@@ -2001,6 +2014,7 @@ function transfersHtml(r,s,pk){
   // the oldest rows of a cut read are not the start of the history (add-transfers-sorting decision 6)
   const oldestCut=r.history_cut&&((!groups&&rs==='oldest')||(groups&&gs==='last_asc'));
   const items=(groups?r.groups:r.rows)||[];
+  const hist=r.usd==='historical';
   let h=(r.note?`<div class="warn">${esc(r.note)}</div>`:'')+
     (r.history_cut?`<div class="vfy-note" style="color:var(--amber)"><b>History cut</b> — ${esc(r.history_cut.note)}</div>`:'')+
     (oldestCut?`<div class="warn txoldest">Oldest of the ${esc(Number(r.history_cut.rows)||'')} latest ${r.history_cut.token?'token transfers':'transactions'} read`+
@@ -2020,7 +2034,7 @@ function transfersHtml(r,s,pk){
         <td class="num">${Number(g.count)||0}</td>
         <td>${dir(g.direction)}&nbsp;${cpCell(g)}</td>
         <td class="num"><b title="${esc(fmtVal(g.total))} ${esc(g.symbol)}">${esc(fmtAmt(g.total))}</b><br><span class="muted">${esc(g.symbol)}</span></td>
-        <td class="num usd">${esc(fmtUsd(g.usd))}</td><td class="when" title="${esc(fmtTs(g.last))} UTC">${esc(fmtDay(g.last,false))}</td></tr>`).join('')+'</table>'
+        <td class="num usd">${usdCell(g,hist)}</td><td class="when" title="${esc(fmtTs(g.last))} UTC">${esc(fmtDay(g.last,false))}</td></tr>`).join('')+'</table>'
     : `<table class="grid txgrid"><tr><th></th>${sortHead('rows','date','date',rs,false)}<th>counterparty</th>`+
       `${sortHead('rows','value','value',rs,true)}${sortHead('rows','usd','USD',rs,true)}</tr>`+
       items.map((x,i)=>(byTime&&tsYear(x.timestamp)!==(i?tsYear(items[i-1].timestamp):'')?
@@ -2029,8 +2043,10 @@ function transfersHtml(r,s,pk){
         box('txpick','data-k',x.key,on.has(x.key),tickedRows.has(x.key)):''}</td><td class="when">${esc(fmtDay(x.timestamp,byTime))}</td>
         <td>${dir(x.direction)}&nbsp;${cpCell(x)}${x.noise?' '+pill('unknown',NOISE_NAME[x.noise]||x.noise):''}</td>
         <td class="num"><a href="${safeUrl(txUrl(x.hash,r.chain))}" target="_blank" rel="noopener" title="${esc(x.hash)}"><b title="${esc(fmtVal(x.value))} ${esc(x.symbol)}">${esc(fmtAmt(x.value))}</b><br><span class="muted">${esc(x.symbol)} ↗</span></a></td>
-        <td class="num usd">${esc(fmtUsd(x.usd))}</td></tr>`).join('')+'</table>';
-  h+=`<div class="muted txnote">USD at today's price${r.price_note?' — '+esc(r.price_note):''}</div>`;
+        <td class="num usd">${usdCell(x,hist)}</td></tr>`).join('')+'</table>';
+  h+=hist?`<div class="muted txnote">USD on each transfer's date (DefiLlama, UTC day)`+
+      `${items.some(x=>x.usd_at_approx)?' · ≈ approximate':''}${r.hist_note?' — '+esc(r.hist_note):''}</div>`
+    :`<div class="muted txnote">USD at today's price${r.price_note?' — '+esc(r.price_note):''}</div>`;
   const unread=axUnread(items);
   if(unread.length) h+=`<div class="txadd"><button class="ghost" id="axLookPage" title="one request to this server per transaction; it reads the transaction and asks Axelarscan">Look up this page's Axelar legs (${unread.length>AX_LOOK_MAX?AX_LOOK_MAX+' of ':''}${unread.length}, about ${Math.ceil(Math.min(unread.length,AX_LOOK_MAX)*2)} s)</button></div>`;
   const n=Number(r.pages_total)||1, p=Number(r.page)||1;
