@@ -23,9 +23,6 @@ chainrecon-reports/
 *.key
 secrets*.json
 credentials*.json
-# Claude Code's machine-local settings (may hold paths or tokens)
-.claude/settings.local.json
-.claude/launch.json
 
 # Editors / OS
 .vscode/

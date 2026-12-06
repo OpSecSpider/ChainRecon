@@ -56,7 +56,7 @@ Archived on 2026-11-19 at the owner's request: the delta spec's five requirement
 
 ## How to start a new session
 
-- Open the Claude session in **`chainrecon/`** (not the parent `ChainRecon/`): the `/opsx:*` commands and `openspec-*` skills live in `chainrecon/.claude/`, and `openspec` finds its root from there.
+- Work from **`chainrecon/`** (not the parent `ChainRecon/`): `openspec` finds its root from there.
 - The change is archived; new work (phase 4 items) starts as a new OpenSpec change (`/opsx:propose`), reading this file and design.md for background.
 
 ## Environment
