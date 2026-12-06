@@ -65,7 +65,14 @@ cli.py (Typer)          webapp.py (Flask, /api/*) + web/index.html (vis-network)
 - **Step-by-step tracing** (`add-step-trace-ui`). `GET /api/transfers` (parameters
   `address`, `chain`, `asset`, `pages` as `/api/trace`, plus `page`, `per_page` 1–200,
   `view` `chronology` | `counterparty`, `direction` `both` | `in` | `out`,
-  `counterparty`, `noise` `hide` | `show`; 400 on a bad value before any read, same-origin
+  `counterparty`, `noise` `hide` | `show`, `sort` — rows `newest` | `oldest` | `amount_desc` |
+  `amount_asc` | `usd_desc` | `usd_asc`, groups `count` | `total` | `usd` | `last`, each with
+  `_asc` (add-transfers-sorting: the whole listing is sorted before paging, amounts of different
+  symbols are never compared, `usd` per row and group at today's price from `prices`, cached,
+  offline from the cache only; `usd` `today` | `historical` — add-historical-usd: `historical`
+  adds `usd_at` and `usd_at_approx` per row, the sum of known rows per group, and USD orders
+  use it, unknown last; day prices from `prices.day_prices`, answer field `hist_note`);
+  400 on a bad value before any read, same-origin
   checks as the other routes) reads `chains.transfers(limit=1000)` under
   `chains.pages_cap(pages)` and hands the rows to `steptrace.listing`: each row gets a
   key `<hash>:<from>:<to>:<contract or ''>:<n>` (CoinJoin `coinjoin:<hash>:<n>`), its
@@ -340,8 +347,8 @@ tags (tonapi, Tronscan). Heuristic rows are stored for `labels why` but never ch
   token named AVAX a counterfeit. Binance PoR code AVAXC maps here (35 of 35
   listed addresses have C-Chain history, 2026-12-01); eth-labels 43114, OKX
   AVAXC, wallet-attribution `avalanche`. Gnosis (100) has no keyless source
-  (gnosis.blockscout.com now redirects to gnosisscan.io) and waits for
-  `add-blockscout-fallback`.
+  (gnosis.blockscout.com now redirects to gnosisscan.io); it is read from
+  api.blockscout.com with `BLOCKSCOUT_API_KEY` (`add-blockscout-fallback`).
 
 - **XRPL EVM** (`add-xrpl-evm-axelar`). Chainid 1440000 is on neither Etherscan V2
   nor Routescan; `config.KEYLESS_EVM_APIS["xrplevm"]` sends it to the chain's own
@@ -667,6 +674,8 @@ and filters still read the type).
 | avalanche | `etherscan.py` (`config.KEYLESS_EVM_APIS`) | api.routescan.io (`/v2/network/mainnet/evm/43114/etherscan/api`, Etherscan params without `chainid`) | none; 0.5 s apart, 10,000 calls/day per IP; no key is sent |
 | xrplevm | `etherscan.py` (`config.KEYLESS_EVM_APIS`) | explorer.xrplevm.org (`/api`, Blockscout, Etherscan params without `chainid`); balance from rpc.xrplevm.org (`eth_getBalance`); Cosmos side from cosmos-api.xrplevm.org (`cosmos.py`: tx search, IBC channels, denom traces); end-block payouts from cosmos-rpc.xrplevm.org (`cosmos.py`: `block_search`, `block_results`) | none; explorer 0.25 s apart, ~300 calls/min per IP; Cosmos REST and RPC 0.5 s apart each; no key is sent |
 | eth, bsc, polygon, arbitrum, optimism, base, linea, mantle, sonic, unichain, celo, abstract, berachain, worldchain, sei, hyperevm, monad, plasma, stable | `etherscan.py` | api.etherscan.io (v2, `chainid`) | `ETHERSCAN_API_KEY`, required; bsc/optimism/base need a paid plan; linea/celo share a daily free quota |
+| optimism without Etherscan's paid plan | `etherscan.py` (`_blockscout`) | api.blockscout.com (`chain_id=10`) with `BLOCKSCOUT_API_KEY`; else explorer.optimism.io | `BLOCKSCOUT_API_KEY`, optional; keyless ≈10 requests per 30 min |
+| gnosis without Etherscan's paid plan | `etherscan.py` (`_blockscout`) | api.blockscout.com (`chain_id=100`) only | `BLOCKSCOUT_API_KEY`, required (no keyless instance); without it and a paid plan the command stops before any request |
 | btc, ltc | `bitcoin.py` (Esplora) | mempool.space, litecoinspace.org | none |
 | doge | `bitcoin.py` (BlockCypher) | api.blockcypher.com | none, ~100 calls/hour |
 | bch | `bitcoin.py` (Haskoin) | api.haskoin.com (`/bch`) or `CHAINRECON_HASKOIN_URL` | none; 0.25 s apart, no published rate (429 retried); 100 full transactions a call, offset ≤ 50,000 |
@@ -675,11 +684,25 @@ and filters still read the type).
 | ton | `ton.py` | toncenter.com | `TONCENTER_API_KEY`, optional |
 | xrp | `xrpl.py` | xrplcluster.com or `CHAINRECON_XRPL_URL` (JSON-RPC, `api_version` 2) | none; 200 transactions a page 9 s apart on xrplcluster.com (its unit quota), 1,000 on an own server |
 
+Optimism goes to Blockscout when there is no `ETHERSCAN_API_KEY` or Etherscan answers
+that the chain needs a paid plan (then for the rest of the run, one stderr line);
+any other Etherscan error does not switch. Blockscout answers are cached in
+`cache.sqlite` under `blockscout:optimism:…`; an answer saying internal transactions
+are not yet indexed (status 2) is not cached and its read is not stored
+(add-blockscout-fallback). Gnosis follows the same rules, but only with
+`BLOCKSCOUT_API_KEY` (no keyless instance); without the key a free Etherscan key's
+paid-plan answer, or no key at all, stops with a message naming both ways.
+Base's Blockscout is paid-only and BNB Chain has none.
+
 Other hosts: api.coingecko.com (native coin prices, keyless, 2.5 s apart; only the
 coin id is sent) and coins.llama.fi (DefiLlama token prices, keyless, 1.0 s apart,
 `{chain}:{contract}` up to 100 per request, at most 2,000 tokens per command; never the
 address), both through `fetchers/http.py` with one `cache.sqlite` entry per coin for an
-hour and no further request to a service after it failed in the same command; tonapi.io and apilist.tronscanapi.com
+hour and no further request to a service after it failed in the same command;
+coins.llama.fi `/batchHistorical` too (add-historical-usd, only for `usd=historical`):
+coin keys and UTC midnights, at most 100 coin-day pairs a request and 10 requests a
+listing (`CHAINRECON_HIST_PRICE_REQUESTS`, 1–50), newest days first, `searchWidth` 600 s
+then once more 6 h wide for the days missed (marked approximate), none after a 429; tonapi.io and apilist.tronscanapi.com
 (explorer tags; Tronscan only with `TRONSCAN_API_KEY`), ethereum-rpc.publicnode.com
 or `CHAINRECON_ETH_RPC` (stablecoin freeze checks), api.telegram.org
 (`watch run --telegram` only).
@@ -791,7 +814,7 @@ Everything lives under `CHAINRECON_HOME`, default `~/.chainrecon/`:
 
 | File | Written by | Holds |
 |---|---|---|
-| `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py` | raw API responses with a timestamp |
+| `cache.sqlite` | `fetchers/http.py`, `fetchers/etherscan.py`, `prices.py` | raw API responses with a timestamp; `day_prices (coin, day, price, confidence, approx, asked_at)` `WITHOUT ROWID`, one row per coin and UTC day asked (a busy year of one coin is 365 rows) — kept prices are history, so `--fresh` keeps them; a day without a price is asked again after 24 h (add-historical-usd) |
 | `transfers.sqlite` | `store.py` | normalised transfers, deduplicated by content; schema versioned by `PRAGMA user_version` (8: CoinJoin columns; 9: `deadends` table, one Lightning / swap mark per Bitcoin address; at each of these steps Bitcoin rows stored before are dropped and read again once; 10: table `fetched` gains `newest_block`, `oldest_block`, `pages`, `cut`, `dust`, `oldest_ts` for EVM native reads, added in place with nothing dropped — records from before have no block info and are read again from scratch when stale; 11: `fetched.calls`; 12: `fetched.newest_ts`, where a stale Tron record is extended from; 14: the Tornado tables are rebuilt from their own rows in a compact layout, then the file is compacted once with `VACUUM` — one stderr line, nothing read again, cursors kept, and ChainRecon versions before it cannot open the store; 15: table `token_meta (chain, contract, name, flagged, seen_at)` `WITHOUT ROWID`, one row per token contract, written by `store.save` (a non-empty name replaces, an empty one never erases; only a flagging source such as TON sets the flag; names cut at 1,000 characters) and left-joined by `store.load`, so stored token rows carry `name` and `flagged` like network rows; on upgrade every token fetch record is made stale with `newest_block`/`newest_ts` cleared, so its next online read starts from the top and fills names — nothing is deleted, `keep-token-names`; 16: tables `thorchain_marks (chain, tx_hash, kind)` — a THORChain deposit, payout or other memo seen in a Bitcoin-like transaction's OP_RETURN when its history was read — and `thorchain_swaps (txid, status, fetched_at, payload)` — Midgard's actions for one inbound or outbound hash (upper-case, no `0x`), at most 64 KB, `success`/`refund`/`failed` kept, `pending` asked again after 10 minutes — both `WITHOUT ROWID` and emptied by `store clear`; 17: `thorchain_swaps.protocol` (`thorchain` or `mayachain`, default `thorchain` for rows stored before); on upgrade native btc/ltc/doge fetch records get `fetched_at` 0, so the next online read marks their memos, and `--offline` says such a history has no marks — `add-thorchain-swaps`; 18: table `chainflip_swaps (deposit_hash, swap_id, state, answer, fetched_at)` `WITHOUT ROWID` — Chainflip's status answer trimmed to the fields shown, under the deposit hash (`0x` on EVM, bare hex elsewhere) or the id asked, at most 64 KB, only `completed`/`refund`/`failed` kept, emptied by `store clear`; Bitcoin vault swaps share `thorchain_marks` under kind `chainflip`; on upgrade native btc fetch records get `fetched_at` 0 so the next online read marks them — `add-chainflip-swaps`; 20: `transfers.dest_tag`, `source_tag`, `partial`, `delivered` for XRP Ledger rows, added in place with nothing dropped — `add-xrp-chain`; 21: btc, ltc, bch and doge rows dropped and read again for rows without an address — `fix-addressless-scripts`; 22: ltc, bch and doge rows dropped and read again for block rewards — `add-utxo-block-rewards`); tables `tornado_events` (key `(chain, tx, log_index)`, no commitment or nullifier hash), `tornado_senders` (`WITHOUT ROWID`), `tornado_sync` for Tornado Cash pool events, created on open and left alone by `store clear` |
 | `bulk_labels.sqlite` | `labels/bulk.py`, `labels.update()` | OKX proof-of-reserves addresses (`labels`, `sets`); imported lists such as ScamSniffer, OFAC, GraphSense TagPacks, eth-labels, wallet-attribution (upstreams not imported directly) and Ransomwhere, one row per (address, dataset) with provenance (`imported`, `datasets`); entity records from the GraphSense ActorPack (`entities`, `entity_aliases`); OpenSanctions sanctions lists (`os-*` datasets, `datasets.version`, holders in `sanction_holders` and as `os:` entities, `--opensanctions` only); MetaMask's phishing domain list (`phishing_domains`, `phishing_sources`, written by `labels/domains.py`, about 8 MB); ICIJ Offshore Leaks name matches (`offshore_leaks`, `offshore_leaks_counts`, written by `labels/icij.py`, `--icij` only); BitcoinHeist (`bitcoinheist` dataset, `--bitcoinheist` only); mempool's mining pools (`mining_pools`, with the `mempool-mining-pools` dataset) |
 | `icij/full-oldb.zip`, `icij/full-oldb.zip.last-modified` | `labels/icij.py` (`update-labels --icij`) | ICIJ's Offshore Leaks CSV archive as downloaded (~73 MB) and its `Last-Modified`, kept so that matching is redone offline when entities change; removed by `update-labels --icij --drop` |

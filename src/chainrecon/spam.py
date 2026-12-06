@@ -32,6 +32,8 @@ DUST = {"btc": 0.0005, "ltc": 0.001, "doge": 5.0, "bch": 0.01, "eth": 0.002, "bs
         "avalanche": 0.5,
         # about USD 2.8 at 0.93 USD on 2026-12-02 (add-xrpl-evm-axelar decision 5)
         "xrplevm": 3.0,
+        # xDAI is a dollar stablecoin as gas (add-blockscout-fallback decision 11)
+        "gnosis": 3.0,
         "tron": 5.0, "sol": 0.01, "ton": 0.01, "xrp": 1.0}
 
 
@@ -70,6 +72,7 @@ _NATIVE = {"eth": ("ETH",), "arbitrum": ("ETH",), "optimism": ("ETH",), "base": 
            "bsc": ("BNB",), "polygon": ("POL", "MATIC"), "mantle": ("MNT",), "sonic": ("S",),
            "celo": ("CELO",), "berachain": ("BERA",), "sei": ("SEI",), "hyperevm": ("HYPE",),
            "monad": ("MON",), "plasma": ("XPL",), "stable": ("USDT0",), "avalanche": ("AVAX",), "xrplevm": ("XRP",),
+           "gnosis": ("XDAI", "xDAI"),
            "tron": ("TRX",), "ton": ("TON",), "xrp": ("XRP",)}
 
 # Contracts that are the coin itself on their own chain, so they carry its ticker by

@@ -90,13 +90,16 @@ chainrecon serve                               # web UI at http://127.0.0.1:8000
 
 | | Needed? | How to get it |
 |---|---|---|
-| **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base, Linea, Mantle, Sonic, Unichain, Celo, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma, Stable) | **Required** | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon, Arbitrum, Mantle, Sonic, Unichain, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma and Stable. Linea and Celo are free too, but every free key shares one daily allowance per chain there, and it is often spent within hours of Etherscan's 00:00 UTC reset. BSC, Optimism and Base need a paid Etherscan plan. In both cases ChainRecon says so instead of showing an empty wallet. |
+| **EVM chains** (Ethereum, BSC, Polygon, Arbitrum, Optimism, Base, Linea, Mantle, Sonic, Unichain, Celo, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma, Stable) | **Required** (Optimism: see next row) | Free key at [etherscan.io/myapikey](https://etherscan.io/myapikey) covers Ethereum, Polygon, Arbitrum, Mantle, Sonic, Unichain, Abstract, Berachain, World Chain, Sei, HyperEVM, Monad, Plasma and Stable. Linea and Celo are free too, but every free key shares one daily allowance per chain there, and it is often spent within hours of Etherscan's 00:00 UTC reset. BSC and Base need a paid Etherscan plan; Optimism too, or Blockscout (next row). In both cases ChainRecon says so instead of showing an empty wallet. |
+| **Gnosis** | **`BLOCKSCOUT_API_KEY` or a paid Etherscan plan** | No keyless source: read from api.blockscout.com (`chain_id=100`) with the same free Blockscout key as Optimism. Without either, ChainRecon stops and says so before sending any request. |
+| **Optimism** without a paid Etherscan plan | Recommended | Read from Blockscout instead. With a free key from [dev.blockscout.com](https://dev.blockscout.com) (`BLOCKSCOUT_API_KEY`; 5 requests a second, 100,000 credits a day) it goes to api.blockscout.com. Without it, the public explorer.optimism.io allows only about 10 requests per half hour — enough for a balance, not for a trace; ChainRecon says when the limit is reached and when it resets. |
 | **Avalanche C-Chain** | **Not required** | Read from Routescan's keyless Etherscan-compatible API (Etherscan serves Avalanche on paid plans only). Routescan allows 2 requests a second and 10,000 a day per IP without a key; when the day's allowance is spent ChainRecon says so instead of showing an empty wallet. |
 | **XRPL EVM** | **Not required** | History from the chain's own Blockscout explorer (explorer.xrplevm.org), keyless, about 300 requests a minute per IP; ChainRecon sends 4 a second at most. The balance comes from the chain's JSON-RPC (rpc.xrplevm.org), and moves on the chain's Cosmos side (IBC transfers, bank sends, fees) from its Cosmos REST API (cosmos-api.xrplevm.org) and payouts without a transaction from its CometBFT RPC (cosmos-rpc.xrplevm.org), all keyless; ChainRecon sends 2 requests a second to each at most. |
 | **Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Tron, Solana, TON, XRP** | **Not required** | Work out of the box via public endpoints. Bitcoin Cash reads Haskoin's public server, which publishes no rate (too fast gets 429, which ChainRecon waits out) and is also Haskoin's test bench, so it may be restarting now and then. Dogecoin reads BlockCypher's free tier, about 100 requests an hour, so it reads the latest 200 transactions of an address. XRP reads xrplcluster.com, whose quota allows about 1,400 transactions a minute: ChainRecon reads 200 a page, 9 seconds apart. |
 
 ```bash
 export ETHERSCAN_API_KEY=xxxx           # required for EVM chains only
+export BLOCKSCOUT_API_KEY=proapi_xxxx   # optional: Optimism and Gnosis without a paid Etherscan plan
 ```
 
 On Windows (PowerShell):
@@ -135,11 +138,12 @@ the number either way.
 
 | Chain | `--chain` | Data source | Model |
 |---|---|---|---|
-| Ethereum, BSC, Polygon, Arbitrum, Optimism, Base | `eth` `bsc` `polygon` `arbitrum` `optimism` `base` | Etherscan v2 (BSC, Optimism, Base: paid plan) | account |
+| Ethereum, BSC, Polygon, Arbitrum, Optimism, Base | `eth` `bsc` `polygon` `arbitrum` `optimism` `base` | Etherscan v2 (BSC, Base: paid plan); Optimism: Etherscan paid plan or Blockscout | account |
 | Linea (ETH), Mantle (MNT), Sonic (S), Unichain (ETH), Celo (CELO) | `linea` `mantle` `sonic` `unichain` `celo` | Etherscan v2 (Linea, Celo: shared daily free quota) | account |
 | Abstract (ETH), Berachain (BERA), World Chain (ETH), Sei (SEI), HyperEVM (HYPE), Monad (MON), Plasma (XPL), Stable (USDT0) | `abstract` `berachain` `worldchain` `sei` `hyperevm` `monad` `plasma` `stable` | Etherscan v2 (EVM side only: no Sei `sei1…` or HyperCore balances) | account |
 | Avalanche C-Chain (AVAX) | `avalanche` | Routescan, Etherscan-compatible API, no key (powered by [Routescan.io](https://routescan.io) APIs; C-Chain only, not the X- or P-Chain) | account |
 | XRPL EVM (XRP) | `xrplevm` | the chain's Blockscout explorer (explorer.xrplevm.org, Etherscan-compatible API, no key); balance from rpc.xrplevm.org; the Cosmos side (`ethm1…`: IBC transfers, bank sends, fees) from cosmos-api.xrplevm.org and end-block payouts from cosmos-rpc.xrplevm.org, no key | account |
+| Gnosis (XDAI) | `gnosis` | Blockscout's multichain API (api.blockscout.com, `chain_id=100`) with `BLOCKSCOUT_API_KEY`, or Etherscan v2 on a paid plan | account |
 | Bitcoin | `btc` | mempool.space | UTXO |
 | Litecoin | `ltc` | litecoinspace.org | UTXO |
 | Dogecoin | `doge` | BlockCypher | UTXO |
@@ -213,7 +217,7 @@ sanctions list (ScamSniffer's phishing blacklist and OFAC's, downloaded with
 in one transfer, so there is no burst to find, but the destination gives it
 away.
 
-The web UI has the same check in its **Was I drained?** tab.
+The web UI has the same check as **Was I drained?** in its **Checks** menu.
 
 ### An evidence pack for the exchange and the police
 
@@ -230,7 +234,7 @@ withdrawal records) and to the police (request them through the exchange's
 law-enforcement channel), and how it was established — so anyone can check it.
 Name, contact and signature are left blank to fill in. Saved as a printable
 **PDF** (A4, every transaction a clickable link), plus HTML, Markdown and JSON;
-the **Was I drained?** tab has PDF and HTML downloads in both languages.
+the **Was I drained?** view has PDF and HTML downloads in both languages.
 
 The PDF needs the `pdf` extra (part of `web`): `pip install -e ".[pdf]"`.
 It uses a system font with Cyrillic — Arial or Segoe UI on Windows and macOS,
@@ -243,14 +247,15 @@ DejaVu, Liberation or Noto Sans on Linux — or the `.ttf` named by
 chainrecon serve            # then open http://127.0.0.1:8000
 ```
 
-Paste an address, pick a chain and direction, and get an interactive fund-flow
+Paste an address, pick a chain, and get an interactive fund-flow
 graph: nodes coloured by what they are, arrows showing where value went, click a
 node for its full profile, click a transfer line to open it on the block
 explorer. A side panel shows the profile, the label's entity, first-funder
 chain, off-ramp check, the address's cluster and whether USDT/USDC at the
-address is frozen. Tabs add the assessment, the timeline, the list of who sent
-funds here, and address poisoning (look-alikes planted in the wallet's history,
-and payments lured by this address). **Case file** downloads the same one-page
+address is frozen. Tabs add the assessment, the timeline and the list of who sent
+funds here; the **Checks ▾** menu next to them opens the victim's checks — address
+poisoning (look-alikes planted in the wallet's history, and payments lured by this
+address) and **Was I drained?**. In the **Export ▾** menu, **Case file** downloads the same one-page
 HTML report `chainrecon report` writes; **Gephi**, **GraphML** and **CSV**
 download the graph for Gephi (with its layout and colours), yEd or Cytoscape,
 and Maltego — each address with its entity, stored cluster and risk, and the
@@ -258,18 +263,43 @@ counterparties the trace left out as one "+N recipients" node. The page's addres
 (`/?address=…&chain=…&direction=…&depth=…&tab=check`), ready to bookmark or
 send. Everything runs on your machine — nothing is uploaded anywhere.
 
+The toolbar is one row: address, chain, asset, mode, **Investigate**, then **⚙** —
+the trace settings (direction, depth, grouping). The ⚙ button names whatever differs
+from the defaults (→ out, depth 3, no groups), e.g. "⚙ ← in · depth 4", so a setting
+from a link is never hidden. **File ▾** holds *Save investigation*, *Open* and *From a
+case…*; **Export ▾** holds *Case file*, *Gephi*, *GraphML* and *CSV*. Menus work from
+the keyboard (Enter or Space opens, arrows move, Escape closes). On the graph, **Fit**
+and **Undo** (↶) sit above the zoom buttons; **Legend** in the bottom-left corner lists
+the node colours, and a "◇ N flow patterns" chip there unfolds the patterns found. The
+line "4 addresses · 3 transfers · …" is at the end of the tab row.
+
+The page is light by default; the ☾ button in the header switches to a dark theme
+(☀ switches back). The browser remembers the choice, and switching keeps the graph,
+the selected node and the side panel as they are. Exported files keep their own
+colours.
+
 **Step by step.** Switch the mode from *Auto trace* to *Step by step* and the graph
 starts with the address alone. Click a node and open its **Transfers** tab: newest
 first or grouped by counterparty, filtered by direction, with dust, look-alike
 addresses and fake tokens hidden (and counted; one switch shows them). Tick the
 transfers or counterparties you want — or *Add all outgoing / incoming* — and only
-those join the graph; **Undo** takes the last addition back. An auto-trace graph can
+those join the graph; **Undo** (↶ on the graph) takes the last addition back. An auto-trace graph can
 be continued the same way. Parallel transfers between two addresses are one arrow
 labelled with the total and count; an arrow of one transaction opens it on the
-explorer, an arrow of several lists them in the panel. Exchanges, mixers, bridges and
+explorer, an arrow of several lists them in the panel. Click a column header in
+**Transfers** to sort by date (newest or oldest first), amount or USD — a second click
+reverses it; the counterparty view sorts by transfers, total, USD or the latest transfer.
+The whole list is sorted, not just the page shown. USD is at today's price, so within one
+asset it orders like the amount; switch **USD: on the date** to value each transfer at
+its asset's price on that UTC day (DefiLlama; ≈ marks a price found further from
+midnight or of low confidence) and sort by that. Day prices are kept in `cache.sqlite`,
+so a listing is priced once and then offline; one listing sends at most 10 requests
+(`CHAINRECON_HIST_PRICE_REQUESTS`, 1–50) and says how many days were left unpriced —
+ask again to price the next ones. When the history read was cut, oldest first says it is
+the oldest of the transfers read. Exchanges, mixers, bridges and
 addresses with a cut history load their transfers only when you ask. A graph holds at
 most 300 addresses and 3000 transfers (an addition that would pass that is refused
-whole). Add a note to any address, then **Save investigation** to download
+whole). Add a note to any address, then **File ▸ Save investigation** to download
 `chainrecon-steps_<chain>_<address>.json`; **Open** draws it again later without
 fetching anything (a file that is malformed or over the limits is refused). The page
 warns before you close it with unsaved steps or notes.
@@ -335,7 +365,7 @@ chainrecon serve --graph-nodes 600 --graph-transfers 8000 --graph-fanout 30
 
 **Entities and clusters on the graph.** Hover a node to see the entity its label names
 and, on Bitcoin, Litecoin, Dogecoin and Bitcoin Cash, the common-input cluster stored for it (`cluster`).
-**Group by entity** draws seven Binance deposit addresses as one node, "Binance · 7
+**Group by entity** (under ⚙) draws seven Binance deposit addresses as one node, "Binance · 7
 addresses", with their arrows joined; **Group by cluster** does the same for addresses of
 one stored cluster, drawn dashed and marked *heuristic*. Click a group for its addresses
 and **Ungroup**. These facts come from this machine's label database and clusters —
@@ -506,7 +536,7 @@ chainrecon case drop-graph ronin 1   # graph numbers stay with their graphs
 ```
 
 `case add-graph` keeps a step graph saved from the web UI with the case (checked
-first, at most 20 per case); in the web UI, **From a case…** opens it again. The web
+first, at most 20 per case); in the web UI, **File ▸ From a case…** opens it again. The web
 server only reads cases, it never writes them.
 
 ```bash
@@ -1309,6 +1339,9 @@ most 2,000 tokens per command. A token price is the quoted market price, not
 what the amount could be sold for: a large airdrop of a thinly traded token can
 show a large value. With `--offline` no price is requested: a cached price is used,
 whatever its age (`tokens` gives the oldest date), otherwise USD shows as `—`.
+USD on a transfer's date (Transfers tab, on request) comes from DefiLlama's
+`batchHistorical`, which receives coin keys (`coingecko:ethereum`, `ethereum:<contract>`)
+and UTC day timestamps only — never an address or hash.
 If a price is missing the output says why (not fetched offline, the source has
 no price, the lookup failed, over the cap), and the `tokens` total becomes
 "Total (priced tokens)". A missing price is never counted as 0.
@@ -1816,8 +1849,8 @@ victim.
 - **Labels are only as good as the database.** Unlabelled ≠ innocent.
 - **Avalanche has a daily allowance.** Routescan serves 10,000 keyless requests a
   day per IP; a deep trace or a wide `crosschain` search can spend it, and
-  Avalanche cannot be read again until it refills. Gnosis is not supported yet:
-  it has no free history API.
+  Avalanche cannot be read again until it refills. Gnosis needs
+  `BLOCKSCOUT_API_KEY` (free) or a paid Etherscan plan: it has no keyless history API.
 - **XRPL EVM's Cosmos side is read, other Cosmos chains are not.** IBC transfers
   to Osmosis, the Cosmos Hub or Injective are shown with the receiver there, but
   the trail is not followed on that chain. Staking rewards and payouts without a
@@ -1920,9 +1953,6 @@ openspec/          # specs and change history
   named: every trace path already shows it.
 - CashShuffle rounds on Bitcoin Cash where each player spends one coin (the
   generic equal-output rule leaves them out); needs a live round to check against.
-- More chains: Gnosis (Etherscan wants a paid plan, and its
-  Blockscout instance now redirects there — waits for an optional Blockscout
-  key).
 - An optional Routescan key for Avalanche (100,000 calls a day instead of
   10,000).
 

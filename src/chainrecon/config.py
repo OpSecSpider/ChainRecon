@@ -55,6 +55,9 @@ CHAINS = {
     "avalanche": 43114,
     # add-xrpl-evm-axelar: read through the chain's own Blockscout explorer (checked live 2026-12-02)
     "xrplevm": 1440000,
+    # add-blockscout-fallback decision 11: Etherscan serves Gnosis on paid plans only, and
+    # it has no keyless source left; read from api.blockscout.com with BLOCKSCOUT_API_KEY
+    "gnosis": 100,
 }
 # EVM chains read from a keyless Etherscan-compatible API instead of Etherscan
 # (add-xrpl-evm-axelar decision 2; Avalanche since add-avalanche-chain). Same
@@ -93,11 +96,28 @@ KEYLESS_EVM_APIS = {
                            "rpc": "https://cosmos-rpc.xrplevm.org"}},
 }
 # not served on Etherscan's free plan; the API says so and chainrecon reports it
-PAID_PLAN_CHAINS = {"bsc", "optimism", "base"}
+PAID_PLAN_CHAINS = {"bsc", "optimism", "base", "gnosis"}
 # on the free plan, but every free key shares one daily allowance per chain; once
 # it is spent Etherscan says so with a reset time (add-free-evm-chains decision 5).
 # Only labels `chainrecon chains`: the error itself follows Etherscan's answer.
 SHARED_QUOTA_CHAINS = {"linea", "celo"}
+
+# Keyless Etherscan-compatible APIs (Blockscout) for chains Etherscan's free plan
+# leaves out, used without a key or after Etherscan's paid-plan answer
+# (add-blockscout-fallback). Checked live 2026-11-27: Base's instance answers
+# scripts with a Cloudflare challenge, BNB Chain has no official one.
+BLOCKSCOUT_API = {
+    "optimism": "https://explorer.optimism.io/api",
+}
+# The public instances allow few keyless requests (explorer.optimism.io: 10 per ~30 min
+# per IP, 2026-11-27). With a free key from dev.blockscout.com (5 a second, 100,000
+# credits a day) the same calls go to Blockscout's multichain API instead.
+BLOCKSCOUT_API_KEY = env("BLOCKSCOUT_API_KEY")
+BLOCKSCOUT_PRO = "https://api.blockscout.com/v2/api"
+# Chains Blockscout's multichain API serves on the free key (checked live 2026-12-05).
+# Gnosis has no keyless instance (gnosis.blockscout.com redirects to gnosisscan.io), so it
+# is read from Blockscout only with the key (decision 11).
+BLOCKSCOUT_CHAIN_ID = {"optimism": 10, "gnosis": 100}
 
 WEI = 10 ** 18
 
@@ -110,7 +130,7 @@ WEI = 10 ** 18
 # and case files never show one. See openspec/specs/network-access/spec.md.
 
 # environment variables whose values are secrets wherever they appear
-SECRET_VARS = ("ETHERSCAN_API_KEY", "TRONGRID_API_KEY", "TONCENTER_API_KEY", "TONAPI_KEY",
+SECRET_VARS = ("ETHERSCAN_API_KEY", "BLOCKSCOUT_API_KEY", "TRONGRID_API_KEY", "TONCENTER_API_KEY", "TONAPI_KEY",
                "TRONSCAN_API_KEY", "CHAINRECON_TG_TOKEN")
 # user-supplied endpoints whose path and query may hold a key
 ENDPOINT_VARS = ("CHAINRECON_SOLANA_RPC", "CHAINRECON_ETH_RPC", "CHAINRECON_MIDGARD_URL",
@@ -145,7 +165,7 @@ def redact(text) -> str:
             s = s.replace(tail, "/" + REDACTED)
 
     # 2. known key values, wherever they appear
-    values = {ETHERSCAN_API_KEY} | {env(v) for v in SECRET_VARS}
+    values = {ETHERSCAN_API_KEY, BLOCKSCOUT_API_KEY} | {env(v) for v in SECRET_VARS}
     for value in sorted((v for v in values if v and len(v) >= MIN_SECRET_LEN), key=len, reverse=True):
         s = s.replace(value, REDACTED)
 

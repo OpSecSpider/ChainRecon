@@ -223,7 +223,9 @@ def collect(address: str, chain: str, depth: int, branching: int, asset=None) ->
         "generated": _now(),
         "subject": address, "chain": chain, "traced_asset": symbol,
         "trace_depth": depth, "trace_branching": branching,
-        "data_source": SOURCES.get(chain, "Etherscan v2"),
+        "data_source": SOURCES.get(chain) or (
+            f"{chains.etherscan.source_name(chain)} (Etherscan-compatible API)"
+            if chains.etherscan.uses_blockscout(chain) else "Etherscan v2"),
         "summary": {
             "balance_native": None if balance is None else round(balance, 8),
             "native_symbol": chains.symbol(chain),

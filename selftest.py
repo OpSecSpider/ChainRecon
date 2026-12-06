@@ -1994,7 +1994,7 @@ CSV41 = f"""address,chainId,label,nameTag
 "{MULTI41}",56,"phish-hack","Fake_Phishing9"
 "{CB41}",8453,"exchange","null"
 "{CB41}",8453,"coinbase","Coinbase 1"
-"{AVAX41}",100,"exchange","Gnosis Exchange"
+"{AVAX41}",250,"exchange","Fantom Exchange"
 "0x1985EA6E...2Fdb25c87",1,"phish-hack","Truncated"
 "{TC41}",1,"ofac-sanctions-lists","Tornado.Cash: 100 ETH"
 "{TC41}",1,"tornado-cash","Tornado.Cash: 100 ETH"
@@ -2014,7 +2014,7 @@ try:
     res41 = {n: (c, e, note) for n, c, e, note in labels.update(etherscan_derived=True)}[EL41["name"]]
     labels._KNOWN.clear()
     check("eth-labels is stored as its own dataset; untraced chains and invalid rows are counted",
-          res41[1] is None and res41[0] == 6 and "(gnosis 1)" in res41[2]
+          res41[1] is None and res41[0] == 6 and "(fantom 1)" in res41[2]
           and "skipped 1 that are not valid addresses" in res41[2], str(res41))
     ph41 = labels.lookup(PH41) or {}
     check("a row keeps chainId → chain, strength 1, upstream naming the explorer's label cloud",
@@ -2044,7 +2044,7 @@ try:
           ev41["known"] and ev41["strength"] == 1 and "eth-labels" in ev41["source"], str(ev41))
     run41 = " ".join(CliRunner().invoke(cli39.app, ["update-labels", "--etherscan-derived"]).output.split())
     check("update-labels prints the eth-labels count and what was skipped",
-          "eth-labels" in run41 and "6 addresses" in run41 and "gnosis 1" in run41, run41)
+          "eth-labels" in run41 and "6 addresses" in run41 and "fantom 1" in run41, run41)
     # a broken file or a failed download keeps the previous copy
     answers41[EL41["url"]] = "addr,chain\n0x00,1\n"
     bad41 = {n: e for n, _, e, _ in labels.update(etherscan_derived=True)}[EL41["name"]]
@@ -2080,7 +2080,7 @@ CSV42 = f"""address,network,entity,label,category,source,source_url,confidence,l
 {CEX42},bitcoin,FixtureCEX,FixtureCEX (proof-of-reserves),exchange,defillama-cex,{DL42},high,2026-10-01
 {HACK42},ethereum,Fixture Exploiter,Fixture Exploiter 1,hack,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {FROZEN42},tron,,Blacklisted by Tether,frozen,tether-blacklist,https://tronscan.org/,high,2026-10-01
-{AVAX42},gnosis,Fixture,Fixture Gnosis,exchange,defillama-cex,{DL42},high,2026-10-01
+{AVAX42},fantom,Fixture,Fixture Fantom,exchange,defillama-cex,{DL42},high,2026-10-01
 0x1985EA6E...2Fdb25c87,ethereum,Fixture,Truncated,scam,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {SANC42},ethereum,OFAC SDN,OFAC Blocked: Fixture,sanctioned,etherscan-labels,https://github.com/brianleect/etherscan-labels,medium,2026-10-01
 {MULTI42},ethereum,Fixture,Fixture Exchange 3,exchange,defillama-cex,{DL42},high,2026-10-01
@@ -2105,7 +2105,7 @@ try:
           in res42[2]
           and "kept 0 Tether and 0 Circle blacklist entries as facts (not labels)" in res42[2]
           and "skipped 1 blacklist entries: 1 not valid addresses" in res42[2]
-          and "(gnosis 1)" in res42[2]
+          and "(fantom 1)" in res42[2]
           and "skipped 1 that are not valid addresses" in res42[2], str(res42))
     check("a graphsense row and a row merged with graphsense are skipped (one piece of evidence)",
           not bulk31.imported_rows(GS42) and not bulk31.imported_rows(MERGED42))
@@ -6622,7 +6622,7 @@ check("the listing asks /api/transfers with view, direction, noise, page and cou
 
 defs100 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
-    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "transfersHtml"))
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead", "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
 EVIL100 = "<img src=x onerror=alert(1)>"
 listing100 = {"chain": "eth", "symbol": EVIL100, "total": 2, "page": 1, "pages_total": 3,
               "hidden": {"dust": 640, "lookalike": 9, "fake_token": 0}, "note": None,
@@ -16252,11 +16252,11 @@ A246 = "0x" + "46" * 20
 src246 = next(s for s in lab246.SOURCES if s["dataset"] == "eth-labels")
 csv246 = "address,chainId,label,nameTag\n" + "".join(
     f"{'0x' + f'{i:02x}' * 20},{cid},exchange,Ex {cid}\n"
-    for i, cid in enumerate((59144, 5000, 146, 130, 42220, 100), start=1))
+    for i, cid in enumerate((59144, 5000, 146, 130, 42220, 250), start=1))
 rows246, note246 = lab246._ethlabels_rows(csv246, src246, "2026-11-30")
-check("eth-labels rows on Linea, Mantle, Sonic, Unichain, Celo are kept with their chain and explorer; Gnosis is still skipped",
+check("eth-labels rows on Linea, Mantle, Sonic, Unichain, Celo are kept with their chain and explorer; Fantom is still skipped (Gnosis is read since add-blockscout-fallback)",
       sorted(r["chain"] for r in rows246) == ["celo", "linea", "mantle", "sonic", "unichain"]
-      and any("lineascan.build" in r["upstream"] for r in rows246) and "gnosis 1" in note246, note246)
+      and any("lineascan.build" in r["upstream"] for r in rows246) and "fantom 1" in note246, note246)
 check("a GraphSense tag citing a new chain's Etherscan label page counts as Etherscan-derived",
       lab246._etherscan_tag("x", "https://lineascan.build/accounts/label/binance")
       and lab246._etherscan_tag("x", "https://celoscan.io/labelcloud")
@@ -16870,9 +16870,9 @@ import json as json260, pathlib as pl260
 src260 = next(s for s in lab260.SOURCES if s["dataset"] == "eth-labels")
 rows260, note260 = lab260._ethlabels_rows(
     "address,chainId,label,nameTag\n" + f"{'0x' + '60' * 20},43114,exchange,Ex avax\n"
-    + f"{'0x' + '61' * 20},100,exchange,Ex gnosis\n", src260, "2026-12-01")
-check("eth-labels rows on chainId 43114 are kept as avalanche; Gnosis is still skipped by name",
-      [r["chain"] for r in rows260] == ["avalanche"] and "gnosis" in note260 and "avalanche" not in note260, note260)
+    + f"{'0x' + '61' * 20},250,exchange,Ex fantom\n", src260, "2026-12-01")
+check("eth-labels rows on chainId 43114 are kept as avalanche; Fantom is still skipped by name",
+      [r["chain"] for r in rows260] == ["avalanche"] and "fantom" in note260 and "avalanche" not in note260, note260)
 check("snowtrace.io label pages count as Etherscan-derived",
       lab260._etherscan_tag("x", "https://snowtrace.io/accounts/label/binance"))
 A260 = "0x" + "60" * 20
@@ -20785,7 +20785,7 @@ html100 = html315
 defs315 = "\n".join(js_decl100(n) for n in (
     "esc", "safeUrl", "short", "fmtTs", "pill", "card", "kv", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
     "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "continueUrl", "axelarHtml", "axUnread", "addLabel", "groupId",
-    "transfersHtml", "arrowCount", "arrowHtml"))
+    "TX_SORT_COLS", "sortHead", "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml", "arrowCount", "arrowHtml"))
 EVIL315 = "<img src=x onerror=alert(1)>"
 ax315 = {"tx": "99FA", "state": "found", "leg": "Axelar: 12 XRP sent " + EVIL315, "scan": "Axelarscan: arrived " + EVIL315,
          "scan_state": "found", "reason": "",
@@ -21343,7 +21343,7 @@ if node324 and "function ringInner(" in defs324:
           and r324[1].count('data-cat="unresolved"') == 2 and 'data-dir="out" data-cat="exchange"' in r324[1],
           out324.stderr[:300] or r324[1][-600:])
     check("unresolved drawn grey; the inner ring sits inside the outer one",
-          'fill="#2f3744"' in r324[1] and "A58 58" in r324[1] and "A38 38" in r324[1], r324[1][-400:])
+          'style="fill:var(--x-unresolved)"' in r324[1] and "A58 58" in r324[1] and "A38 38" in r324[1], r324[1][-400:])
     check("a direct answer with unlabelled counterparties offers the button with a hop choice; none without",
           'id="expMore"' in r324[2] and "<option selected>2</option>" in r324[2] and 'id="expMore"' not in r324[5]
           and 'id="expMore"' not in r324[3], r324[2][-500:])
@@ -21364,6 +21364,953 @@ check("the button asks /api/exposure with indirect=1 and the chosen hops; an old
       and "loadExposure(addr,c,seq,n);" in load324 and "Following unlabelled counterparties" in load324)
 check("unresolved segments do not open a list; indirect and direct segments open their own",
       "if(s.dataset.cat==='unresolved') return;" in load324 and "pick(s.dataset.ring==='ind'" in load324)
+
+# ---------------------------------------------------------------- Blockscout
+section("325. Optimism from Blockscout without a key or after Etherscan's paid-plan answer; no key sent there; other errors do not switch (add-blockscout-fallback 1.1)")
+import io as io325
+import contextlib as ctx325
+from chainrecon import config as config325
+from chainrecon.fetchers import etherscan as es325, http as http325
+class Resp325:
+    def __init__(self, payload, code=200, headers=None):
+        self.payload, self.status_code, self.headers = payload, code, headers or {}
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise es325.requests.HTTPError(f"{self.status_code} Server Error")
+    def json(self): return self.payload
+sent325 = []          # (url, params)
+answers325 = []
+def get325(url, params=None, timeout=30):
+    sent325.append((url, dict(params or {})))
+    a = answers325.pop(0)
+    return a if isinstance(a, Resp325) else Resp325(a)
+real325 = (es325.requests.get, config325.ETHERSCAN_API_KEY, es325.time.sleep, http325.FRESH,
+           config325.BLOCKSCOUT_API_KEY)
+es325.requests.get, es325.time.sleep, http325.FRESH = get325, (lambda s: None), True
+config325.BLOCKSCOUT_API_KEY = ""
+OK325 = {"status": "1", "message": "OK", "result": [{"hash": "0xop", "blockNumber": "5"}]}
+NOT_ON_PLAN325 = {"status": "0", "message": "NOTOK",
+                  "result": "Free API access is not supported for this chain. Please upgrade your api plan"}
+W325 = "0x" + "87" * 20
+def run325(fn):
+    err = io325.StringIO()
+    with ctx325.redirect_stderr(err):
+        try:
+            return fn(), err.getvalue()
+        except es325.EtherscanError as e:
+            return e, err.getvalue()
+try:
+    # no key: Blockscout only, no apikey, no chainid
+    config325.ETHERSCAN_API_KEY = ""
+    es325._switched.clear(); sent325.clear(); answers325[:] = [OK325]
+    got, err = run325(lambda: es325.get_txs(W325, "optimism"))
+    check("without a key Optimism is read from explorer.optimism.io",
+          got == OK325["result"] and [u for u, _ in sent325] == ["https://explorer.optimism.io/api"], str(sent325))
+    check("no apikey and no chainid go to Blockscout",
+          all("apikey" not in q and "chainid" not in q for _, q in sent325), str(sent325))
+    check("without a key, other chains still stop before any request",
+          isinstance(run325(lambda: es325.get_txs(W325, "eth"))[0], es325.EtherscanError) and len(sent325) == 1)
+    # free key: Etherscan, paid-plan answer, switch once, repeat there
+    config325.ETHERSCAN_API_KEY = "SECRET325KEY"
+    es325._switched.clear(); sent325.clear(); answers325[:] = [NOT_ON_PLAN325, OK325, OK325]
+    got, err = run325(lambda: es325.get_txs(W325, "optimism"))
+    got2, err2 = run325(lambda: es325.get_internal_txs(W325, "optimism"))
+    hosts = [u.split("/")[2] for u, _ in sent325]
+    check("a free key: Etherscan's paid-plan answer moves Optimism to Blockscout, the request is repeated there",
+          got == OK325["result"] and got2 == OK325["result"]
+          and hosts == ["api.etherscan.io", "explorer.optimism.io", "explorer.optimism.io"], str(hosts))
+    check("the switch is said once on stderr", "explorer.optimism.io" in err and err2 == "", repr((err, err2)))
+    check("the Etherscan key is never sent to Blockscout",
+          all("SECRET325KEY" not in str(q) for u, q in sent325 if "optimism.io" in u), str(sent325))
+    check("source_name says Blockscout after the switch",
+          es325.source_name("optimism") == "Blockscout (explorer.optimism.io)" and es325.source_name("eth") == "Etherscan")
+    # paid plan: Etherscan serves it, Blockscout untouched
+    es325._switched.clear(); sent325.clear(); answers325[:] = [OK325]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
+    check("a paid plan keeps Etherscan", got == OK325["result"]
+          and [u.split("/")[2] for u, _ in sent325] == ["api.etherscan.io"], str(sent325))
+    # Etherscan outage does not switch
+    es325._switched.clear(); sent325.clear(); answers325[:] = [Resp325({}, 502)]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
+    check("an Etherscan 502 on Optimism is reported, Blockscout is not asked",
+          isinstance(got, es325.EtherscanError) and "502" in str(got) and "SECRET325KEY" not in str(got)
+          and len(sent325) == 1 and "optimism" not in es325._switched, str(got))
+    # Base: no keyless source
+    sent325.clear(); answers325[:] = [NOT_ON_PLAN325]
+    got, _ = run325(lambda: es325.get_txs(W325, "base"))
+    check("Base's paid-plan error says no keyless source is available, no other host asked",
+          isinstance(got, es325.EtherscanError) and "No keyless source" in str(got) and len(sent325) == 1, str(got))
+    # keyless 429: one request, reported with the reset time and the key hint
+    config325.ETHERSCAN_API_KEY = ""
+    sent325.clear(); answers325[:] = [Resp325({}, 429, {"x-ratelimit-reset": "1077434"})]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
+    check("keyless 429: one request, error names the host, ~18 min to reset and BLOCKSCOUT_API_KEY",
+          isinstance(got, es325.EtherscanError) and "explorer.optimism.io" in str(got)
+          and "18 min" in str(got) and "BLOCKSCOUT_API_KEY" in str(got) and len(sent325) == 1, str(got))
+    sent325.clear(); answers325[:] = [Resp325({}, 429)]
+    got, _ = run325(lambda: es325.get_txs(W325, "optimism"))
+    check("keyless 429 without a reset header still says what to do, no time given",
+          isinstance(got, es325.EtherscanError) and "BLOCKSCOUT_API_KEY" in str(got)
+          and "min until" not in str(got), str(got))
+    # cache keys
+    http325.FRESH = False
+    sent325.clear(); answers325[:] = [OK325]
+    W325b = "0x" + "88" * 20
+    a1, _ = run325(lambda: es325.get_txs(W325b, "optimism"))
+    a2, _ = run325(lambda: es325.get_txs(W325b, "optimism"))
+    conn325 = es325._db()
+    keys325 = [k for (k,) in conn325.execute("SELECT key FROM cache WHERE key LIKE ?", (f"%{W325b}%",))]
+    conn325.close()
+    check("Blockscout answers are cached under blockscout:optimism:, without a key",
+          a1 == a2 == OK325["result"] and len(sent325) == 1
+          and keys325 and all(k.startswith("blockscout:optimism:") and "apikey" not in k for k in keys325), str(keys325))
+finally:
+    (es325.requests.get, config325.ETHERSCAN_API_KEY, es325.time.sleep, http325.FRESH,
+     config325.BLOCKSCOUT_API_KEY) = real325
+    es325._switched.clear()
+
+section("326. Blockscout status 2 (internal transactions not yet indexed): rows kept, list cut with the indexing note, not cached, not stored; pages stay at 1,000 (add-blockscout-fallback 1.2)")
+from chainrecon import chains as chains326, store as store326, config as config326
+from chainrecon.fetchers import etherscan as es326, http as http326
+sent326 = []
+W326 = "0x" + "18" * 20
+def internal326(n, start=100):
+    return [{"hash": f"0xi{i:04x}", "blockNumber": str(start + i), "timeStamp": str(1_700_000_000 + i),
+             "from": "0x" + "aa" * 20, "to": W326, "value": str(10 ** 18), "isError": "0",
+             "traceId": "0"} for i in range(n)]
+def normal326(n):
+    return [{"hash": f"0xn{i:05x}", "blockNumber": str(10_000 + i), "timeStamp": str(1_700_100_000 + i),
+             "from": "0x" + "bb" * 20, "to": W326, "value": str(10 ** 18), "isError": "0"} for i in range(n)]
+mode326 = {"internal_status": "2", "normal_rows": 300}
+class Resp326:
+    status_code = 200
+    def __init__(self, p): self.p = p
+    def raise_for_status(self): pass
+    def json(self): return self.p
+def get326(url, params=None, timeout=30):
+    params = dict(params or {})
+    sent326.append((url, params))
+    if params.get("action") == "txlistinternal":
+        rows = internal326(40)
+        st = mode326["internal_status"]
+        msg = ("Some internal transactions within this block range have not yet been processed"
+               if st == "2" else "OK")
+        return Resp326({"status": st, "message": msg, "result": rows})
+    n = mode326["normal_rows"]
+    end = int(params.get("endblock", "99999999"))
+    rows = [r for r in normal326(n) if int(r["blockNumber"]) <= end][::-1]
+    return Resp326({"status": "1", "message": "OK", "result": rows[:int(params.get("offset", "1000"))]})
+real326 = (es326.requests.get, config326.ETHERSCAN_API_KEY, es326.time.sleep, http326.FRESH, chains326.USE_STORE,
+           config326.BLOCKSCOUT_API_KEY)
+es326.requests.get, es326.time.sleep = get326, (lambda s: None)
+config326.ETHERSCAN_API_KEY = config326.BLOCKSCOUT_API_KEY = ""
+es326._switched.clear()
+try:
+    http326.FRESH = False
+    chains326._READS.clear()
+    rows326 = chains326.transfers(W326, "optimism")
+    internal_rows = [r for r in rows326 if r.get("internal")]
+    check("the 40 rows of an unfinished internal list are used", len(internal_rows) == 40, str(len(internal_rows)))
+    cut326 = chains326.history_cut(W326, "optimism")
+    summ326 = chains326.cut_summary(cut326) if cut326 else {}
+    check("the history is cut with the indexing reason",
+          bool(cut326) and cut326.get("indexing") and "not finished indexing" in summ326.get("note", ""), str(summ326))
+    check("the read is not stored (no fetch record)", store326.history("optimism", W326.lower(), "") is None)
+    sent326.clear()
+    mode326["internal_status"] = "1"
+    chains326.transfers(W326, "optimism")
+    check("a later read asks the explorer again for the internal list",
+          any(q.get("action") == "txlistinternal" for _, q in sent326), str([q.get("action") for _, q in sent326]))
+    rec326 = store326.history("optimism", W326.lower(), "")
+    check("once indexed, the history is stored complete and no longer cut",
+          bool(rec326) and rec326.get("complete") and not chains326.history_cut(W326, "optimism"), str(rec326))
+    conn326 = es326._db()
+    st2 = [k for (k, p) in conn326.execute("SELECT key, payload FROM cache WHERE key LIKE 'blockscout:%'")
+           if '"status": "2"' in p]
+    conn326.close()
+    check("a status-2 answer is never in cache.sqlite", st2 == [], str(st2))
+    # the indexing flag also reaches an oldest-first read
+    mode326["internal_status"] = "2"
+    http326.FRESH = True
+    _, h326 = chains326._evm_native(W326, "optimism", 200, oldest=True)
+    check("an oldest-first read of an unfinished list is cut with the indexing flag", h326.cut and h326.indexing)
+    # page size on Blockscout
+    sent326.clear()
+    W326b = "0x" + "19" * 20
+    mode326["normal_rows"], mode326["internal_status"] = 6000, "1"
+    chains326.transfers(W326b, "optimism", limit=5000)
+    offs = [int(q["offset"]) for u, q in sent326 if q.get("action") == "txlist"]
+    check("with --limit 5000 every txlist request to Blockscout asks for at most 1,000 rows",
+          offs and max(offs) <= 1000 and all("explorer.optimism.io" in u for u, _ in sent326), str(offs))
+finally:
+    (es326.requests.get, config326.ETHERSCAN_API_KEY, es326.time.sleep, http326.FRESH,
+     chains326.USE_STORE, config326.BLOCKSCOUT_API_KEY) = real326
+    es326._switched.clear()
+    chains326._READS.clear()
+
+section("327. BLOCKSCOUT_API_KEY: api.blockscout.com with chain_id and the key; keys stay with their service; keyed 429 retried; 401/402 named (add-blockscout-fallback 1.3)")
+from chainrecon import config as config327
+from chainrecon.fetchers import etherscan as es327, http as http327
+sent327, answers327 = [], []
+def get327(url, params=None, timeout=30):
+    sent327.append((url, dict(params or {})))
+    a = answers327.pop(0)
+    return a if isinstance(a, Resp325) else Resp325(a)
+real327 = (es327.requests.get, config327.ETHERSCAN_API_KEY, config327.BLOCKSCOUT_API_KEY, es327.time.sleep, http327.FRESH)
+es327.requests.get, es327.time.sleep, http327.FRESH = get327, (lambda s: None), True
+W327 = "0x" + "89" * 20
+try:
+    es327._switched.clear()
+    config327.ETHERSCAN_API_KEY, config327.BLOCKSCOUT_API_KEY = "", "proapi_SECRET327"
+    answers327[:] = [OK325]
+    got, _ = run325(lambda: es327.get_txs(W327, "optimism"))
+    u, q = sent327[0]
+    check("with a Blockscout key Optimism goes to api.blockscout.com with chain_id=10 and the key",
+          got == OK325["result"] and len(sent327) == 1 and u == "https://api.blockscout.com/v2/api"
+          and q.get("chain_id") == "10" and q.get("apikey") == "proapi_SECRET327" and "chainid" not in q, str(sent327))
+    check("source_name names api.blockscout.com", es327.source_name("optimism") == "Blockscout (api.blockscout.com)")
+    # both keys: Etherscan first, then Blockscout; neither key at the other service
+    config327.ETHERSCAN_API_KEY = "ETHSECRET327"
+    es327._switched.clear(); sent327.clear(); answers327[:] = [NOT_ON_PLAN325, OK325]
+    run325(lambda: es327.get_txs(W327, "optimism"))
+    hosts327 = [(u.split("/")[2], q.get("apikey")) for u, q in sent327]
+    check("each key goes only to its own service",
+          hosts327 == [("api.etherscan.io", "ETHSECRET327"), ("api.blockscout.com", "proapi_SECRET327")], str(hosts327))
+    # keyed 429: retried, then an error without the key
+    sent327.clear(); answers327[:] = [Resp325({}, 429) for _ in range(5)]
+    got, _ = run325(lambda: es327.get_txs("0x" + "90" * 20, "optimism"))
+    check("keyed 429 is retried four times, then an error naming api.blockscout.com without the key",
+          isinstance(got, es327.EtherscanError) and len(sent327) == 5 and "api.blockscout.com" in str(got)
+          and "proapi_SECRET327" not in str(got), str(got))
+    sent327.clear(); answers327[:] = [Resp325({"error": "Proceed with API key"}, 402)]
+    got, _ = run325(lambda: es327.get_txs("0x" + "91" * 20, "optimism"))
+    check("402 from api.blockscout.com names the key or a paid plan, not the key's value",
+          isinstance(got, es327.EtherscanError) and "BLOCKSCOUT_API_KEY" in str(got) and "402" in str(got)
+          and "proapi_SECRET327" not in str(got), str(got))
+    sent327.clear(); answers327[:] = [Resp325({}, 500)]
+    got, _ = run325(lambda: es327.get_txs("0x" + "92" * 20, "optimism"))
+    check("a server error's text has the key redacted", isinstance(got, es327.EtherscanError)
+          and "proapi_SECRET327" not in str(got), str(got))
+    check("the Blockscout key is redacted by config.redact", "proapi_SECRET327" not in config327.redact(
+          "https://api.blockscout.com/v2/api?apikey=proapi_SECRET327 and proapi_SECRET327"))
+    # cache key holds neither key nor chain_id
+    http327.FRESH = False
+    sent327.clear(); answers327[:] = [OK325]
+    W327b = "0x" + "93" * 20
+    run325(lambda: es327.get_txs(W327b, "optimism"))
+    conn327 = es327._db()
+    keys327 = [k for (k,) in conn327.execute("SELECT key FROM cache WHERE key LIKE ?", (f"%{W327b}%",))]
+    conn327.close()
+    check("the cache key holds no key and no chain_id",
+          keys327 and all(k.startswith("blockscout:optimism:") and "SECRET" not in k and "chain_id" not in k
+                          for k in keys327), str(keys327))
+    # a chain without a Blockscout source still needs Etherscan's key
+    config327.ETHERSCAN_API_KEY = ""
+    sent327.clear()
+    got, _ = run325(lambda: es327.get_txs(W327, "base"))
+    check("Base without an Etherscan key stops before any request, Blockscout key or not",
+          isinstance(got, es327.EtherscanError) and sent327 == [], str(got))
+    # keyless explorers from main (merge, 1.4): no Blockscout key, no chain_id
+    http327.FRESH = True
+    for c327, h327 in (("xrplevm", "explorer.xrplevm.org"), ("avalanche", "api.routescan.io")):
+        sent327.clear(); answers327[:] = [OK325]
+        run325(lambda: es327.get_txs("0x" + "94" * 20, c327))
+        check(f"{c327} with BLOCKSCOUT_API_KEY set goes to {h327} with no apikey and no chain_id",
+              len(sent327) == 1 and sent327[0][0].split("/")[2] == h327
+              and "apikey" not in sent327[0][1] and "chain_id" not in sent327[0][1], str(sent327))
+    # the switch line names the host actually used
+    config327.ETHERSCAN_API_KEY = "ETHSECRET327"
+    es327._switched.clear(); sent327.clear(); answers327[:] = [NOT_ON_PLAN325, OK325]
+    _, err327 = run325(lambda: es327.get_txs("0x" + "95" * 20, "optimism"))
+    check("with the Blockscout key the switch line names api.blockscout.com and the key, not 'no key sent'",
+          "api.blockscout.com" in err327 and "with BLOCKSCOUT_API_KEY" in err327
+          and "no key sent" not in err327 and "proapi_SECRET327" not in err327, err327)
+finally:
+    (es327.requests.get, config327.ETHERSCAN_API_KEY, config327.BLOCKSCOUT_API_KEY, es327.time.sleep,
+     http327.FRESH) = real327
+    es327._switched.clear()
+
+# ---------------------------------------------------------------- Gnosis through Blockscout
+section("328. Gnosis only with a key: api.blockscout.com with chain_id=100 and BLOCKSCOUT_API_KEY; without it no request, a stop naming both ways (add-blockscout-fallback 1.5)")
+from chainrecon import config as config328, chains as chains328, prices as prices328, spam as spam328
+from chainrecon.fetchers import etherscan as es328, http as http328
+from chainrecon.labels import labels as lab328
+sent328, answers328 = [], []
+W328 = "0x" + "a8" * 20
+ROW328 = {"hash": "0x" + "c8" * 32, "blockNumber": "40000000", "timeStamp": "1764900000",
+          "from": "0x" + "b8" * 20, "to": W328, "value": str(5 * 10 ** 18), "isError": "0"}
+def get328(url, params=None, timeout=30):
+    sent328.append((url, dict(params or {})))
+    a = answers328.pop(0) if answers328 else {"status": "0", "message": "No transactions found", "result": []}
+    return a if isinstance(a, Resp325) else Resp325(a)
+real328 = (es328.requests.get, config328.ETHERSCAN_API_KEY, config328.BLOCKSCOUT_API_KEY, es328.time.sleep,
+           http328.FRESH, chains328.USE_STORE)
+es328.requests.get, es328.time.sleep, http328.FRESH, chains328.USE_STORE = get328, (lambda s: None), True, False
+try:
+    es328._switched.clear()
+    config328.ETHERSCAN_API_KEY, config328.BLOCKSCOUT_API_KEY = "", "proapi_SECRET328"
+    answers328[:] = [{"status": "1", "message": "OK", "result": [ROW328]}]
+    got, _ = run325(lambda: es328.get_txs(W328, "gnosis"))
+    u, q = sent328[0]
+    check("with only the Blockscout key Gnosis goes to api.blockscout.com with chain_id=100 and the key",
+          got == [ROW328] and len(sent328) == 1 and u == "https://api.blockscout.com/v2/api"
+          and q.get("chain_id") == "100" and q.get("apikey") == "proapi_SECRET328" and "chainid" not in q, str(sent328))
+    check("Gnosis notes name api.blockscout.com", es328.source_name("gnosis") == "Blockscout (api.blockscout.com)")
+    sent328.clear(); answers328[:] = [{"status": "1", "message": "OK", "result": [ROW328]}]
+    chains328._READS.clear()
+    rows328, _ = run325(lambda: chains328.transfers(W328, "gnosis"))
+    check("a Gnosis read gives the 5 XDAI row, every request to api.blockscout.com only",
+          isinstance(rows328, list) and any(abs(r.get("value", 0) - 5.0) < 1e-9 for r in rows328)
+          and sent328 and all(u.split("/")[2] == "api.blockscout.com" for u, _ in sent328), str(rows328)[:300] + str(sent328)[:300])
+    # no key at all: nothing is contacted
+    config328.BLOCKSCOUT_API_KEY = ""
+    sent328.clear()
+    got, _ = run325(lambda: es328.get_txs(W328, "gnosis"))
+    check("Gnosis without either key stops before any request, naming BLOCKSCOUT_API_KEY and a paid Etherscan plan",
+          isinstance(got, es328.EtherscanError) and sent328 == [] and "BLOCKSCOUT_API_KEY" in str(got)
+          and "paid Etherscan" in str(got) and "not that the wallet is empty" in str(got), str(got))
+    # a free Etherscan key and no Blockscout key: Etherscan's paid-plan answer stops it, no Blockscout request
+    config328.ETHERSCAN_API_KEY = "ETHSECRET328"
+    sent328.clear(); answers328[:] = [NOT_ON_PLAN325]
+    got, err328 = run325(lambda: es328.get_txs(W328, "gnosis"))
+    check("free Etherscan key without the Blockscout key: one Etherscan request, then the stop naming both; Blockscout not asked",
+          isinstance(got, es328.EtherscanError) and [u.split("/")[2] for u, _ in sent328] == ["api.etherscan.io"]
+          and "BLOCKSCOUT_API_KEY" in str(got) and "ETHSECRET328" not in str(got), str(got) + str(sent328))
+    # both keys: Etherscan first, then Blockscout with its own key
+    config328.BLOCKSCOUT_API_KEY = "proapi_SECRET328"
+    es328._switched.clear(); sent328.clear(); answers328[:] = [NOT_ON_PLAN325, {"status": "1", "message": "OK", "result": [ROW328]}]
+    got, err328 = run325(lambda: es328.get_txs(W328, "gnosis"))
+    hosts328 = [(u.split("/")[2], q.get("apikey"), q.get("chain_id")) for u, q in sent328]
+    check("both keys: Etherscan's paid-plan answer switches Gnosis to api.blockscout.com with chain_id=100, one line",
+          got == [ROW328] and hosts328 == [("api.etherscan.io", "ETHSECRET328", None),
+                                           ("api.blockscout.com", "proapi_SECRET328", "100")]
+          and err328.count("api.blockscout.com") == 1 and "ETHSECRET328" not in err328, str(hosts328) + err328)
+    # a read timeout is asked again twice, then reported (2.1 live)
+    config328.ETHERSCAN_API_KEY = ""
+    calls328 = []
+    def slow328(url, params=None, timeout=30):
+        calls328.append(url)
+        if len(calls328) < 3:
+            raise es328.requests.Timeout("Read timed out. (read timeout=30) apikey=proapi_SECRET328")
+        return Resp325({"status": "1", "message": "OK", "result": [ROW328]})
+    es328.requests.get = slow328
+    got, _ = run325(lambda: es328.get_internal_txs("0x" + "a9" * 20, "gnosis"))
+    check("two Blockscout read timeouts are asked again; the third try's rows come back",
+          got == [ROW328] and len(calls328) == 3, str(got) + str(calls328))
+    calls328.clear()
+    def dead328(url, params=None, timeout=30):
+        calls328.append(url)
+        raise es328.requests.Timeout("Read timed out. apikey=proapi_SECRET328")
+    es328.requests.get = dead328
+    got, _ = run325(lambda: es328.get_internal_txs("0x" + "aa" * 20, "gnosis"))
+    check("a timeout that persists is an error after three tries, the key redacted",
+          isinstance(got, es328.EtherscanError) and len(calls328) == 3 and "proapi_SECRET328" not in str(got), str(got))
+    config328.BLOCKSCOUT_API_KEY = ""
+    calls328.clear()
+    got, _ = run325(lambda: es328.get_internal_txs("0x" + "ab" * 20, "optimism"))
+    check("keyless explorer.optimism.io timing out names the free key as the way out",
+          isinstance(got, es328.EtherscanError) and len(calls328) == 3 and "explorer.optimism.io" in str(got)
+          and "BLOCKSCOUT_API_KEY" in str(got), str(got))
+    config328.BLOCKSCOUT_API_KEY = "proapi_SECRET328"
+    es328.requests.get = get328
+    # one transaction by hash: Blockscout has no proxy module, so gettxinfo
+    config328.ETHERSCAN_API_KEY = ""
+    sent328.clear(); answers328[:] = [{"status": "1", "message": "OK", "result": {
+        "hash": "0x" + "c8" * 32, "from": "0x" + "B8" * 20, "to": W328, "input": "0x", "value": "7"}}]
+    tx328, _ = run325(lambda: es328.get_tx("0x" + "c8" * 32, "gnosis"))
+    check("a Gnosis transaction by hash is read with Blockscout's gettxinfo, not the proxy module",
+          isinstance(tx328, dict) and tx328["value"] == 7 and tx328["from"] == "0x" + "b8" * 20
+          and sent328 and sent328[0][1].get("module") == "transaction" and sent328[0][1].get("action") == "gettxinfo"
+          and sent328[0][1].get("chain_id") == "100", str(tx328) + str(sent328))
+finally:
+    (es328.requests.get, config328.ETHERSCAN_API_KEY, config328.BLOCKSCOUT_API_KEY, es328.time.sleep,
+     http328.FRESH, chains328.USE_STORE) = real328
+    es328._switched.clear()
+check("Gnosis is an EVM chain with id 100, XDAI as its coin, gnosisscan.io links, ≈$3 dust and a counterfeit-XDAI rule",
+      config328.CHAINS.get("gnosis") == 100 and "gnosis" in chains328.EVM_CHAINS
+      and chains328.SYMBOL.get("gnosis") == "XDAI" and "gnosisscan.io" in chains328.EXPLORER["gnosis"]
+      and "gnosisscan.io" in chains328.TX_EXPLORER["gnosis"] and spam328.DUST.get("gnosis") == 3.0
+      and "XDAI" in spam328._NATIVE.get("gnosis", ()))
+check("Gnosis prices: DefiLlama 'xdai' for tokens, CoinGecko 'xdai' for the coin",
+      prices328._LLAMA_CHAIN.get("gnosis") == "xdai" and prices328._COINGECKO_NATIVE.get("gnosis") == "xdai")
+check("Gnosis is in the paid-plan set and Blockscout's key-only table, with no keyless instance",
+      "gnosis" in config328.PAID_PLAN_CHAINS and config328.BLOCKSCOUT_CHAIN_ID.get("gnosis") == 100
+      and "gnosis" not in config328.BLOCKSCOUT_API)
+src328 = next(s for s in lab328.SOURCES if s["dataset"] == "eth-labels")
+rows328l, note328 = lab328._ethlabels_rows("address,chainId,label,nameTag\n" + f"{'0x' + '62' * 20},100,exchange,Ex gnosis\n",
+                                           src328, "2026-12-05")
+check("eth-labels rows on chainId 100 are kept as gnosis with gnosisscan.io",
+      [r["chain"] for r in rows328l] == ["gnosis"] and "gnosis" not in note328, note328)
+html328 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+check("the web UI lists gnosis with its explorer links",
+      '<option value="gnosis">gnosis</option>' in html328 and "gnosis:'https://gnosisscan.io'" in html328
+      and "gnosis:'https://gnosisscan.io/tx/'" in html328)
+check("gnosisscan.io label pages count as Etherscan-derived",
+      lab328._etherscan_tag("pack", "https://gnosisscan.io/accounts/label/exchange"))
+
+section("329. Light theme: two variable blocks, readable text and category colours (add-light-theme 1.1)")
+import re as re329
+html329 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+light329 = re329.search(r"\n  :root\{(.*?)\n  \}", html329, re329.S)
+dark329 = re329.search(r'\n  :root\[data-theme="dark"\]\{(.*?)\n  \}', html329, re329.S)
+vars329 = lambda m: dict(re329.findall(r"--([\w-]+):\s*([^;]+);", m.group(1))) if m else {}
+L329, D329 = vars329(light329), vars329(dark329)
+
+
+def lum329(h):
+    h = h.strip().lstrip("#")
+    if len(h) != 6:
+        return None
+    ch = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    ch = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in ch]
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+
+
+def contrast329(a, b):
+    la, lb = lum329(a), lum329(b)
+    if la is None or lb is None:
+        return 0.0
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+check("the page has a light :root and a dark :root[data-theme=\"dark\"], both naming the same variables",
+      bool(L329) and bool(D329) and set(L329) == set(D329), sorted(set(L329) ^ set(D329)))
+check("light is the default: a light background and dark text; dark keeps today's values",
+      lum329(L329.get("bg", "#000000")) > 0.8 and lum329(L329.get("text", "#ffffff")) < 0.05
+      and D329.get("bg") == "#080b12" and D329.get("text") == "#e8eef7" and D329.get("green") == "#3fdf87")
+TEXT329 = ("text", "dim", "amber", "amber-text", "red", "green", "accent", "purple", "cyan", "violet")
+CAT329 = ("green", "purple", "red", "cyan", "accent", "amber", "pink", "lightning", "orange", "dim", "node-text", "node-hi",
+          "x-sanctioned", "x-scam", "x-mixer", "x-exchange", "x-bridge", "x-mining", "x-service", "x-unknown")
+for name329, V329 in (("light", L329), ("dark", D329)):
+    low329 = [(k, round(contrast329(V329.get(k, ""), V329.get("bg", "")), 2)) for k in TEXT329
+              if contrast329(V329.get(k, ""), V329.get("bg", "")) < 4.5]
+    check(f"{name329}: text colours have at least 4.5:1 against the background", not low329, low329)
+    low329 = [(k, round(contrast329(V329.get(k, ""), V329.get("bg", "")), 2)) for k in CAT329
+              if contrast329(V329.get(k, ""), V329.get("bg", "")) < 3]
+    check(f"{name329}: category and graph colours have at least 3:1 against the background", not low329, low329)
+check("the page's CSS outside the two blocks names no colour of its own",
+      not re329.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(",
+                        html329.split("<style>", 1)[1].split("</style>", 1)[0]
+                        .replace(light329.group(0) if light329 else "", "").replace(dark329.group(0) if dark329 else "", "")))
+
+section("330. Light theme: graph colours from the variables, switch kept and applied in place, header mark (add-light-theme 1.2, 1.3)")
+html330 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html330
+rest330 = html330.replace(light329.group(0) if light329 else "", "").replace(dark329.group(0) if dark329 else "", "")
+lit330 = re329.findall(r".{0,40}(?:#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\().{0,20}", rest330)
+check("no colour literal anywhere in the page outside the two theme blocks (CSS, markup, script)", not lit330, lit330[:5])
+check("graph colours name theme variables that both blocks define",
+      all(v in L329 and v in D329 for v in re329.findall(r":'([\w-]+)'", js_decl100("COLOR_VARS"))))
+defs330 = "\n".join(js_decl100(n) for n in ("nodeLook", "edgeLook"))
+T330 = {"exchange": "#0f7a43", "unknown": "#535e6e", "summary": "#8f5b00", "cluster": "#2560d0", "nodeText": "#18202e",
+        "halo": "rgba(255,255,255,.9)", "hi": "#18202e", "edge": "rgba(20,30,50,.3)", "edgeLabel": "#535e6e",
+        "heuristic": "#8338d0"}
+node330 = shutil100.which("node")
+if node330 and "function nodeLook(" in defs330:
+    out330 = sp100.run([node330, "-"], input=defs330 + "\nconst T=" + json100.dumps(T330) + ";\n"
+                       "process.stdout.write(JSON.stringify([nodeLook({type:'exchange',root:true},T), nodeLook({type:'odd'},T),"
+                       " nodeLook({sum:true},T), nodeLook({group:{kind:'cluster'},type:'exchange'},T),"
+                       " edgeLook({},T), edgeLook({heuristic:true},T)]));", capture_output=True, text=True, timeout=30)
+    r330 = json100.loads(out330.stdout) if out330.returncode == 0 else [{}] * 6
+    check("a node takes its category's theme colour, an unknown type the unknown colour; text and halo from the theme",
+          r330[0].get("color", {}).get("background") == "#0f7a43" and r330[0]["color"]["border"] == "#18202e"
+          and r330[0]["font"]["color"] == "#18202e" and r330[0]["font"]["strokeColor"] == "rgba(255,255,255,.9)"
+          and r330[1].get("color", {}).get("background") == "#535e6e", out330.stderr[:300] or r330[:2])
+    check("summary and cluster boxes are tints of their theme colour; arrows and heuristic arrows from the theme",
+          r330[2].get("color", {}).get("background") == "#8f5b001a" and r330[3].get("color", {}).get("border") == "#2560d0"
+          and r330[4].get("color", {}).get("color") == "rgba(20,30,50,.3)" and r330[5].get("color", {}).get("color") == "#8338d0"
+          and r330[4]["font"]["color"] == "#535e6e", r330[2:])
+    check("the look of a node carries no position, level or label, so recolouring cannot move it",
+          not any(k in d for d in r330 for k in ("x", "y", "level", "label", "id")), r330)
+else:
+    check("nodeLook and edgeLook exist (node not found: source check only)", "function nodeLook(" in defs330)
+rec330, set330 = js_fn99("recolorGraph"), js_fn99("setTheme")
+check("switching recolours the drawn graph in place by id, without drawing it again or fetching",
+      "nodes.update(drawnGraph.nodes.map(n=>({id:n.id,...nodeLook(n,COLORS)})))" in rec330
+      and "edges.update(drawnGraph.edges.map((e,i)=>({id:'e'+i,...edgeLook(e,COLORS)})))" in rec330
+      and "renderGraph" not in rec330 and "api(" not in rec330 and "fetch(" not in rec330)
+check("the switch stores the choice under chainrecon.theme and recolours; light without a stored dark",
+      "localStorage.setItem(THEME_KEY,dark?'dark':'light')" in set330 and "recolorGraph()" in set330
+      and "const THEME_KEY='chainrecon.theme'" in html330
+      and "delete document.documentElement.dataset.theme" in set330)
+head330 = html330.split("<style>", 1)[0]
+check("a stored dark theme is applied in <head> before the styles, so the page never shows light first",
+      "localStorage.getItem('chainrecon.theme')==='dark'" in head330
+      and "document.documentElement.dataset.theme='dark'" in head330)
+check("the header has the theme switch",
+      '<button id="theme" class="ghost themebtn"' in html330 and "$('#theme').onclick=" in html330)
+
+check("the header reads 🕸️ ChainRecon (spider web U+1F578 U+FE0F), with no magnifier left",
+      "<h1><span class=\"mark\">\U0001F578\uFE0F</span> ChainRecon</h1>" in html330 and "\U0001F50E" not in html330)
+
+section("331. Transfers listing: sort orders before paging, amounts of different symbols apart, USD at today's price (add-transfers-sorting 1.1, 1.2)")
+from chainrecon import steptrace as st331, webapp as web331, trace as trace331, prices as pr331
+from chainrecon.fetchers import http as http331
+ME331, B331, C331 = "0x" + "a1" * 20, "0x" + "b1" * 20, "0x" + "c1" * 20
+TOK331 = "0x" + "d1" * 20
+rows331 = [{"hash": f"0x{i:064x}", "from": ME331 if i % 3 else B331, "to": C331 if i % 3 else ME331,
+            "value": float((i * 37) % 101) + 1, "timestamp": 1_700_000_000 + i * 60, "symbol": "ETH"} for i in range(120)]
+L331 = lambda **kw: st331.listing(rows331, ME331, "eth", **{"per_page": 50, **kw})
+d331 = L331()
+check("no sort: newest first as before, and the answer names its order",
+      d331["sort"] == "newest" and [r["timestamp"] for r in d331["rows"]]
+      == sorted((r["timestamp"] for r in d331["rows"]), reverse=True))
+o331 = L331(sort="oldest")
+check("oldest: the earliest transfer read first", o331["rows"][0]["timestamp"] == 1_700_000_000
+      and [r["timestamp"] for r in o331["rows"]] == sorted(r["timestamp"] for r in o331["rows"]))
+p1, p2, p3 = (L331(sort="amount_desc", page=p)["rows"] for p in (1, 2, 3))
+all331 = [r["value"] for r in p1 + p2 + p3]
+check("amount_desc sorts the whole listing before paging: pages continue each other, no row repeats",
+      all331 == sorted(all331, reverse=True) and len({r["key"] for r in p1 + p2 + p3}) == 120 and len(all331) == 120)
+check("amount_asc is the reverse; equal amounts keep newest first",
+      [r["value"] for r in L331(sort="amount_asc", per_page=200)["rows"]] == sorted(all331)
+      and all(a["timestamp"] > b["timestamp"] for a, b in zip(p1, p1[1:]) if a["value"] == b["value"]))
+mix331 = [{"hash": "0x1", "from": ME331, "to": B331, "value": 5.0, "timestamp": 1, "symbol": "XRP"},
+          {"hash": "0x2", "from": ME331, "to": B331, "value": 1000.0, "timestamp": 2, "symbol": "TOK", "contract": TOK331},
+          {"hash": "0x3", "from": ME331, "to": C331, "value": 7.0, "timestamp": 3, "symbol": "XRP"},
+          {"hash": "0x4", "from": ME331, "to": C331, "value": 3.0, "timestamp": 4, "symbol": "TOK", "contract": TOK331}]
+m331 = st331.listing(mix331, ME331, "eth", sort="amount_desc", per_page=50)["rows"]
+check("several symbols: amount orders keep each symbol together, largest first within it",
+      [(r["symbol"], r["value"]) for r in m331] == [("TOK", 1000.0), ("TOK", 3.0), ("XRP", 7.0), ("XRP", 5.0)],
+      [(r["symbol"], r["value"]) for r in m331])
+asked331 = []
+pr331_fn = lambda cs: (asked331.append(list(cs)), {TOK331: None})[1]
+u331 = st331.listing(mix331, ME331, "eth", sort="usd_desc", native_price=2.0, pricer=pr331_fn)
+check("USD at today's price: native rows × the native price, a token without a price None and last; the pricer asked once",
+      [(r["symbol"], r["usd"]) for r in u331["rows"]] == [("XRP", 14.0), ("XRP", 10.0), ("TOK", None), ("TOK", None)]
+      and asked331 == [[TOK331]], (u331["rows"], asked331))
+check("usd_asc keeps unknown USD last too",
+      [r["usd"] for r in st331.listing(mix331, ME331, "eth", sort="usd_asc", native_price=2.0, pricer=pr331_fn)["rows"]]
+      == [10.0, 14.0, None, None])
+g331 = st331.listing(mix331, ME331, "eth", view="counterparty", native_price=2.0, pricer=pr331_fn)
+check("groups: default order kept and named count; a group's USD adds its rows, None when its price is unknown",
+      g331["sort"] == "count" and {(g["counterparty"], g["symbol"]): g.get("usd") for g in g331["groups"]}
+      == {(B331, "XRP"): 10.0, (B331, "TOK"): None, (C331, "XRP"): 14.0, (C331, "TOK"): None})
+gl331 = st331.listing(mix331, ME331, "eth", view="counterparty", sort="last")["groups"]
+gu331 = st331.listing(mix331, ME331, "eth", view="counterparty", sort="usd", native_price=2.0, pricer=pr331_fn)["groups"]
+check("group orders: last (latest first), last_asc, usd (unknown last), total by symbol",
+      [g["last"] for g in gl331] == [4, 3, 2, 1]
+      and [g["last"] for g in st331.listing(mix331, ME331, "eth", view="counterparty", sort="last_asc")["groups"]] == [1, 2, 3, 4]
+      and [g["usd"] for g in gu331] == [14.0, 10.0, None, None]
+      and [(g["symbol"], g["total"]) for g in st331.listing(mix331, ME331, "eth", view="counterparty", sort="total")["groups"]]
+      == [("TOK", 1000.0), ("TOK", 3.0), ("XRP", 7.0), ("XRP", 5.0)])
+check("every order named in the route is one the listing knows",
+      st331.ROW_SORTS[0] == "newest" and st331.GROUP_SORTS[0] == "count"
+      and all(s.endswith("_asc") or s + "_asc" in st331.GROUP_SORTS for s in st331.GROUP_SORTS))
+
+saved331 = (chains.transfers, trace331.history_cut, chains.OFFLINE, pr331.native_price, pr331.token_prices,
+            http331.request_json, pr331._cached)
+seen331, net331 = [], []
+try:
+    chains.transfers = lambda a, c="eth", limit=1000, asset=None, **kw: (seen331.append(a), [dict(r) for r in rows331])[1]
+    trace331.history_cut = lambda a, c, asset=None: None
+    cl331 = web331.create_app().test_client()
+    b331 = f"/api/transfers?address={ME331}&chain=eth"
+    for q331 in ("&sort=random", "&sort=count", "&view=counterparty&sort=oldest"):
+        r331 = cl331.get(b331 + q331)
+        check(f"/api/transfers{q331} -> 400 naming the accepted orders, before any read",
+              r331.status_code == 400 and "sort must be one of" in (r331.get_json() or {}).get("error", "")
+              and seen331 == [], r331.data[:200])
+    pr331.native_price = lambda c="eth": 3.0
+    pr331.token_prices = lambda items, c="eth", asking=True: {}
+    j331 = cl331.get(b331 + "&sort=usd_desc&per_page=200").get_json()
+    check("sort=usd_desc through the route: rows carry usd = value × today's price, largest first, sort named",
+          j331["sort"] == "usd_desc" and all(r["usd"] == round(r["value"] * 3.0, 2) for r in j331["rows"])
+          and [r["usd"] for r in j331["rows"]] == sorted((r["usd"] for r in j331["rows"]), reverse=True))
+    j331 = cl331.get(b331 + "&view=counterparty&sort=total_asc").get_json()
+    check("view=counterparty&sort=total_asc accepted, groups smallest total first",
+          j331["sort"] == "total_asc" and [g["total"] for g in j331["groups"]] == sorted(g["total"] for g in j331["groups"]))
+    # offline, no cached price: nothing sent, every usd None, the order falls back to newest first
+    (pr331.native_price, pr331.token_prices) = saved331[3:5]
+    http331.request_json = lambda *a, **k: (net331.append(a), {})[1]
+    pr331._cached = lambda key: (False, None)
+    chains.OFFLINE = True
+    pr331.reset_status()
+    j331 = cl331.get(b331 + "&sort=usd_desc&per_page=200").get_json()
+    check("offline with no cached price: no request, usd null everywhere, newest first, price_note says offline",
+          net331 == [] and all(r["usd"] is None for r in j331["rows"])
+          and [r["timestamp"] for r in j331["rows"]] == sorted((r["timestamp"] for r in j331["rows"]), reverse=True)
+          and "offline" in (j331.get("price_note") or ""), (net331, j331.get("price_note")))
+finally:
+    (chains.transfers, trace331.history_cut, chains.OFFLINE, pr331.native_price, pr331.token_prices,
+     http331.request_json, pr331._cached) = saved331
+
+section("332. Transfers tab: sortable headers, USD column, kept choice (add-transfers-sorting 2.1)")
+html332 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html332
+defs332 = "\n".join(js_decl100(n) for n in ("TX_SORT_COLS", "nextSort", "sortHead"))
+node332 = shutil100.which("node")
+if node332 and "function sortHead(" in defs332:
+    out332 = sp100.run([node332, "-"], input=defs332 + "\nprocess.stdout.write(JSON.stringify(["
+                       "nextSort('rows','date','newest'), nextSort('rows','date','oldest'), nextSort('rows','usd','newest'),"
+                       " nextSort('rows','usd','usd_desc'), nextSort('groups','last','count'), nextSort('groups','tx','count'),"
+                       " sortHead('rows','usd','USD','usd_desc',true), sortHead('rows','usd','USD','usd_asc',true),"
+                       " sortHead('rows','date','date','usd_desc',false)]));", capture_output=True, text=True, timeout=30)
+    r332 = json100.loads(out332.stdout) if out332.returncode == 0 else [""] * 9
+    check("a click on another column starts with its first order; a second click on the same one reverses it",
+          r332[:6] == ["oldest", "newest", "usd_desc", "usd_asc", "last", "count_asc"], out332.stderr[:300] or r332[:6])
+    check("the header shows the order with an arrow and aria-sort; other columns plain",
+          'aria-sort="descending"' in r332[6] and "USD ▾" in r332[6] and 'aria-sort="ascending"' in r332[7]
+          and "USD ▴" in r332[7] and 'aria-sort="none"' in r332[8] and "▾" not in r332[8] and "▴" not in r332[8], r332[6:])
+    check("every order a header gives is one the server accepts",
+          set(st331.ROW_SORTS) == {"newest", "oldest", "amount_desc", "amount_asc", "usd_desc", "usd_asc"}
+          and all(v in js_decl100("TX_SORT_COLS") for v in st331.ROW_SORTS + st331.GROUP_SORTS))
+else:
+    check("the sort helpers exist (node not found: source check only)", "function sortHead(" in defs332)
+th332, b332 = js_fn99("transfersHtml"), js_fn99("bindTransfers")
+check("both tables have sortable headers and a USD column; the note says today's price and any price note (cells through usdCell since add-historical-usd)",
+      "sortHead('rows','usd','USD',rs,true)" in th332 and "sortHead('groups','last','last',gs,false)" in th332
+      and th332.count("usdCell(") == 2 and "USD at today's price" in th332 and "esc(r.price_note)" in th332)
+check("the request carries the view's order; a header click keeps it for the next addresses and reads page 1",
+      "sort:s.view==='counterparty'?(s.gsort||'count'):(s.sort||'newest')" in js_fn99("transfersUrl")
+      and "txSortPref={...txSortPref,[kind]:v}" in b332 and "set({[field]:v,page:1})" in b332
+      and "sort:txSortPref.rows,gsort:txSortPref.groups" in js_fn99("bindSideTabs"))
+check("the pager says Newer / Older only in time orders",
+      "byTime?(older?'Newer':'Older'):'Previous'" in th332)
+
+section("333. Transfers table readable: one-line dates with year dividers, amounts not cut, compact filters (add-transfers-sorting 2.2)")
+html333 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html333
+defs333 = "\n".join(js_decl100(n) for n in ("fmtVal", "fmtAmt", "fmtDay", "tsYear"))
+if shutil100.which("node") and "function fmtDay(" in defs333:
+    out333 = sp100.run([shutil100.which("node"), "-"], input=defs333 + "\nprocess.stdout.write(JSON.stringify(["
+                       "fmtDay(1740326820,true), fmtDay(1740326820,false), fmtDay(0,true), tsYear(1740326820),"
+                       " fmtAmt(10000), fmtAmt(1234.5678), fmtAmt(26.46912345), fmtAmt(0.000123456789), fmtAmt(0)]));",
+                       capture_output=True, text=True, timeout=30)
+    r333 = json100.loads(out333.stdout) if out333.returncode == 0 else [""] * 9
+    check("dates in UTC: 'DD.MM HH:MM' in time orders, 'DD.MM.YY' otherwise, '—' without a time; the year apart",
+          r333[:4] == ["23.02 16:07", "23.02.25", "—", "2025"], out333.stderr[:300] or r333[:4])
+    check("amounts shortened for the cell: 2 decimals from 1,000, 4 from 1, 6 significant digits below",
+          r333[4:] == ["10,000", "1,234.57", "26.4691", "0.000123457", "0"], r333[4:])
+else:
+    check("the date and amount helpers exist (node not found: source check only)", "function fmtDay(" in defs333)
+th333 = js_fn99("transfersHtml")
+check("time orders get a year divider row when the year changes; every date and amount keeps the full value in its tooltip",
+      "byTime&&tsYear(x.timestamp)!==(i?tsYear(items[i-1].timestamp):'')" in th333 and 'class="yr"' in th333
+      and "fmtDay(x.timestamp,byTime)" in th333 and 'title="${esc(fmtVal(x.value))} ${esc(x.symbol)}"' in th333
+      and 'title="${esc(fmtTs(x.timestamp))} UTC"' in th333 and "fmtDay(g.last,false)" in th333)
+check("cells never wrap: date, USD, amount and the counterparty with its arrow stay on one line",
+      "table.txgrid td.usd,table.txgrid td.when{white-space:nowrap}" in html333
+      and "table.txgrid td.num b{white-space:nowrap}" in html333 and "table.txgrid a.txcp{white-space:nowrap" in html333
+      and "${dir(x.direction)}&nbsp;${cpCell(x)}" in th333)
+check("filter selects size to their text instead of a third of the row",
+      ".txctl select{font-size:11.5px;padding:5px 4px;border-radius:9px;flex:1 1 auto;min-width:0;width:auto}" in html333)
+
+section("334. Oldest of a cut history said (add-transfers-sorting 2.3)")
+html334 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100 = html334
+defs334 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead",
+    "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
+if shutil100.which("node") and "function transfersHtml(" in defs334:
+    cut334 = {"rows": 980, "token": False, "oldest_date": "2026-11-23", "note": "history cut: <b>x</b>"}
+    row334 = {"key": "k1", "hash": "0x1", "from": "0xa", "to": "0xb", "direction": "out", "counterparty": "0xb",
+              "value": 1, "symbol": "MNT", "timestamp": 1795000000, "noise": None, "usd": None}
+    base334 = {"total": 1, "page": 1, "pages_total": 1, "rows": [row334], "groups": [], "symbol": "MNT",
+               "chain": "mantle", "hidden": {}}
+    st334 = {"view": "chronology", "direction": "both", "noise": "hide", "counterparty": ""}
+    js334 = ("const R=" + json100.dumps(base334) + ", C=" + json100.dumps(cut334) + ", S=" + json100.dumps(st334) + ";\n"
+             "process.stdout.write(JSON.stringify([transfersHtml({...R,history_cut:C,sort:'oldest'},S,{}),"
+             " transfersHtml({...R,history_cut:C,sort:'newest'},S,{}), transfersHtml({...R,sort:'oldest'},S,{}),"
+             " transfersHtml({...R,history_cut:C,sort:'last_asc',rows:undefined,groups:[]},{...S,view:'counterparty'},{})]));")
+    out334 = sp100.run([shutil100.which("node"), "-"], input=defs334 + "\n" + js334, capture_output=True, text=True, timeout=30)
+    r334 = json100.loads(out334.stdout) if out334.returncode == 0 else [""] * 4
+    check("a cut read sorted oldest first says these are the oldest of the N read, back to its date, and that more exists",
+          "Oldest of the 980 latest transactions read (back to 2026-11-23) — the history goes further back." in r334[0]
+          and "&lt;b&gt;x&lt;/b&gt;" in r334[0], out334.stderr[:300] or r334[0][:600])
+    check("no such line newest first, nor for a whole history; the counterparty view's oldest-last order says it too",
+          "Oldest of the" not in r334[1] and "Oldest of the" not in r334[2] and "Oldest of the 980" in r334[3])
+else:
+    check("transfersHtml exists (node not found: source check only)", "function transfersHtml(" in defs334)
+
+section("335. Day prices: kept in cache.sqlite day_prices, batchHistorical with keys and days only, cap, 429 stops, wider ask ≈ (add-historical-usd 1.1, 1.2)")
+import tempfile as tf335, json as json335, sqlite3 as sql335
+from chainrecon import prices as pr335, config as cfg335
+from chainrecon.fetchers import http as http335
+TOK335 = "0x" + "e5" * 20
+USDT335 = assets.resolve_asset("usdt", "eth")["contract"]
+D18, D25 = 1514764800, 1740182400
+saved335 = (cfg335.CACHE_DB, http335.request_json, chains.OFFLINE, http335.FRESH, os.environ.get("CHAINRECON_HIST_PRICE_REQUESTS"))
+sent335 = []
+def llama335(answer):
+    def fake(url, params=None, **kw):
+        sent335.append((url, dict(params or {})))
+        if callable(answer):
+            return answer(url, params)
+        coins = json335.loads(params["coins"])
+        w = int(params["searchWidth"])
+        out = {}
+        for c, days in coins.items():
+            pts = [{"timestamp": d + 2, "price": answer.get((c, d, w)), "confidence": 0.99 if w == 600 else 0.8}
+                   for d in days if answer.get((c, d, w)) is not None]
+            out[c] = {"symbol": "X", "prices": pts}
+        return {"coins": out}
+    return fake
+try:
+    tmp335 = tf335.mkdtemp()
+    cfg335.CACHE_DB = os.path.join(tmp335, "cache.sqlite")
+    chains.OFFLINE, http335.FRESH = False, False
+    os.environ.pop("CHAINRECON_HIST_PRICE_REQUESTS", None)
+    ans335 = {("coingecko:ethereum", D18, 600): 776.0, ("coingecko:ethereum", D25, 600): 2658.0,
+              ("ethereum:" + TOK335, D25, 21600): 3.0}
+    http335.request_json = llama335(ans335)
+    pr335.reset_status()
+    got335 = pr335.day_prices("eth", [("", D18), ("", D25), (TOK335, D25), (TOK335, D18), (USDT335, D18)],
+                              {USDT335.lower(): "USDT"})
+    check("native on each day; a token the first search missed asked 6 h wide and marked ≈; one with no price None; real USDT $1 unasked",
+          got335[("", D18)] == (776.0, False) and got335[("", D25)] == (2658.0, False)
+          and got335[(TOK335, D25)] == (3.0, True) and got335[(TOK335, D18)] == (None, False)
+          and got335[(USDT335.lower(), D18)] == (1.0, False), got335)
+    q335 = [json335.loads(p["coins"]) for _, p in sent335]
+    check("two requests (600 s, then 6 h for the missed days); only coin keys and day timestamps in the query",
+          [p["searchWidth"] for _, p in sent335] == ["600", "21600"]
+          and all(set(p) == {"coins", "searchWidth"} for _, p in sent335)
+          and all(u == pr335.HIST_URL for u, _ in sent335)
+          and q335[0] == {"coingecko:ethereum": [D25, D18], "ethereum:" + TOK335: [D25, D18]}
+          and q335[1] == {"ethereum:" + TOK335: [D25, D18]}
+          and "usdt" not in json335.dumps(q335).lower() and USDT335.lower() not in json335.dumps(q335).lower(), q335)
+    db335 = sql335.connect(cfg335.CACHE_DB)
+    rows335 = db335.execute("SELECT coin, day, price, approx FROM day_prices ORDER BY coin, day").fetchall()
+    wr335 = db335.execute("SELECT sql FROM sqlite_master WHERE name='day_prices'").fetchone()[0]
+    db335.close()
+    check("answers kept in day_prices (WITHOUT ROWID), the missing day as NULL",
+          "WITHOUT ROWID" in wr335 and rows335 == [("coingecko:ethereum", D18, 776.0, 0), ("coingecko:ethereum", D25, 2658.0, 0),
+                                                   ("ethereum:" + TOK335, D18, None, 0), ("ethereum:" + TOK335, D25, 3.0, 1)], rows335)
+    sent335.clear(); http335.FRESH = True; pr335.reset_status()
+    again335 = pr335.day_prices("eth", [("", D18), ("", D25), (TOK335, D25), (TOK335, D18)])
+    check("asked again (also with --fresh): kept days answer, the NULL day is not asked within 24 h — no request",
+          sent335 == [] and again335[("", D25)] == (2658.0, False) and again335[(TOK335, D18)] == (None, False))
+    http335.FRESH = False
+    db335 = sql335.connect(cfg335.CACHE_DB)
+    db335.execute("UPDATE day_prices SET asked_at=asked_at-90000 WHERE price IS NULL"); db335.commit(); db335.close()
+    pr335.reset_status()
+    pr335.day_prices("eth", [("", D18), (TOK335, D18)])
+    check("a day without a price is asked again after 24 h, alone",
+          [json335.loads(p["coins"]) for _, p in sent335][:1] == [{"ethereum:" + TOK335: [D18]}], sent335)
+    sent335.clear(); chains.OFFLINE = True; pr335.reset_status()
+    off335 = pr335.day_prices("eth", [("", D25), ("", D25 + 86400)])
+    check("offline: kept day read, a day not kept None, nothing sent, the note says offline",
+          sent335 == [] and off335[("", D25)] == (2658.0, False) and off335[("", D25 + 86400)] == (None, False)
+          and "offline" in (pr335.hist_note() or ""), (off335, pr335.hist_note()))
+    chains.OFFLINE = False
+    # cap: 1,500 days not kept, default cap 10 requests of 100 pairs
+    sent335.clear(); pr335.reset_status()
+    http335.request_json = llama335(lambda u, p: {"coins": {c: {"prices": [{"timestamp": d, "price": 1.5, "confidence": 1}
+                                                                          for d in ds]}
+                                                        for c, ds in json335.loads(p["coins"]).items()}})
+    many335 = [("", D18 + i * 86400) for i in range(1, 1501)]
+    cap335 = pr335.day_prices("eth", many335)
+    pairs335 = [sum(len(v) for v in json335.loads(p["coins"]).values()) for _, p in sent335]
+    check("a listing of 1,500 new days: 10 requests of ≤ 100 pairs, newest first; 500 days null and said (request cap)",
+          len(sent335) == 10 and max(pairs335) == 100 and sum(v[0] is not None for v in cap335.values()) == 1000
+          and max(json335.loads(sent335[0][1]["coins"])["coingecko:ethereum"]) == D18 + 1500 * 86400
+          and "500 days not priced (request cap)" in (pr335.hist_note() or ""), (pairs335, pr335.hist_note()))
+    sent335.clear(); pr335.reset_status()
+    pr335.day_prices("eth", many335)
+    check("the next ask prices the next 500 from where the cache stopped: 5 requests, no note",
+          len(sent335) == 5 and pr335.hist_note() is None, (len(sent335), pr335.hist_note()))
+    os.environ["CHAINRECON_HIST_PRICE_REQUESTS"] = "2"
+    check("CHAINRECON_HIST_PRICE_REQUESTS sets the cap within 1–50; nonsense keeps 10",
+          pr335.hist_cap() == 2 and (os.environ.update(CHAINRECON_HIST_PRICE_REQUESTS="900") or pr335.hist_cap() == 50)
+          and (os.environ.update(CHAINRECON_HIST_PRICE_REQUESTS="0") or pr335.hist_cap() == 1)
+          and (os.environ.update(CHAINRECON_HIST_PRICE_REQUESTS="x") or pr335.hist_cap() == 10))
+    os.environ.pop("CHAINRECON_HIST_PRICE_REQUESTS", None)
+    # 429: the first request is refused, nothing more is sent this command
+    sent335.clear(); pr335.reset_status()
+    def limited335(u, p):
+        raise http335.RateLimited("coins.llama.fi rate limit reached")
+    http335.request_json = llama335(limited335)
+    r335 = pr335.day_prices("eth", [("", D18 + i * 86400) for i in range(3000, 3300)])
+    check("a 429 stops asking: one request, every day null, the note names the rate limit",
+          len(sent335) == 1 and all(v == (None, False) for v in r335.values())
+          and "300 days not priced (DefiLlama rate limit)" in (pr335.hist_note() or ""), (len(sent335), pr335.hist_note()))
+finally:
+    (cfg335.CACHE_DB, http335.request_json, chains.OFFLINE, http335.FRESH) = saved335[:4]
+    if saved335[4] is None:
+        os.environ.pop("CHAINRECON_HIST_PRICE_REQUESTS", None)
+    else:
+        os.environ["CHAINRECON_HIST_PRICE_REQUESTS"] = saved335[4]
+    pr335.reset_status()
+
+section("336. usd=historical: usd_at per row and group, USD orders by it, unknown last, bad value 400 (add-historical-usd 2.1)")
+from chainrecon import steptrace as st336, webapp as web336, trace as trace336, prices as pr336
+ME336, B336, C336 = "0x" + "a6" * 20, "0x" + "b6" * 20, "0x" + "c6" * 20
+D18_336, D25_336 = 1514764800, 1740182400
+rows336 = [{"hash": "0x01", "from": ME336, "to": B336, "value": 1.0, "timestamp": D18_336 + 3600, "symbol": "ETH"},
+           {"hash": "0x02", "from": ME336, "to": B336, "value": 1.0, "timestamp": D25_336 + 7200, "symbol": "ETH"},
+           {"hash": "0x03", "from": ME336, "to": C336, "value": 2.0, "timestamp": D25_336 + 86400 + 5, "symbol": "ETH"}]
+asked336 = []
+def dp336(items):
+    asked336.append(list(items))
+    return {("", D18_336): (776.0, False), ("", D25_336): (2658.0, True)}
+h336 = st336.listing(rows336, ME336, "eth", sort="usd_desc", day_pricer=dp336, native_price=3000.0,
+                     pricer=lambda cs: {})
+check("same 1 ETH on 2018-01-01 and 2025-02-22: usd_desc on the date puts 2025 first (2658 ≈, 776); unknown day last",
+      [(r["hash"], r["usd_at"], r["usd_at_approx"]) for r in h336["rows"]]
+      == [("0x02", 2658.0, True), ("0x01", 776.0, False), ("0x03", None, False)]
+      and all(r["usd"] == round(r["value"] * 3000.0, 2) for r in h336["rows"]), h336["rows"])
+check("the day pricer is asked once with (contract, UTC midnight) pairs only",
+      asked336 == [[("", D18_336), ("", D25_336), ("", D25_336 + 86400)]], asked336)
+check("usd_asc on the date: unknown still last",
+      [r["usd_at"] for r in st336.listing(rows336, ME336, "eth", sort="usd_asc", day_pricer=dp336)["rows"]]
+      == [776.0, 2658.0, None])
+check("without the day pricer: no usd_at, today's order as before",
+      all("usd_at" not in r for r in st336.listing(rows336, ME336, "eth", sort="usd_desc")["rows"]))
+g336 = {g["counterparty"]: g for g in st336.listing(rows336, ME336, "eth", view="counterparty", sort="usd",
+                                                    day_pricer=dp336)["groups"]}
+check("groups: usd_at the sum of known rows (≈ when one is approximate), None when none known; usd sort by it",
+      g336[B336]["usd_at"] == 3434.0 and g336[B336]["usd_at_approx"] is True
+      and g336[C336]["usd_at"] is None and g336[C336]["usd_at_approx"] is False, g336)
+saved336 = (chains.transfers, trace336.history_cut, pr336.day_prices, pr336.native_price)
+seen336, dp_calls336 = [], []
+try:
+    chains.transfers = lambda a, c="eth", limit=1000, asset=None, **kw: (seen336.append(a), [dict(r) for r in rows336])[1]
+    trace336.history_cut = lambda a, c, asset=None: None
+    pr336.native_price = lambda c="eth": None
+    pr336.day_prices = lambda chain, items, syms=None: (dp_calls336.append(chain), dp336(items))[1]
+    cl336 = web336.create_app().test_client()
+    b336 = f"/api/transfers?address={ME336}&chain=eth"
+    r336 = cl336.get(b336 + "&usd=yesterday")
+    check("usd=yesterday -> 400 naming today, historical, before any read",
+          r336.status_code == 400 and "usd must be one of today, historical" in r336.get_json()["error"] and seen336 == [])
+    j336 = cl336.get(b336 + "&usd=historical&sort=usd_desc").get_json()
+    check("usd=historical through the route: rows carry usd_at, sorted by it, the answer names the mode",
+          j336["usd"] == "historical" and [r["usd_at"] for r in j336["rows"]] == [2658.0, 776.0, None]
+          and dp_calls336 == ["eth"], j336.get("rows"))
+    dp_calls336.clear()
+    j336 = cl336.get(b336 + "&sort=usd_desc").get_json()
+    check("default usd=today: no day prices asked, no usd_at", j336["usd"] == "today" and dp_calls336 == []
+          and all("usd_at" not in r for r in j336["rows"]) and j336["hist_note"] is None)
+finally:
+    chains.transfers, trace336.history_cut, pr336.day_prices, pr336.native_price = saved336
+
+section("337. Transfers tab: USD today / on the date switch, ≈ marks with the tooltip, cap note (add-historical-usd 2.2)")
+html337 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+ctl337, bind337, url337 = js_fn99("txControls"), js_fn99("bindTransfers"), js_fn99("transfersUrl")
+check("the switch: 'USD: today' / 'USD: on the date', kept in txUsdPref for the next addresses",
+      "sel('txUsd',s.usd||'today',[['today','USD: today'],['historical','USD: on the date']])" in ctl337
+      and "txUsdPref=e.target.value; set({usd:txUsdPref,page:1})" in bind337
+      and "usd:txUsdPref}" in html337 and "let txUsdPref='today';" in html337)
+check("usd=historical goes in the request only when chosen (today's URLs unchanged, cached listings kept)",
+      "if(s.usd==='historical') p.set('usd','historical');" in url337)
+defs337 = "\n".join(js_decl100(n) for n in (
+    "esc", "safeUrl", "short", "fmtTs", "pill", "card", "TX_EXPLORER", "txUrl", "NOISE_NAME", "fmtVal",
+    "shortCp", "hiddenText", "cpCell", "AX_LOOK_MAX", "axUnread", "addLabel", "groupId", "TX_SORT_COLS", "sortHead",
+    "fmtUsd", "USD_APPROX_TIP", "usdCell", "fmtAmt", "fmtDay", "tsYear", "transfersHtml"))
+if shutil100.which("node") and "function usdCell(" in defs337:
+    rw337 = lambda k, usd, at, ap: {"key": k, "hash": "0x" + k, "from": "0xa", "to": "0xb", "direction": "out",
+                                     "counterparty": "0xb", "value": 1, "symbol": "ETH", "timestamp": 1740182400,
+                                     "noise": None, "usd": usd, "usd_at": at, "usd_at_approx": ap}
+    base337 = {"total": 3, "page": 1, "pages_total": 1, "symbol": "ETH", "chain": "eth", "hidden": {}, "groups": [],
+               "rows": [rw337("1", 3000.0, 2658.0, True), rw337("2", 3000.0, 776.0, False), rw337("3", 3000.0, None, False)]}
+    st337 = {"view": "chronology", "direction": "both", "noise": "hide", "counterparty": "", "usd": "historical"}
+    js337 = ("const R=" + json100.dumps(base337) + ", S=" + json100.dumps(st337) + ";\n"
+             "process.stdout.write(JSON.stringify([transfersHtml({...R,usd:'historical',hist_note:'USD on the date: 40 days not priced (request cap) — ask again to price the next ones'},S,{}),"
+             " transfersHtml({...R,usd:'today'},{...S,usd:'today'},{}),"
+             " transfersHtml({...R,usd:'historical',rows:[],groups:[{counterparty:'0xb',direction:'out',count:2,total:2,symbol:'ETH',first:1,last:2,keys:['1','2'],usd:6000,usd_at:3434,usd_at_approx:true}]},{...S,view:'counterparty'},{})]));")
+    out337 = sp100.run([shutil100.which("node"), "-"], input=defs337 + "\n" + js337, capture_output=True, text=True, timeout=30)
+    r337 = json100.loads(out337.stdout) if out337.returncode == 0 else [""] * 3
+    check("on the date: the cells show the day's value, ≈ with the tooltip when approximate, — when unknown",
+          "≈$2.7K</span>" in r337[0] and "approximate: DefiLlama" in r337[0] and ">$776.00<" in r337[0]
+          and ">—<" in r337[0] and "$3.0K" not in r337[0], out337.stderr[:300] or r337[0][:900])
+    check("the note says USD on each transfer's date, ≈ approximate, and the cap line",
+          "USD on each transfer&#39;s date" in r337[0] or "USD on each transfer's date" in r337[0])
+    check("…with ≈ explained and the request-cap line",
+          "≈ approximate" in r337[0] and "40 days not priced (request cap)" in r337[0])
+    check("today: today's values and the old note, no ≈", "$3.0K" in r337[1] and "USD at today" in r337[1]
+          and "≈$" not in r337[1])
+    check("groups on the date: the sum with ≈", "≈$3.4K" in r337[2], r337[2][:900])
+else:
+    check("usdCell exists (node not found: source check only)", "function usdCell(" in defs337)
+
+section("338. Web toolbar in one row: File / Export / Checks menus, trace-settings summary, graph corner (simplify-web-toolbar 1.1–1.5)")
+html338 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+body338 = html338.split("<body>", 1)[1].split("<script>", 1)[0]
+
+def block338(open_tag):
+    """The markup of the element opened by open_tag, up to its matching </div>."""
+    i = body338.find(open_tag)
+    if i < 0:
+        return ""
+    depth, j = 0, i
+    for m in re99.finditer(r"<(/?)div\b", body338[i:]):
+        depth += -1 if m.group(1) else 1
+        if depth == 0:
+            return body338[i:i + m.end()]
+    return ""
+
+file338, export338 = block338('<div class="pop right" id="fileMenu"'), block338('<div class="pop right" id="exportMenu"')
+trace338, checks338 = block338('<div class="pop" id="tracePop"'), block338('<div class="pop" id="checksMenu"')
+bar338, tabs338 = block338('<div class="bar">'), block338('<div class="tabs">')
+zoom338, corner338 = block338('<div class="zoomctl" id="zoomctl">'), block338('<div class="gleft" id="gleft">')
+ids338 = ["save", "open", "fromCase", "casefile", "exp-gexf", "exp-graphml", "exp-csv", "undo", "fit",
+          "direction", "depth", "groupBy", "go", "openFile", "status", "patBanner"]
+check("every action keeps its id, once on the page",
+      all(body338.count(f'id="{i}"') == 1 for i in ids338), [i for i in ids338 if body338.count(f'id="{i}"') != 1])
+check("File ▾ holds Save investigation, Open and From a case… as menu items",
+      all(f'id="{i}" class="ghost" role="menuitem"' in file338 for i in ("save", "open", "fromCase"))
+      and 'aria-haspopup="menu"' in bar338 and ">File ▾</button>" in bar338)
+check("Export ▾ holds Case file, Gephi, GraphML and CSV",
+      all(f'id="{i}" class="ghost" role="menuitem"' in export338 for i in ("casefile", "exp-gexf", "exp-graphml", "exp-csv"))
+      and ">Export ▾</button>" in bar338)
+check("Save investigation still starts disabled inside its menu",
+      re99.search(r'<button id="save"[^>]*\bdisabled>', file338) is not None)
+check("direction, depth and grouping sit in the ⚙ trace-settings popover, not in the row",
+      all(f'<select id="{i}"' in trace338 for i in ("direction", "depth", "groupBy"))
+      and 'id="traceBtn"' in bar338 and 'aria-haspopup="dialog"' in bar338)
+check("one search row: address, chain, asset, mode, Investigate, ⚙, File, Export — no Undo / Fit / legend above the graph",
+      [m for m in re99.findall(r'id="(addr|chain|asset|mode|go|traceBtn|fileBtn|exportBtn)"', bar338)]
+      == ["addr", "chain", "asset", "mode", "go", "traceBtn", "fileBtn", "exportBtn"]
+      and 'id="undo"' not in bar338 and 'id="fit"' not in bar338 and 'class="legend"' not in html338)
+check("view tabs are Flow graph, Assessment, Timeline, Who sent funds here; the checks are in Checks ▾",
+      re99.findall(r'<button class="tab[^"]*" data-view="(\w+)"', tabs338) == ["graph", "assess", "timeline", "victims"]
+      and re99.findall(r'data-view="(\w+)"', checks338) == ["poison", "check"] and 'id="checksBtn"' in tabs338)
+check("the status line moved into the tab row", 'id="status"' in tabs338)
+check("Fit and Undo with the zoom controls; Legend, scale and the flow-patterns chip in the bottom-left corner",
+      re99.findall(r'<button id="(\w+)"', zoom338)[:3] == ["fit", "undo", "zin"]
+      and all(f'id="{i}"' in corner338 for i in ("legendPanel", "legendBtn", "patChip", "patBanner", "scaleview"))
+      and corner338.count('class="chip"') == 8)
+check("Legend and the patterns list start folded", re99.search(r'id="legendPanel"[^>]*hidden', corner338) is not None
+      and re99.search(r'id="patBanner"[^>]*hidden', corner338) is not None)
+check("[hidden] wins over the panels' own display rules",
+      ".pop[hidden],.gpanel[hidden],.gchip[hidden]{display:none!important}" in html338)
+show338 = js_fn99("showView")
+check("showView marks only the investigation tabs, Checks for poison / check, and hides the corner off the graph",
+      "querySelectorAll('.tabs > .tab[data-view]')" in show338
+      and "$('#checksBtn').classList.toggle('on',v==='poison'||v==='check')" in show338
+      and "$('#gleft').style.display" in show338)
+check("menu items and tabs open views through showView; tab=check / tab=poison links still reach it",
+      "document.querySelectorAll('.tabs [data-view]').forEach(t=>t.onclick=()=>showView(t.dataset.view));" in html338
+      and "[...document.querySelectorAll('.tabs [data-view]')].some(t=>t.dataset.view===v)) showView(v);" in html338)
+pop338 = js_fn99("setupPop")
+check("menus: click / Enter / Space open (a button), arrows move, Escape and outside click close, a chosen item closes",
+      "ArrowDown:i+1,ArrowUp:i-1" in pop338 and "if(isMenu) pop.addEventListener('click'" in pop338
+      and "e.key==='Escape'&&openPop" in html338 and "!openPop.pop.contains(e.target)" in html338
+      and all(f"setupPop($('#{b}'),$('#{p}'));" in html338
+              for b, p in (("traceBtn", "tracePop"), ("fileBtn", "fileMenu"), ("exportBtn", "exportMenu"), ("checksBtn", "checksMenu"))))
+check("Escape gives focus back to the menu's button", "if(focusBtn) m.btn.focus();" in js_fn99("closePop"))
+check("disabled items are skipped by the arrows", "!e.disabled" in html338.split("const popItems=", 1)[-1][:120])
+check("the summary follows the selects, the mode, a link and an opened investigation",
+      "syncTraceSum();" in js_fn99("syncMode")
+      and "['#direction','#depth','#groupBy'].forEach(id=>$(id).addEventListener('change',syncTraceSum));" in html338
+      and "graph.direction;\n  syncTraceSum();" in html338)
+pat338 = js_fn99("renderPatterns")
+check("flow patterns: a one-line chip with the count; no patterns hides chip and list",
+      "c.hidden=!PATTERNS.length;" in pat338 and "◇ ${PATTERNS.length} flow pattern" in pat338
+      and "if(!PATTERNS.length){ b.hidden=true;" in pat338)
+sum338 = js_decl100("traceSummary") if "html100" in globals() else ""
+if shutil100.which("node") and "function traceSummary(" in sum338:
+    js338 = sum338 + """
+process.stdout.write(JSON.stringify([traceSummary('out','3','none',false), traceSummary('in','4','none',false),
+  traceSummary('out','2','entity',false), traceSummary('in','5','cluster',true), traceSummary('out','3','none',true)]));"""
+    out338 = sp100.run([shutil100.which("node"), "-"], input=js338, capture_output=True, text=True, timeout=30)
+    r338 = json100.loads(out338.stdout) if out338.returncode == 0 else None
+    check("summary: empty for the defaults, '← in · depth 4' for a link's in/4, grouping named, step mode names only grouping",
+          r338 == ["", "← in · depth 4", "depth 2 · by entity", "by cluster", ""], out338.stderr[:300] or r338)
+else:
+    check("traceSummary exists (node not found: source check only)", "function traceSummary(" in html338)
 
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")

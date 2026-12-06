@@ -42,7 +42,9 @@ _LLAMA_CHAIN = {"eth": "ethereum", "bsc": "bsc", "polygon": "polygon", "arbitrum
                 # add-avalanche-chain, checked live 2026-12-01 (USDC 0xB97E…a6E)
                 "avalanche": "avax",
                 # add-xrpl-evm-axelar, checked live 2026-12-02 (XRP 0xEeee…EEeE)
-                "xrplevm": "xrplevm"}
+                "xrplevm": "xrplevm",
+                # add-blockscout-fallback (DefiLlama's id for Gnosis)
+                "gnosis": "xdai"}
 _COINGECKO_NATIVE = {"eth": "ethereum", "bsc": "binancecoin", "polygon": "matic-network",
                      "arbitrum": "ethereum", "optimism": "ethereum", "base": "ethereum",
                      "btc": "bitcoin", "ltc": "litecoin", "doge": "dogecoin", "bch": "bitcoin-cash",
@@ -52,7 +54,8 @@ _COINGECKO_NATIVE = {"eth": "ethereum", "bsc": "binancecoin", "polygon": "matic-
                      "abstract": "ethereum", "worldchain": "ethereum", "berachain": "berachain-bera",
                      "sei": "sei-network", "hyperevm": "hyperliquid", "monad": "monad",
                      "plasma": "plasma", "stable": "usdt0",
-                     "avalanche": "avalanche-2", "xrplevm": "ripple"}
+                     "avalanche": "avalanche-2", "xrplevm": "ripple",
+                     "gnosis": "xdai"}
 
 # reasons a price is unknown
 OFFLINE, NO_PRICE, FAILED, OVER_CAP = "offline", "no_price", "failed", "over_cap"
@@ -70,6 +73,7 @@ def reset_status() -> None:
     STATUS.clear()
     _state["blocked"] = {}
     _state["oldest"] = None
+    HIST.update(over_cap=0, failed=None, offline=0, requests=0)
 
 
 def _offline() -> bool:
@@ -299,6 +303,239 @@ def _ask_batch(chain: str, chunk: List[str], original: Dict[str, str], out: dict
         price = _number(entry.get("price")) if isinstance(entry, dict) else None
         _store(_token_key(chain, low), price)
         out[low] = price
+
+
+# ------------------------------------------------------------- prices on a day
+# add-historical-usd: USD on a transfer's UTC day from DefiLlama's batchHistorical,
+# asked only when the user picks "on the date". Only coin keys and day timestamps
+# leave the machine (decision 2); answers stay in cache.sqlite `day_prices`.
+
+HIST_URL = "https://coins.llama.fi/batchHistorical"
+DAY = 86400
+HIST_BATCH = 100                # coin-day pairs per request
+HIST_REQUESTS = 10              # requests per listing (CHAINRECON_HIST_PRICE_REQUESTS, 1–50)
+HIST_WIDTH = 600                # seconds around midnight DefiLlama may search first
+HIST_WIDE = 6 * 3600            # second, wider ask for days the first missed (marked ≈)
+HIST_RETRY = 24 * 3600          # a day DefiLlama had no price for is asked again after this
+HIST_CONFIDENT = 0.9            # below: marked approximate
+
+# per command: days left unpriced by the request cap, failure that stopped asking, offline misses
+HIST = {"over_cap": 0, "failed": None, "offline": 0, "requests": 0}
+
+
+def hist_cap() -> int:
+    import os
+    try:
+        n = int(os.environ.get("CHAINRECON_HIST_PRICE_REQUESTS", HIST_REQUESTS))
+    except ValueError:
+        return HIST_REQUESTS
+    return min(max(n, 1), 50)
+
+
+def day_of(ts) -> int:
+    """UTC midnight of a Unix time."""
+    return int(ts or 0) // DAY * DAY
+
+
+def _day_db():
+    import sqlite3
+    from chainrecon import config
+    conn = sqlite3.connect(config.CACHE_DB)
+    conn.execute("CREATE TABLE IF NOT EXISTS day_prices (coin TEXT, day INTEGER, price REAL, "
+                 "confidence REAL, approx INTEGER NOT NULL DEFAULT 0, asked_at INTEGER, "
+                 "PRIMARY KEY(coin, day)) WITHOUT ROWID")
+    return conn
+
+
+def _day_read(pairs: List[Tuple[str, int]]) -> Dict[Tuple[str, int], tuple]:
+    """{(coin, day): (price, approx, asked_at)} of the kept answers among `pairs`."""
+    import sqlite3
+    out: Dict[Tuple[str, int], tuple] = {}
+    by_coin: Dict[str, List[int]] = {}
+    for c, d in pairs:
+        by_coin.setdefault(c, []).append(d)
+    try:
+        conn = _day_db()
+        for c, days in by_coin.items():
+            for i in range(0, len(days), 500):
+                part = days[i:i + 500]
+                q = ("SELECT day, price, approx, asked_at FROM day_prices WHERE coin=? AND day IN (%s)"
+                     % ",".join("?" * len(part)))
+                for d, p, a, t in conn.execute(q, (c, *part)):
+                    out[(c, d)] = (p, bool(a), t or 0)
+        conn.close()
+    except sqlite3.Error:
+        pass
+    return out
+
+
+def _day_write(rows: List[tuple]) -> None:
+    """rows of (coin, day, price, confidence, approx)."""
+    import sqlite3
+    if not rows:
+        return
+    now = int(time.time())
+    try:
+        conn = _day_db()
+        conn.executemany("INSERT OR REPLACE INTO day_prices(coin, day, price, confidence, approx, asked_at) "
+                         "VALUES (?,?,?,?,?,?)", [(*r, now) for r in rows])
+        conn.commit()
+        conn.close()
+    except sqlite3.Error:
+        pass
+
+
+def _hist_coin(chain: str, contract: str, symbol: str = ""):
+    """DefiLlama coin key of an asset, 1.0 for a real stablecoin, None when not priced."""
+    if not contract:
+        cid = _COINGECKO_NATIVE.get(chain)
+        return f"coingecko:{cid}" if cid else None
+    if contract.lower().startswith("ibc/"):
+        return None
+    s = _stable(contract, chain, symbol)
+    if s is not _NOT_STABLE:
+        return s
+    if chain not in _LLAMA_CHAIN:
+        return None
+    c = contract.lower() if contract.lower().startswith("0x") else contract
+    return f"{_LLAMA_CHAIN[chain]}:{c}"
+
+
+def _ask_days(batch: List[Tuple[str, int]], width: int) -> Optional[Dict[Tuple[str, int], tuple]]:
+    """One batchHistorical request: {(coin, day): (price, confidence)} found within
+    `width` of the asked midnight, or None when the request failed or was refused."""
+    import json
+    if "DefiLlama" in _state["blocked"]:
+        return None
+    coins: Dict[str, List[int]] = {}
+    for c, d in batch:
+        coins.setdefault(c, []).append(d)
+    HIST["requests"] += 1
+    data = _get("DefiLlama", HIST_URL, {"coins": json.dumps(coins, separators=(",", ":")),
+                                        "searchWidth": str(width)})
+    got = data.get("coins") if isinstance(data, dict) else None
+    if not isinstance(got, dict):
+        if data is not None and "DefiLlama" not in _state["blocked"]:
+            HIST["failed"] = "DefiLlama refused the request"
+        return None
+    answers = {str(k).lower(): v for k, v in got.items()}
+    out: Dict[Tuple[str, int], tuple] = {}
+    for c, days in coins.items():
+        entry = answers.get(c.lower())
+        pts = entry.get("prices") if isinstance(entry, dict) else None
+        if not isinstance(pts, list):
+            continue
+        for d in days:
+            best = None
+            for p in pts:
+                ts = p.get("timestamp") if isinstance(p, dict) else None
+                price = _number(p.get("price")) if isinstance(p, dict) else None
+                if not isinstance(ts, (int, float)) or price is None or abs(ts - d) > width:
+                    continue
+                if best is None or abs(ts - d) < abs(best[0] - d):
+                    conf = p.get("confidence")
+                    best = (ts, price, conf if isinstance(conf, (int, float)) else None)
+            if best:
+                out[(c, d)] = best[1:]
+    return out
+
+
+def day_prices(chain: str, items: Iterable[Tuple[str, int]], symbols: Optional[Dict[str, str]] = None
+               ) -> Dict[Tuple[str, int], Tuple[Optional[float], bool]]:
+    """{(contract.lower(), day): (price or None, approximate)} for (contract, day)
+    pairs, "" for the native coin, `day` a UTC midnight.
+
+    Kept answers come from cache.sqlite (also with --fresh: they are history); a day
+    DefiLlama had no price for is asked again after 24 h. Online, the rest go to
+    batchHistorical, newest days first, HIST_BATCH pairs a request and at most
+    hist_cap() requests; days a 600 s search missed are asked once more 6 h wide and
+    marked approximate. Offline nothing is sent. Why days stayed unpriced is in HIST."""
+    symbols = symbols or {}
+    out: Dict[Tuple[str, int], Tuple[Optional[float], bool]] = {}
+    want: Dict[Tuple[str, int], List[Tuple[str, int]]] = {}
+    for contract, day in items:
+        low = (contract or "").lower()
+        if (low, day) in out:
+            continue
+        coin = _hist_coin(chain, contract or "", symbols.get(low, ""))
+        if coin is None or isinstance(coin, float):
+            out[(low, day)] = (coin, False)
+            continue
+        out[(low, day)] = (None, False)
+        want.setdefault((coin, day), []).append((low, day))
+    if not want:
+        return out
+    kept = _day_read(list(want))
+    now = time.time()
+    offline = _offline()
+    ask: List[Tuple[str, int]] = []
+    for pair, keys in want.items():
+        k = kept.get(pair)
+        if k is not None and (k[0] is not None or offline or now - k[2] < HIST_RETRY):
+            for key in keys:
+                out[key] = (k[0], k[1])
+        elif offline:
+            HIST["offline"] += 1
+        else:
+            ask.append(pair)
+    if not ask:
+        return out
+    ask.sort(key=lambda p: (-p[1], p[0]))
+    cap = hist_cap()
+    store: List[tuple] = []
+    missed: List[Tuple[str, int]] = []
+    left: List[Tuple[str, int]] = []
+
+    def put(pair, price, conf, approx):
+        approx = approx or (conf is not None and conf < HIST_CONFIDENT)
+        store.append((pair[0], pair[1], price, conf, int(bool(approx))))
+        for key in want[pair]:
+            out[key] = (price, bool(approx) if price is not None else False)
+
+    for i in range(0, len(ask), HIST_BATCH):
+        batch = ask[i:i + HIST_BATCH]
+        if HIST["requests"] >= cap or "DefiLlama" in _state["blocked"]:
+            left.extend(batch)
+            continue
+        got = _ask_days(batch, HIST_WIDTH)
+        if got is None:
+            left.extend(batch)
+            continue
+        for pair in batch:
+            if pair in got:
+                put(pair, got[pair][0], got[pair][1], False)
+            else:
+                missed.append(pair)
+    for i in range(0, len(missed), HIST_BATCH):
+        batch = missed[i:i + HIST_BATCH]
+        if HIST["requests"] >= cap or "DefiLlama" in _state["blocked"]:
+            left.extend(batch)
+            continue
+        got = _ask_days(batch, HIST_WIDE)
+        if got is None:
+            left.extend(batch)
+            continue
+        for pair in batch:
+            if pair in got:
+                put(pair, got[pair][0], got[pair][1], True)
+            else:
+                put(pair, None, None, False)        # no price on that day: asked again after 24 h
+    _day_write(store)
+    if "DefiLlama" in _state["blocked"]:
+        HIST["failed"] = _state["blocked"]["DefiLlama"]
+    HIST["over_cap"] += len(left)       # not asked: the cap, or a failure that stopped asking
+    return out
+
+
+def hist_note() -> Optional[str]:
+    """One line on days left without a price on the date in this command, or None."""
+    if HIST["failed"] and HIST["over_cap"]:
+        return f"USD on the date: {HIST['over_cap']:,} days not priced ({HIST['failed']})"
+    if HIST["over_cap"]:
+        return f"USD on the date: {HIST['over_cap']:,} days not priced (request cap) — ask again to price the next ones"
+    if HIST["offline"]:
+        return f"USD on the date: {HIST['offline']:,} days not priced (working offline, not kept)"
+    return None
 
 
 # ------------------------------------------------------------- why unknown
