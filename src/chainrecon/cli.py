@@ -222,6 +222,7 @@ def profile(
         note = bitcoin_mod.prefork_note(rows)
         if note:
             console.print(f"[dim]{note}[/dim]")
+    _chainabuse_facts([address])
     from chainrecon import mixers as mixers_mod
     lead = mixers_mod.lead(address, chain)
     if lead:
@@ -404,12 +405,15 @@ def trace(
     if export and fmt not in ("gexf", "graphml", "csv"):
         console.print("[red]Error:[/red] --export takes a .gexf, .graphml or .csv file name")
         raise typer.Exit(1)
+    from chainrecon.labels import chainabuse as _ca
+    _ca.SEEN.clear()
     try:
         tree = trace_mod.build_tree(address, chain, depth, branching, asset_desc, direction)
     except (chains_mod.ChainError, etherscan.EtherscanError) as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
     console.print(tree)
+    _chainabuse_facts(_ca.seen_with_answers())
     if prices.price_note(chain, asset_desc):
         console.print(f"[dim]{prices.price_note(chain, asset_desc)}[/dim]")
     console.print(
@@ -575,6 +579,17 @@ def crosschain(
                       f"({next(iter(unread.values()))})")
     console.print(f"\n[dim]{heuristics.describe('bridge-timing')} "
                   "Verify each candidate before relying on it.[/dim]")
+
+
+def _chainabuse_facts(addrs) -> None:
+    """add-chainabuse-reports decision 5: stored Chainabuse answers as fact lines (no network)."""
+    from chainrecon.labels import chainabuse as ca
+    for a in dict.fromkeys(addrs):
+        f = ca.fact(a)
+        if f:
+            colour = "red" if f["trusted"] else "yellow"
+            console.print(f"  [{colour}]{_t(f['line'])}[/{colour}] [dim]({_t(render.shorten(a))}, asked {f['asked']}; "
+                          f"`chainrecon chainabuse` lists the reports)[/dim]")
 
 
 @app.command(name="thorchain")
@@ -878,6 +893,7 @@ def label(
                       f"{_t(risk_mod.risk_text(risk_mod.score(0, cats), cats))}; {_t(screening)}")
     else:
         console.print(f"⚪ [dim]Unknown address[/dim] — no label, risk 0/100; {_t(screening)}")
+    _chainabuse_facts([address])
     from chainrecon import mixers as mixers_mod
     lead = mixers_mod.lead(address)
     if lead:
@@ -1109,7 +1125,7 @@ def labels_hide(
         console.print("[yellow]Curated labels are not hidden locally: report the wrong label "
                       "(README → \"Usage policy and wrong labels\") and it is marked disputed.[/yellow]")
         raise typer.Exit(1)
-    known_ds = set(bulk.datasets()) | set(bulk.sets())
+    known_ds = set(bulk.datasets()) | set(bulk.sets()) | {"chainabuse"}   # stored reports (add-chainabuse-reports)
     if dataset != bulk.ALL_DATASETS and dataset not in known_ds:
         console.print(f"[yellow]No imported dataset named {_t(dataset)}.[/yellow] "
                       f"Imported: {_t(', '.join(sorted(known_ds)) or 'none')}")
@@ -1253,6 +1269,85 @@ def labels_check(
     console.print(f"[{style}]{'valid' if ok else 'invalid'}[/{style}] — {why}")
     if not ok:
         raise typer.Exit(1)
+
+
+@app.command(name="chainabuse")
+def chainabuse_cmd(
+    address: Optional[str] = typer.Argument(None, help="Address to look up (any chain; no chain filter is sent)"),
+    domain: Optional[str] = typer.Option(None, "--domain", help="Look up a domain instead of an address"),
+    refresh: bool = typer.Option(False, "--refresh", help="Ask again even if an answer is stored (one call)"),
+    all_pages: bool = typer.Option(False, "--all", help="Read every page past the first 50 reports (one call each)"),
+    forget: bool = typer.Option(False, "--forget", help="Delete the stored answer; no call"),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON"),
+):
+    """Victim reports from Chainabuse for one address or domain, with your CHAINABUSE_KEY.
+
+    The free key allows 10 calls a month: an answer is kept in ~/.chainrecon/chainabuse.sqlite
+    and shown again without a call; traces and the web UI never ask by themselves. Reports
+    are for your personal, non-commercial use (Chainabuse's terms)."""
+    from chainrecon.labels import chainabuse as ca
+    if bool(address) == bool(domain):
+        console.print("[yellow]Give an address or --domain, not both.[/yellow]")
+        raise typer.Exit(2)
+    if forget:
+        gone = ca.forget(address, domain)
+        console.print(f"{'Deleted' if gone else 'No'} stored Chainabuse answer for {_t(address or domain)}.")
+        return
+    try:
+        if chains_mod.OFFLINE:
+            have = ca.stored(address, domain)
+            if not have:
+                raise ca.ChainabuseError("--offline: no stored Chainabuse answer for this query; nothing was sent.")
+            answer = dict(have, from_store=True, left=ca.left() if ca.key() else None)
+        else:
+            answer = ca.lookup(address, domain, refresh=refresh, all_pages=all_pages)
+    except ca.ChainabuseError as e:
+        if as_json:
+            print(json.dumps({"error": str(e)}, ensure_ascii=False))
+        else:
+            console.print(f"[yellow]{_t(str(e))}[/yellow]")
+        raise typer.Exit(1)
+    summ = ca.summary(answer)
+    if as_json:
+        print(json.dumps({"answer": answer, "summary": summ, "budget": ca.budget()}, ensure_ascii=False, indent=1))
+        return
+    for line in chainabuse_lines(answer, summ):
+        console.print(line)
+
+
+def chainabuse_lines(answer: dict, summ: dict) -> list:
+    """Rich-markup lines of `chainrecon chainabuse` (report texts are untrusted: escaped)."""
+    from chainrecon.labels import chainabuse as ca
+    asked = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(answer.get("asked_at") or 0))
+    how = f"stored answer, asked {asked}" if answer.get("from_store") else f"asked now ({asked})"
+    out = [f"[bold]{_t(ca.fact_line(summ))}[/bold]", f"[dim]{_t(answer.get('query') or '')} — {how}[/dim]"]
+    if summ["count"]:
+        out.append(f"Trusted contributors: {summ['trusted']}   checked by Chainabuse: {summ['checked']}")
+        if summ["first"]:
+            out.append(f"Reported {summ['first']}" + (f" … {summ['last']}" if summ["last"] != summ["first"] else ""))
+        if summ["losses"]:
+            out.append("Reported losses: " + _t(", ".join(f"{amt:,.6g} {asset}" for asset, amt in summ["losses"])))
+        if summ["chains"]:
+            out.append("Chains named in the reports: " + _t(", ".join(summ["chains"])))
+        if summ["shown"] < summ["count"]:
+            out.append(f"[yellow]First {summ['shown']} of {summ['count']} reports read; --all reads the rest "
+                       f"(one call per 50).[/yellow]")
+        for r in answer.get("reports") or []:
+            if not isinstance(r, dict):
+                continue
+            mark = " [green]trusted[/green]" if r.get("trusted") else ""
+            desc = " ".join(str(r.get("description") or "").split())
+            desc = (desc[:300] + "…") if len(desc) > 300 else desc
+            out.append(f"• {_t(str(r.get('createdAt') or '')[:10])}  {_t(ca.category_name(r.get('scamCategory')))}"
+                       f"{mark}  {_t(ca.REPORT_URL.format(r.get('id') or ''))}")
+            if desc:
+                out.append(f"  [dim]{_t(desc)}[/dim]")
+    if answer.get("stopped"):
+        out.append(f"[yellow]Stopped reading pages: {_t(answer['stopped'])}[/yellow]")
+    if answer.get("left") is not None:
+        out.append(f"[dim]Chainabuse calls left this month: {answer['left']} (resets {ca.reset_date()}). "
+                   "Reports are for personal, non-commercial use.[/dim]")
+    return out
 
 
 @app.command(name="update-labels")

@@ -111,6 +111,32 @@ def _hostname(netloc: str) -> str:
     return (urlsplit("//" + (netloc or "")).hostname or "").lower()
 
 
+
+from chainrecon.labels import chainabuse as _chainabuse_mod
+
+CHAINABUSE_SHOWN = 20       # reports listed in the Overview card; the rest are counted
+
+
+def _chainabuse_reports(answer: dict) -> list:
+    out = []
+    for r in (answer.get("reports") or [])[:CHAINABUSE_SHOWN]:
+        if isinstance(r, dict):
+            out.append({"id": str(r.get("id") or ""), "date": str(r.get("createdAt") or "")[:10],
+                        "category": _chainabuse_mod.category_name(r.get("scamCategory")),
+                        "trusted": bool(r.get("trusted")), "checked": bool(r.get("checked")),
+                        "url": _chainabuse_mod.REPORT_URL.format(r.get("id") or ""),
+                        "description": str(r.get("description") or "")[:1000]})
+    return out
+
+
+def _chainabuse_view(address: str):
+    """The stored answer for the Overview card, or None. Never a request."""
+    f = _chainabuse_mod.fact(address)
+    if not f:
+        return None
+    return dict(f, reports=_chainabuse_reports(_chainabuse_mod.stored(address) or {}))
+
+
 def create_app(allowed_hosts=None, limits=None) -> Flask:
     """`allowed_hosts`: host names the page may be reached under. `serve` passes the
     loopback names when it binds to loopback, so a site that points its own domain
@@ -333,7 +359,34 @@ def create_app(allowed_hosts=None, limits=None) -> Flask:
             "patterns": patterns_mod.as_json(patterns_mod.of_address(addr, chain, rows)),
             "explorer": chains.explorer_url(addr, chain),
             "deposits": chains.exchange_deposits(addr, chain)[:5],
+            # add-chainabuse-reports decision 7: the stored answer (no request), calls left
+            "chainabuse": _chainabuse_view(addr),
+            "chainabuse_left": _chainabuse_mod.budget(),
         })
+
+    @app.route("/api/chainabuse", methods=["POST"])
+    def api_chainabuse():
+        """One Chainabuse check (add-chainabuse-reports decision 7): POST only, so a page
+        reload or a link never spends a call; the same budget as `chainrecon chainabuse`."""
+        body = request.get_json(silent=True) or {}
+        addr = str(body.get("address") or "").strip()[:200]
+        dom = str(body.get("domain") or "").strip()[:253]
+        if bool(addr) == bool(dom):
+            return jsonify({"error": "give an address or a domain"}), 400
+        try:
+            if chains.OFFLINE:
+                have = _chainabuse_mod.stored(addr or None, dom or None)
+                if not have:
+                    raise _chainabuse_mod.ChainabuseError("offline: no stored Chainabuse answer; nothing was sent")
+                answer = dict(have, from_store=True)
+            else:
+                answer = _chainabuse_mod.lookup(addr or None, dom or None, refresh=bool(body.get("refresh")))
+        except _chainabuse_mod.ChainabuseError as e:
+            return jsonify({"error": str(e), "chainabuse_left": _chainabuse_mod.budget()}), 400
+        return jsonify({"chainabuse": _chainabuse_view(answer["query"]) if addr else
+                        dict(_chainabuse_mod.summary(answer), reports=_chainabuse_reports(answer)),
+                        "from_store": bool(answer.get("from_store")),
+                        "chainabuse_left": _chainabuse_mod.budget()})
 
     @app.route("/api/exposure")
     def api_exposure():

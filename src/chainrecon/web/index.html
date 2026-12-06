@@ -1337,6 +1337,8 @@ async function inspect(addr){
       (p.screening?kv('sanctions screening',esc(screeningText(p.screening))):'')+
       basis+
       `<a class="btnlink" href="${safeUrl(addrUrl(addr))}" target="_blank" rel="noopener">Open on explorer ↗</a>`);
+    LAST_CB=p.chainabuse||null;
+    h+=`<div id="chainabuseCard">${chainabuseHtml(p.chainabuse,p.chainabuse_left)}</div>`;
     h+=card('Profile',
       kv('balance',`${esc(p.balance)} ${esc(p.symbol||'')} ≈ ${fmtUsd(p.balance_usd)}`)+
       (p.price_note?kv('USD',esc(p.price_note)):'')+
@@ -1385,10 +1387,68 @@ async function inspect(addr){
     if(seq!==inspectSeq) return;
     $('#sideOverview').innerHTML=h;
     loadExposure(addr,c,seq);
+    bindChainabuse(addr,seq);
     if(cl) bindCluster(addr,c,seq);
     if(tl) bindTornado(addr,tl);
   }catch(e){ if(seq===inspectSeq) $('#sideOverview').innerHTML=card('Error',`<div class="err">${esc(e.message)}</div>`); }
 }
+
+// ---------- Chainabuse reports (add-chainabuse-reports decision 7) ----------
+// Pure: cb the stored answer of /api/profile (null when none), left {left, limit, resets}
+// (null without CHAINABUSE_KEY: no button). Report texts are the reporters' words: text only.
+function chainabuseHtml(cb,left,err){
+  const btn=left&&left.left>0
+    ? `<a class="btnlink" href="#" id="cbCheck">${cb?'Ask Chainabuse again':'Check Chainabuse'} (${left.left} of ${left.limit} left this month)</a>`
+    : '';
+  const note=left&&left.left<=0?`<div class="muted">This month's calls are used; they reset on ${esc(left.resets)}.</div>`:'';
+  const e=err?`<div class="err">${esc(err)}</div>`:'';
+  if(!cb){
+    if(!left) return '';
+    return card('Chainabuse reports',`<div class="muted">Not asked for this address. Each check spends one of
+      your key's monthly calls; the answer is kept on this machine.</div>`+e+btn+note);
+  }
+  const cats=(cb.categories||[]).map(([c,n])=>n>1?`${esc(c)} ×${n}`:esc(c)).join(', ');
+  const losses=(cb.losses||[]).map(([a,v])=>`${Number(v).toLocaleString(undefined,{maximumFractionDigits:6})} ${esc(a)}`).join(', ');
+  const rows=(cb.reports||[]).map(r=>`<div class="cbrep"><a href="${safeUrl(r.url)}" target="_blank" rel="noopener">${esc(r.date)} · ${esc(r.category)}</a>`+
+    (r.trusted?' <span class="pill" style="color:var(--red)">trusted</span>':'')+
+    (r.description?`<div class="muted cbdesc"></div>`:'')+`</div>`).join('');
+  return card('Chainabuse reports',
+    `<div><b>${esc(cb.line)}</b></div>`+
+    kv('asked',esc(cb.asked))+
+    (cb.count?kv('trusted / checked',`${cb.trusted} / ${cb.checked}`):'')+
+    (cb.first?kv('reported',esc(cb.first)+(cb.last&&cb.last!==cb.first?' … '+esc(cb.last):'')):'')+
+    (losses?kv('reported losses',losses):'')+
+    (cb.shown<cb.count?`<div class="muted">First ${cb.shown} of ${cb.count} read (chainrecon chainabuse --all reads the rest).</div>`:'')+
+    rows+((cb.reports||[]).length<cb.shown?`<div class="muted">${cb.shown-(cb.reports||[]).length} more in chainrecon chainabuse.</div>`:'')+
+    `<div class="muted">A report is the reporter's claim; only one from a trusted contributor makes this a scam label.
+      For your personal, non-commercial use (Chainabuse's terms).</div>`+e+btn+note,
+    cb.trusted?'alert':'');
+}
+// Descriptions go in with textContent after the card is in the page (never as HTML).
+function fillChainabuse(cb){
+  const ds=document.querySelectorAll('#chainabuseCard .cbdesc');
+  const withText=(cb&&cb.reports||[]).filter(r=>r.description);
+  ds.forEach((d,i)=>{ if(withText[i]) d.textContent=withText[i].description; });
+}
+function bindChainabuse(addr,seq,cb){
+  const box=$('#chainabuseCard'); if(!box) return;
+  fillChainabuse(cb!==undefined?cb:LAST_CB);
+  const b=$('#cbCheck'); if(!b) return;
+  b.onclick=async ev=>{
+    ev.preventDefault();
+    if(b.dataset.busy) return;
+    b.dataset.busy='1'; b.textContent='Asking Chainabuse…';
+    try{
+      const r=await fetch('/api/chainabuse',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({address:addr,refresh:!!LAST_CB})});
+      const j=await r.json();
+      if(seq!==inspectSeq) return;
+      if(!r.ok||j.error){ box.innerHTML=chainabuseHtml(LAST_CB,j.chainabuse_left,j.error||('HTTP '+r.status)); bindChainabuse(addr,seq); return; }
+      LAST_CB=j.chainabuse; box.innerHTML=chainabuseHtml(j.chainabuse,j.chainabuse_left); bindChainabuse(addr,seq);
+    }catch(e){ if(seq===inspectSeq){ box.innerHTML=chainabuseHtml(LAST_CB,null,e.message); } }
+  };
+}
+let LAST_CB=null;
 
 // ---------- Tornado Cash candidates (add-tornado-linking decision 8) ----------
 // Profile rows for incoming and outgoing transfers (add-panel-overview-flows decisions 2, 3).

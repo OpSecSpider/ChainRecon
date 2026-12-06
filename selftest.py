@@ -22312,6 +22312,366 @@ process.stdout.write(JSON.stringify([traceSummary('out','3','none',false), trace
 else:
     check("traceSummary exists (node not found: source check only)", "function traceSummary(" in html338)
 
+# ---------------------------------------------------------------- Chainabuse reports
+section("339. Chainabuse: no key → no request; stored answer reused; monthly budget stops before the request; 403 counted, not stored; key only in Basic auth (add-chainabuse-reports 1.1)")
+from chainrecon.labels import chainabuse as ca339
+from chainrecon.fetchers import http as http339
+import sqlite3 as sql339
+http339.MIN_INTERVAL[ca339.HOST] = 0
+KEY339 = "selftest-chainabuse-key-339"
+SENT339 = []
+
+
+class Resp339:
+    def __init__(self, status, body):
+        self.status_code, self._body = status, body
+
+    def json(self):
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+
+REPLY339 = {"status": 200, "body": None}
+ANSWER339 = {"count": 3, "reports": [
+    {"id": "r-1", "createdAt": "2026-10-02T10:00:00Z", "scamCategory": "PHISHING", "trusted": True,
+     "checked": True, "addresses": [{"address": "0xAbC0000000000000000000000000000000000339", "chain": "ETH"}],
+     "losses": [{"amount": 1200, "asset": "USD"}], "description": "<b>they took my USDT</b>"},
+    {"id": "r-2", "createdAt": "2026-11-20T08:00:00Z", "scamCategory": "PHISHING", "trusted": False,
+     "checked": False, "addresses": [{"address": "0xabc0000000000000000000000000000000000339", "chain": "BASE"}],
+     "losses": [{"amount": "0.5", "asset": "eth"}], "description": "second victim"},
+    {"id": "r-3", "createdAt": "2026-09-01T00:00:00Z", "scamCategory": "RUG_PULL", "trusted": False,
+     "checked": False, "addresses": [], "losses": [], "description": "third"}]}
+
+
+def get339(url, params=None, auth=None, timeout=None, headers=None):
+    SENT339.append({"url": url, "params": dict(params or {}), "auth": auth, "headers": headers})
+    return Resp339(REPLY339["status"], REPLY339["body"])
+
+
+real_get339 = ca339.requests.get
+ca339.requests.get = get339
+os.environ.pop("CHAINABUSE_KEY", None)
+os.environ.pop("CHAINRECON_CHAINABUSE_MONTHLY", None)
+A339 = "0xAbC0000000000000000000000000000000000339"
+try:
+    try:
+        ca339.lookup(A339)
+        err339 = ""
+    except ca339.ChainabuseError as e:
+        err339 = str(e)
+    check("no key: the command says the key is missing and no request is sent",
+          "CHAINABUSE_KEY is not set" in err339 and not SENT339, err339)
+    check("no key: no budget shown", ca339.budget() is None)
+
+    os.environ["CHAINABUSE_KEY"] = KEY339
+    REPLY339.update(status=200, body=ANSWER339)
+    a339 = ca339.lookup(A339)
+    check("one call: address only (no chain filter), 50 a page, key as Basic user with an empty password",
+          len(SENT339) == 1 and SENT339[0]["url"] == "https://api.chainabuse.com/v0/reports"
+          and SENT339[0]["params"] == {"address": A339, "perPage": 50, "page": 1}
+          and SENT339[0]["auth"] == (KEY339, "") and KEY339 not in json100.dumps(SENT339[0]["params"]), SENT339)
+    check("answer stored with count and reports; calls left said", a339["count"] == 3 and len(a339["reports"]) == 3
+          and a339["from_store"] is False and a339["left"] == 9, {k: a339[k] for k in ("count", "from_store", "left")})
+    b339 = ca339.lookup(A339.lower())
+    check("stored answer reused (EVM case ignored): no request, time asked kept",
+          len(SENT339) == 1 and b339["from_store"] is True and b339["asked_at"] == a339["asked_at"])
+    check("stored() reads without the network", ca339.stored(A339)["count"] == 3 and len(SENT339) == 1)
+    ca339.lookup(A339, refresh=True)
+    check("--refresh asks again (counted)", len(SENT339) == 2 and ca339.used() == 2)
+
+    raw339 = ca339.db_path().read_bytes()
+    check("the key is not written to chainabuse.sqlite", KEY339.encode() not in raw339)
+
+    # budget: fill this month up to the limit
+    with sql339.connect(ca339.db_path()) as c339:
+        c339.executemany("INSERT INTO calls (at, status) VALUES (?, 200)", [(int(time.time()),)] * 8)
+        # a call from last month does not count
+        c339.execute("INSERT INTO calls (at, status) VALUES (?, 200)", (ca339._month_bounds()[0] - 5,))
+    check("10 calls this month counted (last month's left out)", ca339.used() == 10 and ca339.left() == 0)
+    try:
+        ca339.lookup("TXyz339NewAddressNotStored00000000")
+        err339 = ""
+    except ca339.ChainabuseError as e:
+        err339 = str(e)
+    check("11th call in a month: stop before the request, naming the reset date",
+          len(SENT339) == 2 and "budget for this month is used (10 of 10)" in err339
+          and ca339.reset_date() in err339, err339)
+    check("a stored answer is still shown with the budget used", ca339.lookup(A339)["from_store"] is True)
+    os.environ["CHAINRECON_CHAINABUSE_MONTHLY"] = "20"
+    check("CHAINRECON_CHAINABUSE_MONTHLY raises the limit", ca339.left() == 10 and ca339.budget()["limit"] == 20)
+
+    REPLY339.update(status=403, body={"reason": f"Invalid API key {KEY339}"})
+    n339 = ca339.used()
+    try:
+        ca339.lookup("0x" + "1" * 40)
+        err339 = ""
+    except ca339.ChainabuseError as e:
+        err339 = str(e)
+    check("403: counted, reason shown (key redacted), nothing stored",
+          ca339.used() == n339 + 1 and "Invalid API key" in err339 and KEY339 not in err339
+          and ca339.stored("0x" + "1" * 40) is None, err339)
+
+    REPLY339.update(status=429, body={"reason": "Monthly quota exceeded"})
+    try:
+        ca339.lookup("0x" + "2" * 40)
+        err339 = ""
+    except ca339.ChainabuseError as e:
+        err339 = str(e)
+    check("429: Chainabuse's words shown and the month counted as used",
+          "Monthly quota exceeded" in err339 and ca339.left() == 0, err339)
+
+    def boom339(*a, **k):
+        raise ca339.requests.ConnectionError(f"https://api.chainabuse.com/?k={KEY339} unreachable")
+    ca339.requests.get = boom339
+    with sql339.connect(ca339.db_path()) as c339:
+        c339.execute("DELETE FROM calls")
+    try:
+        ca339.lookup("0x" + "3" * 40)
+        err339 = ""
+    except ca339.ChainabuseError as e:
+        err339 = str(e)
+    check("network failure: no retry, key not in the error", "could not be reached" in err339
+          and KEY339 not in err339 and ca339.used() == 0, err339)
+    from chainrecon import config as config339
+    check("CHAINABUSE_KEY is a secret for redact()", "CHAINABUSE_KEY" in config339.SECRET_VARS)
+    check("forget removes the stored answer", ca339.forget(A339) and ca339.stored(A339) is None)
+finally:
+    ca339.requests.get = real_get339
+    os.environ.pop("CHAINABUSE_KEY", None)
+    os.environ.pop("CHAINRECON_CHAINABUSE_MONTHLY", None)
+
+section("340. chainrecon chainabuse: text and JSON of a fixed answer — 50 of N, losses, trusted counts, report links; --forget; --offline (add-chainabuse-reports 1.2)")
+import chainrecon.cli as cli340
+import io as io340
+from rich.console import Console as Console340
+run340 = CliRunner()
+con340 = cli340.console
+
+
+def out340(args):
+    """Run the command with a recording console (an earlier section's console may hold another stream)."""
+    cli340.console = Console340(record=True, width=200, file=io340.StringIO())
+    try:
+        res = run340.invoke(cli340.app, args)
+        return res, res.output + cli340.console.export_text()
+    finally:
+        cli340.console = con340
+
+
+SENT339.clear()
+ca339.requests.get = get339
+os.environ["CHAINABUSE_KEY"] = KEY339
+with sql339.connect(ca339.db_path()) as c340:
+    c340.execute("DELETE FROM calls")
+BIG340 = {"count": 120, "reports": [dict(ANSWER339["reports"][i % 3], id=f"b-{i}") for i in range(50)]}
+BIG340["reports"][0] = dict(BIG340["reports"][0], description="[red]markup[/red] <script>x</script>")
+REPLY339.update(status=200, body=BIG340)
+A340 = "0x" + "4" * 40
+try:
+    r340, o340 = out340(["chainabuse", A340])
+    t340 = " ".join(o340.split())
+    check("text: fact line with count and categories, trusted count",
+          r340.exit_code == 0 and "Reported to Chainabuse: 120 reports — phishing ×34, rug pull ×16" in t340
+          and "17 by a trusted contributor" in t340, t340[:400])
+    check("text: '50 of 120' with the --all hint", "First 50 of 120 reports read; --all reads the rest" in t340)
+    check("text: losses per asset, dates, chains", "Reported losses: 20,400 USD, 8.5 ETH" in t340
+          and "Reported 2026-09-01 … 2026-11-20" in t340 and "Chains named in the reports: BASE, ETH" in t340, t340[:600])
+    check("text: each report linked on chainabuse.com, markup in a description shown as text",
+          "https://www.chainabuse.com/report/b-0" in t340 and "https://www.chainabuse.com/report/b-49" in t340
+          and "[red]markup[/red]" in t340, t340[:900])
+    check("text: calls left and the terms note", "Chainabuse calls left this month: 9" in t340
+          and "personal, non-commercial use" in t340)
+    j340 = json100.loads(run340.invoke(cli340.app, ["chainabuse", A340, "--json"]).output)
+    check("--json: the stored answer (no call), summary and budget",
+          len(SENT339) == 1 and j340["answer"]["from_store"] is True and j340["summary"]["count"] == 120
+          and j340["summary"]["shown"] == 50 and len(j340["summary"]["links"]) == 50 and j340["budget"]["left"] == 9,
+          {k: j340.get(k) for k in ("budget",)})
+    REPLY339.update(status=200, body={"count": 120, "reports": [dict(ANSWER339["reports"][1], id=f"c-{i}") for i in range(50)]})
+    j340b = json100.loads(run340.invoke(cli340.app, ["chainabuse", A340, "--all", "--json"]).output)
+    check("--all: asks the next pages only (page 2, then page 3), each counted",
+          [x["params"]["page"] for x in SENT339] == [1, 2, 3] and j340b["summary"]["shown"] == 150
+          and j340b["budget"]["left"] == 7, [x["params"] for x in SENT339])
+    r340o, o340o = out340(["--offline", "chainabuse", "0x" + "5" * 40])
+    cli340.chains_mod.OFFLINE = False
+    check("--offline: nothing stored → said, nothing sent", r340o.exit_code == 1 and len(SENT339) == 3
+          and "no stored Chainabuse answer" in o340o)
+    r340f, o340f = out340(["chainabuse", A340, "--forget"])
+    check("--forget deletes the stored answer without a call", "Deleted stored Chainabuse answer" in o340f
+          and ca339.stored(A340) is None and len(SENT339) == 3)
+    os.environ.pop("CHAINABUSE_KEY", None)
+    r340k = run340.invoke(cli340.app, ["chainabuse", A340, "--json"])
+    check("no key: JSON error, exit 1, no request", r340k.exit_code == 1 and len(SENT339) == 3
+          and "CHAINABUSE_KEY is not set" in json100.loads(r340k.output)["error"])
+finally:
+    ca339.requests.get = real_get339
+    os.environ.pop("CHAINABUSE_KEY", None)
+
+section("341. Stored Chainabuse reports: label only with a trusted report and no stronger label; fact lines; case file links without descriptions; nothing in graph exports; labels hide (add-chainabuse-reports 2.1)")
+from chainrecon import case as case341, casefile as casefile341, export as export341, graphfacts as gf341
+from chainrecon.labels import labels as labels341
+U341, T341 = "0x" + "a1" * 20, "0x" + "b2" * 20
+STRONG341 = "0x28c6c06298d514db089934071355e5743bf21d60"     # curated exchange in known.json
+untrusted341 = [dict(ANSWER339["reports"][1], id="u-1"), dict(ANSWER339["reports"][2], id="u-2")]
+trusted341 = [dict(ANSWER339["reports"][0], id="t-1", description="SECRET-DESCRIPTION-341 they took it"),
+              dict(ANSWER339["reports"][1], id="t-2")]
+ca339._store(ca339.query_key(U341), "address", 2, untrusted341)
+ca339._store(ca339.query_key(T341), "address", 2, trusted341)
+ca339._store(ca339.query_key(STRONG341), "address", 2, trusted341)
+SENT339.clear()
+ca339.requests.get = get339
+os.environ["CHAINABUSE_KEY"] = KEY339
+try:
+    check("untrusted reports only: no label, risk unchanged, shown as a fact",
+          labels341.lookup(U341) is None and labels341.type_of(U341) == "unknown" and labels341.risk_score(U341) == 0
+          and ca339.fact(U341)["line"] == "Reported to Chainabuse: 2 reports — phishing, rug pull; none by a trusted contributor",
+          ca339.fact(U341))
+    hit341 = labels341.lookup(T341.upper().replace("0X", "0x"))
+    cats341 = [c["category"] for c in labels341.risk_categories(T341)]
+    check("trusted report on an unlabelled address: community scam label naming Chainabuse, risk category scam",
+          hit341 and hit341["type"] == "scam" and hit341["source_kind"] == "community"
+          and hit341["name"] == "Reported to Chainabuse (trusted): phishing" and "Chainabuse" in hit341["source"]
+          and "scam" in cats341 and labels341.risk_score(T341) > 0, (hit341, cats341))
+    strong341 = labels341.lookup(STRONG341)
+    check("a stronger label stays: the curated exchange is not replaced", strong341["type"] == "exchange"
+          and "Chainabuse" not in strong341["name"], strong341.get("name"))
+    check("no request was sent by any of these lookups", not SENT339)
+
+    ca339.SEEN.clear()
+    for a341 in (U341, "0x" + "c3" * 20, STRONG341):
+        labels341.lookup(a341)
+    check("addresses shown since the last clear with a stored answer (trace text output)",
+          sorted(ca339.seen_with_answers()) == sorted([U341, STRONG341]), ca339.seen_with_answers())
+    r341, o341 = out340(["label", U341])
+    check("chainrecon label prints the fact line for an unlabelled reported address",
+          "Reported to Chainabuse: 2 reports" in " ".join(o341.split()), o341[-400:])
+
+    # graph exports carry nothing from Chainabuse
+    g341 = {"nodes": [{"id": T341, "short": "t", "type": "scam", "label": "Reported to Chainabuse (trusted): phishing",
+                       "risk_categories": [{"category": "scam"}], "level": 0},
+                      {"id": STRONG341, "short": "s", "type": "exchange", "label": strong341["name"], "level": 1}],
+            "edges": [{"from": T341, "to": STRONG341, "value": 1.0}], "direction": "out"}
+    csv341 = export341.to_csv(export341.prepare(dict(g341), "eth"), "eth")
+    gml341 = export341.to_graphml(export341.prepare(dict(g341), "eth"), "eth")
+    check("graph exports: the reported node goes out unlabelled, no Chainabuse text, the curated label kept",
+          "Chainabuse" not in csv341 and "Chainabuse" not in gml341 and "scam" not in csv341
+          and strong341["name"] in csv341, csv341[:600])
+    check("facts after an export still show the label in the UI (suppression ends)",
+          gf341.facts("eth", [T341])[T341]["label"] == "Reported to Chainabuse (trusted): phishing")
+
+    # case file
+    case341.new("abuse341")
+    case341.add("abuse341", T341, "eth", "suspect")
+    case341.add("abuse341", U341, "eth", "other")
+    d341 = casefile341.collect("abuse341")
+    raw341 = json100.dumps(d341)
+    rows341 = d341["chainabuse"]["addresses"]
+    check("case file: count, categories, dates, losses and report links for each reported case address",
+          [r["query"] for r in rows341] == [T341, U341] and rows341[0]["links"] == [
+              "https://www.chainabuse.com/report/t-1", "https://www.chainabuse.com/report/t-2"]
+          and rows341[0]["trusted"] == 1 and rows341[0]["losses"] == [["USD", 1200.0], ["ETH", 0.5]]
+          and rows341[0]["first"] == "2026-10-02" and rows341[0]["last"] == "2026-11-20", rows341[:1])
+    html341 = casefile341.render_html(d341, raw341, "0" * 64, "abuse341-case.json")
+    check("case file: no report description in the JSON, HTML or PDF",
+          "SECRET-DESCRIPTION-341" not in raw341 and "SECRET-DESCRIPTION-341" not in html341
+          and b"SECRET-DESCRIPTION-341" not in casefile341.render_pdf(d341))
+    check("case file HTML: the section with links to chainabuse.com",
+          "<h2>Chainabuse reports</h2>" in html341 and 'href="https://www.chainabuse.com/report/t-1"' in html341)
+    check("no request while writing the case file", not SENT339)
+
+    # labels hide
+    rh341, oh341 = out340(["labels", "hide", T341, "--dataset", "chainabuse", "--reason", "wrong reporter"])
+    check("labels hide --dataset chainabuse hides the label", rh341.exit_code == 0 and labels341.lookup(T341) is None,
+          oh341[-300:])
+    from chainrecon.labels import bulk as bulk341
+    bulk341.unhide(T341)
+    check("unhide brings it back", (labels341.lookup(T341) or {}).get("type") == "scam")
+finally:
+    ca339.requests.get = real_get339
+    os.environ.pop("CHAINABUSE_KEY", None)
+    for a341 in (U341, T341, STRONG341):
+        ca339.forget(a341)
+
+section("342. Web: POST /api/chainabuse (GET refused), /api/profile carries the stored answer without a request, Overview card with the budget, descriptions as text (add-chainabuse-reports 2.2)")
+from chainrecon import webapp as web342, chains as chains342, prices as prices342
+P342 = "0x" + "d4" * 20
+saved342 = (chains342.balance, chains342.transfers, prices342.native_price, chains342.exchange_deposits)
+SENT339.clear()
+ca339.requests.get = get339
+os.environ["CHAINABUSE_KEY"] = KEY339
+with sql339.connect(ca339.db_path()) as c342:
+    c342.execute("DELETE FROM calls")
+try:
+    chains342.balance = lambda a, c: 0.0
+    chains342.transfers = lambda a, c, **k: []
+    prices342.native_price = lambda c="eth": None
+    chains342.exchange_deposits = lambda *a, **k: []
+    wc342 = web342.create_app().test_client()
+    g342 = wc342.get(f"/api/chainabuse?address={P342}")
+    check("GET on /api/chainabuse is refused (a reload or link never spends a call)", g342.status_code == 405 and not SENT339,
+          g342.status_code)
+    p342 = wc342.get(f"/api/profile?address={P342}&chain=eth").get_json()
+    check("/api/profile: no stored answer → chainabuse null, the budget with the key, no request",
+          p342["chainabuse"] is None and p342["chainabuse_left"]["left"] == 10 and not SENT339,
+          {k: p342.get(k) for k in ("chainabuse", "chainabuse_left")})
+    x342 = wc342.post("/api/chainabuse", json={"address": P342}, headers={"Sec-Fetch-Site": "cross-site"})
+    check("a POST from another site is refused", x342.status_code == 403 and not SENT339)
+    REPLY339.update(status=200, body={"count": 1, "reports": [dict(ANSWER339["reports"][0], id="w-1",
+                                                                     description="<img src=x onerror=alert(342)>")]})
+    j342 = wc342.post("/api/chainabuse", json={"address": P342}).get_json()
+    check("POST: one call, the answer for the card and the calls left",
+          len(SENT339) == 1 and j342["chainabuse"]["count"] == 1 and j342["chainabuse"]["reports"][0]["url"]
+          == "https://www.chainabuse.com/report/w-1" and j342["chainabuse_left"]["left"] == 9 and not j342["from_store"],
+          str(j342)[:400])
+    p342 = wc342.get(f"/api/profile?address={P342}&chain=eth").get_json()
+    check("/api/profile now carries the stored answer without a request",
+          len(SENT339) == 1 and p342["chainabuse"]["line"].startswith("Reported to Chainabuse: 1 report")
+          and p342["label"] == "Reported to Chainabuse (trusted): phishing", str(p342.get("chainabuse"))[:300])
+    j342b = wc342.post("/api/chainabuse", json={}).get_json()
+    check("POST without an address or domain: 400, no request", "address or a domain" in j342b["error"] and len(SENT339) == 1)
+    os.environ.pop("CHAINABUSE_KEY", None)
+    p342 = wc342.get(f"/api/profile?address={P342}&chain=eth").get_json()
+    check("no key: no budget (the page shows no button), the stored answer still shown",
+          p342["chainabuse_left"] is None and p342["chainabuse"]["count"] == 1)
+    e342 = wc342.post("/api/chainabuse", json={"address": "0x" + "e5" * 20})
+    check("no key: POST says so, 400, no request", e342.status_code == 400 and "CHAINABUSE_KEY" in e342.get_json()["error"]
+          and len(SENT339) == 1)
+finally:
+    chains342.balance, chains342.transfers, prices342.native_price, chains342.exchange_deposits = saved342
+    ca339.requests.get = real_get339
+    os.environ.pop("CHAINABUSE_KEY", None)
+    ca339.forget(P342)
+
+html342 = (Path(__file__).parent / "src/chainrecon/web/index.html").read_text(encoding="utf-8")
+html100_saved342 = html100
+html100 = html342
+cbh342, fill342, bind342 = js_decl100("chainabuseHtml"), js_decl100("fillChainabuse"), js_decl100("bindChainabuse")
+html100 = html100_saved342
+check("Overview: the card sits after the Address card and is bound after the panel fills",
+      "chainabuseHtml(p.chainabuse,p.chainabuse_left)" in html342 and "bindChainabuse(addr,seq);" in html342)
+check("the button POSTs to /api/chainabuse; descriptions go in with textContent",
+      "fetch('/api/chainabuse',{method:'POST'" in bind342 and "d.textContent=withText[i].description" in fill342)
+if shutil100.which("node") and "function chainabuseHtml(" in cbh342:
+    js342 = ("const esc=s=>String(s??'').replace(/[<>&\"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','\"':'&quot;',\"'\":'&#39;'}[c]));"
+             "const safeUrl=u=>/^https?:/i.test(String(u))?String(u):'#';"
+             "const kv=(k,v)=>`<div>${k}: ${v}</div>`;const card=(t,b,c)=>`<div class='card ${c||''}'><h3>${t}</h3>${b}</div>`;\n"
+             + cbh342 + """
+const cb={line:'Reported to Chainabuse: 1 report — phishing; 1 by a trusted contributor',asked:'2026-12-05',count:1,shown:1,
+  trusted:1,checked:1,first:'2026-10-02',last:'2026-10-02',losses:[['USD',1200]],categories:[['phishing',1]],
+  reports:[{url:'https://www.chainabuse.com/report/w-1',date:'2026-10-02',category:'phishing',trusted:true,description:'<img src=x onerror=alert(1)>'}]};
+process.stdout.write(JSON.stringify([chainabuseHtml(null,null), chainabuseHtml(null,{left:3,limit:10,resets:'2027-01-01'}),
+  chainabuseHtml(cb,{left:0,limit:10,resets:'2027-01-01'}), chainabuseHtml(cb,null)]));""")
+    o342 = sp100.run([shutil100.which("node"), "-"], input=js342, capture_output=True, text=True, timeout=30)
+    r342 = json100.loads(o342.stdout) if o342.returncode == 0 else None
+    check("card: nothing without a key or an answer; the button names the budget; a used budget names the reset date",
+          r342 and r342[0] == "" and "Check Chainabuse (3 of 10 left this month)" in r342[1]
+          and "cbCheck" not in r342[2] and "reset on 2027-01-01" in r342[2], o342.stderr[:300] or (r342 or [""])[:3])
+    check("card: a description is never put in as HTML; the report links to chainabuse.com",
+          r342 and "onerror" not in r342[3] and 'href="https://www.chainabuse.com/report/w-1"' in r342[3]
+          and "1,200 USD" in r342[3], (r342 or ["", "", "", ""])[3][:500])
+else:
+    check("chainabuseHtml exists (node not found: source check only)", "function chainabuseHtml(" in cbh342)
+
 print("\n" + "=" * 72)
 print(f"RESULT: {len(PASSED)} passed, {len(FAILED)} failed")
 print("=" * 72)

@@ -121,6 +121,7 @@ export CHAINRECON_SOLANA_RPC=https://…  # optional: your own Solana RPC — 1,
 export TONCENTER_API_KEY=xxxx          # optional: toncenter allows ~1 request/s without it
 export TONAPI_KEY=xxxx                 # optional: faster tonapi name lookups on TON
 export TRONSCAN_API_KEY=xxxx           # optional: Tron exchange and scam tags from Tronscan
+export CHAINABUSE_KEY=xxxx             # optional: victim reports from Chainabuse, asked only by `chainrecon chainabuse` (10 calls a month)
 export CHAINRECON_XRPL_URL=https://…   # optional: your own rippled/Clio server — 1,000 txs a page, no spacing
 export CHAINRECON_HASKOIN_URL=https://… # optional: your own haskoin-store for Bitcoin Cash, e.g. http://host:3000/bch
 ```
@@ -382,6 +383,7 @@ chainrecon investigate 0xADDRESS --chain eth
 
 # What is this address? (local label DB, works offline)
 chainrecon label 0x28c6c06298d514db089934071355e5743bf21d60
+chainrecon chainabuse 0x…               # victim reports from Chainabuse (CHAINABUSE_KEY; 10 calls a month, answers kept)
 
 # Balance, activity window, risk, top counterparties — on any chain
 chainrecon profile 0xADDRESS --chain eth
@@ -1771,6 +1773,50 @@ get Tronscan's tags: exchange wallets ("Binance-Cold 1", "Okex 1") become
 exchange labels and a red tag (scam, phishing) makes the address a scam — both
 as `explorer-tag` labels naming Tronscan as the source, cached for a week.
 Without a key nothing is fetched.
+
+### Victim reports from Chainabuse (`CHAINABUSE_KEY`, on request)
+
+[Chainabuse](https://www.chainabuse.com) (TRM Labs) collects reports from people
+who say an address or a website scammed them: the category (phishing, rug pull,
+hack…), the date, sometimes the amount lost, and whether the reporter is a
+contributor Chainabuse registered as **trusted**. For a fresh scam address no
+list knows yet, such a report is often the only public trace.
+
+```bash
+chainrecon chainabuse 0x47666fab8bd0ac7003bce3f5c3585383f09486e2
+chainrecon chainabuse --domain claim-airdrop.example
+chainrecon chainabuse ADDRESS --refresh   # ask again (one call)
+chainrecon chainabuse ADDRESS --all       # read past the first 50 reports (one call per 50)
+chainrecon chainabuse ADDRESS --forget    # delete the stored answer
+```
+
+It needs your own key (free, from your Chainabuse account → API), and a free key
+allows **10 calls a month**. So:
+
+- Chainabuse is asked **only** by this command and by the *Check Chainabuse*
+  button in the web UI's Overview, never during `trace`, `profile`, `report` or
+  anything else. One call asks by address only, without a chain: an EVM
+  address is the same on every chain, and each report names its own.
+- Each answer is kept in `~/.chainrecon/chainabuse.sqlite`, and a later check of
+  the same address reads it without a call. `trace`, `profile`, `label`, the
+  web UI and case files show the stored answer.
+- Calls are counted per UTC calendar month. At the limit the command stops
+  before sending anything and says when the month resets; every answer says
+  how many calls are left. `CHAINRECON_CHAINABUSE_MONTHLY` sets another limit
+  (a partner key). A refused call (403) still counts; a quota answer from
+  Chainabuse marks the month as used. A failed call is never retried.
+- A report is the reporter's claim. Reports are shown as a fact ("Reported to
+  Chainabuse: 3 reports — phishing ×2, rug pull; 1 by a trusted contributor").
+  Only a report from a trusted contributor turns an address that **no other
+  source labels** into a `community` scam label; a stronger label is never
+  replaced. `chainrecon labels hide ADDRESS --dataset chainabuse` hides it.
+
+**Terms.** Chainabuse's Terms of Use allow its content for your **personal,
+non-commercial use** only, without the right to pass it on. The reports
+therefore stay on your machine: nothing goes into `labels/known.json`, label
+updates or graph exports. A case file lists the count, categories, dates,
+reported losses and links to each report on chainabuse.com, not the report
+texts.
 
 ---
 

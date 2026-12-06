@@ -131,7 +131,7 @@ WEI = 10 ** 18
 
 # environment variables whose values are secrets wherever they appear
 SECRET_VARS = ("ETHERSCAN_API_KEY", "BLOCKSCOUT_API_KEY", "TRONGRID_API_KEY", "TONCENTER_API_KEY", "TONAPI_KEY",
-               "TRONSCAN_API_KEY", "CHAINRECON_TG_TOKEN")
+               "TRONSCAN_API_KEY", "CHAINABUSE_KEY", "CHAINRECON_TG_TOKEN")
 # user-supplied endpoints whose path and query may hold a key
 ENDPOINT_VARS = ("CHAINRECON_SOLANA_RPC", "CHAINRECON_ETH_RPC", "CHAINRECON_MIDGARD_URL",
                  "CHAINRECON_MAYA_MIDGARD_URL", "CHAINRECON_CHAINFLIP_URL", "CHAINRECON_XRPL_URL",
